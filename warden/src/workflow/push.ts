@@ -1,14 +1,27 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { env as processEnv } from "node:process";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import { changedFiles, checkedGreen, commitOf, git, gitWithInput, isAncestor, isClean, runCheck, treeOf, type WorkflowEnv } from "./git";
+import {
+  changedFiles,
+  checkedGreen,
+  commitOf,
+  git,
+  gitWithInput,
+  isAncestor,
+  isClean,
+  mainWorktree,
+  runCheck,
+  treeOf,
+  type WorkflowEnv,
+} from "./git";
+import { withMainLock } from "./lock";
 import { commitMessageFault, refuseMessage } from "./message";
-import { type Coverage, coverage, forgetScope, loadScope, type ReviewedTask } from "./scope";
+import { type Coverage, coverage, forgetScope, loadScope, type ReviewedTask, taskId } from "./scope";
 
 /** The one push the script makes: no option, no refspec, no config. @public */
 export const PUSH_ARGV: readonly string[] = ["push", "origin", "main"];
@@ -42,7 +55,7 @@ export interface StatusOptions {
 
 /** A push of the candidate as one squashed commit on `origin/main`. @public */
 export interface PushOptions {
-  /** The candidate's full sha; it is local `main` or an ancestor of it. */
+  /** The candidate's full sha; it is the pushing worktree's branch or an ancestor of it. */
   readonly x: string;
   readonly subject: string;
   readonly reviewed: readonly ReviewedTask[];
@@ -54,6 +67,8 @@ export interface PushOptions {
   readonly structureApproved?: boolean;
   /** Where the clean after the push sweeps stale `forge-workflow-*` directories; defaults to the system temp. */
   readonly tmp?: string;
+  /** How long the push waits for another holder of the main lock before it refuses. */
+  readonly lockWaitMs?: number;
 }
 
 /** One thing `clean` looked at, and what it did or found. @public */
@@ -73,8 +88,6 @@ export interface CleanReport {
 export interface CleanOptions {
   /** The pushed task ids whose review refs, scopes and branches `clean` owns. */
   readonly ids?: readonly string[];
-  /** Defaults to `../<repository>-review` beside the work tree, `<repository>` being its top-level directory's name. */
-  readonly reviewWorktree?: string;
   /** Where stale `forge-workflow-*` directories are swept; defaults to the system temp. */
   readonly tmp?: string;
   /** Paths reported when present; defaults to {@link CLEAN_ATTENTION_PATHS}. */
@@ -86,8 +99,10 @@ export interface PushReport {
   readonly x: string;
   readonly s: string;
   readonly tree: string;
-  /** Local `main` after the commits above the candidate were replayed onto the pushed commit. */
+  /** Local `main` after the push: the pushed commit, with the commits above the candidate replayed onto it when the push ran from `main`. */
   readonly main: string;
+  /** The branch the push ran from, whose commits above the candidate were replayed onto the pushed commit. */
+  readonly line: string;
   readonly clean: CleanReport;
 }
 
@@ -176,14 +191,33 @@ function replayed(cwd: string, from: string, onto: string, until: string): Resul
   return ok(parent);
 }
 
-/** Pushes `x` as one commit on `origin/main` once every gate holds again, replays local commits above it, and cleans what the push leaves. @public */
+const short = (ref: string): string => ref.replace(/^refs\/heads\//, "");
+
+/** Pushes `x` as one commit on `origin/main` once every gate holds again, replays the commits above it on the pushing worktree's branch, and cleans what the push leaves. @public */
 export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport, string> {
   const { cwd } = env;
   if (!FULL_SHA.test(options.x)) return err(`${options.x} is not a full 40-hex sha — name the candidate status reported`);
-  if (!isClean(cwd)) return err("the work tree has uncommitted changes — somebody is working there, so nothing is pushed");
+  if (!isClean(cwd)) return err("the worktree you push from has uncommitted changes — somebody is working there, so nothing is pushed");
+  const line = git(cwd, "symbolic-ref", "--quiet", "HEAD");
+  if (!line.ok) return err("the worktree you push from has no branch checked out — push from main's worktree or the task's");
+  const onMain = line.data === "refs/heads/main";
+  const lineTip = commitOf(cwd, line.data);
+  if (!lineTip.ok) return err(`${short(line.data)} names no commit to push`);
   const main = commitOf(cwd, "refs/heads/main");
   if (!main.ok) return err("there is no local main to push");
-  if (!isAncestor(cwd, options.x, main.data)) return err(`${options.x.slice(0, 8)} is not local main or an ancestor of it`);
+  const x8 = options.x.slice(0, 8);
+  if (!isAncestor(cwd, options.x, lineTip.data)) return err(`${x8} is not local ${short(line.data)} or an ancestor of it`);
+  if (!onMain) {
+    const holder = checkedOutAt(cwd, "refs/heads/main")[0];
+    if (holder !== undefined)
+      return err(
+        `main is checked out at ${holder}, so moving it would change that worktree's files — run \`git -C ${holder} switch --detach\` there first`,
+      );
+    if (!isAncestor(cwd, main.data, options.x))
+      return err(
+        `local main ${main.data.slice(0, 8)} holds commits ${x8} does not, and pushing from ${short(line.data)} would drop them — push them from main's worktree first`,
+      );
+  }
   const fault = commitMessageFault(cwd, options.subject);
   if (fault !== undefined) return err(`not pushed — ${refuseMessage(fault)}`);
 
@@ -197,29 +231,41 @@ export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport,
   const squashed = treeOf(cwd, s.data);
   if (!squashed.ok || squashed.data !== status.data.tree)
     return err(`not pushed — the squashed commit's tree is not ${status.data.x.slice(0, 8)}'s`);
-  const next = replayed(cwd, status.data.x, s.data, main.data);
+  const next = replayed(cwd, status.data.x, s.data, lineTip.data);
   if (!next.ok) return err(`not pushed — ${next.error}`);
   const nextTree = treeOf(cwd, next.data);
-  const mainTree = treeOf(cwd, main.data);
-  if (!nextTree.ok || !mainTree.ok || nextTree.data !== mainTree.data)
-    return err("not pushed — replaying the commits above the candidate would change main's tree");
+  const lineTree = treeOf(cwd, lineTip.data);
+  if (!nextTree.ok || !lineTree.ok || nextTree.data !== lineTree.data)
+    return err(`not pushed — replaying the commits above the candidate would change ${short(line.data)}'s tree`);
 
-  const moved = git(cwd, "update-ref", "-m", "push: squashed candidate", "refs/heads/main", s.data, main.data);
-  if (!moved.ok) return err(`not pushed — main moved while the gates ran: ${moved.error}`);
-  const pushed = git(cwd, ...PUSH_ARGV);
-  if (!pushed.ok) {
-    git(cwd, "update-ref", "-m", "push: refused, main restored", "refs/heads/main", main.data, s.data);
-    if (/non-fast-forward|fetch first|\[rejected\]/.test(pushed.error))
-      return err(`origin/main moved while the push ran, so nothing is pushed and main is back at ${main.data.slice(0, 8)} — run status again`);
-    return err(`the push failed, and main is back at ${main.data.slice(0, 8)} — ${pushed.error}`);
-  }
-  const replay = git(cwd, "update-ref", "-m", "push: replayed above the pushed commit", "refs/heads/main", next.data, s.data);
-  if (!replay.ok) return err(`pushed ${s.data.slice(0, 8)}, but main could not take the replayed ${next.data.slice(0, 8)} — ${replay.error}`);
+  let locked = false;
+  const landed = withMainLock(
+    cwd,
+    () => {
+      locked = true;
+      const moved = git(cwd, "update-ref", "-m", "push: squashed candidate", "refs/heads/main", s.data, main.data);
+      if (!moved.ok) return err(`not pushed — main moved while the gates ran: ${moved.error}`);
+      const pushed = git(cwd, ...PUSH_ARGV);
+      if (!pushed.ok) {
+        git(cwd, "update-ref", "-m", "push: refused, main restored", "refs/heads/main", main.data, s.data);
+        if (/non-fast-forward|fetch first|\[rejected\]/.test(pushed.error))
+          return err(`origin/main moved while the push ran, so nothing is pushed and main is back at ${main.data.slice(0, 8)} — run status again`);
+        return err(`the push failed, and main is back at ${main.data.slice(0, 8)} — ${pushed.error}`);
+      }
+      const replay = git(cwd, "update-ref", "-m", "push: replayed above the pushed commit", line.data, next.data, onMain ? s.data : lineTip.data);
+      if (!replay.ok)
+        return err(`pushed ${s.data.slice(0, 8)}, but ${short(line.data)} could not take the replayed ${next.data.slice(0, 8)} — ${replay.error}`);
+      return ok(undefined);
+    },
+    { ...(options.lockWaitMs === undefined ? {} : { waitMs: options.lockWaitMs }), ...(env.log === undefined ? {} : { log: env.log }) },
+  );
+  if (!landed.ok) return locked ? landed : err(`not pushed — ${landed.error}`);
   return ok({
     x: status.data.x,
     s: s.data,
     tree: status.data.tree,
-    main: next.data,
+    main: onMain ? next.data : s.data,
+    line: short(line.data),
     clean: clean(env, { ids: options.reviewed.map((task) => task.id), ...(options.tmp === undefined ? {} : { tmp: options.tmp }) }),
   });
 }
@@ -237,22 +283,91 @@ function branchHeld(cwd: string, branch: string, upstream: string): boolean {
   return files.ok && (files.data.length === 0 || git(cwd, "diff", "--quiet", branch, upstream, "--", ...files.data).ok);
 }
 
-function cleanTask(cwd: string, id: string): CleanItem[] {
+interface WorktreeEntry {
+  readonly path: string;
+  readonly branch?: string;
+}
+
+function worktreeEntries(cwd: string): Result<WorktreeEntry[], string> {
+  const listed = git(cwd, "worktree", "list", "--porcelain");
+  if (!listed.ok) return listed;
+  return ok(
+    listed.data.split(/\n\n+/).flatMap((block): WorktreeEntry[] => {
+      const lines = block.split("\n");
+      const path = lines.find((entry) => entry.startsWith("worktree "))?.slice("worktree ".length);
+      const branch = lines.find((entry) => entry.startsWith("branch "))?.slice("branch ".length);
+      return path === undefined ? [] : [{ path, ...(branch === undefined ? {} : { branch }) }];
+    }),
+  );
+}
+
+function checkedOutAt(cwd: string, ref: string): string[] {
+  const entries = worktreeEntries(cwd);
+  return entries.ok ? entries.data.filter((entry) => entry.branch === ref).map((entry) => entry.path) : [];
+}
+
+/** The review worktree of task `id`: `<main worktree>-review-<id>` beside the clone's main worktree. @internal */
+export function reviewWorktreePath(cwd: string, id: string): Result<string, string> {
+  const checked = taskId(id);
+  if (!checked.ok) return checked;
+  const main = mainWorktree(cwd);
+  return main.ok ? ok(join(dirname(main.data), `${basename(main.data)}-review-${id}`)) : main;
+}
+
+function removeReviewWorktree(cwd: string, id: string): CleanItem {
+  const path = reviewWorktreePath(cwd, id);
+  if (!path.ok) return { item: `review worktree ${id}`, state: "attention", detail: path.error };
+  const item = `review worktree ${path.data}`;
+  if (!existsSync(path.data)) return { item, state: "ok", detail: "absent" };
+  const registered = worktreeEntries(cwd);
+  if (!registered.ok) return { item, state: "attention", detail: registered.error };
+  if (!registered.data.some((listed) => resolve(listed.path) === resolve(path.data)))
+    return { item, state: "attention", detail: "not a worktree of this clone, left as it is" };
+  if (porcelain(path.data) !== "") return { item, state: "attention", detail: "has changes, so it is left as it is" };
+  const removed = git(cwd, "worktree", "remove", path.data);
+  return removed.ok ? { item, state: "repaired", detail: "removed" } : { item, state: "attention", detail: removed.error };
+}
+
+function removeTaskWorktree(at: string, here: string, id: string): CleanItem[] {
+  const checked = taskId(id);
+  if (!checked.ok) return [{ item: `task worktree ${id}`, state: "attention", detail: checked.error }];
+  const branch = `task/${id}`;
+  return checkedOutAt(at, `refs/heads/${branch}`)
+    .filter((path) => resolve(path) !== resolve(at))
+    .map((path): CleanItem => {
+      const item = `task worktree ${path}`;
+      if (porcelain(path) !== "") return { item, state: "attention", detail: "has changes, so it is kept" };
+      if (!branchHeld(at, branch, "origin/main"))
+        return { item, state: "attention", detail: "its branch holds work origin/main does not, so it is kept" };
+      const removed = git(at, "worktree", "remove", path);
+      if (!removed.ok) return { item, state: "attention", detail: removed.error };
+      const moved = resolve(path) === resolve(here) ? `; work continues in ${at}` : "";
+      return { item, state: "repaired", detail: `removed${moved}` };
+    });
+}
+
+function cleanTask(at: string, here: string, id: string): CleanItem[] {
   const items: CleanItem[] = [];
-  const scope = loadScope(cwd, id);
-  const held = git(cwd, "rev-parse", "--verify", "--quiet", `refs/review/${id}`).ok || (scope.ok && scope.data !== undefined);
-  const forgot = forgetScope(cwd, id);
+  const scope = loadScope(at, id);
+  const held = git(at, "rev-parse", "--verify", "--quiet", `refs/review/${id}`).ok || (scope.ok && scope.data !== undefined);
+  const forgot = forgetScope(at, id);
   items.push(
     forgot.ok
       ? { item: `review ${id}`, state: held ? "repaired" : "ok", detail: held ? "review ref and scope deleted" : "nothing held" }
       : { item: `review ${id}`, state: "attention", detail: forgot.error },
   );
+  items.push(removeReviewWorktree(at, id));
   const branch = `task/${id}`;
-  if (!git(cwd, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok)
+  const checked = taskId(id);
+  if (!checked.ok) return [...items, { item: branch, state: "attention", detail: checked.error }];
+  items.push(...removeTaskWorktree(at, here, id));
+  if (!git(at, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok)
     return [...items, { item: branch, state: "ok", detail: "no branch" }];
-  if (!branchHeld(cwd, branch, "origin/main"))
+  if (!branchHeld(at, branch, "origin/main"))
     return [...items, { item: branch, state: "attention", detail: "holds work origin/main does not, so it is kept" }];
-  const deleted = git(cwd, "branch", "--quiet", "-D", branch);
+  if (checkedOutAt(at, `refs/heads/${branch}`).length > 0)
+    return [...items, { item: branch, state: "attention", detail: "checked out in a worktree, so it is kept" }];
+  const deleted = git(at, "branch", "--quiet", "-D", branch);
   return [
     ...items,
     deleted.ok
@@ -261,29 +376,11 @@ function cleanTask(cwd: string, id: string): CleanItem[] {
   ];
 }
 
-function resetReview(cwd: string, dir: string): CleanItem {
-  const item = `review worktree ${dir}`;
-  if (!existsSync(dir)) return { item, state: "ok", detail: "absent" };
-  const status = porcelain(dir);
-  if (status !== "") return { item, state: "attention", detail: "has changes, so it is left as it is" };
-  const before = commitOf(dir, "HEAD");
-  const target = commitOf(cwd, "origin/main");
-  if (!target.ok) return { item, state: "attention", detail: "origin/main names no commit" };
-  if (before.ok && before.data === target.data) return { item, state: "ok", detail: "at origin/main" };
-  const switched = git(dir, "switch", "--quiet", "--detach", target.data);
-  if (!switched.ok) return { item, state: "attention", detail: switched.error };
-  if (before.ok && !git(dir, "diff", "--quiet", before.data, target.data, "--", "bun.lock").ok) {
-    const installed = spawnSync("bun", ["install"], { cwd: dir, encoding: "utf-8" });
-    if (installed.status !== 0) return { item, state: "attention", detail: "reset to origin/main, but `bun install` failed" };
-    return { item, state: "repaired", detail: "reset to origin/main and reinstalled" };
-  }
-  return { item, state: "repaired", detail: "reset to origin/main" };
-}
-
 function sweepTmp(dir: string): CleanItem {
   const now = Date.now();
   const stale = readdirSync(dir).filter((name) => {
-    if (!name.startsWith("forge-workflow-") || name.startsWith("forge-workflow-repo-")) return false;
+    const swept = (name.startsWith("forge-workflow-") && !name.startsWith("forge-workflow-repo-")) || name.startsWith("forge-check-");
+    if (!swept) return false;
     try {
       return now - statSync(join(dir, name)).mtimeMs > STALE_TMP_MS;
     } catch {
@@ -298,21 +395,33 @@ function sweepTmp(dir: string): CleanItem {
   };
 }
 
-function otherWorktrees(cwd: string, review: string): CleanItem[] {
-  const listed = git(cwd, "worktree", "list", "--porcelain");
+function otherWorktrees(at: string, here: string): CleanItem[] {
+  const listed = worktreeEntries(at);
   if (!listed.ok) return [{ item: "worktrees", state: "attention", detail: listed.error }];
-  const top = git(cwd, "rev-parse", "--show-toplevel");
-  const paths = listed.data
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length))
-    .filter((path) => path !== (top.ok ? top.data : cwd) && resolve(path) !== review && existsSync(path));
-  return paths
-    .filter((path) => porcelain(path) !== "")
-    .map((path) => ({ item: `worktree ${basename(path)}`, state: "attention", detail: `${path} has changes` }));
+  const review = `${basename(at)}-review-`;
+  return listed.data
+    .filter(({ path, branch }) => resolve(path) !== resolve(here) && existsSync(path) && branch?.startsWith("refs/heads/task/") !== true)
+    .filter(({ path }) => !basename(path).startsWith(review) && !basename(path).startsWith("forge-check-"))
+    .filter(({ path }) => porcelain(path) !== "")
+    .map(({ path }) => ({ item: `worktree ${basename(path)}`, state: "attention", detail: `${path} has changes` }));
 }
 
-function reported(cwd: string, attention: readonly string[]): CleanItem[] {
+const STASH_BRANCH = /^(?:WIP on|On) (.+?): /;
+
+function stashItem(cwd: string, ids: readonly string[]): CleanItem {
+  const listed = git(cwd, "stash", "list", "--format=%gs");
+  if (!listed.ok) return { item: "stash", state: "attention", detail: listed.error };
+  const entries = listed.data.split("\n").filter((line) => line !== "");
+  if (entries.length === 0) return { item: "stash", state: "ok", detail: "empty" };
+  const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD");
+  const owned = new Set([...(branch.ok ? [branch.data] : []), ...ids.map((id) => `task/${id}`)]);
+  const ours = entries.filter((entry) => owned.has(STASH_BRANCH.exec(entry)?.[1] ?? "")).length;
+  return ours === 0
+    ? { item: "stash", state: "ok", detail: "none from this worktree" }
+    : { item: "stash", state: "attention", detail: `holds ${ours} entr(ies) from this worktree` };
+}
+
+function reported(cwd: string, attention: readonly string[], ids: readonly string[]): CleanItem[] {
   const items: CleanItem[] = [];
   const main = commitOf(cwd, "refs/heads/main");
   const upstream = commitOf(cwd, "origin/main");
@@ -326,12 +435,7 @@ function reported(cwd: string, attention: readonly string[]): CleanItem[] {
       ? { item: "work tree", state: "ok", detail: "clean" }
       : { item: "work tree", state: "attention", detail: "has uncommitted changes" },
   );
-  const stash = git(cwd, "stash", "list");
-  items.push(
-    stash.ok && stash.data === ""
-      ? { item: "stash", state: "ok", detail: "empty" }
-      : { item: "stash", state: "attention", detail: "holds entries" },
-  );
+  items.push(stashItem(cwd, ids));
   const remote = git(cwd, "branch", "--remotes", "--list", "origin/worktree-agent-*");
   items.push(
     remote.ok && remote.data === ""
@@ -342,26 +446,31 @@ function reported(cwd: string, attention: readonly string[]): CleanItem[] {
           detail: `the user's to prune: ${remote.ok ? remote.data.replace(/\s+/g, " ").trim() : remote.error}`,
         },
   );
-  for (const path of attention) if (existsSync(join(cwd, path))) items.push({ item: path, state: "attention", detail: "present" });
+  const top = git(cwd, "rev-parse", "--show-toplevel");
+  for (const path of attention)
+    if (existsSync(join(top.ok ? top.data : cwd, path))) items.push({ item: path, state: "attention", detail: "present" });
   return items;
 }
 
 /** Deletes what a push leaves behind and the script owns, and reports what needs a person: main off origin/main, a dirty tree, stash, changed worktrees, agent branches. @public */
 export function clean(env: WorkflowEnv, options: CleanOptions = {}): CleanReport {
   const { cwd } = env;
+  const ids = options.ids ?? [];
+  const main = mainWorktree(cwd);
+  const at = main.ok ? main.data : resolve(cwd);
   const top = git(cwd, "rev-parse", "--show-toplevel");
-  const root = top.ok ? top.data : resolve(cwd);
-  const review = resolve(options.reviewWorktree ?? join(root, "..", `${basename(root)}-review`));
-  const pruned = git(cwd, "worktree", "prune", "--verbose");
+  const here = top.ok ? top.data : cwd;
+  const local = reported(cwd, options.attention ?? CLEAN_ATTENTION_PATHS, ids);
+  const tasks = ids.flatMap((id) => cleanTask(at, here, id));
+  const pruned = git(at, "worktree", "prune", "--verbose");
   const items: CleanItem[] = [
-    ...(options.ids ?? []).flatMap((id) => cleanTask(cwd, id)),
+    ...tasks,
     pruned.ok
       ? { item: "worktree prune", state: pruned.data === "" ? "ok" : "repaired", detail: pruned.data === "" ? "nothing stale" : pruned.data }
       : { item: "worktree prune", state: "attention", detail: pruned.error },
-    resetReview(cwd, review),
     sweepTmp(options.tmp ?? tmpdir()),
-    ...otherWorktrees(cwd, review),
-    ...reported(cwd, options.attention ?? CLEAN_ATTENTION_PATHS),
+    ...otherWorktrees(at, here),
+    ...local,
   ];
   return { items, green: items.every((entry) => entry.state !== "attention") };
 }

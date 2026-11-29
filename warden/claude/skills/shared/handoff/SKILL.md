@@ -23,6 +23,10 @@ anchors a reader whose value is that it has no opinion yet.
    bun .claude/skills/handoff/scripts/handoff.ts <id>[=<scope>] …
    ```
 
+   Run it from the task's own worktree. A task works on `task/<id>` in a worktree of its own, made from the clone with
+   `git worktree add -b task/<id> ~/work/{{repo}}.task-<id> origin/main`, then `bun install --frozen-lockfile` in it. Never switch the clone's
+   shared checkout to a task.
+
    A scope is `<base>..<tip>`, with ` -- <paths>` after it to limit the scope to those paths. One commit is `<sha>^..<sha>`. With no scope, the
    script takes `main..task/<id>`. Name the scope whenever the work is not exactly that range: commits already on `main`, a commit shared with
    another task, or a reopened task's proposed scope. Quote an argument whose scope holds ` -- <paths>`, so the shell passes it as one word.
@@ -44,5 +48,6 @@ anchors a reader whose value is that it has no opinion yet.
 **The verdict is the reviewer's**: do not close, reopen or re-word what it wrote. Tell the user the review is running, then stop; the
 notification is the verdict.
 
-**On the verdict:** for closed tasks, invoke the `push` skill. Fix a filed finding inside the scope of the task it was found in, never as a
-task of its own. Hand off the task and its bugs together, and let each bug's resolution name the task's new tip (`AGENT_WORKFLOW.md` §5b).
+**On the verdict:** for closed tasks, invoke the `push` skill with their ids. Fix a filed finding inside the scope of the task it was found in,
+never as a task of its own. Hand off the task and its bugs together, and let each bug's resolution name the task's new tip
+(`AGENT_WORKFLOW.md` §5b).

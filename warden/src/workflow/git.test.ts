@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import { blobs, changedFiles, checkedGreen, git, isClean, runCheck } from "./git";
+import { blobs, changedFiles, checkedGreen, git, isClean, mainWorktree, runCheck } from "./git";
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
 
 const repos: FixtureRepo[] = [];
@@ -62,10 +62,36 @@ describe("isClean()", () => {
   });
 });
 
+describe("mainWorktree()", () => {
+  it("answers the main worktree from itself and from a linked worktree, and names git's failure outside a repository", () => {
+    const fixture = repo();
+    const linked = join(dirname(fixture.cwd), "linked");
+    fixture.git("worktree", "add", "--quiet", "--detach", linked);
+
+    expect(mainWorktree(fixture.cwd)).toEqual({ ok: true, data: fixture.cwd });
+    expect(mainWorktree(linked)).toEqual({ ok: true, data: fixture.cwd });
+    const outside = mainWorktree(dirname(fixture.cwd));
+    expect(outside.ok ? "" : outside.error).toStartWith("git worktree list --porcelain failed (exit 128)");
+  });
+});
+
+function checkTmp(fixture: FixtureRepo): string {
+  const dir = join(dirname(fixture.cwd), "checks");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function worktrees(fixture: FixtureRepo): string[] {
+  return fixture
+    .git("worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "));
+}
+
 describe("runCheck()", () => {
   it("writes the check's stream under the git dir by its tree, and reuses a green log for the same tree without running again", () => {
     const fixture = repo();
-    const env = { cwd: fixture.cwd, check: counted(fixture) };
+    const env = { cwd: fixture.cwd, check: counted(fixture), checkTmp: checkTmp(fixture) };
     const first = runCheck(env, "HEAD");
     if (!first.ok) throw new Error(first.error);
 
@@ -81,39 +107,120 @@ describe("runCheck()", () => {
     expect(checkedGreen({ ...env, check: ["true"] }, tree)).toBe(false);
   });
 
-  it("checks another commit's tree out detached, runs on it, and puts the branch back", () => {
+  it("checks another rev's tree without touching the caller's HEAD, index or dirty file, and leaves no worktree behind", () => {
     const fixture = repo();
     const old = fixture.git("rev-parse", "HEAD");
+    fixture.git("switch", "--quiet", "-c", "task/a");
     fixture.commit("base.txt", "moved on\n");
-    const ran = runCheck({ cwd: fixture.cwd, logDir: fixture.logDir, check: counted(fixture) }, old);
+    writeFileSync(join(fixture.cwd, "lib/base.txt"), "dirty\n");
+    writeFileSync(join(fixture.cwd, "staged.txt"), "staged\n");
+    fixture.git("add", "staged.txt");
+    const status = fixture.git("status", "--porcelain=v1");
+    const head = fixture.git("rev-parse", "HEAD");
+    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: counted(fixture), checkTmp: checkTmp(fixture) };
+    const ran = runCheck(env, old);
+    if (!ran.ok) throw new Error(ran.error);
 
-    expect(ran.ok && readFileSync(ran.data.log, "utf-8")).toBe("base\n");
-    expect(ran.ok && ran.data.tree).toBe(fixture.git("rev-parse", `${old}^{tree}`));
-    expect(fixture.git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    const oldTree = fixture.git("rev-parse", `${old}^{tree}`);
+    expect(readFileSync(ran.data.log, "utf-8")).toBe("base\n");
+    expect(ran.data.tree).toBe(oldTree);
+    expect(checkedGreen(env, oldTree)).toBe(true);
+    expect(fixture.git("symbolic-ref", "--short", "HEAD")).toBe("task/a");
+    expect(fixture.git("rev-parse", "HEAD")).toBe(head);
+    expect(fixture.git("status", "--porcelain=v1")).toBe(status);
+    expect(fixture.git("diff", "--name-only")).toBe("lib/base.txt");
+    expect(fixture.git("diff", "--cached", "--name-only")).toBe("staged.txt");
+    expect(readFileSync(join(fixture.cwd, "lib/base.txt"), "utf-8")).toBe("dirty\n");
+    expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+    expect(readdirSync(env.checkTmp)).toEqual([]);
   });
 
-  it("refuses a dirty tree, and names the log and the tail of a red check, which it does not reuse", () => {
+  it("names the log and the tail of a red check, which it does not reuse, and removes its worktree after each run", () => {
     const fixture = repo();
-    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: counted(fixture, 3) };
-    writeFileSync(join(fixture.cwd, "base.txt"), "dirty\n");
-    const dirty = runCheck(env, "HEAD");
-    expect(dirty.ok ? "" : dirty.error).toStartWith("the work tree has uncommitted changes");
-    fixture.git("checkout", "--", "base.txt");
-
+    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: counted(fixture, 3), checkTmp: checkTmp(fixture) };
     const red = runCheck(env, "HEAD");
     expect(red.ok ? "" : red.error).toMatch(/is red \(exit 3\) — full log at .+\.log\nbase$/);
-    runCheck(env, "HEAD");
+    expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+    expect(readdirSync(env.checkTmp)).toEqual([]);
+
+    expect(runCheck(env, "HEAD").ok).toBe(false);
     expect(runs(fixture)).toBe(2);
     expect(checkedGreen(env, fixture.git("rev-parse", "HEAD^{tree}"))).toBe(false);
+    expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+    expect(readdirSync(env.checkTmp)).toEqual([]);
   });
 
-  it("refuses a work tree holding an untracked file, so a check that read it never marks the tree green", () => {
+  it("never reads the caller's untracked file", () => {
     const fixture = repo();
-    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: ["true"] };
+    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: ["sh", "-c", "test ! -e forgotten.ts"], checkTmp: checkTmp(fixture) };
     writeFileSync(join(fixture.cwd, "forgotten.ts"), "export const x = 1;\n");
-    const refused = runCheck(env, "HEAD");
-    expect(refused.ok ? "" : refused.error).toStartWith("the work tree has untracked files");
-    expect(refused.ok ? "" : refused.error).toContain("forgotten.ts");
+    expect(runCheck(env, "HEAD").ok).toBe(true);
+    expect(checkedGreen(env, fixture.git("rev-parse", "HEAD^{tree}"))).toBe(true);
+  });
+
+  it("installs when the tree holds bun.lock, writing the install ahead of the check in the log, and skips the install otherwise", () => {
+    const install = ["sh", "-c", "echo installed; echo x > marker"];
+    const locked = repo();
+    locked.commit("bun.lock", "{}\n");
+    const ran = runCheck({ cwd: locked.cwd, logDir: locked.logDir, install, check: ["cat", "marker"], checkTmp: checkTmp(locked) }, "HEAD");
+    if (!ran.ok) throw new Error(ran.error);
+    expect(readFileSync(ran.data.log, "utf-8")).toBe("installed\nx\n");
+
+    const unlocked = repo();
+    const env = { cwd: unlocked.cwd, logDir: unlocked.logDir, install, check: ["sh", "-c", "test ! -e marker"], checkTmp: checkTmp(unlocked) };
+    const skipped = runCheck(env, "HEAD");
+    if (!skipped.ok) throw new Error(skipped.error);
+    expect(readFileSync(skipped.data.log, "utf-8")).toBe("");
+  });
+
+  it("reads an install that fails or does not start as red, names the install, marks nothing green and removes the worktree", () => {
+    const cases: { install: string[]; expected: RegExp; log: string }[] = [
+      {
+        install: ["sh", "-c", "echo nope; exit 4"],
+        expected: /^`sh -c echo nope; exit 4` failed in the check worktree \(exit 4\) — full log at .+\.log$/,
+        log: "nope\n",
+      },
+      { install: ["/no/such/install"], expected: /^`\/no\/such\/install` did not start: /, log: "" },
+    ];
+    for (const { install, expected, log } of cases) {
+      const fixture = repo();
+      fixture.commit("bun.lock", "{}\n");
+      const env = { cwd: fixture.cwd, logDir: fixture.logDir, install, check: counted(fixture), checkTmp: checkTmp(fixture) };
+      const failed = runCheck(env, "HEAD");
+      const error = failed.ok ? "" : failed.error;
+      expect(error).toMatch(expected);
+      expect(runs(fixture)).toBe(0);
+      expect(
+        readdirSync(fixture.logDir)
+          .filter((name) => name.endsWith(".log"))
+          .map((name) => readFileSync(join(fixture.logDir, name), "utf-8")),
+      ).toEqual([log]);
+      expect(checkedGreen(env, fixture.git("rev-parse", "HEAD^{tree}"))).toBe(false);
+      expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+      expect(readdirSync(env.checkTmp)).toEqual([]);
+    }
+  });
+
+  it("writes a check run from a linked worktree under the common dir, where the main worktree reads it as green", () => {
+    const fixture = repo();
+    const linked = join(fixture.top, "work.task-a");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/a", linked, "origin/main");
+    const tree = fixture.git("rev-parse", "HEAD^{tree}");
+    const ran = runCheck({ cwd: linked, check: ["true"], checkTmp: checkTmp(fixture) }, "HEAD");
+    if (!ran.ok) throw new Error(ran.error);
+
+    expect(ran.data.log).toStartWith(join(fixture.cwd, ".git", "forge-checks", tree));
+    expect(existsSync(join(fixture.cwd, ".git", "worktrees", "work.task-a", "forge-checks"))).toBe(false);
+    expect(checkedGreen({ cwd: fixture.cwd, check: ["true"] }, tree)).toBe(true);
+  });
+
+  it("names a check command that does not start, marks nothing green, and still removes its worktree", () => {
+    const fixture = repo();
+    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: ["/no/such/bin"], checkTmp: checkTmp(fixture) };
+    const failed = runCheck(env, "HEAD");
+    expect(failed.ok ? "" : failed.error).toStartWith("`/no/such/bin` did not start: ");
     expect(checkedGreen(env, fixture.git("rev-parse", "HEAD^{tree}"))).toBe(false);
+    expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+    expect(readdirSync(env.checkTmp)).toEqual([]);
   });
 });

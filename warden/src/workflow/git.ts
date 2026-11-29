@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
@@ -14,12 +15,19 @@ export interface WorkflowEnv {
   readonly check?: readonly string[];
   /** Receives each progress line; defaults to stdout. */
   readonly log?: (line: string) => void;
-  /** Where the check cache is kept; defaults to `<git-dir>/forge-checks`. */
+  /** Where the check cache is kept; defaults to `<git-common-dir>/forge-checks`. */
   readonly logDir?: string;
+  /** The install run in the check worktree when its tree holds `bun.lock`. Defaults to `bun install --frozen-lockfile`. */
+  readonly install?: readonly string[];
+  /** Where the throwaway check worktree is made; defaults to the system temp directory. */
+  readonly checkTmp?: string;
 }
 
 /** The task check every script runs unless told otherwise. @public */
 export const TASK_CHECK: readonly string[] = ["bun", "run", "verify:unit"];
+
+/** The install a check worktree runs before the check when its tree holds `bun.lock`. @internal */
+export const TASK_INSTALL: readonly string[] = ["bun", "install", "--frozen-lockfile"];
 
 /** One run of the task check, or the green log a run on the same tree left. @internal */
 export interface CheckRun {
@@ -90,20 +98,27 @@ export function blobs(cwd: string, rev: string, paths: readonly string[]): Resul
   return ok(found);
 }
 
-/** The untracked files git does not ignore, which a check run in this work tree would read as part of the tree. @internal */
-export function untrackedFiles(cwd: string): string[] {
-  const listed = git(cwd, "ls-files", "--others", "--exclude-standard");
-  return listed.ok ? listed.data.split("\n").filter((line) => line !== "") : [];
-}
-
 /** Whether the work tree and the index match `HEAD`, ignoring untracked files. @internal */
 export function isClean(cwd: string): boolean {
   return git(cwd, "diff", "--quiet").ok && git(cwd, "diff", "--cached", "--quiet").ok;
 }
 
+/** The clone's main worktree, the first entry `git worktree list` prints, from any of its worktrees. @internal */
+export function mainWorktree(cwd: string): Result<string, string> {
+  const listed = git(cwd, "worktree", "list", "--porcelain");
+  if (!listed.ok) return listed;
+  const first = listed.data.split("\n").find((line) => line.startsWith("worktree "));
+  return first === undefined ? err("git worktree list named no worktree") : ok(first.slice("worktree ".length));
+}
+
+/** The absolute git directory every worktree of the clone shares. @internal */
+export function commonDir(cwd: string): Result<string, string> {
+  return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+}
+
 function cacheDir(env: WorkflowEnv): Result<string, string> {
   if (env.logDir !== undefined) return ok(env.logDir);
-  const dir = git(env.cwd, "rev-parse", "--absolute-git-dir");
+  const dir = commonDir(env.cwd);
   return dir.ok ? ok(join(dir.data, "forge-checks")) : dir;
 }
 
@@ -121,13 +136,6 @@ export function checkedGreen(env: WorkflowEnv, tree: string): boolean {
   return entry.ok && existsSync(entry.data.green);
 }
 
-function startingPoint(cwd: string): Result<string[], string> {
-  const branch = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD");
-  if (branch.ok) return ok([branch.data]);
-  const head = git(cwd, "rev-parse", "HEAD");
-  return head.ok ? ok(["--detach", head.data]) : head;
-}
-
 function runOnTree(cwd: string, command: readonly string[]): { status: number | null; output: string; failed?: string } {
   const [bin, ...args] = command;
   if (bin === undefined) return { status: null, output: "", failed: "the task check names no command" };
@@ -138,7 +146,7 @@ function runOnTree(cwd: string, command: readonly string[]): { status: number | 
     : { status: null, output, failed: `\`${command.join(" ")}\` did not start: ${run.error.message}` };
 }
 
-/** Runs the task check on `rev`'s tree, checking it out detached when `HEAD` holds another, unless a green log for that tree already exists. @internal */
+/** Runs the task check on `rev`'s tree in a throwaway detached worktree, unless a green log for that tree already exists. @internal */
 export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string> {
   const { cwd } = env;
   const tree = treeOf(cwd, rev);
@@ -147,30 +155,31 @@ export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string
   if (!entry.ok) return entry;
   const { log, green, command } = entry.data;
   if (existsSync(green)) return ok({ tree: tree.data, log, cached: true });
-  if (!isClean(cwd))
-    return err(`the work tree has uncommitted changes, so \`${command.join(" ")}\` cannot run on ${rev}'s tree — commit them first`);
-  // A run sees every untracked file, but the green log certifies the tree alone; a file nobody added would make that a false green.
-  const stray = untrackedFiles(cwd);
-  if (stray.length > 0)
-    return err(
-      `the work tree has untracked files, so \`${command.join(" ")}\` would not run on ${rev}'s tree alone — add or remove ${stray.slice(0, 5).join(", ")}${stray.length > 5 ? ", …" : ""} first`,
-    );
+  const commit = commitOf(cwd, rev);
+  if (!commit.ok) return err(`${rev} names no commit to check`);
 
-  const here = treeOf(cwd, "HEAD");
-  const start = here.ok && here.data === tree.data ? undefined : startingPoint(cwd);
-  if (start !== undefined && !start.ok) return start;
-  if (start !== undefined) {
-    const detached = git(cwd, "switch", "--quiet", "--detach", rev);
-    if (!detached.ok) return err(`checking ${rev} out to run the check failed — ${detached.error}`);
-  }
+  const dir = mkdtempSync(join(env.checkTmp ?? tmpdir(), `forge-check-${tree.data.slice(0, 12)}-`));
   let ran: ReturnType<typeof runOnTree>;
   try {
-    ran = runOnTree(cwd, command);
+    const added = git(cwd, "worktree", "add", "--quiet", "--detach", dir, commit.data);
+    if (!added.ok) return err(`making a worktree at ${dir} to check ${rev} failed — ${added.error}`);
+    const install = env.install ?? TASK_INSTALL;
+    const installed = git(cwd, "cat-file", "-e", `${commit.data}:bun.lock`).ok ? runOnTree(dir, install) : undefined;
+    if (installed !== undefined && (installed.failed !== undefined || installed.status !== 0)) {
+      writeLog(log, installed.output);
+      rmSync(green, { force: true });
+      return err(
+        installed.failed ?? `\`${install.join(" ")}\` failed in the check worktree (exit ${String(installed.status)}) — full log at ${log}`,
+      );
+    }
+    const checked = runOnTree(dir, command);
+    ran = { ...checked, output: `${installed?.output ?? ""}${checked.output}` };
   } finally {
-    if (start !== undefined) git(cwd, "switch", "--quiet", ...start.data);
+    git(cwd, "worktree", "remove", "--force", dir);
+    rmSync(dir, { recursive: true, force: true });
+    git(cwd, "worktree", "prune");
   }
-  mkdirSync(join(log, ".."), { recursive: true });
-  writeFileSync(log, ran.output, "utf-8");
+  writeLog(log, ran.output);
   if (ran.failed !== undefined) return err(ran.failed);
   if (ran.status !== 0) {
     rmSync(green, { force: true });
@@ -179,4 +188,9 @@ export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string
   }
   writeFileSync(green, `${rev}\n`, "utf-8");
   return ok({ tree: tree.data, log, cached: false });
+}
+
+function writeLog(log: string, output: string): void {
+  mkdirSync(join(log, ".."), { recursive: true });
+  writeFileSync(log, output, "utf-8");
 }

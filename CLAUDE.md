@@ -10,11 +10,11 @@ The rules are the governing documents, and warden serves them: use `knowledge_se
 `warden read <id>`. Search for a rule before inferring one (`AGENT_GUIDE.md` §1). The canon is on disk under `warden/canon/` and is identical
 across the fleet. Cite the canon by document and section, and put a ruling of forge's own in `docs/`.
 
-The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from `warden/claude/`. A
-task moved to review ends with the `handoff` skill. That skill records the task's scope and dispatches `cc-reviewer` in its own detached worktree,
-`~/work/forge-review`. Reviewed work reaches the server through the `push` skill, which pushes one sha the user approved (`AGENT_WORKFLOW.md` §5b).
-A release the user asked for goes through the `release` skill, which pushes the release commit alone under its fixed subject (`AGENT_WORKFLOW.md`
-§4b). A code review starts with the `warden-review` skill.
+The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from `warden/claude/`.
+A task moved to review ends with the `handoff` skill. That skill records the task's scope and dispatches `cc-reviewer` in a detached worktree of
+the task's own, `~/work/forge-review-<id>`. Reviewed work reaches the server through the `push` skill, which pushes one sha the user approved
+(`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release` skill, which pushes the release commit alone under its fixed
+subject (`AGENT_WORKFLOW.md` §4b). A code review starts with the `warden-review` skill.
 
 When compacting, keep the task ids and their lanes, the epic, the checked-out branch, any open handoff, each in-review task's scope, the approved
 but unpushed sha with its subject, and the last check.

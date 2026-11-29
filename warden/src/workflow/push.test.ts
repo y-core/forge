@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 
+import { err } from "../../../src/result/result";
+import { handoff } from "./handoff";
 import { clean, PUSH_ARGV, push, pushStatus } from "./push";
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
 import { parseScope, recordScope } from "./scope";
@@ -39,6 +43,38 @@ const ownTmp = (fixture: FixtureRepo): { tmp: string } => ({ tmp: dirname(fixtur
 
 const remoteMain = (fixture: FixtureRepo): string => fixture.git("ls-remote", "origin", "refs/heads/main").split("\t")[0] ?? "";
 
+/** Settles once the child has exited and been reaped, so its pid reads as gone. */
+const exited = (child: ChildProcess): Promise<void> =>
+  new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else child.on("close", () => resolve());
+  });
+
+const lockFile = (fixture: FixtureRepo): string => join(fixture.cwd, ".git", "forge-main.lock");
+
+const stashCount = (fixture: FixtureRepo): number =>
+  fixture
+    .git("stash", "list")
+    .split("\n")
+    .filter((line) => line !== "").length;
+
+/** Detaches the main worktree and starts `task/<id>` in a worktree of its own from origin/main, holding one commit. */
+function taskWorktree(fixture: FixtureRepo, id: string): { wt: string; t: ReturnType<FixtureRepo["worktree"]>; tip: string } {
+  fixture.git("switch", "--quiet", "--detach");
+  const wt = join(fixture.top, `work.task-${id}`);
+  fixture.git("worktree", "add", "--quiet", "-b", `task/${id}`, wt, "origin/main");
+  const t = fixture.worktree(wt);
+  return { wt, t, tip: t.commit(`lib/${id}.txt`, `${id}\n`, `Add ${id}`) };
+}
+
+const worktreeList = (fixture: FixtureRepo): string[] =>
+  fixture
+    .git("worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "));
+
+const stashItemOf = (report: { items: readonly { item: string }[] }): unknown => report.items.find((entry) => entry.item === "stash");
+
 describe("push()", () => {
   it("pushes the candidate's tree as one commit on origin/main with exactly `git push origin main`, then cleans what it owns", () => {
     expect(PUSH_ARGV).toEqual(["push", "origin", "main"]);
@@ -55,7 +91,11 @@ describe("push()", () => {
     expect(fixture.git("rev-parse", `${s}^{tree}`)).toBe(fixture.git("rev-parse", `${x}^{tree}`));
     expect(fixture.git("log", "-1", "--format=%B", s)).toBe("Add a");
     expect(fixture.git("for-each-ref", "refs/review", "refs/heads/task")).toBe("");
-    expect(result.data.clean.items.slice(0, 2).map((entry) => `${entry.state} ${entry.item}`)).toEqual(["repaired review a", "repaired task/a"]);
+    expect(result.data.clean.items.slice(0, 3).map((entry) => `${entry.state} ${entry.item}`)).toEqual([
+      "repaired review a",
+      `ok review worktree ${join(dirname(fixture.cwd), "work-review-a")}`,
+      "repaired task/a",
+    ]);
   });
 
   it("replays the commits above the candidate onto the pushed commit with main's tree unchanged", () => {
@@ -145,6 +185,253 @@ describe("push()", () => {
         .ok,
     ).toBe(true);
   });
+
+  it("pushing one session's ids leaves another session's review ref, scope file, review worktree and branch intact", () => {
+    const fixture = repo();
+    const top = dirname(fixture.cwd);
+    fixture.git("switch", "--quiet", "-c", "task/b", "origin/main");
+    fixture.commit("lib/b.txt", "b\n", "Add b");
+    fixture.git("switch", "--quiet", "-c", "task/a", "origin/main");
+    fixture.commit("lib/b.txt", "b\n", "Carry b");
+    const x = fixture.commit("lib/a.txt", "a\n", "Add a");
+    fixture.git("switch", "--quiet", "main");
+    fixture.git("merge", "--quiet", "--ff-only", "task/a");
+    const a = reviewed(fixture, "a", "origin/main..task/a");
+    const b = reviewed(fixture, "b", "origin/main..task/b");
+    fixture.git("worktree", "add", "--quiet", "--detach", join(top, "work-review-b"), "task/b");
+
+    const result = push({ cwd: fixture.cwd, check: ["true"], log: () => {} }, { x, subject: "Add a", reviewed: [a], ...ownTmp(fixture) });
+    if (!result.ok) throw new Error(result.error);
+    expect(remoteMain(fixture)).toBe(result.data.s);
+    expect(fixture.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/review", "refs/heads/task").split("\n")).toEqual([
+      `refs/heads/task/b ${b.tip}`,
+      `refs/review/b ${b.tip}`,
+    ]);
+    expect([
+      existsSync(join(fixture.cwd, ".git", "forge-review", "a.scope")),
+      existsSync(join(fixture.cwd, ".git", "forge-review", "b.scope")),
+    ]).toEqual([false, true]);
+    expect(fixture.git("-C", join(top, "work-review-b"), "rev-parse", "HEAD")).toBe(b.tip);
+    expect(result.data.clean.items.filter((entry) => /\bb\b|task\/b|review-b/.test(entry.item))).toEqual([]);
+  });
+
+  it("a second push refuses readably once the wait on a live holder's lock is over, moving nothing, and lands once the holder is gone", async () => {
+    const fixture = repo();
+    const { x, task } = oneTask(fixture);
+    const path = lockFile(fixture);
+    const holder = spawn("sleep", ["30"]);
+    const pid = holder.pid ?? 0;
+    const startedAt = Date.now();
+    writeFileSync(path, `${JSON.stringify({ pid, host: hostname(), worktree: "elsewhere", startedAt })}\n`);
+    const published = remoteMain(fixture);
+    const env = { cwd: fixture.cwd, check: ["true"], log: () => {} };
+
+    try {
+      expect(push(env, { x, subject: "Add a", reviewed: [task], lockWaitMs: 300, ...ownTmp(fixture) })).toEqual(
+        err(
+          `not pushed — another push holds ${path} (pid ${pid} in elsewhere since ${new Date(startedAt).toISOString()}) — main and origin/main are unchanged; run push again once it finishes`,
+        ),
+      );
+      expect([
+        remoteMain(fixture),
+        fixture.git("rev-parse", "main"),
+        fixture.git("rev-parse", "refs/review/a"),
+        fixture.git("rev-parse", "task/a"),
+      ]).toEqual([published, x, task.tip, x]);
+      expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({ pid, host: hostname(), worktree: "elsewhere", startedAt });
+    } finally {
+      holder.kill();
+      await exited(holder);
+    }
+
+    const lines: string[] = [];
+    const landed = push({ ...env, log: (line) => lines.push(line) }, { x, subject: "Add a", reviewed: [task], lockWaitMs: 0, ...ownTmp(fixture) });
+    if (!landed.ok) throw new Error(landed.error);
+    expect(remoteMain(fixture)).toBe(landed.data.s);
+    expect(lines).toContain(`broke the stale lock ${path} (pid ${pid}, gone)`);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("a second push waits on the lock while its holder finishes, then lands", async () => {
+    const fixture = repo();
+    const { x, task } = oneTask(fixture);
+    const path = lockFile(fixture);
+    const holder = spawn("sh", ["-c", `sleep 0.4; rm -f '${path}'`]);
+    writeFileSync(path, `${JSON.stringify({ pid: holder.pid, host: hostname(), worktree: "elsewhere", startedAt: Date.now() })}\n`);
+
+    const landed = push(
+      { cwd: fixture.cwd, check: ["true"], log: () => {} },
+      { x, subject: "Add a", reviewed: [task], lockWaitMs: 5000, ...ownTmp(fixture) },
+    );
+    await exited(holder);
+    if (!landed.ok) throw new Error(landed.error);
+    expect(remoteMain(fixture)).toBe(landed.data.s);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("refuses a dirty pushing worktree, and ignores a dirty sibling worktree", () => {
+    const fixture = repo();
+    const sibling = join(dirname(fixture.cwd), "work.task-z");
+    const { x, task } = oneTask(fixture);
+    fixture.git("worktree", "add", "--quiet", "-b", "task/z", sibling, "origin/main");
+    writeFileSync(join(sibling, "untracked.txt"), "sibling\n");
+    writeFileSync(join(sibling, "base.txt"), "sibling edit\n");
+    const env = { cwd: fixture.cwd, check: ["true"], log: () => {} };
+    const published = remoteMain(fixture);
+
+    writeFileSync(join(fixture.cwd, "base.txt"), "dirty\n");
+    expect(push(env, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) })).toEqual(
+      err("the worktree you push from has uncommitted changes — somebody is working there, so nothing is pushed"),
+    );
+    expect([remoteMain(fixture), fixture.git("rev-parse", "main")]).toEqual([published, x]);
+    fixture.git("checkout", "--quiet", "--", "base.txt");
+
+    const landed = push(env, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) });
+    if (!landed.ok) throw new Error(landed.error);
+    expect(remoteMain(fixture)).toBe(landed.data.s);
+    expect([readFileSync(join(sibling, "untracked.txt"), "utf-8"), readFileSync(join(sibling, "base.txt"), "utf-8")]).toEqual([
+      "sibling\n",
+      "sibling edit\n",
+    ]);
+    expect(landed.data.clean.items.some((entry) => entry.item.includes("work.task-z"))).toBe(false);
+  });
+});
+
+describe("push() from a task's own worktree", () => {
+  it("hands off and pushes a task from its own worktree, keeping its refs, scope and check log in the common dir, and the clean removes the worktree", () => {
+    const fixture = repo();
+    const common = join(fixture.cwd, ".git");
+    const upstream = fixture.git("rev-parse", "origin/main");
+    const { wt, tip } = taskWorktree(fixture, "a");
+    const env = { cwd: wt, check: ["true"], log: () => {} };
+    const handed = handoff(env, [{ id: "a" }]);
+    if (!handed.ok) throw new Error(handed.error);
+
+    const tree = fixture.git("rev-parse", `${tip}^{tree}`);
+    expect(existsSync(join(common, "worktrees", "work.task-a"))).toBe(true);
+    expect(existsSync(join(common, "forge-review", "a.scope"))).toBe(true);
+    expect(fixture.git("rev-parse", "refs/review/a")).toBe(tip);
+    expect(handed.data.tasks[0]?.log).toStartWith(join(common, "forge-checks", tree));
+    expect(existsSync(handed.data.tasks[0]?.log ?? "")).toBe(true);
+    expect(readdirSync(join(common, "worktrees", "work.task-a")).filter((name) => name.startsWith("forge-"))).toEqual([]);
+
+    const pushed = push(env, { x: tip, subject: "Add a", reviewed: [{ id: "a", tip }], tmp: fixture.top });
+    if (!pushed.ok) throw new Error(pushed.error);
+    const { s } = pushed.data;
+    expect([remoteMain(fixture), fixture.git("rev-parse", "main"), fixture.git("rev-parse", `${s}^`)]).toEqual([s, s, upstream]);
+    expect(fixture.git("rev-parse", `${s}^{tree}`)).toBe(tree);
+    expect([pushed.data.main, pushed.data.line]).toEqual([s, "task/a"]);
+    expect(existsSync(wt)).toBe(false);
+    expect(worktreeList(fixture)).toEqual([`worktree ${fixture.cwd}`]);
+    expect(fixture.git("for-each-ref", "refs/review", "refs/heads/task")).toBe("");
+    expect(existsSync(join(common, "forge-review", "a.scope"))).toBe(false);
+    expect(pushed.data.clean.items.slice(0, 4)).toEqual([
+      { item: "review a", state: "repaired", detail: "review ref and scope deleted" },
+      { item: `review worktree ${join(fixture.top, "work-review-a")}`, state: "ok", detail: "absent" },
+      { item: `task worktree ${wt}`, state: "repaired", detail: `removed; work continues in ${fixture.cwd}` },
+      { item: "task/a", state: "repaired", detail: "deleted, its work is on origin/main" },
+    ]);
+    expect(pushed.data.clean.green).toBe(true);
+  });
+
+  it("replays the task branch's commits above the candidate onto the pushed commit, leaving main at it and keeping the worktree", () => {
+    const fixture = repo();
+    const { wt, t, tip } = taskWorktree(fixture, "a");
+    const env = { cwd: wt, check: ["true"], log: () => {} };
+    expect(handoff(env, [{ id: "a" }]).ok).toBe(true);
+    const wip = t.commit("lib/wip.txt", "w\n", "Work in progress");
+
+    const pushed = push(env, { x: tip, subject: "Add a", reviewed: [{ id: "a", tip }], tmp: fixture.top });
+    if (!pushed.ok) throw new Error(pushed.error);
+    const { s } = pushed.data;
+    expect([remoteMain(fixture), fixture.git("rev-parse", "main"), pushed.data.main]).toEqual([s, s, s]);
+    expect(fixture.git("rev-parse", "task/a~1")).toBe(s);
+    expect(fixture.git("rev-parse", "task/a^{tree}")).toBe(fixture.git("rev-parse", `${wip}^{tree}`));
+    expect(fixture.git("log", "--format=%s", "origin/main..task/a")).toBe("Work in progress");
+    expect([existsSync(wt), t.git("symbolic-ref", "--short", "HEAD"), t.git("status", "--porcelain")]).toEqual([true, "task/a", ""]);
+    expect(pushed.data.clean.items.filter((entry) => entry.item.includes("task"))).toEqual([
+      { item: `task worktree ${wt}`, state: "attention", detail: "its branch holds work origin/main does not, so it is kept" },
+      { item: "task/a", state: "attention", detail: "holds work origin/main does not, so it is kept" },
+    ]);
+    expect(pushed.data.clean.green).toBe(false);
+  });
+
+  it("refuses a task-worktree push while main is checked out elsewhere, while main holds commits the candidate lacks, and from a detached HEAD", () => {
+    const fixture = repo();
+    const published = remoteMain(fixture);
+    const wt = join(fixture.top, "work.task-a");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/a", wt, "origin/main");
+    const t = fixture.worktree(wt);
+    const tip = t.commit("lib/a.txt", "a\n", "Add a");
+    const x8 = tip.slice(0, 8);
+    const env = { cwd: wt, check: ["true"], log: () => {} };
+    const options = { x: tip, subject: "Add a", reviewed: [], tmp: fixture.top };
+
+    expect(fixture.git("symbolic-ref", "--short", "HEAD")).toBe("main");
+    expect(push(env, options)).toEqual(
+      err(
+        `main is checked out at ${fixture.cwd}, so moving it would change that worktree's files — run \`git -C ${fixture.cwd} switch --detach\` there first`,
+      ),
+    );
+
+    fixture.git("switch", "--quiet", "--detach");
+    const extra = fixture.git("commit-tree", "origin/main^{tree}", "-p", "origin/main", "-m", "Only on main");
+    fixture.git("update-ref", "refs/heads/main", extra);
+    expect(push(env, options)).toEqual(
+      err(
+        `local main ${extra.slice(0, 8)} holds commits ${x8} does not, and pushing from task/a would drop them — push them from main's worktree first`,
+      ),
+    );
+
+    fixture.git("update-ref", "refs/heads/main", fixture.git("rev-parse", "origin/main"));
+    const side = fixture.git("commit-tree", "origin/main^{tree}", "-p", "origin/main", "-m", "Side");
+    expect(push(env, { ...options, x: side })).toEqual(err(`${side.slice(0, 8)} is not local task/a or an ancestor of it`));
+
+    t.git("switch", "--quiet", "--detach");
+    expect(push(env, options)).toEqual(err("the worktree you push from has no branch checked out — push from main's worktree or the task's"));
+
+    const unborn = join(fixture.top, "work.task-u");
+    fixture.git("worktree", "add", "--quiet", "--orphan", "-b", "task/u", unborn);
+    expect(push({ ...env, cwd: unborn }, options)).toEqual(err("task/u names no commit to push"));
+
+    expect([remoteMain(fixture), fixture.git("rev-parse", "main"), fixture.git("rev-parse", "task/a")]).toEqual([published, published, tip]);
+  });
+
+  it("the clean leaves another session's task, review and check worktrees alone and unreported, and still reports a changed agent worktree", () => {
+    const fixture = repo();
+    const { wt, tip } = taskWorktree(fixture, "a");
+    const other = join(fixture.top, "work.task-b");
+    const review = join(fixture.top, "work-review-b");
+    const check = join(fixture.top, "forge-check-b");
+    const agent = join(fixture.top, "agents", "agent-1");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/b", other, "origin/main");
+    writeFileSync(join(other, "base.txt"), "b at work\n");
+    fixture.git("worktree", "add", "--quiet", "--detach", review, "origin/main");
+    writeFileSync(join(review, "notes.txt"), "review notes\n");
+    fixture.git("worktree", "add", "--quiet", "--detach", check, "origin/main");
+    writeFileSync(join(check, "base.txt"), "mid-check\n");
+    fixture.git("worktree", "add", "--quiet", "-b", "worktree-agent-1", agent, "origin/main");
+    writeFileSync(join(agent, "base.txt"), "agent edit\n");
+    const env = { cwd: wt, check: ["true"], log: () => {} };
+    expect(handoff(env, [{ id: "a" }]).ok).toBe(true);
+
+    const pushed = push(env, { x: tip, subject: "Add a", reviewed: [{ id: "a", tip }], tmp: fixture.top });
+    if (!pushed.ok) throw new Error(pushed.error);
+    expect([
+      readFileSync(join(other, "base.txt"), "utf-8"),
+      readFileSync(join(review, "notes.txt"), "utf-8"),
+      readFileSync(join(check, "base.txt"), "utf-8"),
+    ]).toEqual(["b at work\n", "review notes\n", "mid-check\n"]);
+    expect(worktreeList(fixture).sort()).toEqual([fixture.cwd, other, review, check, agent].map((path) => `worktree ${path}`).sort());
+    expect(
+      pushed.data.clean.items.filter((entry) => /work\.task-b|work-review-b|forge-check-b|task\/b/.test(`${entry.item} ${entry.detail}`)),
+    ).toEqual([]);
+    expect(pushed.data.clean.items.find((entry) => entry.item === "worktree agent-1")).toEqual({
+      item: "worktree agent-1",
+      state: "attention",
+      detail: `${agent} has changes`,
+    });
+  });
 });
 
 describe("pushStatus()", () => {
@@ -164,10 +451,85 @@ describe("pushStatus()", () => {
 });
 
 describe("clean()", () => {
-  it("deletes only the named review refs and contained branches, resets a clean review worktree, sweeps old check dirs, and reports a dirty agent worktree", () => {
+  it("keeps a pushed id's task branch that holds work origin/main lacks, and names it", () => {
     const fixture = repo();
     const top = dirname(fixture.cwd);
-    const old = fixture.git("rev-parse", "HEAD");
+    fixture.git("switch", "--quiet", "-c", "task/c");
+    const ahead = fixture.commit("lib/c.txt", "c\n");
+    fixture.git("switch", "--quiet", "main");
+    mkdirSync(join(top, "tmp"));
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["c"], tmp: join(top, "tmp") });
+    expect(fixture.git("rev-parse", "--verify", "--quiet", "refs/heads/task/c")).toBe(ahead);
+    expect(report.items.find((entry) => entry.item === "task/c")).toEqual({
+      item: "task/c",
+      state: "attention",
+      detail: "holds work origin/main does not, so it is kept",
+    });
+    expect(report.green).toBe(false);
+  });
+
+  it("removes a pushed id's clean task worktree, keeps a dirty one and its branch, and never removes the main worktree", () => {
+    const fixture = repo();
+    const c = join(fixture.top, "work.task-c");
+    const d = join(fixture.top, "elsewhere", "d");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/c", c, "origin/main");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/d", d, "origin/main");
+    writeFileSync(join(d, "base.txt"), "d at work\n");
+    fixture.git("switch", "--quiet", "-c", "task/e");
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["c", "d", "e"], tmp: fixture.top });
+    expect(report.items.filter((entry) => /task/.test(entry.item))).toEqual([
+      { item: `task worktree ${c}`, state: "repaired", detail: "removed" },
+      { item: "task/c", state: "repaired", detail: "deleted, its work is on origin/main" },
+      { item: `task worktree ${d}`, state: "attention", detail: "has changes, so it is kept" },
+      { item: "task/d", state: "attention", detail: "checked out in a worktree, so it is kept" },
+      { item: "task/e", state: "attention", detail: "checked out in a worktree, so it is kept" },
+    ]);
+    expect(worktreeList(fixture)).toEqual([`worktree ${fixture.cwd}`, `worktree ${d}`]);
+    expect(readFileSync(join(d, "base.txt"), "utf-8")).toBe("d at work\n");
+    expect([existsSync(c), fixture.git("symbolic-ref", "--short", "HEAD")]).toEqual([false, "task/e"]);
+    expect(fixture.git("for-each-ref", "--format=%(refname)", "refs/heads/task").split("\n")).toEqual(["refs/heads/task/d", "refs/heads/task/e"]);
+    expect(report.green).toBe(false);
+  });
+
+  it("refuses an id that is no task id before looking for its task worktree, so a `..` id never removes another branch's worktree", () => {
+    const fixture = repo();
+    const sibling = join(fixture.top, "work.other");
+    fixture.git("worktree", "add", "--quiet", "-b", "other", sibling, "origin/main");
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["../other"], tmp: fixture.top });
+    expect(report.items.slice(0, 3)).toEqual([
+      { item: "review ../other", state: "attention", detail: "`../other` is not a task id" },
+      { item: "review worktree ../other", state: "attention", detail: "`../other` is not a task id" },
+      { item: "task/../other", state: "attention", detail: "`../other` is not a task id" },
+    ]);
+    expect(worktreeList(fixture)).toEqual([`worktree ${fixture.cwd}`, `worktree ${sibling}`]);
+    expect(fixture.git("rev-parse", "--verify", "--quiet", "refs/heads/other")).toBe(fixture.git("rev-parse", "origin/main"));
+  });
+
+  it("refuses an id that is no task id before building a path from it, so a `..` id never removes a sibling worktree", () => {
+    const fixture = repo();
+    const top = dirname(fixture.cwd);
+    const sibling = join(top, "work.task-other");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/other", sibling);
+    mkdirSync(join(top, "tmp"));
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["x/../work.task-other"], tmp: join(top, "tmp") });
+    expect(fixture.git("worktree", "list").includes(sibling)).toBe(true);
+    expect(existsSync(join(sibling, "base.txt"))).toBe(true);
+    expect(report.items.find((entry) => entry.item === "review worktree x/../work.task-other")).toEqual({
+      item: "review worktree x/../work.task-other",
+      state: "attention",
+      detail: "`x/../work.task-other` is not a task id",
+    });
+    expect(report.items.some((entry) => entry.state === "repaired" && entry.detail === "removed")).toBe(false);
+    expect(fixture.git("rev-parse", "--verify", "--quiet", "refs/heads/task/other")).not.toBe("");
+  });
+
+  it("deletes only the named review refs, review worktrees and contained branches, sweeps old check dirs, and reports a dirty agent worktree", () => {
+    const fixture = repo();
+    const top = dirname(fixture.cwd);
     fixture.git("switch", "--quiet", "-c", "task/a");
     fixture.commit("lib/a.txt", "a\n");
     fixture.git("switch", "--quiet", "main");
@@ -178,26 +540,29 @@ describe("clean()", () => {
     fixture.git("switch", "--quiet", "main");
     reviewed(fixture, "a", "origin/main~1..task/a");
     reviewed(fixture, "b", "main..task/b");
-    fixture.git("worktree", "add", "--quiet", "--detach", join(top, "work-review"), old);
-    fixture.git("worktree", "add", "--quiet", "--detach", join(top, "forge-review"), old);
+    fixture.git("worktree", "add", "--quiet", "--detach", join(top, "work-review-a"), "task/a");
+    fixture.git("worktree", "add", "--quiet", "--detach", join(top, "work-review-b"), "task/b");
     fixture.git("worktree", "add", "--quiet", "-b", "worktree-agent-1", join(top, "agents", "agent-1"));
     writeFileSync(join(top, "agents", "agent-1", "base.txt"), "agent edit\n");
     const tmp = join(top, "tmp");
-    for (const name of ["forge-workflow-old", "forge-workflow-repo-old", "forge-workflow-new"]) mkdirSync(join(tmp, name), { recursive: true });
-    for (const name of ["forge-workflow-old", "forge-workflow-repo-old"]) utimesSync(join(tmp, name), new Date(0), new Date(0));
+    for (const name of ["forge-workflow-old", "forge-workflow-repo-old", "forge-workflow-new", "forge-check-old", "forge-check-new"])
+      mkdirSync(join(tmp, name), { recursive: true });
+    for (const name of ["forge-workflow-old", "forge-workflow-repo-old", "forge-check-old"]) utimesSync(join(tmp, name), new Date(0), new Date(0));
 
-    const report = clean({ cwd: fixture.cwd }, { ids: ["a", "b"], tmp });
+    const report = clean({ cwd: fixture.cwd }, { ids: ["a"], tmp });
     expect(readFileSync(join(top, "agents", "agent-1", "base.txt"), "utf-8")).toBe("agent edit\n");
-    expect(fixture.git("for-each-ref", "--format=%(refname)", "refs/review", "refs/heads/task").split("\n")).toEqual(["refs/heads/task/b"]);
-    expect(fixture.git("-C", join(top, "work-review"), "rev-parse", "HEAD")).toBe(fixture.git("rev-parse", "origin/main"));
-    expect(fixture.git("-C", join(top, "forge-review"), "rev-parse", "HEAD")).toBe(old);
+    expect(fixture.git("for-each-ref", "--format=%(refname)", "refs/review", "refs/heads/task").split("\n")).toEqual([
+      "refs/heads/task/b",
+      "refs/review/b",
+    ]);
+    expect([existsSync(join(top, "work-review-a")), fixture.git("worktree", "list").includes(join(top, "work-review-a"))]).toEqual([false, false]);
+    expect(fixture.git("-C", join(top, "work-review-b"), "rev-parse", "HEAD")).toBe(fixture.git("rev-parse", "task/b"));
+    expect(fixture.git("worktree", "list").includes(join(top, "work-review-b"))).toBe(true);
     expect(report.items.map((entry) => `${entry.state} ${entry.item}`)).toEqual([
       "repaired review a",
+      `repaired review worktree ${join(top, "work-review-a")}`,
       "repaired task/a",
-      "repaired review b",
-      "attention task/b",
       "ok worktree prune",
-      `repaired review worktree ${join(top, "work-review")}`,
       `repaired temp ${tmp}`,
       "attention worktree agent-1",
       "ok main",
@@ -205,7 +570,45 @@ describe("clean()", () => {
       "ok stash",
       "ok remote agent branches",
     ]);
-    expect(report.items.find((entry) => entry.item.startsWith("temp"))?.detail).toBe("removed forge-workflow-old");
+    const swept = report.items.find((entry) => entry.item.startsWith("temp"))?.detail ?? "";
+    expect(swept).toStartWith("removed ");
+    expect(swept.slice("removed ".length).split(", ").sort()).toEqual(["forge-check-old", "forge-workflow-old"]);
+    expect(readdirSync(tmp).sort()).toEqual(["forge-check-new", "forge-workflow-new", "forge-workflow-repo-old"]);
+    expect(report.green).toBe(false);
+  });
+
+  it("leaves a dirty review worktree of a pushed id, and names it", () => {
+    const fixture = repo();
+    const review = join(dirname(fixture.cwd), "work-review-a");
+    oneTask(fixture);
+    fixture.git("worktree", "add", "--quiet", "--detach", review, "task/a");
+    writeFileSync(join(review, "notes.txt"), "review notes\n");
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["a"], ...ownTmp(fixture) });
+    expect(report.items.find((entry) => entry.item.startsWith("review worktree"))).toEqual({
+      item: `review worktree ${review}`,
+      state: "attention",
+      detail: "has changes, so it is left as it is",
+    });
+    expect(readFileSync(join(review, "notes.txt"), "utf-8")).toBe("review notes\n");
+    expect(fixture.git("worktree", "list").includes(review)).toBe(true);
+    expect(report.green).toBe(false);
+  });
+
+  it("leaves a directory at a review path that is no worktree", () => {
+    const fixture = repo();
+    const review = join(dirname(fixture.cwd), "work-review-a");
+    oneTask(fixture);
+    mkdirSync(review);
+    writeFileSync(join(review, "kept.txt"), "kept\n");
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["a"], ...ownTmp(fixture) });
+    expect(report.items.find((entry) => entry.item.startsWith("review worktree"))).toEqual({
+      item: `review worktree ${review}`,
+      state: "attention",
+      detail: "not a worktree of this clone, left as it is",
+    });
+    expect(readFileSync(join(review, "kept.txt"), "utf-8")).toBe("kept\n");
     expect(report.green).toBe(false);
   });
 
@@ -222,6 +625,7 @@ describe("clean()", () => {
     const report = clean({ cwd: fixture.cwd }, { ...ownTmp(fixture) });
     const attention = report.items.filter((entry) => entry.state === "attention").map((entry) => entry.item);
     expect(attention).toEqual(["main", "work tree", "stash", "remote agent branches", "tmp/doc-standard/claims"]);
+    expect(stashItemOf(report)).toEqual({ item: "stash", state: "attention", detail: "holds 1 entr(ies) from this worktree" });
     expect(report.green).toBe(false);
     expect([
       fixture.git("rev-parse", "main"),
@@ -233,5 +637,57 @@ describe("clean()", () => {
       fixture.git("branch", "--remotes", "--list", "origin/worktree-agent-9"),
       existsSync(join(fixture.cwd, "tmp/doc-standard/claims")),
     ]).toEqual([ahead, "dirty\n", 1, "origin/worktree-agent-9", true]);
+  });
+
+  it("reports a stash entry made on another worktree's branch as none from this worktree, and leaves it", () => {
+    const fixture = repo();
+    const sibling = join(dirname(fixture.cwd), "work.task-z");
+    fixture.git("worktree", "add", "--quiet", "-b", "other", sibling, "origin/main");
+    writeFileSync(join(sibling, "base.txt"), "theirs\n");
+    fixture.git("-C", sibling, "stash", "--quiet");
+    writeFileSync(join(sibling, "base.txt"), "theirs again\n");
+    fixture.git("-C", sibling, "stash", "push", "--quiet", "-m", "named");
+
+    const report = clean({ cwd: fixture.cwd }, { ...ownTmp(fixture) });
+    expect(stashItemOf(report)).toEqual({ item: "stash", state: "ok", detail: "none from this worktree" });
+    expect(stashCount(fixture)).toBe(2);
+    expect(stashItemOf(clean({ cwd: sibling }, { ...ownTmp(fixture) }))).toEqual({
+      item: "stash",
+      state: "attention",
+      detail: "holds 2 entr(ies) from this worktree",
+    });
+  });
+
+  it("reports a stash entry made on a pushed task's branch only when that task is among the ids", () => {
+    const fixture = repo();
+    fixture.git("switch", "--quiet", "-c", "task/a");
+    writeFileSync(join(fixture.cwd, "base.txt"), "on a\n");
+    fixture.git("stash", "--quiet");
+    fixture.git("switch", "--quiet", "main");
+
+    expect(stashItemOf(clean({ cwd: fixture.cwd }, { ids: [], ...ownTmp(fixture) }))).toEqual({
+      item: "stash",
+      state: "ok",
+      detail: "none from this worktree",
+    });
+    expect(stashItemOf(clean({ cwd: fixture.cwd }, { ids: ["a"], ...ownTmp(fixture) }))).toEqual({
+      item: "stash",
+      state: "attention",
+      detail: "holds 1 entr(ies) from this worktree",
+    });
+    expect(stashCount(fixture)).toBe(1);
+  });
+
+  it("reads the listed temp paths under the pushing worktree's top level, never a sibling worktree's", () => {
+    const fixture = repo();
+    const sibling = join(dirname(fixture.cwd), "work.task-z");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/z", sibling, "origin/main");
+    mkdirSync(join(sibling, "tmp/doc-standard/locks"), { recursive: true });
+    mkdirSync(join(fixture.cwd, "tmp/doc-standard/claims"), { recursive: true });
+
+    const report = clean({ cwd: join(fixture.cwd, "lib") }, { ...ownTmp(fixture) });
+    expect(report.items.filter((entry) => entry.item.startsWith("tmp/"))).toEqual([
+      { item: "tmp/doc-standard/claims", state: "attention", detail: "present" },
+    ]);
   });
 });

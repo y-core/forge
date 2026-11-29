@@ -133,8 +133,10 @@ export function pushScript(argv: readonly string[], env: WorkflowEnv, sweep: Pic
       console.error(`push stopped: ${pushed.error}`);
       return 1;
     }
-    const { s, tree, main, clean: cleaned } = pushed.data;
-    for (const line of [`pushed ${s} for ${pushed.data.x}: tree equal (${tree})`, `main: ${main}`, ...cleanLines(cleaned)]) console.log(line);
+    const { s, tree, main, line: from, clean: cleaned } = pushed.data;
+    const replay = from === "main" ? [] : [`line: ${from} replayed onto ${s}`];
+    for (const line of [`pushed ${s} for ${pushed.data.x}: tree equal (${tree})`, `main: ${main}`, ...replay, ...cleanLines(cleaned)])
+      console.log(line);
     return 0;
   }
   if (step === "clean" && positional.length === 0) {

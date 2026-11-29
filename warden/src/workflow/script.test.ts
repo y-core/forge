@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
 import { handoffScript, pushScript } from "./script";
@@ -70,8 +70,30 @@ describe("pushScript()", () => {
     expect(pushScript(["push", tip, "--subject", "Add a", `--reviewed=feat-1=${tip}`], env, sweep)).toBe(0);
     const pushed = printed.find((line) => line.startsWith("pushed "));
     expect(pushed).toBe(`pushed ${fixture.git("rev-parse", "main")} for ${tip}: tree equal (${fixture.git("rev-parse", `${tip}^{tree}`)})`);
+    expect(printed.filter((line) => line.startsWith("line:"))).toEqual([]);
     expect(pushScript(["clean", "--ids", "feat-1"], env, sweep)).toBe(0);
     expect(printed.at(-1)).toBe("clean: green");
+  });
+
+  it("prints the line it replayed when it pushes from a task's own worktree, and none from main's", () => {
+    const fixture = fixtureRepo();
+    repos.push(fixture);
+    fixture.git("switch", "--quiet", "--detach");
+    const wt = join(fixture.top, "work.task-a");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/a", wt, "origin/main");
+    const t = fixture.worktree(wt);
+    const tip = t.commit("lib/a.txt", "a\n", "Add a");
+    t.commit("lib/wip.txt", "w\n", "Work in progress");
+    const env = { cwd: wt, check: ["true"], log: () => {} };
+    expect(handoffScript([`a=origin/main..${tip}`], env)).toBe(0);
+
+    expect(pushScript(["push", tip, "--subject", "Add a", "--reviewed", `a=${tip}`], env, { tmp: fixture.top })).toBe(0);
+    const s = fixture.git("rev-parse", "main");
+    expect(printed.filter((line) => /^(pushed|main:|line:) /.test(line))).toEqual([
+      `pushed ${s} for ${tip}: tree equal (${fixture.git("rev-parse", `${tip}^{tree}`)})`,
+      `main: ${s}`,
+      `line: task/a replayed onto ${s}`,
+    ]);
   });
 
   it("prints one stale line naming every task that shares a reopen scope and its drifted files, with one handoff command", () => {

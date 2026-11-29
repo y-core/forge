@@ -311,8 +311,9 @@ scope is `main..task/<id>`; a task whose work sits anywhere else names its own, 
 is in both scopes, and paths keep each task to its own files.
 
 **The reviewer agent reviews the scope, not the working tree.** It runs in the background beside the developing session, so it works in a
-detached worktree of its own, `~/work/<repository>-review`, checked out at the tip. It reviews `<base>..<tip>` with the scope's paths, and its
-baseline (§4) runs there. A clean task moves to done with `reviewed <tip>;` first in its resolution.
+detached worktree of the task's own, `~/work/<repository>-review-<id>`, checked out at the tip, which the push that carries the task removes.
+It reviews `<base>..<tip>` with the scope's paths, and its baseline (§4) runs there. A clean task moves to done with `reviewed <tip>;` first in
+its resolution.
 
 **Where the commits sit is the session's business.** It brings a task's commits onto local `main` when it chooses, before or after the review.
 An amend, a squash or a rebase that keeps each file's content changes nothing a review covered.
@@ -341,8 +342,8 @@ tree onto `origin/main` with the approved subject, proves the two trees equal, m
 above the candidate without changing `main`'s tree. It then runs its one push (§4b).
 
 **The push leaves the clone as it found it.** A clean step follows: it repairs only what the push made — the pushed tasks' review refs, their
-task branches whose work is on `origin/main`, stale worktree records, the review worktree, old check directories — and reports what belongs
-to somebody else, such as a dirty tree, a stash entry or a worktree with changes. The `push` skill holds the steps and their commands.
+clean review worktrees and their task branches whose work is on `origin/main`, stale worktree records, old check directories — and reports
+what belongs to somebody else, such as a dirty tree, a stash entry or a worktree with changes. The `push` skill holds the steps and their commands.
 
 ---
 

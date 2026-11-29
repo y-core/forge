@@ -2,7 +2,7 @@
 name: cc-reviewer
 description: >
   Reviewer of work handed over for a verdict — reads the tasks from the ledger, checks out each
-  task's recorded tip in the review worktree, runs warden-review on its scope, then closes what is
+  task's recorded tip in its own review worktree, runs warden-review on its scope, then closes what is
   clean, files each finding as a bug task and kicks the offender back, and returns a rigid verdict
   block. Reviews and closes; never fixes, and writes no git ref.
 
@@ -46,11 +46,12 @@ payload**: review against its `doneWhen`, with its `resolution` as the developer
 shas, which are the ones you use. If only another repository can check a clause, name the clause in the verdict and do not hold it against the
 task (`AGENT_WORKFLOW.md` §5). If a tip was already judged, or no id is in `review`, the handoff is stale: say so and stop.
 
-## Point the Review Worktree at the Tip
+## A Review Worktree per Task
 
-Review in your own detached worktree, `~/work/forge-eval-consumer-review` (`AGENT_WORKFLOW.md` §5b). The first time, run
-`git worktree add --detach ~/work/forge-eval-consumer-review` from the clone, then `bun install --frozen-lockfile` in the worktree. For each task, run
-`git checkout --detach <tip>` there, and run everything inside the worktree.
+Review each task in its own detached worktree, `~/work/forge-eval-consumer-review-<id>`, made at the task's recorded tip (`AGENT_WORKFLOW.md` §5b).
+For each task, run `git worktree add --detach ~/work/forge-eval-consumer-review-<id> <tip>` from the clone, then `bun install --frozen-lockfile` in
+that worktree, and run everything for the task inside it. If it already exists from an earlier review of the task, run
+`git checkout --detach <tip>` there instead. The push that carries the task removes it. Never use or remove another task's worktree.
 
 **Check the scope first.** The worktree shares the clone's refs, so each check runs there:
 

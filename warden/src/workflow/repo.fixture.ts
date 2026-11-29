@@ -7,10 +7,14 @@ import { dirname, join } from "node:path";
 export interface FixtureRepo {
   readonly cwd: string;
   readonly origin: string;
+  /** The fixture's temp directory, holding `work`, `origin.git` and anything a spec adds beside them. */
+  readonly top: string;
   /** Inside the fixture, so a check log goes when the fixture does. */
   readonly logDir: string;
   git(...args: string[]): string;
   commit(file: string, body: string, message?: string): string;
+  /** `git` and `commit` bound to the worktree at `dir`. */
+  worktree(dir: string): Pick<FixtureRepo, "git" | "commit"> & { readonly cwd: string };
   remove(): void;
 }
 
@@ -33,18 +37,23 @@ export function fixtureRepo(): FixtureRepo {
   ])
     run(cwd, "config", key ?? "", value ?? "");
   run(cwd, "remote", "add", "origin", origin);
+  const committer =
+    (dir: string) =>
+    (file: string, body: string, message = `edit ${file}`): string => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), body);
+      run(dir, "add", file);
+      run(dir, "commit", "--quiet", "-m", message);
+      return run(dir, "rev-parse", "HEAD");
+    };
   const repo: FixtureRepo = {
     cwd,
     origin,
+    top,
     logDir: join(top, "logs"),
     git: (...args) => run(cwd, ...args),
-    commit: (file, body, message = `edit ${file}`) => {
-      mkdirSync(dirname(join(cwd, file)), { recursive: true });
-      writeFileSync(join(cwd, file), body);
-      run(cwd, "add", file);
-      run(cwd, "commit", "--quiet", "-m", message);
-      return run(cwd, "rev-parse", "HEAD");
-    },
+    commit: committer(cwd),
+    worktree: (dir) => ({ cwd: dir, git: (...args) => run(dir, ...args), commit: committer(dir) }),
     remove: () => rmSync(top, { recursive: true, force: true }),
   };
   repo.commit("base.txt", "base\n", "base");

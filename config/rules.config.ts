@@ -2757,7 +2757,7 @@ export default defineRules([
   {
     id: "forge-push-cleanup-verified",
     statement:
-      "After a push, the clean step shall change only the pushed tasks' review refs and scopes, the task branches the pushed commit contains, stale worktree records, a clean review worktree and stale `forge-workflow-` temp directories other than fixtures.",
+      "After a push, the clean step shall change only the pushed tasks' review refs and scopes, their clean review worktrees, their clean task worktrees and the task branches the pushed commit contains, stale worktree records, and stale `forge-workflow-` and `forge-check-` temp directories other than fixtures.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {
@@ -2768,7 +2768,7 @@ export default defineRules([
   {
     id: "forge-push-clean-reports-attention",
     statement:
-      "The clean step shall report, unchanged, a `main` off `origin/main`, a dirty work tree, stash entries, changed agent or eval worktrees, remote agent branches and each listed temp path present.",
+      "The clean step shall report, unchanged, a `main` off `origin/main`, a dirty work tree, stash entries made on the pushing worktree's branch or a pushed task's branch, changed agent or eval worktrees, remote agent branches and each listed temp path present.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {

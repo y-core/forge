@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { handoff } from "./handoff";
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
@@ -89,6 +90,23 @@ describe("handoff()", () => {
     const reopened = handoff(env, [{ id: "feat-1", since: first }]);
     expect(reopened.ok && reopened.data.brief.split("\n").at(-1)).toEndWith(`..${second.slice(0, 8)} since ${first.slice(0, 8)}`);
     expect(runs()).toBe(1);
+  });
+
+  it("hands off from a dirty caller tree on another branch, checking the tip's tree and leaving the caller's HEAD and file alone", () => {
+    const repo = withTask(1);
+    repo.git("switch", "--quiet", "-c", "side");
+    writeFileSync(join(repo.cwd, "base.txt"), "dirty\n");
+    const checkTmp = join(dirname(repo.cwd), "checks");
+    mkdirSync(checkTmp, { recursive: true });
+    const tip = repo.git("rev-parse", "task/feat-1");
+    const result = handoff({ cwd: repo.cwd, check: ["sh", "-c", "test -e lib/f0.txt"], checkTmp, log: () => {} }, [{ id: "feat-1" }]);
+    if (!result.ok) throw new Error(result.error);
+
+    expect(repo.git("rev-parse", "refs/review/feat-1")).toBe(tip);
+    expect(repo.git("symbolic-ref", "--short", "HEAD")).toBe("side");
+    expect(readFileSync(join(repo.cwd, "base.txt"), "utf-8")).toBe("dirty\n");
+    expect(repo.git("diff", "--name-only")).toBe("base.txt");
+    expect(readdirSync(checkTmp)).toEqual([]);
   });
 
   it("does not hand off a tip whose check is red, and records no scope for it", () => {

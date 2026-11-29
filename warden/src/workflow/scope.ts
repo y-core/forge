@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import { blobs, changedFiles, commitOf, git, isAncestor } from "./git";
+import { blobs, changedFiles, commitOf, commonDir, git, isAncestor } from "./git";
 
 /** What a task changed: the commits `base..tip`, limited to `paths` when any are given, held as full shas. @public */
 export interface Scope {
@@ -50,6 +50,11 @@ export interface Coverage {
 
 const TASK_ID = /^[\w][\w.-]*$/;
 
+/** `id` when it is a task id that is safe to build a ref or a path from, else the refusal naming it. @internal */
+export function taskId(id: string): Result<string, string> {
+  return TASK_ID.test(id) ? ok(id) : err(`\`${id}\` is not a task id`);
+}
+
 /** The ref that holds a task's reviewed tip alive. @internal */
 export function reviewRef(id: string): string {
   return `refs/review/${id}`;
@@ -79,9 +84,10 @@ export function parseScope(cwd: string, text: string): Result<Scope, string> {
 }
 
 function scopeFile(cwd: string, id: string): Result<string, string> {
-  if (!TASK_ID.test(id)) return err(`\`${id}\` is not a task id`);
-  const common = git(cwd, "rev-parse", "--git-common-dir");
-  return common.ok ? ok(join(resolve(cwd, common.data), "forge-review", `${id}.scope`)) : common;
+  const checked = taskId(id);
+  if (!checked.ok) return checked;
+  const common = commonDir(cwd);
+  return common.ok ? ok(join(common.data, "forge-review", `${id}.scope`)) : common;
 }
 
 /** The scope a handoff recorded for `id`, or undefined when there is none. @public */

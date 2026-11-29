@@ -72,6 +72,22 @@ describe("parseScope() and recordScope()", () => {
     expect(parseScope(fixture.cwd, "main..nope").ok).toBe(false);
   });
 
+  it("records a scope from a linked worktree in the common dir, where the main worktree loads it", () => {
+    const fixture = repo();
+    const linked = join(fixture.top, "work.task-a");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/a", linked, "origin/main");
+    const tip = fixture.worktree(linked).commit("lib/a.txt", "a\n", "Add a");
+    const parsed = parseScope(linked, "origin/main..task/a");
+    if (!parsed.ok) throw new Error(parsed.error);
+    const recorded = recordScope(linked, "a", parsed.data);
+    if (!recorded.ok) throw new Error(recorded.error);
+
+    expect(existsSync(join(fixture.cwd, ".git", "forge-review", "a.scope"))).toBe(true);
+    expect(existsSync(join(fixture.cwd, ".git", "worktrees", "work.task-a", "forge-review"))).toBe(false);
+    expect(loadScope(fixture.cwd, "a")).toEqual({ ok: true, data: { id: "a", base: fixture.git("rev-parse", "origin/main"), tip, paths: [] } });
+    expect(fixture.git("rev-parse", "refs/review/a")).toBe(tip);
+  });
+
   it("forgets a scope's ref and file", () => {
     const fixture = repo();
     fixture.commit("lib/a.txt", "a\n");

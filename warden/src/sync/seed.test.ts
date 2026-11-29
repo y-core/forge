@@ -89,7 +89,7 @@ describe("seed()", () => {
       seed(repo, seedFiles(join(WARDEN_ROOT, "claude"), kind), "cornellaw");
 
       const text = readFileSync(join(repo, "CLAUDE.md"), "utf-8");
-      expect([kind, text.includes("`~/work/cornellaw-review`"), text.includes("~/work/forge-review")]).toEqual([kind, true, false]);
+      expect([kind, text.includes("`~/work/cornellaw-review-<id>`"), text.includes("~/work/forge-review")]).toEqual([kind, true, false]);
     }
   });
 });

@@ -298,9 +298,9 @@ describe("the shipped session skills", () => {
     }
   });
 
-  it("render the repository's own review worktree into cc-reviewer", () => {
+  it("render the repository's own per-task review worktree into cc-reviewer", () => {
     const text = layerTree(syncTrees(join(WARDEN_ROOT, "claude"), "libs")[0]?.from ?? [], "cornellaw").get("cc-reviewer.md") ?? "";
-    expect([text.includes("~/work/cornellaw-review"), text.includes("~/work/forge-review")]).toEqual([true, false]);
+    expect([text.includes("~/work/cornellaw-review-<id>"), text.includes("~/work/forge-review")]).toEqual([true, false]);
   });
 
   // A reviewer rung over a cross-session message has to be running; an agent the handoff dispatches does not.

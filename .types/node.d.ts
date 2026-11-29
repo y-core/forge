@@ -25,7 +25,7 @@ declare module "node:process" {
     exitCode?: number;
     readonly pid: number;
     readonly stderr: NodeStdioStream;
-    kill(pid: number, signal: string): void;
+    kill(pid: number, signal: string | number): void;
   }
 }
 
@@ -290,6 +290,7 @@ declare module "node:crypto" {
 declare module "node:os" {
   export function tmpdir(): string;
   export function homedir(): string;
+  export function hostname(): string;
 }
 
 declare module "node:vm" {
