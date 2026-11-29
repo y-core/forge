@@ -76,6 +76,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`testStep` takes `timeoutMs`**, passed to `bun test` as `--timeout`, so a parallel suite whose subprocess tests run longer under
+  load can raise the default per-test timeout in one place; a non-positive or fractional value is refused when the table loads.
+
 - **The `merge` skill's `push` stops on a unit that adds structure** — a new root-level file or directory, or a new directory at any depth —
   listing each one and pushing nothing; `--structure-approved` (`PushOptions.structureApproved`) passes it once the user has said yes.
 
@@ -122,6 +125,19 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **`Finding.rule`, in `@y-core/forge/tooling/gate`**: the id of the rule a finding breaks. `formatFinding` prints it as `[rule] ` before
   the message when it is set, and a finding without one prints as before.
+
+### Changed
+
+- **`forge release` keeps its gate record in `forge-release/<tag>.json` in the clone's shared git directory**, not in `.forge/release/` in the
+  work tree, so a run in any worktree of the clone reuses a gate another one passed. A record under `.forge/release/` is no longer read and can
+  be deleted. Where `.git` is read-only no record is kept, so each run gates again. A `publishing-mismatch` over another tree now advises a
+  release in a fresh worktree at `origin/<publishing>` (`git worktree add --detach`) rather than switching and merging in the caller's tree.
+
+### Fixed
+
+- **`forge release` under `tagOn: "pushed"` recovers a previous tag whose release commit the squash push re-made.** When the remote lacks the
+  tag and the publishing branch carries exactly one commit with its subject, `package.json` version and tree, the run re-points the local tag
+  there, pushes it and stops, rather than refusing as `history-rewritten` or `tag-unpushed`. Any other mismatch still refuses as `tag-unpushed`.
 
 ---
 

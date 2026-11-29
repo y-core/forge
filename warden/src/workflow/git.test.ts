@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { blobs, changedFiles, checkedGreen, git, isClean, mainWorktree, runCheck } from "./git";
@@ -150,6 +150,27 @@ describe("runCheck()", () => {
     expect(readdirSync(env.checkTmp)).toEqual([]);
   });
 
+  it("leaves a green another run earned for the same tree, and writes its own red log beside it", () => {
+    const fixture = repo();
+    const flag = `${fixture.logDir}.flaky`;
+    const restore = `for held in "${fixture.logDir}"/*.held; do mv "$held" "\${held%.held}"; done`;
+    const check = ["sh", "-c", `if [ -e "${flag}" ]; then ${restore}; echo flaky; exit 3; fi; cat base.txt`];
+    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check, checkTmp: checkTmp(fixture) };
+    const green = runCheck(env, "HEAD");
+    if (!green.ok) throw new Error(green.error);
+    const okFile = green.data.log.replace(/\.log$/, ".ok");
+    writeFileSync(`${okFile}.held`, readFileSync(okFile, "utf-8"));
+    rmSync(okFile);
+    writeFileSync(flag, "");
+
+    const red = runCheck(env, "HEAD");
+    const redLog = green.data.log.replace(/\.log$/, ".red.log");
+    expect(red.ok ? "" : red.error).toBe(`\`${check.join(" ")}\` is red (exit 3) — full log at ${redLog}\nflaky`);
+    expect(checkedGreen(env, green.data.tree)).toBe(true);
+    expect(readFileSync(green.data.log, "utf-8")).toBe("base\n");
+    expect(readFileSync(redLog, "utf-8")).toBe("flaky\n");
+  });
+
   it("never reads the caller's untracked file", () => {
     const fixture = repo();
     const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: ["sh", "-c", "test ! -e forgotten.ts"], checkTmp: checkTmp(fixture) };
@@ -193,8 +214,8 @@ describe("runCheck()", () => {
       expect(
         readdirSync(fixture.logDir)
           .filter((name) => name.endsWith(".log"))
-          .map((name) => readFileSync(join(fixture.logDir, name), "utf-8")),
-      ).toEqual([log]);
+          .map((name) => [name.endsWith(".red.log"), readFileSync(join(fixture.logDir, name), "utf-8")]),
+      ).toEqual([[true, log]]);
       expect(checkedGreen(env, fixture.git("rev-parse", "HEAD^{tree}"))).toBe(false);
       expect(worktrees(fixture)).toEqual([`worktree ${fixture.cwd}`]);
       expect(readdirSync(env.checkTmp)).toEqual([]);

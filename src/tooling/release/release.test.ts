@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import type { Mock } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,9 +31,11 @@ interface MockDeps {
   committedPaths: Mock<(cwd: string) => string[]>;
   tagExists: Mock<(cwd: string, tag: string) => boolean>;
   createTag: Mock<(cwd: string, tag: string, commit?: string) => void>;
+  moveTag: Mock<(cwd: string, tag: string, target: string, expected: string) => void>;
   fetchRemote: Mock<(cwd: string) => void>;
   commitSummary: Mock<(cwd: string, ref: string) => CommitSummary | null>;
   commitWithSubject: Mock<(cwd: string, ref: string, subject: string, since: string | null) => string | null>;
+  commitsWithSubject: Mock<(cwd: string, ref: string, subject: string, since: string | null) => string[]>;
   pushTag: Mock<(cwd: string, tag: string) => void>;
   deleteTag: Mock<(cwd: string, tag: string) => void>;
   readChangelog: Mock<(cwd: string, file: string) => string | null>;
@@ -41,6 +43,7 @@ interface MockDeps {
   writeChangelogSections: Mock<(cwd: string, file: string, source: string) => void>;
   readRepositoryUrl: Mock<(cwd: string) => string | null>;
   tagIsAncestorOfHead: Mock<(cwd: string, tag: string) => boolean>;
+  isAncestor: Mock<(cwd: string, ancestor: string, ref: string) => boolean>;
   remoteTags: Mock<(cwd: string) => string[] | null>;
   currentBranch: Mock<(cwd: string) => string | null>;
   defaultBranch: Mock<(cwd: string) => string | null>;
@@ -66,9 +69,11 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     committedPaths: mock((_cwd: string): string[] => ["package.json"]),
     tagExists: mock((_cwd: string, _tag: string): boolean => false),
     createTag: mock((_cwd: string, _tag: string, _commit?: string): void => {}),
+    moveTag: mock((_cwd: string, _tag: string, _target: string, _expected: string): void => {}),
     fetchRemote: mock((_cwd: string): void => {}),
     commitSummary: mock((_cwd: string, _ref: string): CommitSummary | null => null),
     commitWithSubject: mock((_cwd: string, _ref: string, _subject: string, _since: string | null): string | null => null),
+    commitsWithSubject: mock((_cwd: string, _ref: string, _subject: string, _since: string | null): string[] => []),
     pushTag: mock((_cwd: string, _tag: string): void => {}),
     deleteTag: mock((_cwd: string, _tag: string): void => {}),
     readChangelog: mock((_cwd: string, _file: string): string | null => WRITTEN),
@@ -76,6 +81,7 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     writeChangelogSections: mock((_cwd: string, _file: string, _source: string): void => {}),
     readRepositoryUrl: mock((_cwd: string): string | null => "https://x/repo"),
     tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => true),
+    isAncestor: mock((_cwd: string, _ancestor: string, _ref: string): boolean => true),
     remoteTags: mock((_cwd: string): string[] | null => ["v1.0.0"]),
     currentBranch: mock((_cwd: string): string | null => "main"),
     defaultBranch: mock((_cwd: string): string | null => "main"),
@@ -446,9 +452,375 @@ describe("createReleaseCommand() — amend floor preflight", () => {
     const deps = makeDeps({ remoteTags: mock((_cwd: string): string[] | null => ["v0.9.0"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() => cmd.run?.([], FLAGS)).toThrow(
-      "v1.0.0 exists locally but not on the remote, so no consumer can fetch it.\n" + "Run `git push --tags` before cutting 1.1.0 on top of it.",
+      "v1.0.0 exists locally but not on the remote, so no consumer can fetch it, and 1.1.0 is not cut on top of it.\n" +
+        "The user pushes it from the host, then runs `bun run release` again:\n  git push origin refs/tags/v1.0.0",
     );
     expect(deps.createTag.mock.calls).toHaveLength(0);
+  });
+
+  describe('under tagOn "pushed", where a tag push is the command\'s own', () => {
+    const PUSHED_CONFIG = { cwd: "/project", tagOn: "pushed" as const };
+    const releaseCommit = (subject: string) =>
+      mock((_cwd: string, ref: string): CommitSummary | null =>
+        ref === "refs/tags/v1.0.0" ? { commit: "e".repeat(40), tree: "f".repeat(40), subject } : null,
+      );
+    const unpushed = (overrides: Partial<MockDeps> = {}): MockDeps =>
+      makeDeps({
+        remoteTags: mock((_cwd: string): string[] | null => ["v0.9.0"]),
+        commitSummary: releaseCommit("chore: release 1.0.0"),
+        ...overrides,
+      });
+    const thrownBy = (deps: MockDeps, flags = FLAGS): { logs: string[]; error: ReleaseError | null } => {
+      let error: ReleaseError | null = null;
+      const logs = runCapturingLogs(() => {
+        try {
+          void createReleaseCommand(PUSHED_CONFIG, deps).run?.([], flags);
+        } catch (err) {
+          if (!(err instanceof ReleaseError)) throw err;
+          error = err;
+        }
+      });
+      return { logs, error };
+    };
+    const spellsTagPush = ({ logs, error }: { logs: string[]; error: ReleaseError | null }): boolean =>
+      [...logs, error?.message ?? ""].some((line) => line.includes("git push origin refs/tags"));
+
+    it("pushes the previous tag itself once origin's publishing branch carries its commit, then goes on", () => {
+      const deps = unpushed();
+      const run = thrownBy(deps);
+
+      expect({
+        error: run.error,
+        pushed: run.logs.includes("  Pushed v1.0.0, which main carries, to origin."),
+        spelled: spellsTagPush(run),
+        ancestry: deps.isAncestor.mock.calls,
+        pushTag: deps.pushTag.mock.calls,
+        fetched: deps.fetchRemote.mock.calls,
+      }).toEqual({
+        error: null,
+        pushed: true,
+        spelled: false,
+        ancestry: [["/project", "v1.0.0", "refs/remotes/origin/main"]],
+        pushTag: [["/project", "v1.0.0"]],
+        fetched: [["/project"]],
+      });
+    });
+
+    it("refuses without pushing when origin's publishing branch does not carry the previous tag's commit, naming the push flow", () => {
+      const deps = unpushed({ isAncestor: mock((_cwd: string, _ancestor: string, _ref: string): boolean => false) });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, message: run.error?.message, spelled: spellsTagPush(run), pushTag: deps.pushTag.mock.calls.length }).toEqual({
+        kind: "tag-unpushed",
+        message:
+          "v1.0.0 exists locally but not on the remote, and origin/main does not carry its commit, so 1.1.0 was not cut.\n" +
+          "Push that commit to main through the repository's push flow (in an agent clone, the `push` skill), then run `bun run release` again: it pushes v1.0.0 once main carries it.",
+        spelled: false,
+        pushTag: 0,
+      });
+    });
+
+    it("refuses without pushing when the remote names no publishing branch", () => {
+      const deps = unpushed({ defaultBranch: mock((_cwd: string): string | null => null) });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, spelled: spellsTagPush(run), pushTag: deps.pushTag.mock.calls.length }).toEqual({
+        kind: "tag-unpushed",
+        spelled: false,
+        pushTag: 0,
+      });
+    });
+
+    it.each([
+      [
+        "whose subject is not the release subject",
+        { commitSummary: releaseCommit("feat: a thing") },
+        'subject "feat: a thing", package.json at 1.0.0',
+      ],
+      [
+        "whose package.json is at another version",
+        {
+          readFileAtRef: mock((_cwd: string, ref: string, path: string): string | null =>
+            path === "package.json" ? `{ "version": "${ref === "refs/tags/v1.0.0" ? "0.9.0" : "1.0.0"}" }\n` : WRITTEN,
+          ),
+        },
+        'subject "chore: release 1.0.0", package.json at 0.9.0',
+      ],
+    ])(
+      "refuses without pushing or fetching a previous tag on a commit %s, naming the push as the user's step on the host",
+      (_case, overrides, found) => {
+        const deps = unpushed(overrides);
+        const run = thrownBy(deps);
+
+        expect({
+          kind: run.error?.kind,
+          message: run.error?.message,
+          spelled: spellsTagPush(run),
+          fetch: deps.fetchRemote.mock.calls.length,
+          pushTag: deps.pushTag.mock.calls.length,
+        }).toEqual({
+          kind: "tag-unpushed",
+          message:
+            `v1.0.0 exists locally but not on the remote, and its commit is not the 1.0.0 release commit this command cuts (${found}), so the command will not publish it, and 1.1.0 was not cut.\n` +
+            "Pushing or deleting v1.0.0 is the user's step on the host, once they have checked which commit it names. Then run `bun run release` again.",
+          spelled: false,
+          fetch: 0,
+          pushTag: 0,
+        });
+      },
+    );
+
+    it("pushes no tag when the working tree is dirty", () => {
+      const deps = unpushed({
+        isWorkingTreeClean: mock((_cwd: string): boolean => false),
+        worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/stray.ts"]),
+      });
+      const run = thrownBy(deps, { ...FLAGS, "allow-dirty": false });
+
+      expect({ kind: run.error?.kind, pushTag: deps.pushTag.mock.calls.length }).toEqual({ kind: "working-tree-dirty", pushTag: 0 });
+    });
+
+    it("pushes no tag when HEAD is on a branch the remote does not publish from", () => {
+      const deps = unpushed({ currentBranch: mock((_cwd: string): string | null => "feature") });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, pushTag: deps.pushTag.mock.calls.length }).toEqual({ kind: "wrong-branch", pushTag: 0 });
+    });
+
+    it("names a failed tag push and cuts nothing", () => {
+      const deps = unpushed({
+        pushTag: mock((_cwd: string, _tag: string): void => {
+          throw new Error("pre-receive hook declined");
+        }),
+      });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, spelled: spellsTagPush(run), createTag: deps.createTag.mock.calls.length }).toEqual({
+        kind: "tag-push-failed",
+        spelled: false,
+        createTag: 0,
+      });
+    });
+
+    it("in a dry run, neither fetches nor pushes, and says the release would push the tag first", () => {
+      const deps = unpushed();
+      const run = thrownBy(deps, { ...FLAGS, dry: true });
+
+      expect({
+        note: run.logs.includes("  (v1.0.0 is on main but not on the remote — the release pushes it first)"),
+        spelled: spellsTagPush(run),
+        fetch: deps.fetchRemote.mock.calls.length,
+        pushTag: deps.pushTag.mock.calls.length,
+      }).toEqual({ note: true, spelled: false, fetch: 0, pushTag: 0 });
+    });
+
+    it("with .git read-only, names the push as the user's step on the host", () => {
+      const deps = unpushed({ gitWritable: mock((_cwd: string): boolean => false) });
+      const run = thrownBy(deps);
+
+      expect({ message: run.error?.message, pushTag: deps.pushTag.mock.calls.length }).toEqual({
+        message:
+          "v1.0.0 exists locally but not on the remote, so no consumer can fetch it, and 1.1.0 is not cut on top of it.\n" +
+          "The user pushes it from the host, then runs `bun run release` again:\n  git push origin refs/tags/v1.0.0",
+        pushTag: 0,
+      });
+    });
+
+    const TAGGED = "e".repeat(40);
+    const SQUASHED = "9".repeat(40);
+    const OTHER = "8".repeat(40);
+    const TREE = "f".repeat(40);
+    const REWRITTEN =
+      "v1.0.0 is no longer an ancestor of HEAD — published history was rewritten.\n" +
+      "Consumers installed the tarball released at v1.0.0, so the tag no longer names what they hold, " +
+      "and no version change signals it. Recover the rewritten commits with `git reflog` and rebuild HEAD on top of the tag.";
+    const summaries = (byRef: Record<string, string>) =>
+      mock((_cwd: string, ref: string): CommitSummary | null => {
+        const commit = ref === "refs/tags/v1.0.0" ? TAGGED : ref;
+        const tree = byRef[ref];
+        return tree === undefined ? null : { commit, tree, subject: "chore: release 1.0.0" };
+      });
+    const remade = (overrides: Partial<MockDeps> = {}): MockDeps =>
+      unpushed({
+        isAncestor: mock((_cwd: string, ancestor: string, ref: string): boolean => !(ancestor === "v1.0.0" && ref === "refs/remotes/origin/main")),
+        commitsWithSubject: mock((_cwd: string, _ref: string, _subject: string, _since: string | null): string[] => [SQUASHED]),
+        commitSummary: summaries({ "refs/tags/v1.0.0": TREE, [SQUASHED]: TREE }),
+        ...overrides,
+      });
+    const refusedOn = (counted: string): string =>
+      `v1.0.0 exists locally but not on the remote, and origin/main does not carry its commit eeeeeeee: ${counted} there have package.json at 1.0.0 and its tree, and only exactly one is re-pointed to, so 1.1.0 was not cut.\n` +
+      "Re-pointing, pushing or deleting v1.0.0 is the user's step on the host, once they have checked which commit it should name. Then run `bun run release` again.";
+
+    it.each([
+      ["HEAD carries the tag", true],
+      ["HEAD is off the tag, as in a worktree at origin/main", false],
+    ])("re-points a previous tag the squash push re-made to the one matching commit on main, pushes it and stops, when %s", (_case, onHead) => {
+      const order: string[] = [];
+      const deps = remade({
+        tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => onHead),
+        moveTag: mock((_cwd: string, _tag: string, _target: string, _expected: string): void => void order.push("move")),
+        pushTag: mock((_cwd: string, _tag: string): void => void order.push("push")),
+      });
+      const run = thrownBy(deps);
+
+      expect({
+        error: run.error,
+        last: run.logs.slice(-2),
+        spelled: spellsTagPush(run),
+        order,
+        moveTag: deps.moveTag.mock.calls,
+        pushTag: deps.pushTag.mock.calls,
+        fetched: deps.fetchRemote.mock.calls.length,
+        searched: deps.commitsWithSubject.mock.calls,
+        wrote: [deps.createTag, deps.runGate, deps.updatePackageVersion, deps.commit].map((m) => m.mock.calls.length),
+      }).toEqual({
+        error: null,
+        last: [
+          "\nv1.0.0 named eeeeeeee, which the push re-made as main's 99999999 with the same tree, so it was re-pointed there and pushed to origin.",
+          "Run `bun run release` again: it resolves the next version from there.",
+        ],
+        spelled: false,
+        order: ["move", "push"],
+        moveTag: [["/project", "v1.0.0", SQUASHED, TAGGED]],
+        pushTag: [["/project", "v1.0.0"]],
+        fetched: 1,
+        searched: [["/project", "refs/remotes/origin/main", "chore: release 1.0.0", null]],
+        wrote: [0, 0, 0, 0],
+      });
+    });
+
+    it("after re-pointing a previous tag the squash push re-made, names the worktree to release from when HEAD does not carry the new commit", () => {
+      const deps = remade({
+        isAncestor: mock((_cwd: string, ancestor: string, ref: string): boolean => ref !== "refs/remotes/origin/main" && ancestor !== SQUASHED),
+      });
+      const run = thrownBy(deps);
+
+      expect({ error: run.error, last: run.logs.at(-1), pushTag: deps.pushTag.mock.calls.length }).toEqual({
+        error: null,
+        last: "HEAD does not carry 99999999. Run the release again in a worktree at it (`git worktree add --detach ../release-after-v1.0.0 origin/main`, then `bun run release --allow-branch` there).",
+        pushTag: 1,
+      });
+    });
+
+    it.each([
+      [
+        "two commits on main match it fully",
+        {
+          commitsWithSubject: mock((_cwd: string, _ref: string, _subject: string, _since: string | null): string[] => [SQUASHED, OTHER]),
+          commitSummary: summaries({ "refs/tags/v1.0.0": TREE, [SQUASHED]: TREE, [OTHER]: TREE }),
+        },
+        '2 of the 2 "chore: release 1.0.0" commits',
+      ],
+      [
+        "the one commit with its subject has another tree",
+        { commitSummary: summaries({ "refs/tags/v1.0.0": TREE, [SQUASHED]: "d".repeat(40) }) },
+        '0 of the 1 "chore: release 1.0.0" commit',
+      ],
+      [
+        "the one commit with its subject has package.json at another version",
+        {
+          readFileAtRef: mock((_cwd: string, ref: string, path: string): string | null =>
+            path === "package.json" ? `{ "version": "${ref === SQUASHED ? "0.9.9" : "1.0.0"}" }\n` : WRITTEN,
+          ),
+        },
+        '0 of the 1 "chore: release 1.0.0" commit',
+      ],
+    ])("refuses to re-point a previous tag as tag-unpushed, moving and pushing nothing, when %s", (_case, overrides, counted) => {
+      const deps = remade(overrides);
+      const run = thrownBy(deps);
+
+      expect({
+        kind: run.error?.kind,
+        message: run.error?.message,
+        spelled: spellsTagPush(run),
+        moveTag: deps.moveTag.mock.calls.length,
+        pushTag: deps.pushTag.mock.calls.length,
+      }).toEqual({ kind: "tag-unpushed", message: refusedOn(counted), spelled: false, moveTag: 0, pushTag: 0 });
+    });
+
+    it("in a dry run, neither fetches, moves nor pushes a previous tag the squash push re-made, says the release would re-point it, and stops", () => {
+      const deps = remade();
+      const run = thrownBy(deps, { ...FLAGS, dry: true });
+
+      expect({
+        error: run.error,
+        note: run.logs.includes(
+          "  (v1.0.0 names eeeeeeee, which main carries re-made as 99999999 — the release re-points v1.0.0 there, pushes it and stops)",
+        ),
+        last: run.logs.at(-1),
+        summary: run.logs.some((line) => line.startsWith("  next:")),
+        calls: [deps.fetchRemote, deps.moveTag, deps.pushTag, deps.runGate, deps.createTag].map((m) => m.mock.calls.length),
+      }).toEqual({ error: null, note: true, last: "\nDry run — no changes made.", summary: false, calls: [0, 0, 0, 0, 0] });
+    });
+
+    it("names a failed move of a previous tag the squash push re-made as a git-error, and pushes nothing", () => {
+      const deps = remade({
+        moveTag: mock((_cwd: string, _tag: string, _target: string, _expected: string): void => {
+          throw new Error("cannot lock ref");
+        }),
+      });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, message: run.error?.message, pushTag: deps.pushTag.mock.calls.length }).toEqual({
+        kind: "git-error",
+        message: "Re-pointing v1.0.0 from eeeeeeee to 99999999 failed, so nothing was pushed and 1.1.0 was not cut: cannot lock ref",
+        pushTag: 0,
+      });
+    });
+
+    it("names a failed push of a re-pointed previous tag, and says the next run pushes it", () => {
+      const deps = remade({
+        pushTag: mock((_cwd: string, _tag: string): void => {
+          throw new Error("pre-receive hook declined");
+        }),
+      });
+      const run = thrownBy(deps);
+
+      expect({
+        kind: run.error?.kind,
+        message: run.error?.message,
+        moveTag: deps.moveTag.mock.calls.length,
+        createTag: deps.createTag.mock.calls.length,
+      }).toEqual({
+        kind: "tag-push-failed",
+        message:
+          "Re-pointed v1.0.0 from eeeeeeee to main's 99999999, but pushing it to origin failed, so 1.1.0 was not cut: pre-receive hook declined\n" +
+          "Run the release again once the server accepts it: main carries v1.0.0 now, so it pushes the tag.",
+        moveTag: 1,
+        createTag: 0,
+      });
+    });
+
+    const offHead = () => ({ tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => false) });
+    it.each([
+      ["the remote carries the tag", remade({ ...offHead(), remoteTags: mock((_cwd: string): string[] | null => ["v1.0.0"]) }), 1, 0],
+      ["the remote is unreachable", remade({ ...offHead(), remoteTags: mock((_cwd: string): string[] | null => null) }), 1, 0],
+      ["origin's publishing branch carries the tag's commit", unpushed(offHead()), 1, 1],
+      [".git is read-only", remade({ ...offHead(), gitWritable: mock((_cwd: string): boolean => false) }), 0, 0],
+    ])("still refuses a tag HEAD does not descend from as history-rewritten when %s", (_case, deps, asked, fetched) => {
+      const run = thrownBy(deps);
+
+      expect({
+        kind: run.error?.kind,
+        message: run.error?.message,
+        asked: deps.remoteTags.mock.calls.length,
+        fetched: deps.fetchRemote.mock.calls.length,
+        moveTag: deps.moveTag.mock.calls.length,
+        pushTag: deps.pushTag.mock.calls.length,
+      }).toEqual({ kind: "history-rewritten", message: REWRITTEN, asked, fetched, moveTag: 0, pushTag: 0 });
+    });
+
+    it("answers a tag HEAD does not descend from, which the remote lacks and is not on a release commit, as unpushed", () => {
+      const deps = unpushed({ ...offHead(), commitSummary: releaseCommit("feat: a thing") });
+      const run = thrownBy(deps);
+
+      expect({ kind: run.error?.kind, message: run.error?.message }).toEqual({
+        kind: "tag-unpushed",
+        message:
+          'v1.0.0 exists locally but not on the remote, and its commit is not the 1.0.0 release commit this command cuts (subject "feat: a thing", package.json at 1.0.0), so the command will not publish it, and 1.1.0 was not cut.\n' +
+          "Pushing or deleting v1.0.0 is the user's step on the host, once they have checked which commit it names. Then run `bun run release` again.",
+      });
+    });
   });
 
   it("reports an unreachable remote and releases anyway, since a local release has no route out", () => {
@@ -1025,6 +1397,7 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     createTag: mock((_cwd: string, tag: string, _commit?: string): void => {
       repo.tags.push(tag);
     }),
+    moveTag: mock((_cwd: string, _tag: string, _target: string, _expected: string): void => {}),
     fetchRemote: mock((_cwd: string): void => {}),
     commitSummary: mock((_cwd: string, ref: string): CommitSummary | null =>
       ref === "refs/remotes/origin/main" ? (repo.published?.[0] ?? null) : null,
@@ -1032,6 +1405,9 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     commitWithSubject: mock(
       (_cwd: string, _ref: string, subject: string, _since: string | null): string | null =>
         (repo.published ?? []).find((entry) => entry.subject === subject)?.commit ?? null,
+    ),
+    commitsWithSubject: mock((_cwd: string, _ref: string, subject: string, _since: string | null): string[] =>
+      (repo.published ?? []).filter((entry) => entry.subject === subject).map((entry) => entry.commit),
     ),
     pushTag: mock((_cwd: string, tag: string): void => {
       if (!repo.tags.includes(tag)) throw new ReleaseError("git-error", `git push failed: error: src refspec refs/tags/${tag} does not match any`);
@@ -1052,6 +1428,7 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     }),
     readRepositoryUrl: mock((_cwd: string): string | null => "https://x/repo"),
     tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => true),
+    isAncestor: mock((_cwd: string, _ancestor: string, _ref: string): boolean => true),
     remoteTags: mock((_cwd: string): string[] | null => (repo.remote === null ? null : [...repo.remote])),
     currentBranch: mock((_cwd: string): string | null => "main"),
     defaultBranch: mock((_cwd: string): string | null => "main"),
@@ -1600,7 +1977,10 @@ describe("createReleaseCommand() — a release already tagged", () => {
     const fake = committedRepo();
     fake.repo.tags.push("v1.1.0");
 
-    expect(fake.run()).toEqual(["Already at 1.1.0 — nothing to release.", "v1.1.0 is not on the remote yet. Push it:\n  git push --tags"]);
+    expect(fake.run()).toEqual([
+      "Already at 1.1.0 — nothing to release.",
+      "v1.1.0 is not on the remote yet. The user pushes it from the host:\n  git push origin refs/tags/v1.1.0",
+    ]);
   });
 
   it("prints no push when the remote carries the tag", () => {
@@ -1626,7 +2006,7 @@ describe("createReleaseCommand() — a release already tagged", () => {
 
     expect(fake.run()).toEqual([
       "\nTag v1.1.0 already exists — nothing to release.",
-      "v1.1.0 is not on the remote yet. Push it:\n  git push --tags",
+      "v1.1.0 is not on the remote yet. The user pushes it from the host:\n  git push origin refs/tags/v1.1.0",
     ]);
   });
 });
@@ -1973,7 +2353,7 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
       tip: (fake) => publish(fake, { commit: "a".repeat(40), tree: OTHER_TREE, subject: "chore: release 1.1.0" }),
       message:
         "main's tip aaaaaaaa is the 1.1.0 release commit over a tree the gate never passed here, so v1.1.0 was not cut.\n" +
-        "The push carried other work into it. Run the release again on that tip (`git switch main && git merge --ff-only origin/main`): it gates the pushed tree before tagging it.",
+        "The push carried other work into it. Run the release again in a worktree at that tip (`git worktree add --detach ../release-v1.1.0 origin/main`, then `bun run release --allow-branch` there): it gates the pushed tree before tagging it.",
     },
     {
       name: "the gated tree under another subject",
@@ -2007,7 +2387,8 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
         writes: writesBy(fake.deps),
         commit: fake.deps.commit.mock.calls.length,
         ...tagAndPushCalls(fake.deps),
-      }).toEqual({ kind: "publishing-mismatch", message, writes: 0, commit: 0, createTag: [], pushTag: [], gate: 0 });
+        movesTheCallersTree: /git (switch|merge)/.test(err.message),
+      }).toEqual({ kind: "publishing-mismatch", message, writes: 0, commit: 0, createTag: [], pushTag: [], gate: 0, movesTheCallersTree: false });
     });
   }
 
@@ -2023,7 +2404,7 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
     const err = errorFrom(() => fake.run([], RESUME_FLAGS, PUSHED));
 
     expect(err.message.split("\n")[1]).toBe(
-      "The push carried other work into it. Run the release again on that tip (`git switch 'rel$ease' && git merge --ff-only origin/'rel$ease'`): it gates the pushed tree before tagging it.",
+      "The push carried other work into it. Run the release again in a worktree at that tip (`git worktree add --detach ../release-v1.1.0 origin/'rel$ease'`, then `bun run release --allow-branch` there): it gates the pushed tree before tagging it.",
     );
   });
 
@@ -2142,17 +2523,23 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
     });
   }
 
-  it("asks for `git tag -d` rather than `git push --tags` when the tag is here but not on the remote", () => {
+  it("asks for `git tag -d` rather than a tag push when the tag is here but not on the remote", () => {
     const fake = committedHere();
     fake.repo.tags.push("v1.1.0");
 
     const logs = fake.run([], RESUME_FLAGS, PUSHED);
 
-    expect({ logs, pushTag: fake.deps.pushTag.mock.calls.length, fetch: fake.deps.fetchRemote.mock.calls.length }).toEqual({
+    expect({
+      logs,
+      spelled: logs.some((line) => line.includes("git push origin refs/tags")),
+      pushTag: fake.deps.pushTag.mock.calls.length,
+      fetch: fake.deps.fetchRemote.mock.calls.length,
+    }).toEqual({
       logs: [
         "Already at 1.1.0 — nothing to release.",
         "v1.1.0 is tagged here but not on the remote. Delete it with `git tag -d v1.1.0` and run `bun run release` again: it checks the publishing branch's tip, tags it and pushes the tag.",
       ],
+      spelled: false,
       pushTag: 0,
       fetch: 0,
     });
@@ -2354,12 +2741,12 @@ describe("forge release end to end in a real repository", () => {
     return { root, gateLog, scratch };
   }
 
-  async function release(root: string): Promise<string[]> {
+  async function release(root: string, flags: Partial<typeof RESUME_FLAGS> = {}): Promise<string[]> {
     const logs: string[] = [];
     const origLog = console.log;
     console.log = (msg: string) => logs.push(msg);
     try {
-      await createReleaseBinCommand().run?.([], { ...RESUME_FLAGS, root, config: undefined });
+      await createReleaseBinCommand().run?.([], { ...RESUME_FLAGS, ...flags, root, config: undefined });
     } finally {
       console.log = origLog;
     }
@@ -2435,15 +2822,96 @@ describe("forge release end to end in a real repository", () => {
     }
   });
 
+  it("under tagOn pushed: pushes a previous tag main carries itself, keeping it on the commit it was cut at, then releases on top", async () => {
+    const fixture = pushedRepo();
+    const { root, bare } = fixture;
+    try {
+      await release(root);
+      git(root, ["push", "-q", "origin", "main"]);
+      git(root, ["fetch", "-q", "origin"]);
+      const releaseCommit = git(root, ["rev-parse", "origin/main"]).trim();
+      const cut = {
+        subject: git(root, ["log", "-1", "--format=%s", releaseCommit]).trim(),
+        pkg: JSON.parse(git(root, ["show", `${releaseCommit}:package.json`])).version,
+      };
+      git(root, ["tag", "v1.0.1", releaseCommit]);
+      writeFileSync(join(root, "src/a.ts"), "export const a = 9;\n");
+      const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf-8");
+      writeFileSync(join(root, "CHANGELOG.md"), changelog.replace("## [Unreleased]\n\n_Nothing yet._", "## [Unreleased]\n\n- a later thing"));
+      git(root, ["commit", "-q", "-am", "fix: later"]);
+      git(root, ["push", "-q", "origin", "main"]);
+
+      const logs = await release(root);
+
+      expect({
+        cut,
+        pushed: logs.includes("  Pushed v1.0.1, which main carries, to origin."),
+        spelled: logs.some((line) => line.includes("git push origin refs/tags")),
+        bareTagged: git(bare, ["rev-parse", "refs/tags/v1.0.1^{commit}"]).trim(),
+        subject: git(root, ["log", "-1", "--format=%s"]).trim(),
+      }).toEqual({
+        cut: { subject: "chore: release 1.0.1", pkg: "1.0.1" },
+        pushed: true,
+        spelled: false,
+        bareTagged: releaseCommit,
+        subject: "chore: release 1.0.2",
+      });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("under tagOn pushed: a tag here but not on the remote is recovered by `git tag -d` and a rerun, which tags main's tip and pushes it", async () => {
+    const fixture = pushedRepo();
+    const { root, bare } = fixture;
+    try {
+      await release(root);
+      git(root, ["tag", "v1.0.1"]);
+      git(root, ["push", "-q", "origin", "main"]);
+
+      const tagged = await release(root);
+      git(root, ["tag", "-d", "v1.0.1"]);
+      const rerun = (await release(root)).slice(-2);
+      const bareMain = git(bare, ["rev-parse", "main"]).trim();
+
+      expect({
+        tagged,
+        spelled: [...tagged, ...rerun].some((line) => line.includes("git push origin refs/tags")),
+        rerun,
+        bareTagged: git(bare, ["rev-parse", "refs/tags/v1.0.1^{commit}"]).trim(),
+      }).toEqual({
+        tagged: [
+          "Already at 1.0.1 — nothing to release.",
+          "v1.0.1 is tagged here but not on the remote. Delete it with `git tag -d v1.0.1` and run `bun run release` again: it checks the publishing branch's tip, tags it and pushes the tag.",
+        ],
+        spelled: false,
+        rerun: [
+          `\nTagged main's tip ${bareMain.slice(0, 8)} as v1.0.1 and pushed the tag. Publish from the host:`,
+          "  git push && git push --tags",
+        ],
+        bareTagged: bareMain,
+      });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
   it("commits and tags once with a writable .git, and a rerun finds it already released", async () => {
     const fixture = releaseRepo();
     try {
       await release(fixture.root);
       const rerun = await release(fixture.root);
 
-      expect({ rerun, state: snapshot(fixture.root, fixture.gateLog) }).toEqual({
+      expect({
+        rerun,
+        state: snapshot(fixture.root, fixture.gateLog),
+        record: existsSync(join(fixture.root, ".git", "forge-release", "v1.0.1.json")),
+        forgeDir: existsSync(join(fixture.root, ".forge")),
+      }).toEqual({
         rerun: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
         state: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 },
+        record: true,
+        forgeDir: false,
       });
     } finally {
       cleanup(fixture);
@@ -2494,25 +2962,25 @@ describe("forge release end to end in a real repository", () => {
         first: { steps: 6, workHeadings: 1, headHeadings: 0, version: "1.0.1", tagged: false, gateRuns: 1, head: before },
         rerunPrintsTheSameSteps: first,
         ids: expected,
-        afterWritten: { workHeadings: 1, headHeadings: 0, version: "1.0.1", tagged: false, gateRuns: 1 },
+        afterWritten: { workHeadings: 1, headHeadings: 0, version: "1.0.1", tagged: false, gateRuns: 2 },
         committed: [
           "\n.git is read-only here, so tag v1.0.1 on the host:",
           "  git tag v1.0.1",
           "  git push && git push --tags",
           "Then run `bun run release` here to confirm.",
         ],
-        afterCommitted: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: false, gateRuns: 1 },
+        afterCommitted: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: false, gateRuns: 3 },
         tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 },
+        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 3 },
       });
     } finally {
       cleanup(fixture);
     }
   });
 
-  // `.forge/` is ignored only where warden's MUST_IGNORE reached the repository, so a consumer's
-  // gate record is an untracked file that a resume must neither count as dirt nor stage.
-  it.skipIf(!CHMOD_DENIES)("resumes a written and a committed release when nothing ignores the gate record", async () => {
+  // The gate record lives in the git directory, so a work tree that ignores nothing is left holding no
+  // record file; with that directory read-only none is kept, and every run gates again.
+  it.skipIf(!CHMOD_DENIES)("leaves no gate record in a work tree that ignores nothing", async () => {
     const fixture = releaseRepo({ ignoresForge: false });
     const { root, gateLog } = fixture;
     try {
@@ -2538,8 +3006,8 @@ describe("forge release end to end in a real repository", () => {
         rerunPrintsTheSameSteps: first,
         committed: 4,
         changed: ["CHANGELOG.md", SECTIONS_FILE, "package.json"],
-        untracked: ".forge/release/v1.0.1.json",
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 },
+        untracked: "",
+        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
       });
     } finally {
       cleanup(fixture);
@@ -2562,7 +3030,7 @@ describe("forge release end to end in a real repository", () => {
       }).toEqual({
         subject: "chore: release 1.0.1",
         changed: ["CHANGELOG.md", SECTIONS_FILE, "package.json"],
-        state: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 },
+        state: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 2 },
       });
     } finally {
       cleanup(fixture);
@@ -2619,7 +3087,7 @@ describe("forge release end to end in a real repository", () => {
         rewritten: [],
         body: ["- a thing", "- a later thing"],
         tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 2 },
+        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
       });
     } finally {
       cleanup(fixture);
@@ -2653,13 +3121,307 @@ describe("forge release end to end in a real repository", () => {
           rewritten: [],
           body: ["- a thing", "- another thing"],
           tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-          final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 2 },
+          final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
         });
       } finally {
         cleanup(fixture);
       }
     },
   );
+
+  describe("forge release across linked worktrees", () => {
+    const ALLOW_BRANCH = { "allow-branch": true };
+
+    /** A pushed-mode fixture whose root is detached and dirty, with a clean worktree `task` detached at origin/main. */
+    function linkedRepo(): { root: string; gateLog: string; scratch: string; bare: string; task: string } {
+      const fixture = pushedRepo();
+      const { root, scratch } = fixture;
+      git(root, ["checkout", "-q", "--detach"]);
+      writeFileSync(join(root, "src/a.ts"), "export const a = 'dirty';\n");
+      writeFileSync(join(root, "scratch.txt"), "notes\n");
+      const task = join(scratch, "task");
+      git(root, ["worktree", "add", "-q", "--detach", task, "origin/main"]);
+      return { ...fixture, task };
+    }
+
+    async function refusal(root: string, flags: Partial<typeof RESUME_FLAGS> = {}): Promise<ReleaseError> {
+      try {
+        await release(root, flags);
+      } catch (err) {
+        if (err instanceof ReleaseError) return err;
+        throw err;
+      }
+      throw new Error("expected the release to refuse");
+    }
+
+    /** Releases on `task/rel-1` in the task worktree, so the release commit lands on no branch but that one. */
+    async function commitOnTaskBranch(task: string): Promise<string[]> {
+      git(task, ["switch", "-q", "-c", "task/rel-1"]);
+      return (await release(task, ALLOW_BRANCH)).slice(-2);
+    }
+
+    /** Pushes the release commit to main as a squash: the same tree and subject under a fixed date, so a new sha. */
+    function squashPush(task: string, date = "2026-01-02T00:00:00Z"): string {
+      const env = { ...worktreeGitEnv(), GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+      const result = spawnSync("git", ["commit-tree", "HEAD^{tree}", "-p", "origin/main", "-m", "chore: release 1.0.1"], {
+        cwd: task,
+        encoding: "utf-8",
+        env,
+      });
+      if (result.status !== 0) throw new Error(`git commit-tree failed: ${result.stderr}`);
+      const squashed = result.stdout.trim();
+      git(task, ["push", "-q", "origin", `${squashed}:refs/heads/main`]);
+      return squashed;
+    }
+
+    const REAL_GIT_TIMEOUT = 60_000;
+
+    /** The release commit tagged in the task worktree, as the host's printed `git tag` does, then squash-pushed under a new sha. */
+    async function hostTaggedThenSquashed(task: string): Promise<{ released: string; squashed: string }> {
+      await commitOnTaskBranch(task);
+      const released = git(task, ["rev-parse", "HEAD"]).trim();
+      git(task, ["tag", "v1.0.1"]);
+      return { released, squashed: squashPush(task) };
+    }
+
+    /** Retires the task worktree and adds a detached one at the freshly fetched origin/main, where the release skill runs. */
+    function tagWorktree({ root, task, scratch }: { root: string; task: string; scratch: string }): string {
+      git(root, ["worktree", "remove", task]);
+      git(root, ["fetch", "-q", "origin"]);
+      const tagTree = join(scratch, "tag");
+      git(root, ["worktree", "add", "-q", "--detach", tagTree, "origin/main"]);
+      return tagTree;
+    }
+
+    it(
+      "re-points a previous tag the squash push re-made to the pushed commit and pushes it, then a rerun is in sync",
+      async () => {
+        const fixture = linkedRepo();
+        const { root, bare, gateLog } = fixture;
+        try {
+          const { released, squashed } = await hostTaggedThenSquashed(fixture.task);
+          const tagTree = tagWorktree(fixture);
+
+          const repointed = (await release(tagTree, ALLOW_BRANCH)).slice(-2);
+          const tag = git(root, ["rev-parse", "v1.0.1^{commit}"]).trim();
+          const bareTag = git(bare, ["rev-parse", "refs/tags/v1.0.1^{commit}"]).trim();
+          const rerun = await release(tagTree, ALLOW_BRANCH);
+
+          expect({ differs: released !== squashed, repointed, tag, bareTag, rerun, gateRuns: snapshot(tagTree, gateLog).gateRuns }).toEqual({
+            differs: true,
+            repointed: [
+              `\nv1.0.1 named ${released.slice(0, 8)}, which the push re-made as main's ${squashed.slice(0, 8)} with the same tree, so it was re-pointed there and pushed to origin.`,
+              "Run `bun run release` again: it resolves the next version from there.",
+            ],
+            tag: squashed,
+            bareTag: squashed,
+            rerun: ["Already at 1.0.1 — nothing to release."],
+            gateRuns: 1,
+          });
+        } finally {
+          cleanup(fixture);
+        }
+      },
+      REAL_GIT_TIMEOUT,
+    );
+
+    it(
+      "refuses as tag-unpushed when main carries two commits that re-make the tagged release, moving and pushing nothing",
+      async () => {
+        const fixture = linkedRepo();
+        const { root, bare } = fixture;
+        try {
+          const { released } = await hostTaggedThenSquashed(fixture.task);
+          squashPush(fixture.task, "2026-01-03T00:00:00Z");
+          const tagTree = tagWorktree(fixture);
+
+          const err = await refusal(tagTree, ALLOW_BRANCH);
+
+          expect({
+            kind: err.kind,
+            counted: err.message.includes('2 of the 2 "chore: release 1.0.1" commits there'),
+            tag: git(root, ["rev-parse", "v1.0.1^{commit}"]).trim(),
+            bareTag: git(bare, ["tag", "--list", "v1.0.1"]).trim(),
+          }).toEqual({ kind: "tag-unpushed", counted: true, tag: released, bareTag: "" });
+        } finally {
+          cleanup(fixture);
+        }
+      },
+      REAL_GIT_TIMEOUT,
+    );
+
+    it(
+      "in a dry run, neither re-points nor pushes a previous tag the squash push re-made",
+      async () => {
+        const fixture = linkedRepo();
+        const { root, bare } = fixture;
+        try {
+          const { released, squashed } = await hostTaggedThenSquashed(fixture.task);
+          const tagTree = tagWorktree(fixture);
+
+          const logs = await release(tagTree, { dry: true, ...ALLOW_BRANCH });
+
+          expect({
+            note: logs.includes(
+              `  (v1.0.1 names ${released.slice(0, 8)}, which main carries re-made as ${squashed.slice(0, 8)} — the release re-points v1.0.1 there, pushes it and stops)`,
+            ),
+            last: logs.at(-1),
+            tag: git(root, ["rev-parse", "v1.0.1^{commit}"]).trim(),
+            bareTag: git(bare, ["tag", "--list", "v1.0.1"]).trim(),
+          }).toEqual({ note: true, last: "\nDry run — no changes made.", tag: released, bareTag: "" });
+        } finally {
+          cleanup(fixture);
+        }
+      },
+      REAL_GIT_TIMEOUT,
+    );
+
+    it("previews with --dry in a detached worktree while a sibling worktree is dirty", async () => {
+      const fixture = linkedRepo();
+      const { root, task, gateLog } = fixture;
+      try {
+        const head = git(task, ["rev-parse", "HEAD"]).trim();
+
+        const logs = await release(task, { dry: true, ...ALLOW_BRANCH });
+
+        expect({
+          dryRun: logs.includes("\nDry run — no changes made."),
+          head: git(task, ["rev-parse", "HEAD"]).trim(),
+          taskStatus: git(task, ["status", "--porcelain"]).trim(),
+          rootStatus: git(root, ["status", "--porcelain"]).split("\n").filter(Boolean).sort(),
+          gateRuns: snapshot(task, gateLog).gateRuns,
+        }).toEqual({ dryRun: true, head, taskStatus: "", rootStatus: [" M src/a.ts", "?? scratch.txt"], gateRuns: 0 });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("commits on a task branch with main checked out nowhere, and records the gate in the shared git directory", async () => {
+      const fixture = linkedRepo();
+      const { root, task, gateLog } = fixture;
+      try {
+        const committed = await commitOnTaskBranch(task);
+        const checkedOut = git(root, ["worktree", "list", "--porcelain"])
+          .split("\n")
+          .filter((line) => line.startsWith("branch "));
+
+        expect({
+          committed: committed[0],
+          subject: git(task, ["log", "-1", "--format=%s", "task/rel-1"]).trim(),
+          main: git(root, ["rev-parse", "main"]).trim() === git(root, ["rev-parse", "origin/main"]).trim(),
+          checkedOut,
+          shared: existsSync(join(root, ".git", "forge-release", "v1.0.1.json")),
+          ownGitDir: existsSync(join(root, ".git", "worktrees", "task", "forge-release")),
+          inTask: existsSync(join(task, ".forge")),
+          gateRuns: snapshot(task, gateLog).gateRuns,
+        }).toEqual({
+          committed: '\nCommitted "chore: release 1.0.1" here; v1.0.1 is cut once it reaches main.',
+          subject: "chore: release 1.0.1",
+          main: true,
+          checkedOut: ["branch refs/heads/task/rel-1"],
+          shared: true,
+          ownGitDir: false,
+          inTask: false,
+          gateRuns: 1,
+        });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("tags a squash-pushed release from a second detached worktree at origin/main, reusing the gate record", async () => {
+      const fixture = linkedRepo();
+      const { root, task, scratch, bare, gateLog } = fixture;
+      try {
+        await commitOnTaskBranch(task);
+        const squashed = squashPush(task);
+        git(root, ["worktree", "remove", task]);
+        git(root, ["fetch", "-q", "origin"]);
+        const tagTree = join(scratch, "tag");
+        git(root, ["worktree", "add", "-q", "--detach", tagTree, "origin/main"]);
+
+        const tagged = (await release(tagTree, ALLOW_BRANCH)).slice(-2);
+        const gateRuns = snapshot(tagTree, gateLog).gateRuns;
+        const rerun = await release(tagTree, ALLOW_BRANCH);
+
+        expect({
+          tagged,
+          gateRuns,
+          tag: git(root, ["rev-parse", "v1.0.1^{commit}"]).trim(),
+          bareTag: git(bare, ["rev-parse", "refs/tags/v1.0.1^{commit}"]).trim(),
+          rerun,
+        }).toEqual({
+          tagged: [
+            `\nTagged main's tip ${squashed.slice(0, 8)} as v1.0.1 and pushed the tag. Publish from the host:`,
+            "  git push && git push --tags",
+          ],
+          gateRuns: 1,
+          tag: squashed,
+          bareTag: squashed,
+          rerun: ["Already at 1.0.1 — nothing to release."],
+        });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("refuses the tag run in a detached worktree without --allow-branch as wrong-branch, and cuts no tag", async () => {
+      const fixture = linkedRepo();
+      const { root, task, scratch } = fixture;
+      try {
+        await commitOnTaskBranch(task);
+        squashPush(task);
+        git(root, ["fetch", "-q", "origin"]);
+        const tagTree = join(scratch, "tag");
+        git(root, ["worktree", "add", "-q", "--detach", tagTree, "origin/main"]);
+
+        const err = await refusal(tagTree);
+
+        expect({ kind: err.kind, tagged: git(root, ["tag", "--list", "v1.0.1"]).trim() }).toEqual({ kind: "wrong-branch", tagged: "" });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("gates and tags the pushed tip after a mismatch, by following the worktree its advice names", async () => {
+      const fixture = linkedRepo();
+      const { root, task, scratch, bare, gateLog } = fixture;
+      try {
+        await commitOnTaskBranch(task);
+        const other = join(scratch, "other");
+        git(root, ["worktree", "add", "-q", "--detach", other, "task/rel-1"]);
+        writeFileSync(join(other, "src/a.ts"), "export const a = 'more';\n");
+        git(other, ["commit", "-q", "--amend", "--no-edit", "-a"]);
+        git(other, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+        const pushed = git(other, ["rev-parse", "HEAD"]).trim();
+
+        const err = await refusal(task, ALLOW_BRANCH);
+        const advice = err.message.split("\n")[1] ?? "";
+        const add = advice.match(/`(git worktree add [^`]+)`/)?.[1] ?? "";
+        sh(task, add);
+        const tagged = (await release(join(scratch, "release-v1.0.1"), ALLOW_BRANCH)).slice(-2);
+
+        expect({
+          kind: err.kind,
+          add,
+          tagged,
+          gateRuns: snapshot(task, gateLog).gateRuns,
+          bareTag: git(bare, ["rev-parse", "refs/tags/v1.0.1^{commit}"]).trim(),
+        }).toEqual({
+          kind: "publishing-mismatch",
+          add: "git worktree add --detach ../release-v1.0.1 origin/main",
+          tagged: [
+            `\nTagged main's tip ${pushed.slice(0, 8)} as v1.0.1 and pushed the tag. Publish from the host:`,
+            "  git push && git push --tags",
+          ],
+          gateRuns: 2,
+          bareTag: pushed,
+        });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+  });
 });
 
 const LATER_DAY = new Date(2026, 2, 9);
@@ -2761,7 +3523,10 @@ describe("createReleaseCommand() — re-cutting an open release after the user m
       }).toEqual({
         commitCalls: commits.length === 0 ? [] : [commits],
         tags: ["v1.0.0", "v1.1.0"],
-        rerun: ["Already at 1.1.0 — nothing to release.", "v1.1.0 is not on the remote yet. Push it:\n  git push --tags"],
+        rerun: [
+          "Already at 1.1.0 — nothing to release.",
+          "v1.1.0 is not on the remote yet. The user pushes it from the host:\n  git push origin refs/tags/v1.1.0",
+        ],
         writes: 0,
         section: { headings: [`## [1.1.0] — ${date}`], entries },
       });

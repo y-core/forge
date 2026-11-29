@@ -356,7 +356,7 @@ describe("the shipped fleet settings", () => {
       return regex(pattern).test(command) || (bare !== undefined && regex(bare).test(command));
     });
 
-  // The developing session commits and pushes (AGENT_WORKFLOW.md §4b); these rewrite, discard or publish what the flow never does.
+  // The developing session commits (AGENT_WORKFLOW.md §4b) and only the push and release scripts push; these rewrite, discard or publish.
   const HARMFUL = [
     "apply p.diff",
     "clean -fdx",
@@ -380,6 +380,33 @@ describe("the shipped fleet settings", () => {
     "push origin +main",
     "push +main",
     "push origin main +task/x",
+    "push origin main",
+    "push origin HEAD:main",
+    "push origin HEAD:refs/heads/main",
+    "push origin refs/heads/main",
+    "push origin main task/x",
+    "push origin HEAD:main task/x",
+    "push origin refs/heads/main task/x",
+    "push origin HEAD:refs/heads/main task/x",
+    "push",
+    "push origin",
+    "push origin HEAD",
+    "push origin @",
+    "push origin refs/heads/*",
+    "push origin 'refs/heads/*'",
+    "push origin HEAD task/x",
+    "push origin task/x @",
+    "push origin v1.2.3",
+    "push origin refs/tags/v1.2.3",
+    "push origin HEAD:refs/tags/v1.2.3",
+    "push origin heads/main",
+    "push origin heads/main task/x",
+    "push origin tags/v1.2.3",
+    "push origin 'main'",
+    'push origin "main"',
+    "push origin task/chore-261126-05",
+    "push origin task/v2",
+    "push origin very-feature",
   ];
 
   const spell = (verb: string) => [
@@ -423,13 +450,11 @@ describe("the shipped fleet settings", () => {
     }
   });
 
-  // The push the flow does make: a fast-forward of `main`, or a task branch, with no option and no `+` or `:` refspec.
-  it("leaves a plain push of main or a task branch usable, plainly and behind `-C` or `--no-pager`", () => {
-    const spellings = ["push", "push origin main", "push origin task/chore-261126-05", "push origin HEAD:refs/heads/task/x"].flatMap((verb) => [
-      `git ${verb}`,
-      `git -C /src/forge ${verb}`,
-      `git --no-pager ${verb}`,
-    ]);
+  // No deny list enumerates every spelling of a push, so every `git push` is denied; the git an agent does run stays usable.
+  it("leaves the non-push git an agent runs usable, plainly and behind `-C`", () => {
+    const spellings = ["status", "log --oneline -3", "fetch origin", "commit -m x", "worktree add ../w task/x", "rebase origin/main"].flatMap(
+      (verb) => [`git ${verb}`, `git -C /src/forge ${verb}`],
+    );
     expect(spellings.filter((command) => denies(command))).toEqual([]);
   });
 

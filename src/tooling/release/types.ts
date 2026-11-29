@@ -98,12 +98,16 @@ export interface ReleaseDeps {
   tagExists: (cwd: string, tag: string) => boolean;
   /** Creates `tag` on `commit`, or on HEAD when none is named. */
   createTag: (cwd: string, tag: string, commit?: string) => void;
+  /** Moves the local `tag` from `expected` to `target`, failing when it no longer names `expected`. */
+  moveTag: (cwd: string, tag: string, target: string, expected: string) => void;
   /** Fetches `origin`, so its remote-tracking branches are current. */
   fetchRemote: (cwd: string) => void;
   /** The commit, tree and subject `ref` names, or `null` when it does not resolve. */
   commitSummary: (cwd: string, ref: string) => CommitSummary | null;
   /** The newest commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, or `null`. */
   commitWithSubject: (cwd: string, ref: string, subject: string, since: string | null) => string | null;
+  /** Every commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, newest first. */
+  commitsWithSubject: (cwd: string, ref: string, subject: string, since: string | null) => string[];
   /** Pushes `refs/tags/<tag>` to `origin`, and nothing else. */
   pushTag: (cwd: string, tag: string) => void;
   /** Deletes the local `tag`. */
@@ -116,6 +120,8 @@ export interface ReleaseDeps {
   readRepositoryUrl: (cwd: string) => string | null;
   /** False when `tag` is no longer an ancestor of HEAD, i.e. published history was rewritten. */
   tagIsAncestorOfHead: (cwd: string, tag: string) => boolean;
+  /** True when `ancestor` is `ref` or an ancestor of it. */
+  isAncestor: (cwd: string, ancestor: string, ref: string) => boolean;
   /** Tag names the remote carries, or `null` when it could not be reached. */
   remoteTags: (cwd: string) => string[] | null;
   /** The branch HEAD is on, or `null` in a detached HEAD. */

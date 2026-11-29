@@ -54,7 +54,8 @@ user makes per sha.
    Run it from the worktree whose branch holds the candidate; local `main` must not be checked out in any other worktree.
    The script runs every gate of step 2 again, and the task check through its cache. It makes the commit, moves `main` and runs
    `git push origin main`, then its clean step. Report the candidate, the pushed commit and `tree equal` from its first line. It holds a lock
-   on local `main`, in the clone's git directory, from the move to the put-back; a push that finds it held waits for it.
+   on local `main`, in the git directory every worktree of the clone shares, from the move until the push lands or `main` is put back; a push
+   that finds it held waits for it.
 7. **Report the clean.** The push ends with the clean report; `push.ts clean --ids <id>,<id>` runs it alone, for this session's ids only. A
    `repaired` item is done. Report each `attention` item to the user, who owns it. If it removed the worktree you pushed from, `cd` to the
    main worktree its line names before the next command.

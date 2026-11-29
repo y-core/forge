@@ -427,7 +427,8 @@ A narrowed selection brands every summary line as scoped, so a scoped green is n
 refused outright**: a gate that ran nothing shall never be indistinguishable from one that passed.
 
 **Leaving a row untouched at `runtime` is not a scoped selection** but the tier's own definition (§6c), so its green is a gate green; what it ran
-depends on the commit, so its receipt records it and answers a reuse only at that commit.
+depends on the commit, so its receipt records it and answers a reuse only at that commit. A gate run reads only the files of the worktree it
+runs in, and a receipt belongs to the worktree that ran it, so a run in another worktree runs its own.
 
 **A run that executes no step is not refused when it cannot pass for a gate that ran**: a reuse run's verdict names the recorded run and the tree
 hash it stands on, carried only to bytes that run covered, and an `--affected` run whose changes touch no step says so, exits 0 and carries the

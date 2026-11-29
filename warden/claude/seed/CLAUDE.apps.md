@@ -11,8 +11,8 @@ reaches the server through the `push` skill, which pushes one sha the user appro
 through the `release` skill, which pushes the release commit alone under its fixed subject (`AGENT_WORKFLOW.md` §4b). A code review starts with
 the `warden-review` skill.
 
-When compacting, keep the task ids and their lanes, the epic, the checked-out branch, any open handoff, each in-review task's scope, the approved
-but unpushed sha with its subject, and the last check.
+When compacting, keep the task ids and their lanes, the epic, each task's worktree path and branch, any open handoff, each in-review task's scope
+and review worktree, the approved but unpushed sha with its subject, and the last check.
 
 ## Checks
 

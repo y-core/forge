@@ -2706,8 +2706,7 @@ export default defineRules([
   },
   {
     id: "forge-fleet-settings-deny-push-options",
-    statement:
-      "The fleet settings shall deny any agent `git push` that carries an option, a `+` or `:` refspec, or a `-c` or `--config-env` before `push`.",
+    statement: "The fleet settings shall deny every agent Bash `git push`, so only the push and release scripts push.",
     detectors: [{ kind: "test", path: "warden/src/sync/sync.test.ts" }],
   },
   {
@@ -2769,6 +2768,21 @@ export default defineRules([
     id: "forge-push-clean-reports-attention",
     statement:
       "The clean step shall report, unchanged, a `main` off `origin/main`, a dirty work tree, stash entries made on the pushing worktree's branch or a pushed task's branch, changed agent or eval worktrees, remote agent branches and each listed temp path present.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-main-lock",
+    statement:
+      "The push script shall move local `main` and push only while it holds the lock file in the git common directory, refusing with nothing moved when a live holder outlasts the wait, and breaking a lock whose holder has exited or whose age exceeds the lock's limit.",
+    detectors: [
+      { kind: "test", path: "warden/src/workflow/lock.test.ts" },
+      { kind: "test", path: "warden/src/workflow/push.test.ts" },
+    ],
+  },
+  {
+    id: "forge-push-session-ids",
+    statement:
+      "The push script and its clean step shall delete only the given ids' review refs, scope files, task branches and their review and task worktrees, leaving every other task's intact.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {

@@ -102,6 +102,8 @@ describe("sqlColumnAffinity()", () => {
 });
 
 describe("isReadOnlyBatch()", () => {
+  const CLASSIFY_BUDGET_MS = 250;
+
   it("accepts each read form, after leading comments and whitespace", () => {
     const reads = [
       "SELECT name FROM sqlite_master",
@@ -163,6 +165,18 @@ describe("isReadOnlyBatch()", () => {
       false,
       true,
     ]);
+  });
+
+  it("classifies a statement at D1's 100,000-byte limit whose literal masks to one long blank run inside the budget", () => {
+    const literal = `'${"x".repeat(99_900)}'`;
+    for (const [statement, readOnly] of [
+      [`SELECT 1 AS n, ${literal} AS pad`, true],
+      [`INSERT INTO t VALUES (${literal})`, false],
+    ] as const) {
+      const started = performance.now();
+      const answer = isReadOnlyBatch([statement]);
+      expect({ answer, inBudget: performance.now() - started < CLASSIFY_BUDGET_MS }).toEqual({ answer: readOnly, inBudget: true });
+    }
   });
 });
 

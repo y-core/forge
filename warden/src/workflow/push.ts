@@ -92,6 +92,8 @@ export interface CleanOptions {
   readonly tmp?: string;
   /** Paths reported when present; defaults to {@link CLEAN_ATTENTION_PATHS}. */
   readonly attention?: readonly string[];
+  /** The candidate a push carried and the commit it pushed; a task branch the candidate contains is then held when both trees match. */
+  readonly pushed?: { readonly candidate: string; readonly commit: string };
 }
 
 /** The squashed commit pushed, the candidate it carries, and the clean that followed. @public */
@@ -156,7 +158,7 @@ export function pushStatus(env: WorkflowEnv, options: StatusOptions): Result<Pus
 
 function gateFault(env: WorkflowEnv, status: PushStatus, options: PushOptions): string | undefined {
   if (!status.contained)
-    return `origin/main ${status.upstream.slice(0, 8)} is not an ancestor of ${status.x.slice(0, 8)}, so its tree would drop upstream work — rebase main onto origin/main and run status again`;
+    return `origin/main ${status.upstream.slice(0, 8)} is not an ancestor of ${status.x.slice(0, 8)}, so its tree would drop upstream work — rebase the branch you push from onto origin/main and run status again`;
   const { stale, uncovered } = status.coverage;
   if (stale.length > 0)
     return `the candidate drifted from what was reviewed on ${[...new Set(stale.flatMap((task) => task.files))].join(", ")}, so ${stale.length} task(s) reopen — run push status for the handoff command`;
@@ -266,7 +268,11 @@ export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport,
     tree: status.data.tree,
     main: onMain ? next.data : s.data,
     line: short(line.data),
-    clean: clean(env, { ids: options.reviewed.map((task) => task.id), ...(options.tmp === undefined ? {} : { tmp: options.tmp }) }),
+    clean: clean(env, {
+      ids: options.reviewed.map((task) => task.id),
+      pushed: { candidate: status.data.x, commit: s.data },
+      ...(options.tmp === undefined ? {} : { tmp: options.tmp }),
+    }),
   });
 }
 
@@ -275,8 +281,9 @@ function porcelain(cwd: string): string {
   return listed.ok ? listed.data : "unreadable";
 }
 
-function branchHeld(cwd: string, branch: string, upstream: string): boolean {
+function branchHeld(cwd: string, branch: string, upstream: string, carried?: string): boolean {
   if (isAncestor(cwd, branch, upstream)) return true;
+  if (carried !== undefined && isAncestor(cwd, branch, carried)) return true;
   const fork = git(cwd, "merge-base", branch, upstream);
   if (!fork.ok) return false;
   const files = changedFiles(cwd, fork.data, branch);
@@ -328,7 +335,7 @@ function removeReviewWorktree(cwd: string, id: string): CleanItem {
   return removed.ok ? { item, state: "repaired", detail: "removed" } : { item, state: "attention", detail: removed.error };
 }
 
-function removeTaskWorktree(at: string, here: string, id: string): CleanItem[] {
+function removeTaskWorktree(at: string, here: string, id: string, carried?: string): CleanItem[] {
   const checked = taskId(id);
   if (!checked.ok) return [{ item: `task worktree ${id}`, state: "attention", detail: checked.error }];
   const branch = `task/${id}`;
@@ -337,7 +344,7 @@ function removeTaskWorktree(at: string, here: string, id: string): CleanItem[] {
     .map((path): CleanItem => {
       const item = `task worktree ${path}`;
       if (porcelain(path) !== "") return { item, state: "attention", detail: "has changes, so it is kept" };
-      if (!branchHeld(at, branch, "origin/main"))
+      if (!branchHeld(at, branch, "origin/main", carried))
         return { item, state: "attention", detail: "its branch holds work origin/main does not, so it is kept" };
       const removed = git(at, "worktree", "remove", path);
       if (!removed.ok) return { item, state: "attention", detail: removed.error };
@@ -346,7 +353,7 @@ function removeTaskWorktree(at: string, here: string, id: string): CleanItem[] {
     });
 }
 
-function cleanTask(at: string, here: string, id: string): CleanItem[] {
+function cleanTask(at: string, here: string, id: string, carried?: string): CleanItem[] {
   const items: CleanItem[] = [];
   const scope = loadScope(at, id);
   const held = git(at, "rev-parse", "--verify", "--quiet", `refs/review/${id}`).ok || (scope.ok && scope.data !== undefined);
@@ -360,10 +367,10 @@ function cleanTask(at: string, here: string, id: string): CleanItem[] {
   const branch = `task/${id}`;
   const checked = taskId(id);
   if (!checked.ok) return [...items, { item: branch, state: "attention", detail: checked.error }];
-  items.push(...removeTaskWorktree(at, here, id));
+  items.push(...removeTaskWorktree(at, here, id, carried));
   if (!git(at, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok)
     return [...items, { item: branch, state: "ok", detail: "no branch" }];
-  if (!branchHeld(at, branch, "origin/main"))
+  if (!branchHeld(at, branch, "origin/main", carried))
     return [...items, { item: branch, state: "attention", detail: "holds work origin/main does not, so it is kept" }];
   if (checkedOutAt(at, `refs/heads/${branch}`).length > 0)
     return [...items, { item: branch, state: "attention", detail: "checked out in a worktree, so it is kept" }];
@@ -452,6 +459,14 @@ function reported(cwd: string, attention: readonly string[], ids: readonly strin
   return items;
 }
 
+/** The pushed candidate, when its tree is the pushed commit's, so every branch it contains is on origin/main. */
+function carriedCandidate(cwd: string, pushed: CleanOptions["pushed"]): string | undefined {
+  if (pushed === undefined) return undefined;
+  const candidate = treeOf(cwd, pushed.candidate);
+  const commit = treeOf(cwd, pushed.commit);
+  return candidate.ok && commit.ok && candidate.data === commit.data ? pushed.candidate : undefined;
+}
+
 /** Deletes what a push leaves behind and the script owns, and reports what needs a person: main off origin/main, a dirty tree, stash, changed worktrees, agent branches. @public */
 export function clean(env: WorkflowEnv, options: CleanOptions = {}): CleanReport {
   const { cwd } = env;
@@ -461,7 +476,8 @@ export function clean(env: WorkflowEnv, options: CleanOptions = {}): CleanReport
   const top = git(cwd, "rev-parse", "--show-toplevel");
   const here = top.ok ? top.data : cwd;
   const local = reported(cwd, options.attention ?? CLEAN_ATTENTION_PATHS, ids);
-  const tasks = ids.flatMap((id) => cleanTask(at, here, id));
+  const carried = carriedCandidate(at, options.pushed);
+  const tasks = ids.flatMap((id) => cleanTask(at, here, id, carried));
   const pruned = git(at, "worktree", "prune", "--verbose");
   const items: CleanItem[] = [
     ...tasks,

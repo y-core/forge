@@ -23,9 +23,8 @@ anchors a reader whose value is that it has no opinion yet.
    bun .claude/skills/handoff/scripts/handoff.ts <id>[=<scope>] …
    ```
 
-   Run it from the task's own worktree. A task works on `task/<id>` in a worktree of its own, made from the clone with
-   `git worktree add -b task/<id> ~/work/forge-eval-consumer.task-<id> origin/main`, then `bun install --frozen-lockfile` in it. Never switch the clone's
-   shared checkout to a task.
+   Run it from the task's own worktree (`AGENT_WORKFLOW.md` §5b). Make it from the clone with
+   `git worktree add -b task/<id> ~/work/forge-eval-consumer.task-<id> origin/main`, then run `bun install --frozen-lockfile` in it.
 
    A scope is `<base>..<tip>`, with ` -- <paths>` after it to limit the scope to those paths. One commit is `<sha>^..<sha>`. With no scope, the
    script takes `main..task/<id>`. Name the scope whenever the work is not exactly that range: commits already on `main`, a commit shared with

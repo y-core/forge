@@ -36,8 +36,8 @@ Take the scope from the request. Default to the **uncommitted working tree** whe
    §1). Do not name a path: the canon is not on disk in a consuming repository. The section numbers below are that document's own.
 2. **Establish a green baseline first** (§1a). Before you read anything, run the `unit` tier with `--reuse` (`AGENT_WORKFLOW.md` §4) on the tree
    under review. For a commit or a range, that tree is the worktree checked out at its tip (`AGENT_WORKFLOW.md` §5b). The baseline keeps a
-   pre-existing failure from being attributed to the change. The author's task-check receipt for this exact tree answers it in one line. The full
-   gate is not part of a review.
+   pre-existing failure from being attributed to the change. Run it yourself: a receipt from another worktree does not answer it (`TESTING.md`
+   §6). The full gate is not part of a review.
 3. **Work the tiers in order.** §3a is gated. §3b is one `warden_check` call over the scope (`diff` or `files`); read each hit against the
    triage it carries. §3c is judgement. Do not re-inspect by hand a rule the gate already proves. If a question to the register or the corpus
    would take several searches, use one `warden_query`.

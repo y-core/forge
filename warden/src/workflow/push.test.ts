@@ -75,6 +75,19 @@ const worktreeList = (fixture: FixtureRepo): string[] =>
 
 const stashItemOf = (report: { items: readonly { item: string }[] }): unknown => report.items.find((entry) => entry.item === "stash");
 
+/** Stacks `task/a` then `task/b` on main, both editing one file, and fast-forwards main to `task/b`. */
+function stackedTasks(fixture: FixtureRepo): { x: string; tasks: { id: string; tip: string }[] } {
+  fixture.git("switch", "--quiet", "-c", "task/a");
+  fixture.commit("lib/shared.txt", "a\n", "Add a");
+  const a = reviewed(fixture, "a", "origin/main..task/a");
+  fixture.git("switch", "--quiet", "-c", "task/b");
+  const x = fixture.commit("lib/shared.txt", "a and b\n", "Add b");
+  const b = reviewed(fixture, "b", "task/a..task/b");
+  fixture.git("switch", "--quiet", "main");
+  fixture.git("merge", "--quiet", "--ff-only", "task/b");
+  return { x, tasks: [a, b] };
+}
+
 describe("push()", () => {
   it("pushes the candidate's tree as one commit on origin/main with exactly `git push origin main`, then cleans what it owns", () => {
     expect(PUSH_ARGV).toEqual(["push", "origin", "main"]);
@@ -451,6 +464,34 @@ describe("pushStatus()", () => {
 });
 
 describe("clean()", () => {
+  it("deletes stacked task branches the pushed candidate contains, though the later one changed a file the earlier one did", () => {
+    const fixture = repo();
+    const { x, tasks } = stackedTasks(fixture);
+
+    const pushed = push({ cwd: fixture.cwd, check: ["true"], log: () => {} }, { x, subject: "Add a and b", reviewed: tasks, ...ownTmp(fixture) });
+    if (!pushed.ok) throw new Error(pushed.error);
+    expect(pushed.data.clean.items.filter((entry) => entry.item.startsWith("task/"))).toEqual([
+      { item: "task/a", state: "repaired", detail: "deleted, its work is on origin/main" },
+      { item: "task/b", state: "repaired", detail: "deleted, its work is on origin/main" },
+    ]);
+    expect(fixture.git("for-each-ref", "refs/heads/task")).toBe("");
+  });
+
+  it("keeps the earlier of two stacked task branches when no push names the candidate, since its file differs from origin/main's", () => {
+    const fixture = repo();
+    const { x } = stackedTasks(fixture);
+    const s = fixture.git("commit-tree", `${x}^{tree}`, "-p", "origin/main", "-m", "Add a and b");
+    fixture.git("push", "--quiet", "origin", `${s}:refs/heads/main`);
+    fixture.git("fetch", "--quiet", "origin");
+    fixture.git("reset", "--quiet", "--hard", s);
+
+    const report = clean({ cwd: fixture.cwd }, { ids: ["a", "b"], ...ownTmp(fixture) });
+    expect(report.items.filter((entry) => entry.item.startsWith("task/"))).toEqual([
+      { item: "task/a", state: "attention", detail: "holds work origin/main does not, so it is kept" },
+      { item: "task/b", state: "repaired", detail: "deleted, its work is on origin/main" },
+    ]);
+  });
+
   it("keeps a pushed id's task branch that holds work origin/main lacks, and names it", () => {
     const fixture = repo();
     const top = dirname(fixture.cwd);

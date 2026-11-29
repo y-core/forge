@@ -36,6 +36,7 @@ const PREVIEW: Home = { ...REMOTE, label: "preview", place: "preview", databaseI
 
 const BASE = `https://api.cloudflare.com/client/v4/accounts/acct/d1/database/${DB_ID}`;
 const QUERY_OPERATION = "POST /accounts/{account_id}/d1/database/{database_id}/query";
+const LARGE_PAYLOAD_TIMEOUT_MS = 1_000;
 
 function remoteIo(): FakeDbIo {
   return fakeDbIo({}, { homes: [REMOTE, PREVIEW] });
@@ -103,17 +104,21 @@ describe("queryDeployed()", () => {
     expect(bodyOf(io, 0)).toEqual({ batch: [{ sql: "SELECT 1" }, { sql: "SELECT 2;\n" }] });
   });
 
-  it("sends a read batch over the byte budget as ordered requests whose answers line up with the statements", async () => {
-    const io = echoStatements(remoteIo());
-    const statements = Array.from({ length: 5 }, (_, index) => `SELECT ${index} AS n, '${"x".repeat(30_000)}' AS pad`);
-    const answers = await queryDeployed(io, REMOTE, statements, "query");
-    expect(io.restCalls.length).toBeGreaterThan(1);
-    expect(io.restCalls.every((call) => new TextEncoder().encode(call.body ?? "").length <= D1_BATCH_MAX_BYTES)).toBe(true);
-    expect(io.restCalls.flatMap((call) => (JSON.parse(call.body ?? "{}") as { batch: { sql: string }[] }).batch.map(({ sql }) => sql))).toEqual(
-      statements,
-    );
-    expect(answers).toEqual(statements.map((sql) => [{ sql }]));
-  });
+  it(
+    "sends a read batch over the byte budget as ordered requests whose answers line up with the statements",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statements = Array.from({ length: 5 }, (_, index) => `SELECT ${index} AS n, '${"x".repeat(30_000)}' AS pad`);
+      const answers = await queryDeployed(io, REMOTE, statements, "query");
+      expect(io.restCalls.length).toBeGreaterThan(1);
+      expect(io.restCalls.every((call) => new TextEncoder().encode(call.body ?? "").length <= D1_BATCH_MAX_BYTES)).toBe(true);
+      expect(io.restCalls.flatMap((call) => (JSON.parse(call.body ?? "{}") as { batch: { sql: string }[] }).batch.map(({ sql }) => sql))).toEqual(
+        statements,
+      );
+      expect(answers).toEqual(statements.map((sql) => [{ sql }]));
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
   it("splits a read batch at the statement cap", async () => {
     const io = echoStatements(remoteIo());
@@ -122,46 +127,66 @@ describe("queryDeployed()", () => {
     expect(io.restCalls.map((call) => (JSON.parse(call.body ?? "{}") as { batch: unknown[] }).batch.length)).toEqual([D1_BATCH_MAX_STATEMENTS, 1]);
   });
 
-  it("measures the budget in UTF-8 bytes, not UTF-16 units", async () => {
-    const io = echoStatements(remoteIo());
-    const statements = [`SELECT '${"é".repeat(20_000)}'`, `SELECT '${"é".repeat(20_000)}'`];
-    await queryDeployed(io, REMOTE, statements, "query");
-    expect(io.restCalls).toHaveLength(2);
-  });
+  it(
+    "measures the budget in UTF-8 bytes, not UTF-16 units",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statements = [`SELECT '${"é".repeat(20_000)}'`, `SELECT '${"é".repeat(20_000)}'`];
+      await queryDeployed(io, REMOTE, statements, "query");
+      expect(io.restCalls).toHaveLength(2);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("sends a batch that fits the budget as one request", async () => {
-    const io = echoStatements(remoteIo());
-    const statements = [`SELECT '${"x".repeat(30_000)}'`, `SELECT '${"y".repeat(30_000)}'`];
-    expect(await queryDeployed(io, REMOTE, statements, "query")).toEqual(statements.map((sql) => [{ sql }]));
-    expect(io.restCalls).toHaveLength(1);
-  });
+  it(
+    "sends a batch that fits the budget as one request",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statements = [`SELECT '${"x".repeat(30_000)}'`, `SELECT '${"y".repeat(30_000)}'`];
+      expect(await queryDeployed(io, REMOTE, statements, "query")).toEqual(statements.map((sql) => [{ sql }]));
+      expect(io.restCalls).toHaveLength(1);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("sends one statement over the budget but under D1's statement limit alone", async () => {
-    const io = echoStatements(remoteIo());
-    const statements = ["SELECT 1", `SELECT '${"x".repeat(90_000)}'`, "SELECT 2"];
-    expect(await queryDeployed(io, REMOTE, statements, "query")).toEqual(statements.map((sql) => [{ sql }]));
-    expect(io.restCalls).toHaveLength(3);
-  });
+  it(
+    "sends one statement over the budget but under D1's statement limit alone",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statements = ["SELECT 1", `SELECT '${"x".repeat(90_000)}'`, "SELECT 2"];
+      expect(await queryDeployed(io, REMOTE, statements, "query")).toEqual(statements.map((sql) => [{ sql }]));
+      expect(io.restCalls).toHaveLength(3);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("refuses a statement over D1's 100 KB limit before any request, naming the caller's query", async () => {
-    const io = echoStatements(remoteIo());
-    const statement = `SELECT '${"x".repeat(101 * 1024)}'`;
-    const error = await capture(() => queryDeployed(io, REMOTE, ["SELECT 1", statement], "query `SELECT big`"));
-    expect(error.message).toBe(
-      `query \`SELECT big\` against remote (app-db) failed: statement 2 is ${statement.length} bytes, over D1's ${D1_STATEMENT_MAX_BYTES}-byte statement limit`,
-    );
-    expect(io.restCalls).toEqual([]);
-  });
+  it(
+    "refuses a statement over D1's 100 KB limit before any request, naming the caller's query",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statement = `SELECT '${"x".repeat(101 * 1024)}'`;
+      const error = await capture(() => queryDeployed(io, REMOTE, ["SELECT 1", statement], "query `SELECT big`"));
+      expect(error.message).toBe(
+        `query \`SELECT big\` against remote (app-db) failed: statement 2 is ${statement.length} bytes, over D1's ${D1_STATEMENT_MAX_BYTES}-byte statement limit`,
+      );
+      expect(io.restCalls).toEqual([]);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("refuses a write batch that would need more than one request before any request", async () => {
-    const io = echoStatements(remoteIo());
-    const statements = [`INSERT INTO t VALUES ('${"x".repeat(40_000)}')`, `INSERT INTO t VALUES ('${"y".repeat(40_000)}')`];
-    const error = await capture(() => queryDeployed(io, REMOTE, statements, "seed"));
-    expect(error.message).toBe(
-      "seed against remote (app-db) failed: a batch holding a write has to go as one request, and these 2 statements exceed one",
-    );
-    expect(io.restCalls).toEqual([]);
-  });
+  it(
+    "refuses a write batch that would need more than one request before any request",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statements = [`INSERT INTO t VALUES ('${"x".repeat(40_000)}')`, `INSERT INTO t VALUES ('${"y".repeat(40_000)}')`];
+      const error = await capture(() => queryDeployed(io, REMOTE, statements, "seed"));
+      expect(error.message).toBe(
+        "seed against remote (app-db) failed: a batch holding a write has to go as one request, and these 2 statements exceed one",
+      );
+      expect(io.restCalls).toEqual([]);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
   it("numbers an unsuccessful statement in a later request by its place in the whole batch", async () => {
     const io = remoteIo();
@@ -177,35 +202,47 @@ describe("queryDeployed()", () => {
     );
   });
 
-  it("sends a statement of exactly D1's documented 100,000 bytes, alone", async () => {
-    const io = echoStatements(remoteIo());
-    const statement = `SELECT '${"x".repeat(100_000 - "SELECT ''".length)}'`;
-    expect(await queryDeployed(io, REMOTE, ["SELECT 1", statement], "query")).toEqual([[{ sql: "SELECT 1" }], [{ sql: statement }]]);
-    expect(io.restCalls.map((_, index) => bodyOf(io, index))).toEqual([{ batch: [{ sql: "SELECT 1" }] }, { batch: [{ sql: statement }] }]);
-  });
+  it(
+    "sends a statement of exactly D1's documented 100,000 bytes, alone",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statement = `SELECT '${"x".repeat(100_000 - "SELECT ''".length)}'`;
+      expect(await queryDeployed(io, REMOTE, ["SELECT 1", statement], "query")).toEqual([[{ sql: "SELECT 1" }], [{ sql: statement }]]);
+      expect(io.restCalls.map((_, index) => bodyOf(io, index))).toEqual([{ batch: [{ sql: "SELECT 1" }] }, { batch: [{ sql: statement }] }]);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("refuses a statement one byte over D1's documented 100,000 bytes before any request", async () => {
-    const io = echoStatements(remoteIo());
-    const statement = `SELECT '${"x".repeat(100_001 - "SELECT ''".length)}'`;
-    expect((await capture(() => queryDeployed(io, REMOTE, [statement], "query"))).message).toBe(
-      "query against remote (app-db) failed: statement 1 is 100001 bytes, over D1's 100000-byte statement limit",
-    );
-    expect(io.restCalls).toEqual([]);
-  });
+  it(
+    "refuses a statement one byte over D1's documented 100,000 bytes before any request",
+    async () => {
+      const io = echoStatements(remoteIo());
+      const statement = `SELECT '${"x".repeat(100_001 - "SELECT ''".length)}'`;
+      expect((await capture(() => queryDeployed(io, REMOTE, [statement], "query"))).message).toBe(
+        "query against remote (app-db) failed: statement 1 is 100001 bytes, over D1's 100000-byte statement limit",
+      );
+      expect(io.restCalls).toEqual([]);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
-  it("packs two statements whose body exactly fills the budget into one request, and splits them one byte over", async () => {
-    const pad = (n: number) => [`SELECT '${"x".repeat(n)}'`, "SELECT 1"];
-    const bodyBytes = (statements: string[]) => new TextEncoder().encode(JSON.stringify({ batch: statements.map((sql) => ({ sql })) })).length;
-    const filling = D1_BATCH_MAX_BYTES - bodyBytes(pad(0));
+  it(
+    "packs two statements whose body exactly fills the budget into one request, and splits them one byte over",
+    async () => {
+      const pad = (n: number) => [`SELECT '${"x".repeat(n)}'`, "SELECT 1"];
+      const bodyBytes = (statements: string[]) => new TextEncoder().encode(JSON.stringify({ batch: statements.map((sql) => ({ sql })) })).length;
+      const filling = D1_BATCH_MAX_BYTES - bodyBytes(pad(0));
 
-    const exact = echoStatements(remoteIo());
-    await queryDeployed(exact, REMOTE, pad(filling), "query");
-    expect(exact.restCalls).toHaveLength(1);
+      const exact = echoStatements(remoteIo());
+      await queryDeployed(exact, REMOTE, pad(filling), "query");
+      expect(exact.restCalls).toHaveLength(1);
 
-    const over = echoStatements(remoteIo());
-    await queryDeployed(over, REMOTE, pad(filling + 1), "query");
-    expect(over.restCalls).toHaveLength(2);
-  });
+      const over = echoStatements(remoteIo());
+      await queryDeployed(over, REMOTE, pad(filling + 1), "query");
+      expect(over.restCalls).toHaveLength(2);
+    },
+    LARGE_PAYLOAD_TIMEOUT_MS,
+  );
 
   it("stops at a request midway whose statement D1 reports unsuccessful, numbering it in the whole batch and sending no later request", async () => {
     const io = remoteIo();

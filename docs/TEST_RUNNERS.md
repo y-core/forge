@@ -383,10 +383,10 @@ cross-engine row (§1g) — and the rows that judge a finished change. `test` co
 **forge's tag runs `unit` on the remote, not `scheduled`**: `forge release` runs `verify:scheduled` locally and refuses to tag a tree it has not
 passed ([`TESTING.md`][testing-6c] §6c). A tag pushed by hand or past `--allow-unverified` reaches no runtime suite.
 
-**The reviewer's baseline is a `unit` reuse run, and the developer's task check is what answers it.** [`CODE_REVIEW.md`][cr-1a] §1a has the
-reviewer run `verify --tier unit --reuse`. The task check records a receipt naming the tree it judged, so a reviewer on the same bytes gets a
-one-line verdict and anything that moved runs the tier. A test that writes into the tree moves those bytes, so every baseline after it pays for a
-whole `unit` run.
+**The reviewer's baseline is a `unit` run in its own review worktree, and the developer's task check does not answer it.**
+[`CODE_REVIEW.md`][cr-1a] §1a has the reviewer run the `unit` tier itself. A receipt belongs to the worktree that ran it
+([`TESTING.md`][testing-6d] §6d), so a new review worktree runs the tier whole, and only a later review of the same bytes there reuses it. A test
+that writes into the tree moves those bytes, so every `--reuse` run after it pays for a whole `unit` run.
 
 **The `inputs` of `config/steps.config.ts` hold the runner and the code its checks run**: the check code under `src/tooling` and `warden/src`, and
 the `result` primitive it imports. No builder can derive these, because a check's own implementation is never in its config, yet an edit there can
@@ -583,4 +583,5 @@ a fake store should not pay for the whole component library. It needs no node mo
 [testing-5c]: ../warden/canon/libs/TESTING.md#5c-no-mocking-of-security-primitives
 [testing-6]: ../warden/canon/libs/TESTING.md#6-the-verification-gate
 [testing-6c]: ../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
+[testing-6d]: ../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run
 [testing-apps-6e]: ../warden/canon/apps/TESTING.md#6e-one-tier-per-moment

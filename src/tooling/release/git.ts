@@ -57,13 +57,18 @@ export function getLatestTag(cwd: string, prefix: string, spawn?: SpawnSync): st
   return null;
 }
 
-/** True when `tag` is an ancestor of HEAD — false when published history below it was rewritten. */
-export function tagIsAncestorOfHead(cwd: string, tag: string, spawn?: SpawnSync): boolean {
-  const r = captureStreams("git", ["merge-base", "--is-ancestor", tag, "HEAD"], { cwd }, spawn);
+/** True when `ancestor` is `ref` or an ancestor of it. */
+export function isAncestor(cwd: string, ancestor: string, ref: string, spawn?: SpawnSync): boolean {
+  const r = captureStreams("git", ["merge-base", "--is-ancestor", ancestor, ref], { cwd }, spawn);
   if (r.code === 0) return true;
   // Exit 1 is the answer "no"; anything else is git failing to answer, which must not read as a rewrite.
   if (r.exited && r.code === 1) return false;
   throw new ReleaseError("git-error", `git merge-base failed: ${failureDetail(r)}`);
+}
+
+/** True when `tag` is an ancestor of HEAD — false when published history below it was rewritten. */
+export function tagIsAncestorOfHead(cwd: string, tag: string, spawn?: SpawnSync): boolean {
+  return isAncestor(cwd, tag, "HEAD", spawn);
 }
 
 /** Tag names `remote` carries, or `null` when the remote could not be reached. */
@@ -119,9 +124,12 @@ export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string
   return gitExec(["rev-parse", "--verify", `${ref}^{tree}`], cwd, spawn, worktreeGitEnv());
 }
 
-/** False when the git directory of the work tree at `cwd` is read-only, so a commit or a tag has to be made elsewhere. */
-export function gitWritable(cwd: string, spawn?: SpawnSync): boolean {
-  const dir = gitExec(["rev-parse", "--absolute-git-dir"], cwd, spawn, worktreeGitEnv());
+/** The absolute git directory every worktree of the clone at `cwd` shares. */
+export function gitCommonDir(cwd: string, spawn?: SpawnSync): string {
+  return gitExec(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, spawn, worktreeGitEnv());
+}
+
+function writableDir(dir: string): boolean {
   try {
     accessSync(dir, constants.W_OK);
     return true;
@@ -130,6 +138,12 @@ export function gitWritable(cwd: string, spawn?: SpawnSync): boolean {
     if (code === "EROFS" || code === "EACCES") return false;
     throw new ReleaseError("git-error", `Cannot tell whether ${dir} is writable: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** False when the work tree's git directory, or the shared one its refs and tags live in, is read-only. */
+export function gitWritable(cwd: string, spawn?: SpawnSync): boolean {
+  const dir = gitExec(["rev-parse", "--absolute-git-dir"], cwd, spawn, worktreeGitEnv());
+  return writableDir(dir) && writableDir(gitCommonDir(cwd, spawn));
 }
 
 /** Returns the subject line of the most recent commit. */
@@ -200,6 +214,11 @@ export function createTag(cwd: string, tag: string, target?: string, spawn?: Spa
   gitExec(["tag", tag, ...(target !== undefined ? [target] : [])], cwd, spawn);
 }
 
+/** Moves the local `tag` from `expected` to `target`, failing when it no longer names `expected`. */
+export function moveTag(cwd: string, tag: string, target: string, expected: string, spawn?: SpawnSync): void {
+  gitExec(["update-ref", "-m", `release: re-point ${tag}`, `refs/tags/${tag}`, target, expected], cwd, spawn);
+}
+
 /** Fetches `remote`, so its remote-tracking branches are current. */
 export function fetchRemote(cwd: string, remote = "origin", spawn?: SpawnSync): void {
   gitExec(["fetch", "--quiet", remote], cwd, spawn);
@@ -215,15 +234,19 @@ export function commitSummary(cwd: string, ref: string, spawn?: SpawnSync): Comm
   return { commit: sha, tree, subject };
 }
 
-/** The newest commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, or `null`. */
-export function commitWithSubject(cwd: string, ref: string, subject: string, since: string | null, spawn?: SpawnSync): string | null {
+/** Every commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, newest first. */
+export function commitsWithSubject(cwd: string, ref: string, subject: string, since: string | null, spawn?: SpawnSync): string[] {
   const range = since === null ? ref : `${since}..${ref}`;
   const output = gitExec(["log", "--format=%H%x00%s", range], cwd, spawn, worktreeGitEnv());
-  for (const line of output.split("\n")) {
+  return output.split("\n").flatMap((line) => {
     const [sha = "", lineSubject] = line.split("\0");
-    if (lineSubject === subject) return sha;
-  }
-  return null;
+    return lineSubject === subject ? [sha] : [];
+  });
+}
+
+/** The newest commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, or `null`. */
+export function commitWithSubject(cwd: string, ref: string, subject: string, since: string | null, spawn?: SpawnSync): string | null {
+  return commitsWithSubject(cwd, ref, subject, since, spawn)[0] ?? null;
 }
 
 /** Pushes `refs/tags/<tag>` to `remote`, and nothing else. */

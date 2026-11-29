@@ -122,12 +122,12 @@ function cacheDir(env: WorkflowEnv): Result<string, string> {
   return dir.ok ? ok(join(dir.data, "forge-checks")) : dir;
 }
 
-function cacheEntry(env: WorkflowEnv, tree: string): Result<{ log: string; green: string; command: readonly string[] }, string> {
+function cacheEntry(env: WorkflowEnv, tree: string): Result<{ log: string; redLog: string; green: string; command: readonly string[] }, string> {
   const command = env.check ?? TASK_CHECK;
   const dir = cacheDir(env);
   if (!dir.ok) return dir;
   const key = `${tree}-${createHash("sha256").update(command.join("\0")).digest("hex").slice(0, 12)}`;
-  return ok({ log: join(dir.data, `${key}.log`), green: join(dir.data, `${key}.ok`), command });
+  return ok({ log: join(dir.data, `${key}.log`), redLog: join(dir.data, `${key}.red.log`), green: join(dir.data, `${key}.ok`), command });
 }
 
 /** Whether the task check already ran green on `tree`. @internal */
@@ -153,7 +153,7 @@ export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string
   if (!tree.ok) return err(`${rev} names no commit to check`);
   const entry = cacheEntry(env, tree.data);
   if (!entry.ok) return entry;
-  const { log, green, command } = entry.data;
+  const { log, redLog, green, command } = entry.data;
   if (existsSync(green)) return ok({ tree: tree.data, log, cached: true });
   const commit = commitOf(cwd, rev);
   if (!commit.ok) return err(`${rev} names no commit to check`);
@@ -166,10 +166,9 @@ export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string
     const install = env.install ?? TASK_INSTALL;
     const installed = git(cwd, "cat-file", "-e", `${commit.data}:bun.lock`).ok ? runOnTree(dir, install) : undefined;
     if (installed !== undefined && (installed.failed !== undefined || installed.status !== 0)) {
-      writeLog(log, installed.output);
-      rmSync(green, { force: true });
+      writeLog(redLog, installed.output);
       return err(
-        installed.failed ?? `\`${install.join(" ")}\` failed in the check worktree (exit ${String(installed.status)}) — full log at ${log}`,
+        installed.failed ?? `\`${install.join(" ")}\` failed in the check worktree (exit ${String(installed.status)}) — full log at ${redLog}`,
       );
     }
     const checked = runOnTree(dir, command);
@@ -179,13 +178,13 @@ export function runCheck(env: WorkflowEnv, rev: string): Result<CheckRun, string
     rmSync(dir, { recursive: true, force: true });
     git(cwd, "worktree", "prune");
   }
-  writeLog(log, ran.output);
-  if (ran.failed !== undefined) return err(ran.failed);
-  if (ran.status !== 0) {
-    rmSync(green, { force: true });
+  if (ran.failed !== undefined || ran.status !== 0) {
+    writeLog(redLog, ran.output);
+    if (ran.failed !== undefined) return err(ran.failed);
     const tail = ran.output.trimEnd().split("\n").slice(-15).join("\n");
-    return err(`\`${command.join(" ")}\` is red (exit ${String(ran.status)}) — full log at ${log}\n${tail}`);
+    return err(`\`${command.join(" ")}\` is red (exit ${String(ran.status)}) — full log at ${redLog}\n${tail}`);
   }
+  writeLog(log, ran.output);
   writeFileSync(green, `${rev}\n`, "utf-8");
   return ok({ tree: tree.data, log, cached: false });
 }

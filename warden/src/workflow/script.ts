@@ -86,7 +86,7 @@ function statusLines(status: PushStatus): string[] {
   const covered = coverage.files.filter((file) => file.state === "covered").length;
   return [
     `candidate: ${status.x} tree ${status.tree}`,
-    `upstream: origin/main ${status.upstream}${status.contained ? "" : " — not an ancestor of the candidate; rebase main onto it"}`,
+    `upstream: origin/main ${status.upstream}${status.contained ? "" : " — not an ancestor of the candidate; rebase the branch you push from onto it"}`,
     `coverage: ${covered} of ${coverage.files.length} file(s) covered by ${coverage.covering.join(", ") || "no task"}`,
     ...staleLines(coverage.stale),
     ...(coverage.uncovered.length === 0 ? [] : [`uncovered: ${coverage.uncovered.join(", ")}`]),

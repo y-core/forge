@@ -189,6 +189,28 @@ describe("builders — the tool steps", () => {
     expect(testStep({ sources: ["src/"], parallel: true }).cmd).toEqual(["bun", "test", "--randomize", "--parallel", "src/"]);
   });
 
+  it("passes a default per-test timeout to bun test only when the caller sets one", () => {
+    expect(testStep({ sources: ["src/"], parallel: true, timeoutMs: 30_000 }).cmd).toEqual([
+      "bun",
+      "test",
+      "--randomize",
+      "--parallel",
+      "--timeout",
+      "30000",
+      "src/",
+    ]);
+    expect(testStep({ sources: ["src/"] }).cmd).not.toContain("--timeout");
+  });
+
+  it("refuses a timeout that is not a positive whole number of milliseconds", () => {
+    for (const value of [0, -1, 1.5]) {
+      expect(() => testStep({ timeoutMs: value })).toThrow(
+        new Error(`testStep: timeoutMs is ${value}, and needs a positive whole number of milliseconds`),
+      );
+    }
+    expect(() => testStep({ timeoutMs: 1 })).not.toThrow();
+  });
+
   it("leaves a suite's temp leftovers unjudged unless the caller opts in", () => {
     expect(testStep().leavesNoTemp).toBeUndefined();
     expect(testStep({ leavesNoTemp: true }).leavesNoTemp).toBe(true);

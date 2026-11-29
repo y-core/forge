@@ -122,6 +122,9 @@ TSDoc line in `src/tooling/gate/builders.ts` says what it proves. `forge verify 
 `bundleStep` takes its label from you, for a committed bundle that a node process loads.
 
 Tool rows such as `typecheckStep` and `testStep` carry no check and only spawn. `testStep` takes a `label` of your own for one set of a split suite.
+`timeoutMs` sets the default timeout for every test the row runs, in place of Bun's 5 s; a test that passes its own timeout keeps it.
+Forge's `unit` row sets 30 s because its parallel workers, and a second gate beside them, slow the tests that run git or another
+process.
 `typecheckStep` spawns `bun check` and `formatStep` spawns `bun fmt`. A table that holds either, as `cloudflareWorkerSteps` and `forgeChecks` both
 do, therefore needs the Bun that forge's `engines.bun` names, and no `typescript` or `oxfmt` install.
 
@@ -353,9 +356,9 @@ Output is one line per step, then one verdict line:
 ```
 
 **The verdict is the summary line**, not the raw tool output beneath it. A failing step exits 1, so `prepublishOnly: "bun run verify:scheduled"`
-blocks a red gate. The gate writes a failing step's untruncated output to one log per repository and step, which the step's next failure overwrites,
-and prints the log's path under the excerpt. A signal outside the `tail` window is therefore still recoverable. A run filtered by `--only` or
-`--affected` brands its summary as scoped, so a scoped green never reads as a green gate.
+blocks a red gate. The gate writes a failing step's untruncated output to one log per working directory and step — each worktree its own —
+which the step's next failure overwrites, and prints the log's path under the excerpt. A signal outside the `tail` window is therefore still
+recoverable. A run filtered by `--only` or `--affected` brands its summary as scoped, so a scoped green never reads as a green gate.
 
 **`--only` and `--fix` are the two halves of a dev loop, and they are different verbs.** `--only lint` runs the check and writes nothing, and
 `--fix` writes and checks nothing and closes by naming the run that confirms it. Script them as `lint` and `fix`, so the distinction shows where
@@ -376,8 +379,8 @@ await execute(createGateCommand({ cwd: resolveAppRoot(), tiers: steps.tiers }));
 
 ## Skipping a run this tree already passed
 
-`--reuse` is for the second run of a tree that nobody has touched since the first run, such as a reviewer's baseline after the developer's closing
-run. **If the gate has a passing run of these exact bytes on record, it prints one line and exits 0**:
+`--reuse` is for the second run of a tree that nobody has touched since the first run. **If the gate has a passing run of these exact bytes on
+record, it prints one line and exits 0**:
 
 ```text
 ✓ verify — reused the passing scheduled run of tree 9d1e5c2a07b4f36e8a51c0d9b2f7e4a6c3185d20; no step ran

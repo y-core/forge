@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readdirSync, writeSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter } from "node:path";
+import { delimiter, join } from "node:path";
 
 import { capture, captureStreams, hasTool, insertPath, probeOk, requireTools, run, runUnchecked, shellQuote } from "./proc";
 import type { SpawnOptions, SpawnOutcome, SpawnSync } from "./types";
@@ -173,15 +173,30 @@ describe("capture()", () => {
   });
 
   it("removes its temp directory on both the success and failure paths", () => {
-    const leftovers = () => readdirSync(tmpdir()).filter((name) => name.startsWith("forge-capture-")).length;
-    const before = leftovers();
-
-    fakeChild(["ok\n"]);
-    capture("echo", ["hi"], undefined, mockSpawnSync);
-    fakeChild(["bad\n"], 1);
-    capture("echo", ["hi"], undefined, mockSpawnSync);
-
-    expect(leftovers()).toBe(before);
+    const saved = process.env.TMPDIR;
+    const root = mkdtempSync(join(tmpdir(), "forge-proc-capture-"));
+    const during: string[][] = [];
+    mockSpawnSync.mockClear();
+    mockSpawnSync.mockImplementation((_cmd, _args, opts) => {
+      during.push(readdirSync(root));
+      const fd = (opts as SpawnOpts).stdio?.[1];
+      if (typeof fd === "number") writeSync(fd, "out\n");
+      return { status: during.length === 1 ? 0 : 1 };
+    });
+    process.env.TMPDIR = root;
+    try {
+      capture("echo", ["hi"], undefined, mockSpawnSync);
+      capture("echo", ["hi"], undefined, mockSpawnSync);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+    const after = readdirSync(root);
+    rmSync(root, { recursive: true, force: true });
+    expect({ during: during.map((names) => names.map((name) => name.startsWith("forge-capture-"))), after }).toEqual({
+      during: [[true], [true]],
+      after: [],
+    });
   });
 });
 

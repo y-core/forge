@@ -173,11 +173,22 @@ export function typeAwareLintStep(options: SourceStepOptions = {}): CommandStep 
 }
 
 /** `bun test` over `sources`, or the whole project when none are named, in a random order so a test leaning on another's leftovers fails; `parallel` spreads the files over one worker per core. @public */
-export function testStep(options: SourceStepOptions & { label?: string; leavesNoTemp?: boolean; parallel?: boolean } = {}): CommandStep {
+export function testStep(
+  options: SourceStepOptions & { label?: string; leavesNoTemp?: boolean; parallel?: boolean; timeoutMs?: number } = {},
+): CommandStep {
+  if (options.timeoutMs !== undefined && (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1))
+    throw new Error(`testStep: timeoutMs is ${options.timeoutMs}, and needs a positive whole number of milliseconds`);
   return {
     label: options.label ?? "test",
     tail: 120,
-    cmd: ["bun", "test", "--randomize", ...(options.parallel === true ? ["--parallel"] : []), ...(options.sources ?? [])],
+    cmd: [
+      "bun",
+      "test",
+      "--randomize",
+      ...(options.parallel === true ? ["--parallel"] : []),
+      ...(options.timeoutMs === undefined ? [] : ["--timeout", String(options.timeoutMs)]),
+      ...(options.sources ?? []),
+    ],
     ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
     ...watching(options.watches),
   };

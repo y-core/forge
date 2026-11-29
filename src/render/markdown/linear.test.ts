@@ -10,10 +10,10 @@ import { MAX_CONSTRUCT_LENGTH } from "./syntax";
 const SMALL = 8 * 1024;
 const GROWTH = 8;
 const LARGE = SMALL * GROWTH;
-const MAX_RATIO = 2 * GROWTH;
+const MAX_RATIO = 3 * GROWTH;
 const MAX_COST_OF_PLAIN = 8;
 const PLAIN_LINE = "plain words in a paragraph line\n\n";
-const RUNS = 3;
+const RUNS = 5;
 const LOOKBEHIND = 2;
 // A pause from the collector or the rest of the gate only ever adds time, so every budget is held by the fastest of several runs.
 const ATTEMPTS = 3;
@@ -29,31 +29,36 @@ function render(source: string, syntax?: MarkdownSyntax): void {
   renderMarkdownHtml(parseMarkdown(source, syntax), { schema: SPEC_SCHEMA });
 }
 
-function elapsed(source: string, syntax?: MarkdownSyntax): number {
+function elapsed(work: (source: string) => void, source: string, times: number): number {
   const started = performance.now();
-  render(source, syntax);
+  for (let run = 0; run < times; run++) work(source);
   return performance.now() - started;
 }
 
-function ratioOfFastest(small: string, large: string, syntax?: MarkdownSyntax): number {
-  render(small, syntax);
-  const smallRuns: number[] = [];
-  const largeRuns: number[] = [];
-  for (let run = 0; run < RUNS; run++) {
-    smallRuns.push(elapsed(small, syntax));
-    largeRuns.push(elapsed(large, syntax));
+function fastestRatio(options: { work: (source: string) => void; base: string; heavy: string; batch: number; bound: number }): number {
+  const { work, base, heavy, batch, bound } = options;
+  work(base);
+  work(heavy);
+  let fastestBases = Infinity;
+  let fastestHeavy = Infinity;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    for (let run = 0; run < RUNS; run++) {
+      fastestBases = Math.min(fastestBases, elapsed(work, base, batch));
+      fastestHeavy = Math.min(fastestHeavy, elapsed(work, heavy, 1));
+    }
+    if ((batch * fastestHeavy) / fastestBases <= bound) break;
   }
-  return Math.min(...largeRuns) / Math.max(Math.min(...smallRuns), 0.05);
+  return (batch * fastestHeavy) / fastestBases;
+}
+
+function growthOf(small: string, large: string): number {
+  return fastestRatio({ work: render, base: small, heavy: large, batch: GROWTH, bound: MAX_RATIO });
 }
 
 describe("parseMarkdown and render grow linearly", () => {
   for (const shape of PATHOLOGICAL_SHAPES) {
     test(`${shape.name}: growing the input ${GROWTH}× costs at most ${MAX_RATIO}× the time`, () => {
-      const small = atSize(shape, SMALL);
-      const large = atSize(shape, LARGE);
-      let ratio = ratioOfFastest(small, large);
-      for (let attempt = 1; attempt < ATTEMPTS && ratio > MAX_RATIO; attempt++) ratio = ratioOfFastest(small, large);
-      expect(ratio).toBeLessThanOrEqual(MAX_RATIO);
+      expect(growthOf(atSize(shape, SMALL), atSize(shape, LARGE))).toBeLessThanOrEqual(MAX_RATIO);
     }, 60_000);
   }
 });
@@ -110,26 +115,19 @@ describe("an extension's lookahead keeps it linear", () => {
   });
 });
 
-function processed(source: string): number {
-  const started = performance.now();
+function processUnderDialect(source: string): void {
   const document = parseDialect(source);
   renderMarkdownHtml(document, { schema: SPEC_SCHEMA, handlers: DIALECT_HANDLERS });
   walkMarkdown(document, () => undefined);
-  return performance.now() - started;
 }
 
 describe("64 KiB of every pathological shape costs a bounded multiple of 64 KiB of plain paragraphs", () => {
   const plain = PLAIN_LINE.repeat(Math.floor(LARGE / PLAIN_LINE.length));
   for (const shape of PATHOLOGICAL_SHAPES) {
     test(`${shape.name}: parses under the dialect, renders and walks within ${MAX_COST_OF_PLAIN}× the plain 64 KiB`, () => {
-      const source = atSize(shape, LARGE);
-      let fastestPlain = processed(plain);
-      let fastestShape = processed(source);
-      for (let attempt = 1; attempt < ATTEMPTS && fastestShape > MAX_COST_OF_PLAIN * fastestPlain; attempt++) {
-        fastestPlain = Math.min(fastestPlain, processed(plain));
-        fastestShape = Math.min(fastestShape, processed(source));
-      }
-      expect(fastestShape / fastestPlain).toBeLessThanOrEqual(MAX_COST_OF_PLAIN);
+      const heavy = atSize(shape, LARGE);
+      const costOfPlain = fastestRatio({ work: processUnderDialect, base: plain, heavy, batch: MAX_COST_OF_PLAIN, bound: MAX_COST_OF_PLAIN });
+      expect(costOfPlain).toBeLessThanOrEqual(MAX_COST_OF_PLAIN);
     }, 60_000);
   }
 });

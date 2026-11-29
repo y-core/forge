@@ -689,7 +689,7 @@ describe("sanitizeSVG() attribute allowlist", () => {
 const SMALL_MARKUP = 4 * 1024;
 const MARKUP_GROWTH = 8;
 const MAX_TIME_GROWTH = 2 * MARKUP_GROWTH;
-const TIMED_RUNS = 3;
+const TIMED_RUNS = 5;
 // A pause from the collector or the rest of the gate only ever adds time, so the bound is held by the fastest of several runs.
 const TIMING_ATTEMPTS = 3;
 
@@ -705,31 +705,31 @@ const NESTING_SHAPES = [
   },
 ];
 
-function sanitizeElapsed(markup: string): number {
+function sanitizeElapsed(markup: string, times: number): number {
   const started = performance.now();
-  sanitizeSVG(markup);
+  for (let run = 0; run < times; run++) sanitizeSVG(markup);
   return performance.now() - started;
 }
 
 function fastestGrowth(small: string, large: string): number {
   sanitizeSVG(small);
-  const smallRuns: number[] = [];
-  const largeRuns: number[] = [];
-  for (let run = 0; run < TIMED_RUNS; run++) {
-    smallRuns.push(sanitizeElapsed(small));
-    largeRuns.push(sanitizeElapsed(large));
+  sanitizeSVG(large);
+  let fastestSmalls = Infinity;
+  let fastestLarge = Infinity;
+  for (let attempt = 0; attempt < TIMING_ATTEMPTS; attempt++) {
+    for (let run = 0; run < TIMED_RUNS; run++) {
+      fastestSmalls = Math.min(fastestSmalls, sanitizeElapsed(small, MARKUP_GROWTH));
+      fastestLarge = Math.min(fastestLarge, sanitizeElapsed(large, 1));
+    }
+    if ((MARKUP_GROWTH * fastestLarge) / fastestSmalls <= MAX_TIME_GROWTH) break;
   }
-  return Math.min(...largeRuns) / Math.max(Math.min(...smallRuns), 0.05);
+  return (MARKUP_GROWTH * fastestLarge) / fastestSmalls;
 }
 
 describe("sanitizeSVG() grows linearly with nesting depth", () => {
   for (const shape of NESTING_SHAPES) {
     it(`${shape.name}: growing the markup ${MARKUP_GROWTH}× costs at most ${MAX_TIME_GROWTH}× the time`, () => {
-      const small = shape.markup(SMALL_MARKUP);
-      const large = shape.markup(SMALL_MARKUP * MARKUP_GROWTH);
-      let growth = fastestGrowth(small, large);
-      for (let attempt = 1; attempt < TIMING_ATTEMPTS && growth > MAX_TIME_GROWTH; attempt++) growth = fastestGrowth(small, large);
-      expect(growth).toBeLessThanOrEqual(MAX_TIME_GROWTH);
+      expect(fastestGrowth(shape.markup(SMALL_MARKUP), shape.markup(SMALL_MARKUP * MARKUP_GROWTH))).toBeLessThanOrEqual(MAX_TIME_GROWTH);
     }, 60_000);
   }
 });

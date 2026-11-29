@@ -417,7 +417,8 @@ resolving to zero steps is refused**: a gate that ran nothing shall never pass f
 
 **Leaving a row untouched at `runtime` is not a scoped selection.** It is the tier's own definition (§6a), fixed by the tree and the commit it sits
 on, so its green is a gate green. What it ran depends on that commit, so its receipt records it, and a `runtime` receipt answers a reuse only at the
-same commit.
+same commit. A gate run reads only the files of the worktree it runs in, and a receipt belongs to the worktree that ran it, so a run in
+another worktree runs its own.
 
 **A runtime row's reach is derived wherever a graph can derive it**: the row runs whole when a change touches the gate's own inputs, a path the row
 reads or one it traces at run time, and when its trace fails, and runs nothing otherwise. The only hand-kept list names what no graph can see — a

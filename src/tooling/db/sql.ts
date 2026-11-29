@@ -80,9 +80,16 @@ const READ_PRAGMAS = new Set([
   "table_xinfo",
 ]);
 
+const TRAILING_TERMINATOR = /[\s;]/;
+
+function withoutTrailingTerminators(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 function isReadOnlyStatement(statement: string): boolean {
-  const words = maskSqlProse(statement, { identifiers: true })
-    .replace(/[\s;]+$/, "")
+  const words = withoutTrailingTerminators(maskSqlProse(statement, { identifiers: true }))
     .trim()
     .toUpperCase();
   if (words.includes(";")) return false;

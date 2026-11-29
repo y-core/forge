@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -269,6 +269,27 @@ describe("createTag()", () => {
   });
 });
 
+describe("moveTag()", () => {
+  it("moves refs/tags/<tag> with update-ref against the sha it expects, under a reflog message naming the tag", () => {
+    const A = "a".repeat(40);
+    const B = "b".repeat(40);
+    mockSpawnSync.mockReturnValue(answered(""));
+    mockSpawnSync.mockClear();
+    git.moveTag("/cwd", "v1.0.0", B, A, mockSpawnSync);
+    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([["update-ref", "-m", "release: re-point v1.0.0", "refs/tags/v1.0.0", B, A]]);
+  });
+
+  it("throws a git-error naming git's complaint when the ref no longer holds the expected sha", () => {
+    mockSpawnSync.mockReturnValue(failed(128, "fatal: update_ref failed for ref 'refs/tags/v1.0.0': cannot lock ref"));
+    const err = caught(() => git.moveTag("/cwd", "v1.0.0", "b".repeat(40), "a".repeat(40), mockSpawnSync));
+    expect({ kind: err.kind, message: err.message }).toEqual({
+      kind: "git-error",
+      message: "git update-ref failed: fatal: update_ref failed for ref 'refs/tags/v1.0.0': cannot lock ref",
+    });
+    mockSpawnSync.mockReturnValue(answered(""));
+  });
+});
+
 describe("fetchRemote()", () => {
   it("fetches origin quietly by default", () => {
     mockSpawnSync.mockReturnValue(answered(""));
@@ -376,7 +397,52 @@ describe("commitWithSubject()", () => {
   }
 });
 
-describe("commitSummary() and commitWithSubject() against a real repository", () => {
+describe("commitsWithSubject()", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const C = "c".repeat(40);
+
+  it("searches since..ref when a since is given", () => {
+    mockSpawnSync.mockClear();
+    mockSpawnSync.mockReturnValue(answered(""));
+    git.commitsWithSubject("/cwd", "refs/remotes/origin/main", "chore: release 1.1.0", "v1.0.0", mockSpawnSync);
+    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([["log", "--format=%H%x00%s", "v1.0.0..refs/remotes/origin/main"]]);
+  });
+
+  it("searches all of ref when since is null", () => {
+    mockSpawnSync.mockClear();
+    mockSpawnSync.mockReturnValue(answered(""));
+    git.commitsWithSubject("/cwd", "refs/remotes/origin/main", "chore: release 1.1.0", null, mockSpawnSync);
+    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([["log", "--format=%H%x00%s", "refs/remotes/origin/main"]]);
+  });
+
+  const cases: { name: string; log: string; expected: string[] }[] = [
+    {
+      name: "answers every commit whose subject matches, newest first",
+      log: `${A}\0fix: later\n${B}\0chore: release 1.1.0\n${C}\0chore: release 1.1.0`,
+      expected: [B, C],
+    },
+    {
+      name: "does not take a subject that only starts with the one asked for",
+      log: `${A}\0chore: release 1.1.0-x\n${B}\0chore: release 1.1.0 again`,
+      expected: [],
+    },
+    { name: "answers no commit when none carries the subject", log: `${A}\0fix: later\n${B}\0feat: a thing`, expected: [] },
+    { name: "answers no commit for an empty range", log: "", expected: [] },
+  ];
+
+  for (const { name, log, expected } of cases) {
+    it(name, () => {
+      mockSpawnSync.mockReturnValue(answered(log));
+      expect(git.commitsWithSubject("/cwd", "refs/remotes/origin/main", "chore: release 1.1.0", null, mockSpawnSync)).toEqual(expected);
+      mockSpawnSync.mockReturnValue(answered(""));
+    });
+  }
+});
+
+describe("the commit and tag helpers against a real repository", () => {
+  const REAL_GIT_TIMEOUT = 30_000;
+
   function releasedFixture(): string {
     const root = worktreeFixture({ "package.json": '{ "version": "1.0.0" }\n' });
     const gitConfig = join(root, ".git", "config");
@@ -428,6 +494,52 @@ describe("commitSummary() and commitWithSubject() against a real repository", ()
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it(
+    "finds every commit carrying the release subject, newest first, and none at or before since",
+    () => {
+      const root = releasedFixture();
+      try {
+        readGit(root, ["commit", "-q", "--allow-empty", "-m", "chore: release 1.0.1"]);
+        expect({
+          all: git.commitsWithSubject(root, "HEAD", "chore: release 1.0.1", null),
+          sinceTag: git.commitsWithSubject(root, "HEAD", "chore: release 1.0.1", "v1.0.0"),
+          beforeSince: git.commitsWithSubject(root, "HEAD", "chore: release 1.0.1", "HEAD^"),
+        }).toEqual({
+          all: [readGit(root, ["rev-parse", "HEAD"]), readGit(root, ["rev-parse", "HEAD~2"])],
+          sinceTag: [readGit(root, ["rev-parse", "HEAD"]), readGit(root, ["rev-parse", "HEAD~2"])],
+          beforeSince: [readGit(root, ["rev-parse", "HEAD"])],
+        });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    REAL_GIT_TIMEOUT,
+  );
+
+  it(
+    "moves the tag to the target, then refuses a second move whose expected sha the tag no longer names",
+    () => {
+      const root = releasedFixture();
+      try {
+        const tagged = readGit(root, ["rev-parse", "v1.0.0^{commit}"]);
+        const head = readGit(root, ["rev-parse", "HEAD"]);
+        git.moveTag(root, "v1.0.0", head, tagged);
+        const moved = readGit(root, ["rev-parse", "v1.0.0^{commit}"]);
+        const err = caught(() => git.moveTag(root, "v1.0.0", tagged, tagged));
+
+        expect({
+          moved,
+          kind: err.kind,
+          names: err.message.startsWith("git update-ref failed: "),
+          after: readGit(root, ["rev-parse", "v1.0.0^{commit}"]),
+        }).toEqual({ moved: head, kind: "git-error", names: true, after: head });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    REAL_GIT_TIMEOUT,
+  );
 });
 
 describe("pushTag()", () => {
@@ -761,6 +873,64 @@ describe("defaultBranch()", () => {
   });
 });
 
+/** A repository holding `src/a.txt`, with a linked worktree checked out detached in a sibling directory. */
+function linkedFixture(): { root: string; linked: string; scratch: string } {
+  const root = worktreeFixture({ "src/a.txt": "a\n" });
+  const scratch = mkdtempSync(join(tmpdir(), "forge-linked-"));
+  const linked = join(scratch, "linked");
+  git.gitExec(["worktree", "add", "-q", "--detach", linked, "HEAD"], root, undefined, worktreeGitEnv());
+  return { root, linked, scratch };
+}
+
+function removeLinked(fixture: { root: string; scratch: string }): void {
+  rmSync(fixture.root, { recursive: true, force: true });
+  rmSync(fixture.scratch, { recursive: true, force: true });
+}
+
+describe("gitCommonDir()", () => {
+  it("answers the main work tree's .git from the work tree and from a subdirectory of it", () => {
+    const root = worktreeFixture({ "src/a.txt": "a\n" });
+    try {
+      const shared = join(realpathSync(root), ".git");
+
+      expect({ top: git.gitCommonDir(root), sub: git.gitCommonDir(join(root, "src")) }).toEqual({ top: shared, sub: shared });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("answers the main work tree's .git from a linked worktree and a subdirectory of it, not the worktree's own git dir", () => {
+    const fixture = linkedFixture();
+    try {
+      const shared = join(realpathSync(fixture.root), ".git");
+
+      expect({ top: git.gitCommonDir(fixture.linked), sub: git.gitCommonDir(join(fixture.linked, "src")) }).toEqual({ top: shared, sub: shared });
+    } finally {
+      removeLinked(fixture);
+    }
+  });
+
+  it("refuses as a git error outside a work tree", () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-not-a-repo-"));
+    try {
+      const err = caught(() => git.gitCommonDir(dir));
+
+      expect({ kind: err.kind, prefix: err.message.startsWith("git rev-parse failed: ") }).toEqual({ kind: "git-error", prefix: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("asks git for the common dir as an absolute path, returning what it prints", () => {
+    const spawn = mock<SpawnSync>(() => answered("/repo/.git\n"));
+
+    expect({ dir: git.gitCommonDir("/cwd", spawn), args: spawn.mock.calls[0]?.[1] }).toEqual({
+      dir: "/repo/.git",
+      args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    });
+  });
+});
+
 describe("gitWritable()", () => {
   /** Whether a write into `dir` is refused, asked of the filesystem itself — chmod denies nothing to root. */
   function writeRefused(dir: string): boolean {
@@ -793,6 +963,28 @@ describe("gitWritable()", () => {
     } finally {
       chmodSync(gitDir, 0o755);
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("answers true for a linked worktree whose git dirs it can write to", () => {
+    const fixture = linkedFixture();
+    try {
+      expect(git.gitWritable(fixture.linked)).toBe(true);
+    } finally {
+      removeLinked(fixture);
+    }
+  });
+
+  it("answers false for a linked worktree when only the shared git dir is read-only, wherever a write into it is refused", () => {
+    const fixture = linkedFixture();
+    const shared = join(fixture.root, ".git");
+    try {
+      chmodSync(shared, 0o555);
+
+      expect(git.gitWritable(fixture.linked)).toBe(!writeRefused(shared));
+    } finally {
+      chmodSync(shared, 0o755);
+      removeLinked(fixture);
     }
   });
 
@@ -843,9 +1035,10 @@ describe("gitWritable()", () => {
       mkdirSync(gitDir);
       const spawn = mock<SpawnSync>(() => answered(`${gitDir}\n`));
 
-      expect({ writable: git.gitWritable("/cwd", spawn), args: spawn.mock.calls[0]?.[1] }).toEqual({
+      expect({ writable: git.gitWritable("/cwd", spawn), args: spawn.mock.calls[0]?.[1], shared: spawn.mock.calls[1]?.[1] }).toEqual({
         writable: true,
         args: ["rev-parse", "--absolute-git-dir"],
+        shared: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });

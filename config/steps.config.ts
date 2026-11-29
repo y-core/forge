@@ -368,7 +368,7 @@ const TIERS: StepTiers = {
     ),
     ...DB.static,
   ],
-  unit: [tier("static"), testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true })],
+  unit: [tier("static"), testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 })],
   runtime: [tier("unit"), ...DB.runtime],
   scheduled: [tier("runtime"), browserStep(), workerdStep({ leavesNoTemp: true }), crossEngineStep(), evalCheckStep()],
 };
