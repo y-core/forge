@@ -43,25 +43,31 @@ export default defineFeatures({
 A feature's `directories` are removed whole, with or without a trailing `/`. Its `seams` are the files holding its markers. Forge knows nothing
 about what a feature means beyond what the manifest names.
 
-A file that must stay where a tool reads it, outside every feature's directory, goes in the feature's `files` and is left out whole. Scripts in
+A file that a tool expects at its present path, outside every feature's directory, goes in the feature's `files` and is left out whole. Scripts in
 `package.json`, which takes no marker, go in `scripts` by name:
 
 ```ts
-db: {
-  directories: ["config/db/"],
-  files: ["config/db.config.ts"],
-  scripts: ["db:migrate", "db:reset"],
-  seams: ["src/worker.ts"],
-},
+import { defineFeatures } from "@y-core/forge/tooling/curate";
+
+export default defineFeatures({
+  features: {
+    db: {
+      directories: ["config/db/"],
+      files: ["config/db.config.ts"],
+      scripts: ["db:migrate", "db:reset"],
+      seams: ["src/worker.ts"],
+    },
+  },
+});
 ```
 
-Each script is removed as its line, so `package.json` has to hold one script per line, as a formatter writes it. The file is edited rather than
-re-serialised, so the formatter's layout survives; the edit is held against the parsed file with those scripts deleted, and a layout on which
-removing lines is not exactly that is refused rather than guessed at. An owned file may be a seam only of its owner or a feature that requires the
-owner, since either is dropped with it — a kept feature marking a file the copy leaves out would lose its lines without a word. Wrap each feature's
-entry in its own region, as above: a copy that keeps some features keeps the manifest, and the regions trim it to the features it kept. Feature
-names are lowercase letters, digits and `-`. Every path is relative to the repository root; an absolute path, a `..` segment and a leading `./`
-are refused.
+Each script is removed as its line, so the curation edits only a `package.json` that holds one script per line, as a formatter writes it. The file
+is edited rather than re-serialised, so the formatter's layout survives. The edit is checked against the parsed file with those scripts deleted. A
+layout on which removing lines does not give exactly that result is refused rather than guessed at. An owned file may be a seam only of its owner or
+of a feature that requires the owner, since either is dropped with it. A kept feature that marks a file the copy leaves out would lose its lines
+without a word. Wrap each feature's entry in its own region, as above. A copy that keeps some features keeps the manifest, and the regions trim it
+to the features it kept. A feature name starts with a lowercase letter and holds only lowercase letters, digits and `-`. Every path is relative to
+the repository root; an absolute path, a `..` segment and a leading `./` are refused.
 
 ---
 
@@ -70,6 +76,8 @@ are refused.
 Name the features a feature cannot work without in `requires`:
 
 ```ts
+import { defineFeatures } from "@y-core/forge/tooling/curate";
+
 export default defineFeatures({
   features: {
     email: { directories: ["src/email/"], seams: ["src/worker.ts"] },
@@ -98,7 +106,7 @@ registerShowcase(app); /* feature:showcase */
 ```
 
 The comment may be `/* … */`, `// …`, `# …` or `<!-- … -->`, whichever the file's language takes. The marker is matched on the comment, not on
-the line's content, so it survives any reformatting that keeps the comment on its line; a match on content would stop matching the moment the line
+the line's content, so it survives any reformatting that keeps the comment on its line. A match on content would stop matching the moment the line
 was reformatted, and then remove nothing. A marker anywhere but at the end of its line — inside a string, say — is not a marker, and the line is
 kept.
 
@@ -155,11 +163,13 @@ never copied. The manifest is copied unless every feature is dropped. Every othe
 skeleton differs from its demonstrator by exactly what its dropped features name. Features are chosen when a copy is made and never added to one
 afterwards; a copy that keeps the manifest can be curated in turn.
 
-The target must not exist yet, or be an empty directory. Nothing is written when the curation refuses: a curation that quietly removed nothing
-would leave a skeleton importing a directory that is gone, failing far from the cause. It holds the whole manifest to these rules whichever
-features you drop, so the combination nobody ran is as sound as the one somebody did, and refuses when:
+The curation writes only into a target that does not exist yet or is an empty directory.
 
-- `--keep` and `--drop` are both given, even empty; `--list` is given with a target, `--keep` or `--drop`; or neither a target nor `--list` is
+When the curation refuses, it writes nothing. A curation that quietly removed nothing would leave a skeleton importing a directory that is gone,
+failing far from the cause. The curation checks the whole manifest against these rules whichever features you drop, so the combination nobody ran
+is as sound as the one somebody did. It refuses when:
+
+- `--keep` and `--drop` are both given, even empty; `--list` is given with a target, `--keep` or `--drop`; or neither a target nor `--list` is given
 - `--keep` or `--drop` names a feature the manifest does not
 - a kept feature regenerates by removing a path that names nothing in the working tree, or the root has no `node_modules` to run it with
 - a directory in the manifest holds no file in the working tree
@@ -190,24 +200,24 @@ forge curate ../contact-only --keep contact  # keeps contact and email, which it
 forge curate ../bare --keep ""               # keeps nothing: every feature is dropped and the manifest left out
 ```
 
-Where a new feature is added to the manifest later, a `--keep` command drops it without being edited, and a `--drop` command keeps it.
+When a feature is added to the manifest later, an unedited `--keep` command drops it, and an unedited `--drop` command keeps it.
 
 ---
 
 ## Printing the graph
 
+Run `--list` to print the feature graph:
+
 ```bash
 forge curate --list
 ```
 
-prints one row per feature, each after the ones it requires, with its direct requirements, its direct dependents and any regeneration:
+The graph has one row per feature, each after the ones it requires, with its direct requirements, its direct dependents and any regeneration:
 
 ```text
   email:   requires nothing; required by contact
   contact: requires email; required by nothing
 ```
-
-`--list` copies nothing, and takes no target, `--keep` or `--drop`.
 
 ---
 
@@ -217,6 +227,8 @@ A feature whose files are derived from the rest of the tree — a migration hist
 `config/db/tables.ts` that compose rewrites beside it — can rebuild them inside the copy:
 
 ```ts
+import { defineFeatures } from "@y-core/forge/tooling/curate";
+
 export default defineFeatures({
   features: {
     db: {
@@ -232,13 +244,15 @@ export default defineFeatures({
 When a copy keeps `db` and drops at least one feature, the paths in `remove` are left out of it, and `run` runs inside it after every file is
 written. The command runs with the root's `node_modules` linked into the copy, its `.bin` first on `PATH`, and `FORGE_APP_ROOT` set to the copy;
 the link is removed afterwards. Several kept features regenerate in requirement order. A plain copy, a copy that keeps every feature, and a copy
-dropping `db` itself run nothing: a dropped feature's regeneration would rebuild what the copy does not hold, and a plain copy changed nothing its
-history describes, so in each the demonstrator's own files are still true.
+dropping `db` itself run nothing. A dropped feature's regeneration would rebuild what the copy does not hold, and a plain copy changed nothing its
+history describes, so in each case the demonstrator's own files are still true.
 
-A file every copy derives from the rest of the tree belongs to no feature — the env schema `forge cf gen env` writes from `wrangler.jsonc`, say,
-which a dropped feature's marked binding changes. Give the manifest its own `regenerate`, beside `features`:
+A file that every copy derives from the rest of the tree belongs to no feature. An example is the env schema that `forge cf gen env` writes from
+`wrangler.jsonc`, which a dropped feature's marked binding changes. Give the manifest its own `regenerate`, beside `features`:
 
 ```ts
+import { defineFeatures } from "@y-core/forge/tooling/curate";
+
 export default defineFeatures({
   features: {
     // …
@@ -247,22 +261,26 @@ export default defineFeatures({
 });
 ```
 
-It takes the same `remove` and `run`, and runs once after any copy that dropped a feature, after the kept features' own regenerations — a copy
-keeping no feature included. A plain copy and a copy keeping every feature run it no more than they run a feature's. The report's `regenerated:`
-row names it `(manifest)`.
+The manifest's `regenerate` takes the same `remove` and `run`. It runs once after any copy that dropped a feature, a copy keeping no feature
+included, and it runs after the kept features' own regenerations. A plain copy and a copy keeping every feature run it no more than they run a
+feature's. The report's `regenerated:` row names it `(manifest)`.
 
 ---
 
 ## Guarding the slices
 
-The manifest says which feature may reach which, and the import-boundary row can hold your source to it:
+The manifest says which feature may reach which, and the import-boundary row of the gate's Worker preset
+([Starting from a preset][gate-preset]) can hold your source to it:
 
 ```ts
+import { cloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+
 cloudflareWorkerSteps({ importBoundary: { guarded: [], features: true } /* … */ });
 ```
 
-`features: true` guards every feature's directory against the core as well, and fails a feature's source that imports
-a feature it does not require. The manifest is then the one statement of which slice may reach which: an undeclared import is exactly the edge a
-curation would cut without knowing, so the boundary refuses it at the import rather than at the skeleton's gate.
+`features: true` guards every feature's directory against the core as well, and fails a feature's source that imports a feature it does not
+require. The manifest is then the one statement of which slice may reach which. An undeclared import is exactly the edge a curation would cut
+without knowing, so the boundary refuses it at the import rather than at the skeleton's gate.
 
+[gate-preset]: ../gate/README.md#starting-from-a-preset
 [sot-2f]: ../../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows

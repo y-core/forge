@@ -6,9 +6,9 @@ audience: consumer
 
 # `@y-core/forge/security`
 
-Hardening at the HTTP layer: which scripts the browser may run, which origins may talk to you, how often one client may knock, and what to call
-this request in the logs — all decided before your handler sees the request. Webhooks are the exception, because they are signed on the way out and
-verified inside the handler that receives them.
+Hardening at the HTTP layer: which scripts the browser may run, which origins may talk to you, how often one client may send requests, and what to
+call this request in the logs — all decided before your handler sees the request. Webhooks are the exception, because they are signed on the way out
+and verified inside the handler that receives them.
 
 This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][boundaries-2] §2).
 
@@ -17,7 +17,7 @@ import { cors, createSecurityHeaders, getNonce, NONCE, originProtection, rateLim
 ```
 
 **CSRF tokens are not here.** Minting and verifying them is `@y-core/forge/form`'s work; the origin guards below are a complementary defence, not a
-token mechanism. See [Security][sec-anchor].
+token mechanism. See [Combining the guards against CSRF][sec-anchor].
 
 ---
 
@@ -46,7 +46,7 @@ app.use("/api/*", cors({ origins: ["https://app.example.com"] }));
 app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins }));
 ```
 
-An app composing the full global chain should prefer `applyMiddlewareChain` (`@y-core/forge/app`), which registers these in the canonical order for
+To compose the full global chain, prefer `applyMiddlewareChain` (`@y-core/forge/app`): it registers these in the canonical order for
 you ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 ---
@@ -65,7 +65,8 @@ export function Page(c: AppContext) {
 }
 ```
 
-Header and markup cannot disagree: the `NONCE` placeholder resolves to exactly the value `getNonce` returns.
+Header and markup cannot disagree: the `NONCE` placeholder resolves to exactly the value `getNonce` returns. `NONCE` itself is never emitted to
+a client, so `getNonce(c)` is the only source of the request's nonce.
 
 A response built **outside** the middleware chain — an error page raised before the chain runs, say — was never seen by `createSecurityHeaders`.
 Mint the nonce yourself, render with it, then harden the response with that same value:
@@ -111,8 +112,8 @@ app.use(
 
 **`script-src` has a second route.** `mountTurnstile` copies the page's own nonce onto the `api.js` tag it injects, reading it off an already-nonced
 `<script>`'s `nonce` **property**, so `scriptSrc: ["'self'", NONCE, "'strict-dynamic'"]` covers Cloudflare's script and everything it loads in turn,
-with no CDN origin in `script-src` at all. `frameSrc` and `connectSrc` still need `TURNSTILE_CSP`: `strict-dynamic` governs script loading only, and
-the challenge itself runs in an iframe. A page that sets no nonce gets a bare tag, and wants the first shape.
+with no CDN origin in `script-src`. `frameSrc` and `connectSrc` still need `TURNSTILE_CSP`: `strict-dynamic` governs script loading only, and
+the challenge itself runs in an iframe. A page that sets no nonce gets a bare tag and needs the first shape.
 
 To widen a directive on top of an options object you already have, `mergeSecurityHeaders` concatenates each source list, backfilling a directive the
 base never mentioned with its default before the concatenation:
@@ -125,7 +126,7 @@ const withCdnSheet = mergeSecurityHeaders(baseHeaders, { styleSrc: ["https://cdn
 ```
 
 **For web fonts, self-host rather than widen.** The asset pipeline's `fonts.downloads` fetches at build time and serves same-origin, needing no CSP
-change at all ([`src/tooling/assets/README.md`][assets-readme]); why a font CDN is the wrong default is [`SECURITY_HARDENING.md`][sh-2e] §2e's.
+change ([`src/tooling/assets/README.md`][assets-readme]); why a font CDN is the wrong default is [`SECURITY_HARDENING.md`][sh-2e] §2e's.
 
 ---
 
@@ -139,12 +140,12 @@ The choice you are making is how much you hand back:
 
 | Import | Hands back |
 | --- | --- |
-| `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer actually needs |
+| `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
 | `UNSAFE_HASHES` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
 | `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's `hx-on:*` compilation ([`HTMX.md`][htmx-7b] §7b) |
 | `UNSAFE_INLINE` | Every inline `<script>` and `<style>` — the whole nonce contract |
 
-Reach down that table from the top, never up from the bottom.
+The table runs from narrowest to widest. Take the first row that covers your need, never a wider one.
 
 ```ts
 import { createSecurityHeaders, NONCE, WASM_UNSAFE_EVAL } from "@y-core/forge/security";
@@ -157,7 +158,7 @@ createSecurityHeaders({ scriptSrc: ["'self'", "'wasm-unsafe-eval'"] });
 ```
 
 A symbol goes in any source list and renders as its token in that directive alone; `mergeSecurityHeaders` carries one through like any other
-source. `UnsafeCspSource` is the union type, should you need to name it.
+source. `UnsafeCspSource` names the union type.
 
 **`UNSAFE_INLINE` beside a nonce or a hash throws.** CSP Level 3 has the browser ignore `'unsafe-inline'` in any directive that also carries a nonce
 or a hash source, so that pair is an opt-out which cannot take effect; the validator refuses it at construction. State the directive without the
@@ -219,9 +220,32 @@ Keep `reporting` after the promotion, so a regression still reaches you. `truste
 
 ---
 
+## Enforcing Trusted Types on an htmx page
+
+A page that loads `ui/client/htmx` under Trusted Types swaps nothing until `forge-htmx` is on the list. A page that renders `<Turnstile>` also
+needs `forge-turnstile`. Import both names from `ui/contracts`, because `security` does not re-export them:
+
+```ts
+import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
+import { HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY } from "@y-core/forge/ui/contracts";
+
+app.use(
+  "*",
+  createSecurityHeaders({
+    scriptSrc: ["'self'", NONCE],
+    trustedTypes: { policies: [HTMX_TRUSTED_TYPES_POLICY, TURNSTILE_TRUSTED_TYPES_POLICY] },
+  }),
+);
+```
+
+What each policy may write, how a missing name fails, and what enforcing Trusted Types forbids on an htmx page are
+[`SECURITY_HARDENING.md`][sh-2g] §2g's.
+
+---
+
 ## Loosening the policy on one route
 
-Some routes need a source the rest of the app must not have. A Web Worker script that compiles WebAssembly needs `WASM_UNSAFE_EVAL`, and a page
+Some routes need a source the rest of the app shall not have. A Web Worker script that compiles WebAssembly needs `WASM_UNSAFE_EVAL`, and a page
 should not carry it. `createRouteSecurityHeaders` widens the CSP on one route only:
 
 ```ts
@@ -236,7 +260,7 @@ The route's options are laid over the app's by the same rules as `mergeSecurityH
 for it, and the route shares the request's nonce. It takes CSP options only, so `trustedTypes`, `reporting` and `reportOnly` are welcome but
 `hsts`, `referrerPolicy` and the cross-origin policies are not.
 
-**It must run after `createSecurityHeaders` on the same request.** Otherwise it throws, because it has no app policy to widen. A combination the
+**It shall run after `createSecurityHeaders` on the same request.** Otherwise it throws, because it has no app policy to widen. A combination the
 validator refuses, such as `UNSAFE_INLINE` merged onto the default nonce, throws on the route's first request rather than at startup, so request
 the route once in development after you add it.
 
@@ -294,17 +318,21 @@ import { createSecurityHeaders, NONCE } from "@y-core/forge/security";
 app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE], hsts: { maxAge: 31536000, preload: false } }));
 ```
 
-**Turn `preload` off unless you mean to submit the domain to the browsers' preload list** — a listing takes months to undo. Why that is, and which
-hostname to reach development at so the policy does not follow you to every local project, are [`SECURITY_HARDENING.md`][sh-2e] §2e's and
-[§3f][sh-3f]'s.
+**Unless you mean to submit the domain to the browsers' preload list, turn `preload` off**: a listing takes months to undo. Why that is, is
+[`SECURITY_HARDENING.md`][sh-2e] §2e's.
+
+**HSTS is on in development too, so pick the dev hostname with it in mind.** Reach development at a per-project hostname or at `127.0.0.1`: a
+browser stores no policy for an IP address. Avoid bare `localhost`, where a stored policy forces https on every local project. If a policy is
+already stored for a hostname, clear it in the browser's HSTS settings. Why the policy follows the hostname is
+[`SECURITY_HARDENING.md`][sh-3f] §3f's.
 
 ---
 
 ## Securing files the Worker never serves
 
 A file served straight from the asset binding never meets the middleware. `assetSecurityHeaders(options)` returns the headers that still matter on
-such a file, under the same options, and the asset pipeline writes them into `_headers` for you (`tooling/assets` README, _Serving assets without
-the Worker_):
+such a file, under the same options, and the asset pipeline writes them into `_headers` for you
+([Serving assets without the Worker][assets-serving]):
 
 ```ts
 import { assetSecurityHeaders } from "@y-core/forge/security";
@@ -335,7 +363,7 @@ The option only tightens the default, so a value that would leak more is a type 
 
 ## Guarding a mutating route
 
-`originProtection` is the one to reach for by default: it applies Fetch Metadata **and** an `Origin`/`Referer` allowlist, exempting safe methods
+Use `originProtection` by default: it applies Fetch Metadata **and** an `Origin`/`Referer` allowlist, exempting safe methods
 (`GET`, `HEAD`, `OPTIONS`, `TRACE`) before either.
 
 ```ts
@@ -350,8 +378,8 @@ app.use("/api/*", originProtection<AppEnv>({ allowedOrigins: (c) => originsFor(c
 > **List the app's own origin in `allowedOrigins`**, or its own same-origin mutations are refused.
 
 Pass `onRefuse(c, refusal)` to answer a refusal your own way; which hook answers without one, and the log line, are the guard policy table's
-([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). `refusal.reason` is `cross-site`, `same-site`, `disallowed` or `missing`, for the operator; do not
-echo it to the sender.
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). `refusal.reason` is `cross-site`, `same-site`, `disallowed` or `missing`, for the operator's log
+([`FORGE_ERRORS.md`][eh-3e] §3e).
 
 ```ts
 import { htmlResponse } from "@y-core/forge/http";
@@ -392,8 +420,8 @@ function refuseForeign(request: Request): Response | undefined {
 }
 ```
 
-`checkCrossOriginProtection(request, options?)` is the Fetch-Metadata equivalent. Both answer a `GuardResult`, so the reason code is in `.error`.
-`same-site` is reported apart from `cross-site`, so a handler can tell a sibling subdomain from an unrelated origin.
+`checkCrossOriginProtection` is the Fetch-Metadata equivalent. Both answer a `GuardResult` from `@y-core/forge/result`, so the reason code is in
+`.error`. `same-site` is reported apart from `cross-site`, so a handler can tell a sibling subdomain from an unrelated origin.
 
 **A WebSocket route takes the same guard.** A `GET` carrying `Upgrade: websocket` is never exempt, because the handshake opens a cookie-bearing
 channel a foreign page could otherwise hold open. List the guard in the upgrade route's controller entry like any mutating one:
@@ -414,7 +442,7 @@ createController(routes, {
 The handshake is judged on `Origin` alone: a browser always sends one there, so an upgrade without it is refused even beside a matching `Referer`
 or a `Sec-Fetch-Site: same-origin`. A plain `GET` on the same route stays exempt.
 
-An HTML form endpoint wants one guard more. `requireFormContentType()` answers `415` to a body that is not a form's. Apply
+An HTML form endpoint needs one more guard. `requireFormContentType()` answers `415` to a body that is not a form's. Apply
 it on form routes only — never on a JSON API.
 
 ```ts
@@ -463,9 +491,9 @@ The rest of the options are the trade-offs you are choosing between: `methods` a
 `exposedHeaders` (what a script may read from an allowed response; never sent on a preflight), `maxAge` (how long a browser may cache that
 preflight, default `86400` seconds), and `credentials` (off by default, and what both interlocks below hang on).
 **`credentials: true` with a `"*"` origin, or with `"*"` in `exposedHeaders`, throws at construction** — or, for a `"*"` a resolver returns, at
-its first resolution, which answers that request with a `500`. The CORS spec makes the first pair
-mutually exclusive, and a credentialed response reads the second `*` as a header literally named `*`. An `allowedHeaders` or `exposedHeaders`
-entry that is not a header-name token throws too.
+its first resolution, which answers that request with a `500`. The CORS spec makes the first pair mutually exclusive, and a
+credentialed response reads the second `*` as a header literally named `*`. An `allowedHeaders` or `exposedHeaders` entry that is not a header-name
+token throws too.
 
 **Mount `cors` per route.** How it marks `Vary: Origin`, and why it offers no Private Network Access, are [`SECURITY_HARDENING.md`][sh-3a] §3a's.
 
@@ -487,7 +515,7 @@ Declare the binding in `wrangler.jsonc`:
 ]
 ```
 
-`binding` names the binding on `env`, typed as the exported `RateLimit`. Under `applyMiddlewareChain`, the name must also be a key of the
+`binding` names the binding on `env`, typed as the exported `RateLimit`. Under `applyMiddlewareChain`, the name shall also be a key of the
 chain's `rateLimits`, the `RATELIMITS` table `forge cf gen env` generates; a name missing from it throws. `methods: ["POST"]` counts only the
 methods listed, and a request by any other passes without spending. An absent binding answers `503`, except under
 [`forge cf dev`][cf-dev], which skips the guard and logs a warning instead. The `429` and `503`s, `Retry-After`, the hook that answers them and
@@ -558,7 +586,7 @@ sent. With `trustCfHeaders: true` it adopts `CF-Ray`, falling back to a UUID whe
 
 ---
 
-## Deriving allowed origins from SITE_ORIGIN
+## Deriving allowed origins from `SITE_ORIGIN`
 
 One env var can feed every origin-aware guard. `BaseUrlConfigSchema` validates `SITE_ORIGIN` at boot and transforms it into a `BaseUrlConfig` — the
 parsed origin, hostname and protocol, plus the derived `allowedOrigins`. It refuses anything that is not `https:`, excepting `http://localhost` and
@@ -595,10 +623,10 @@ beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma
 FORGE_DEV_ORIGINS=https://localhost:8787
 ```
 
-Each entry must be a normalized origin — exactly what a browser puts in an `Origin` header, so no path, no trailing slash, no credentials, no
+Each entry shall be a normalized origin — exactly what a browser puts in an `Origin` header, so no path, no trailing slash, no credentials, no
 redundant default port — and `https:` or an `http://localhost` / `http://127.0.0.1` loopback, the same rule the schema applies. Anything else
 throws on the guarded request, so a typo answers 500 rather than quietly admitting nothing. A deployed Worker ignores the binding even when one is
-set, and `deriveAllowedOrigins` never reads it. Under the standard posture none is needed at all; what the binding may hold, and how the set
+set, and `deriveAllowedOrigins` never reads it. Under the standard posture none is needed; what the binding may hold, and how the set
 reaches the guards, are [`SECURITY_HARDENING.md`][sh-3f] §3f's.
 
 ---
@@ -621,8 +649,8 @@ const webhooks = await resolveWebhooks(c);
 ```
 
 **Never call `createWebhookSigning` inside a handler** ([`NAMESPACES.md`][namespaces-5l] §5l). The resolver keeps one signer for each `env`
-object, which every request a Worker isolate serves shares.
-Calls racing on a cold `env` share one build, and a build that throws is retried by the next request rather than cached.
+object, which every request a Worker isolate serves shares. Calls racing
+on a cold `env` share one build, and a build that throws is retried by the next request rather than cached.
 
 **A configuration mistake rejects the resolver's call, before any request body is read** — a malformed secret, an empty `secrets` list, or a
 `toleranceSeconds` or `maxBytes` that is not a whole number of at least 1. It is a deployment defect, not a refused webhook.
@@ -669,7 +697,7 @@ async function receive(request: Request): Promise<Response> {
 **`verify` consumes the request body.** `verified.data.body` is the only copy. Validate the parsed value before trusting its shape — a valid
 signature proves who sent it, not what it contains. Deduplicate on `verified.data.id`.
 
-The reason for a refusal is in `.error`. Log it; never send it back.
+The reason for a refusal is in `.error`, for your log ([`FORGE_ERRORS.md`][eh-3e] §3e).
 
 The defaults are a five-minute skew window (`toleranceSeconds: 300`) and a 1 MiB body (`maxBytes: 1_048_576`); return either from
 the resolver's options to change it. An oversized body is refused from its `Content-Length` before any byte is read, and metered as it streams in
@@ -689,9 +717,7 @@ the resolver builds a fresh signer with the new list.
 
 ---
 
-## Security
-
-The guards above are building blocks rather than a posture. Pair them to the threat.
+## Combining the guards against CSRF
 
 **CSRF defence lives in two places, and this namespace holds only one of them.**
 
@@ -701,28 +727,25 @@ The guards above are building blocks rather than a posture. Pair them to the thr
 | Origin-based CSRF | Fetch Metadata and the origin allowlist | Here — `originProtection`, `crossOriginProtection`, `originGuard` |
 | Content-type defence | Refuse a non-form body on a form route | Here — `requireFormContentType` |
 
-A typical form route combines all three: `requireFormContentType()`, one origin tier, and the form namespace's CSRF verify. The origin guards are
-not a token mechanism and do not substitute for one.
-
-**`NONCE` is never emitted to a client.** It is a placeholder symbol the header builder resolves, not a header value; the real nonce for a request
-comes from `getNonce(c)` and from nowhere else.
-
-**What is routinely looked for here and lives elsewhere** is [`SECURITY_HARDENING.md`][sh-1] §1's list. `isHxRequest` from
-`@y-core/forge/render/htmx` is a UX hint, not a security boundary.
+A typical form route combines all three: `requireFormContentType()`, one origin tier, and the form namespace's CSRF verify. The origin guards
+inspect browser-sent headers and do not substitute for the token ([`SECURITY_HARDENING.md`][sh-3d] §3d).
 
 ---
 
 ## Gotchas
 
 **Every write 403s locally while production is fine — the dev transport is the cause.** The origin guards compare origins by exact string, so a dev
-server speaking `http` behind a TLS-terminating proxy refuses the browser's `https` origin, its own forms included. Serve https at every hop in dev
-— the proxy's canonical origin, `SITE_ORIGIN`, and the dev server's own protocol all agreeing — and reach for `FORGE_DEV_ORIGINS` only in the
-proxy-less case. The posture, including why the scheme is never patched up in middleware, is [`WORKERS_PLATFORM.md`][wp-4e] §4e's.
+server speaking `http` behind a TLS-terminating proxy refuses the browser's `https` origin, its own forms included. The fix is the dev transport
+posture, [`WORKERS_PLATFORM.md`][wp-4e] §4e; `FORGE_DEV_ORIGINS` covers only the proxy-less case
+([Deriving allowed origins from `SITE_ORIGIN`][security-origins]).
+
+**`isHxRequest` is not a security boundary.** The `@y-core/forge/render/htmx` check is a UX hint. What else is routinely looked for here and
+lives elsewhere is [`SECURITY_HARDENING.md`][sh-1] §1's list.
 
 **A pure predicate is not middleware.** `matchOrigin`, `verifyOrigin` and `checkCrossOriginProtection` reach a route only through the factory that
 wraps them.
 
-**A malformed CSP source throws rather than shipping.** Every string source must be a single CSP source token — non-empty, and free of whitespace,
+**A malformed CSP source throws rather than shipping.** Every string source shall be a single CSP source token — non-empty, and free of whitespace,
 `;`, `,` and control characters — because a malformed entry silently breaks the whole policy instead of one directive.
 
 **A handler's own `Content-Security-Policy` can tighten the app's policy, never loosen it.** A CSP your handler sets is sent alongside the app's,
@@ -744,8 +767,10 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 
 [app-readme-bindings]: ../app/README.md#validating-bindings-before-anything-reads-them
 [assets-readme]: ../tooling/assets/README.md
+[assets-serving]: ../tooling/assets/README.md#serving-assets-without-the-worker
 [boundaries-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
+[eh-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [eh-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
 [form-readme]: ../form/README.md
 [html-readme]: ../html/README.md
@@ -755,14 +780,17 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [ram-3d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [relax-readme]: ../relax/README.md
-[sec-anchor]: #security
+[sec-anchor]: #combining-the-guards-against-csrf
+[security-origins]: #deriving-allowed-origins-from-site_origin
 [session-readme]: ../session/README.md
 [sh]: ../../docs/SECURITY_HARDENING.md
 [sh-1]: ../../docs/SECURITY_HARDENING.md#1-what-is-not-in-security
 [sh-2c]: ../../docs/SECURITY_HARDENING.md#2c-mergesecurityheaders-for-devprod-split
 [sh-2e]: ../../docs/SECURITY_HARDENING.md#2e-default-header-set
 [sh-2f]: ../../docs/SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
+[sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-cors-middleware-for-api-routes
+[sh-3d]: ../../docs/SECURITY_HARDENING.md#3d-crossoriginprotection--fetch-metadata
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-3f]: ../../docs/SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4d]: ../../docs/SECURITY_HARDENING.md#4d-rate-limit-key-selection

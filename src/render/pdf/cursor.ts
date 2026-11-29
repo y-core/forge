@@ -26,7 +26,7 @@ import type {
 } from "./types";
 import { BASE14_TYPESETTING } from "./typesetting";
 
-// Closing a translucent run has to restore opacity as well as colour: alpha is graphics state, and
+// Closing a translucent run has to restore opacity as well as color: alpha is graphics state, and
 // state set outside a `q`/`Q` bracket outlives the run that set it.
 function closing(ink: Ink): Ink {
   return ink[3] === undefined ? BLACK_INK : OPAQUE_INK;
@@ -171,8 +171,8 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
     roundedRect(x, y, size, radius, weight) {
       cursor.path(roundedBoxCommands(x, y, size, size, radius), { paint: "stroke", weight });
     },
-    ink(colour, onto = "fill") {
-      page.nodes.push({ kind: "ink", ...marked(), channel: onto, ink: colour });
+    ink(color, onto = "fill") {
+      page.nodes.push({ kind: "ink", ...marked(), channel: onto, ink: color });
     },
     painted(ink, draw) {
       if (ink === undefined) {
@@ -226,8 +226,8 @@ function sameInk(one: Ink | undefined, other: Ink | undefined): boolean {
   return one !== undefined && other !== undefined && one.length === other.length && one.every((channel, index) => channel === other[index]);
 }
 
-// The artwork keeps its own colours — they are the mark, and the palette says nothing about them.
-// An ink persists until the next one, so a run sharing a colour states it once and resets at its end.
+// The artwork keeps its own colors — they are the mark, and the palette says nothing about them.
+// An ink persists until the next one, so a run sharing a color states it once and resets at its end.
 function drawArtwork(cursor: PdfCursor, artwork: PdfArtwork, x: number, y: number, width: number): void {
   const scale = width / artwork.width;
   let fill: Ink | undefined;

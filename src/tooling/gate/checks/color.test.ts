@@ -13,7 +13,7 @@ describe("WCAG maths — the standard", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
   });
 
-  it("gives a colour against itself a ratio of 1", () => {
+  it("gives a color against itself a ratio of 1", () => {
     expect(contrastRatio("#646464", "#646464")).toBeCloseTo(1, 10);
   });
 
@@ -84,7 +84,7 @@ describe("compositeOver()", () => {
   ];
 
   for (const { foreground, background, alpha, painted } of cases) {
-    it(`paints ${foreground} at ${alpha} over ${background} as ${painted}, the colour Chromium paints`, () => {
+    it(`paints ${foreground} at ${alpha} over ${background} as ${painted}, the color Chromium paints`, () => {
       expect(compositeOver(foreground, background, alpha)).toBe(painted);
     });
   }

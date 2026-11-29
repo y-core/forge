@@ -177,7 +177,7 @@ test("draws the injected dialect when styled: a chip for a link it resolves, its
   await expect(page.locator("#host input.cm-md-task")).toBeDisabled();
 });
 
-test("colours a callout with the dialect's theme over the viewport's base callout style", { tag: "@cross-engine" }, async ({ page }) => {
+test("colors a callout with the dialect's theme over the viewport's base callout style", { tag: "@cross-engine" }, async ({ page }) => {
   await mount(page, FIXTURE, { expose: { ...EXPOSE, codemirrorView: "@codemirror/view" } });
 
   const color = await page.evaluate(() => {

@@ -16,7 +16,7 @@ Senior architect for a namespace-based Cloudflare Workers library. Analyse befor
 
 <!-- slot:placement -->
 **Before choosing a namespace**, `knowledge_search` the placement question in plain words and `knowledge_read` the chunk it returns
-(`AGENT_GUIDE.md` §1) — the ruling section is usually titled after the namespace, not your question. Classify it leaf or integration
+(`AGENT_GUIDE.md` §1) — the ruling section is usually titled after the namespace, not your question. Classify the namespace as leaf or integration
 (`NAMESPACE_DESIGN.md` §3), confirm no undeclared cross-namespace dependency, search the barrels before proposing a symbol, and trace every changing
 symbol to all its references. Where `docs/` documents a design corpus, token contract or catalog for the area, it is planning input: name the
 composition the plan assumes, and justify any documented default it departs from.

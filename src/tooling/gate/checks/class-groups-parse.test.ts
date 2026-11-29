@@ -183,7 +183,7 @@ describe("deriveClassGroups", () => {
     expect(table.roots.get("bg")?.exceptions).toEqual({ values: ["none"], group: "background-image" });
   });
 
-  it("reserves `text-size` for the size group `text` itself states, so an app's own step is not read as a colour", () => {
+  it("reserves `text-size` for the size group `text` itself states, so an app's own step is not read as a color", () => {
     const table = deriveClassGroups(
       fakeDesignSystem({
         functional: { text: ["color"] },

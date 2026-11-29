@@ -190,6 +190,31 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
   return [...untagged, ...misplaced];
 }
 
+const ENGINE_SKIP = /\btest\.skip\(\s*browserName\b/g;
+
+/** Fails an engine skip that is not the first statement of its block, or of the run of engine skips opening it. @internal */
+export function validateEngineSkips(file: string, source: string): Finding[] {
+  const code = blankSourceComments(source);
+  const skipEnds = new Set<number>();
+  const findings: Finding[] = [];
+  for (const match of code.matchAll(ENGINE_SKIP)) {
+    const before = code.slice(0, match.index).trimEnd();
+    const opensBlock = before.endsWith("{") || skipEnds.has(before.length - 1);
+    if (!opensBlock)
+      findings.push(
+        fail("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
+          file,
+          line: lineAt(code, match.index),
+        }),
+      );
+    const close = closingBracket(code, match.index + match[0].indexOf("("));
+    if (close === null) continue;
+    const end = close + 1 + (/^\s*/.exec(code.slice(close + 1))?.[0].length ?? 0);
+    if (code[end] === ";") skipEnds.add(end);
+  }
+  return findings;
+}
+
 /** The local names a spec imports from a relative `*.fixture.ts` module that read an engine-computed value. @public */
 export function resolveFixtureReaders(root: string, file: string, source: string): { readers: Set<string>; findings: Finding[] } {
   const readers = new Set<string>();
@@ -222,11 +247,17 @@ export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckR
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
+  const skips: Finding[] = [];
   const findings = files.flatMap((file) => {
     const source = readFileSync(resolve(config.root, file), "utf-8");
     const fixture = resolveFixtureReaders(config.root, file, source);
+    skips.push(...validateEngineSkips(file, source));
     return [...fixture.findings, ...validateCrossEngineTags(file, source, fixture.readers)];
   });
+
+  if (skips.length > 0) {
+    skips.push(fail("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }));
+  }
 
   if (findings.length > 0) {
     findings.push(
@@ -236,5 +267,8 @@ export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckR
     );
   }
 
-  return checkResult(findings, `${files.length} browser specs tag every top-level block that reads what the engine computes.`);
+  return checkResult(
+    [...findings, ...skips],
+    `${files.length} browser specs tag every top-level block that reads what the engine computes, and skip an engine only on a case's first line.`,
+  );
 }

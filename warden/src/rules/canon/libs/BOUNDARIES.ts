@@ -3,7 +3,7 @@ import { defineRules } from "../../define";
 export default defineRules([
   {
     id: "libs-boundaries-log-pii",
-    statement: "A log record never contains user-identifiable or credential data, on any channel.",
+    statement: "A log record shall not contain user-identifiable or credential data, on any channel.",
     detectors: [
       {
         kind: "rg",
@@ -19,7 +19,7 @@ export default defineRules([
   },
   {
     id: "libs-boundaries-log-fields",
-    statement: "Pass a log record's data as discrete key-value fields, never interpolated into its message string.",
+    statement: "Code shall pass a log record's data as discrete key-value fields, not interpolated into its message string.",
     detectors: [
       {
         kind: "rg",
@@ -34,7 +34,7 @@ export default defineRules([
   },
   {
     id: "libs-boundaries-required-false",
-    statement: "CSRF verification, authentication middleware, origin and Referer checks and signature validation never take `required: false`.",
+    statement: "CSRF verification, authentication middleware, origin and Referer checks and signature validation shall not take `required: false`.",
     detectors: [
       {
         kind: "rg",
@@ -50,7 +50,88 @@ export default defineRules([
   },
   {
     id: "libs-boundaries-client-import",
-    statement: "Only a client entry point imports a browser-only module from outside the client directory, and a `.tsx` file never does.",
+    statement: "Only a client entry point shall import a browser-only module from outside the client directory, and a `.tsx` file shall not.",
     detectors: [{ kind: "step", label: "validate-ssr-boundary" }],
+  },
+  {
+    id: "libs-boundaries-split-contract",
+    statement:
+      "The two halves of a component split across the runtime boundary shall take its attribute names, scope names and selectors from one contract both tiers import, not from a string each half spells.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:querySelector(?:All)?|closest|matches)\(\s*["'\x60][^"'\x60]*\[data-[\w-]+`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
+        level: "warn",
+        triage:
+          "A selector naming an attribute of the client runtime's own vocabulary, which every component shares, is fine; one spelling a single component's attribute that its server half also writes is the defect.",
+        examples: {
+          hits: [
+            ["src/ui/core/client.ts", "const readout = root.querySelector(\"[data-slot~='slider-output']\");"],
+            ["src/auth/client/passkey.ts", 'for (const form of document.querySelectorAll("form[data-scope=passkey]")) bind(form);'],
+          ],
+          passes: [
+            ["src/auth/client/passkey.ts", "for (const form of document.querySelectorAll(PASSKEY_SCOPE_SELECTOR)) bind(form);"],
+            ["src/ui/core/client.test.ts", "const readout = root.querySelector(\"[data-slot~='slider-output']\");"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "libs-boundaries-typed-service-input",
+    statement:
+      "Code shall validate untrusted input in the handler, so a service receives a typed domain object and never `FormData`, `URLSearchParams`, headers or an unvalidated string.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`[(,]\s*[\w$]+\??\s*:\s*(?:FormData|URLSearchParams)\s*[,)=]`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
+        level: "warn",
+        triage:
+          "A form or query parser, a validator or a handler is the boundary and takes the raw value legitimately; a service, domain or storage function taking it is the defect.",
+        examples: {
+          hits: [
+            ["src/services/contact.ts", "export async function saveContact(db: D1Database, form: FormData): Promise<void> {"],
+            ["src/services/search.ts", "export function searchPosts(params: URLSearchParams): Promise<Post[]> {"],
+          ],
+          passes: [
+            ["src/services/contact.ts", "export async function saveContact(db: D1Database, contact: Contact): Promise<void> {"],
+            ["src/services/contact.test.ts", "export async function saveContact(db: D1Database, form: FormData): Promise<void> {"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "libs-boundaries-fail-closed",
+    statement: "Code shall answer with an error response when a security-critical dependency is absent, not skip the check that dependency feeds.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\bif\s*\(\s*[\w$.]*(?:key|secret|token|binding)\s*\)\s*(?:await\s+)?[\w$.]*(?:verify|check|validate|guard)\w*\(`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
+        ignoreCase: true,
+        level: "warn",
+        triage:
+          "A value the client sends optionally, such as a bearer token a public route checks only when present, is fine; a binding, signing key or configured secret whose absence skips the check is the defect.",
+        examples: {
+          hits: [
+            ["src/app/webhook.ts", "if (signingKey) await verifyRequest(c);"],
+            ["src/app/origin.ts", "if (c.env.ORIGIN_SECRET) checkOrigin(c, c.env.ORIGIN_SECRET);"],
+          ],
+          passes: [
+            ["src/app/webhook.ts", 'if (!signingKey) return new Response("Service Unavailable", { status: 503 });'],
+            ["src/app/webhook.ts", "await verifyRequest(c, signingKey);"],
+          ],
+        },
+      },
+    ],
   },
 ]);

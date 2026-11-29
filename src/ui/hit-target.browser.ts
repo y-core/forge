@@ -359,7 +359,7 @@ const HIT_TARGET_PARTICIPANTS: Record<string, HitTargetEntry> = {
   "core/Spinner": { noTarget: "it is a busy glyph" },
   "core/Stack": { noTarget: "it stacks the caller's content" },
   "core/Stat": { noTarget: "it is a figure and its caption" },
-  "core/Status": { noTarget: "it is a coloured state dot" },
+  "core/Status": { noTarget: "it is a colored state dot" },
   "core/Steps": { noTarget: "it is a progress trail with nothing to press" },
   "core/Switch": {
     markup: () => [Switch({ children: "Wi-Fi" }), Switch({ "aria-label": "Bluetooth" }), Switch({ "aria-label": "Airplane mode", size: "sm" })],

@@ -66,7 +66,7 @@ function createThemeDocument(doc: Document): ThemeDocument {
   // `system` branch degrades, so this reports and carries on with a signal nothing ever moves.
   /* modern-css-allow: forge-ui-platform-theme-detection — the theme is class-driven, so the media query only resolves the `system` preference into that class */
   const mql = typeof win.matchMedia === "function" ? win.matchMedia("(prefers-color-scheme: dark)") : null;
-  if (mql === null) console.warn("[theme] matchMedia is unavailable; the system colour-scheme preference will not track");
+  if (mql === null) console.warn("[theme] matchMedia is unavailable; the system color-scheme preference will not track");
   const mqlDark = createSignal(mql?.matches === true);
   const onMediaChange = () => {
     mqlDark.value = mql?.matches === true;

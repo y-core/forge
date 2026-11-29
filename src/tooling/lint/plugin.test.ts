@@ -56,6 +56,7 @@ describe("suppression-needs-reason", () => {
 
   it("names `every rule` for a blanket directive, which suppresses more than any named one", () => {
     expect(run([directive({ type: "disable", value: "" })])).toEqual([
+      "[forge-suppression-needs-reason] `oxlint-disable` names no rule, so it suppresses every rule — name the rules it is for, so nothing else is silenced with them.",
       "[forge-suppression-needs-reason] `oxlint-disable` for every rule with no reason — append ` -- <why>`, so the next reader can judge the suppression rather than only count it.",
     ]);
   });

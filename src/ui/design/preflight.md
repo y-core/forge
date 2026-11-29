@@ -5,12 +5,12 @@ description: "The pass to run against your own output before reporting work done
 
 # Preflight
 
-Run this against your own output, before you report the work as done.
+Run this pass against your own UI output before you report the work as done. It is written for the agent or developer who built the surface.
 
-Every item here produces a **number or a yes/no with the evidence beside it**. A checklist of judgements ("is the hierarchy clear?") is answered by
-whoever wrote the surface, in their own favour; a checklist of counts is not.
+Every item here produces a **number or a yes/no with the evidence beside it**. The author of a surface answers a checklist of judgements ("is the
+hierarchy clear?") in their own favour; a checklist of counts leaves no room for that.
 
-Every item names the rule it enforces. A finding is reported as that id, in the line shape `forge-ui-review-report-line` fixes.
+Every item names the rule it enforces. Report a finding as that id, in the line shape that `forge-ui-review-report-line` fixes.
 
 Where a command is given, run the command. Scope it to the files you changed.
 
@@ -20,16 +20,16 @@ Where a command is given, run the command. Scope it to the files you changed.
 
 - §1 Block 1 — Floor: non-negotiable items, each a count or a grep with an expected result
 - §1a Design Read, Measure and Contrast: the three-part read, capped copy, and every pair's measured ratio
-- §1b Status, Focus, Hit Target and Motion: colour-only status, the replacement ring, the 28px Floor, and gated motion
+- §1b Status, Focus, Hit Target and Motion: color-only status, the replacement ring, the 28px Floor, and gated motion
 - §1c Empty States, Names and Heading Order: one empty state per collection, a name per control, no skipped level
 - §1d Tokens, Inline Style, Scale and Viewport Units: the greps for literals, `style=`, arbitrary values and `h-screen`
-- §1e Cards, Foreground Pairing, Colour Budget and Radius: nesting, partners, two text colours, one radius family
+- §1e Cards, Foreground Pairing, Color Budget and Radius: nesting, partners, two text colors, one radius family
 - §1f Icons, Invented Data, Affordances and Class Restatement: sprite glyphs, sourced values, replaced suppressions, the difference only
 - §2 Block 2 — Defaults: rebuttable items; where you depart, name the brief line beside the count
 - §2a Hierarchy and Component Choice: one primary, severity claims, and the overlay, badge and card tests
 - §2b Layout, Spacing and Density: spacing steps and their ratio, measure, separators, bounded regions, the stated dials
 - §2c Type: steps, weights, the body-size floor, viewport-scaled display steps, tracking, label classes
-- §2d Colour: raw palette utilities, the muted pair, an authored scale's audit, opacity tints
+- §2d Color: raw palette utilities, the muted pair, an authored scale's audit, opacity tints
 - §2e Media: scrims, `alt`, controlled crops, glyph sizes
 - §2f Depth: stacked shadows, and one elevation step at a time
 - §2g Forms: the field wrapper, id helpers, the invalid triple, one barrel per name
@@ -43,7 +43,7 @@ Where a command is given, run the command. Scope it to the files you changed.
 
 ## 1. Block 1 — Floor
 
-Non-negotiable, no overrides, and a failure here outranks everything in Block 2.
+No brief overrides an item in this block, and a failure here outranks every item in Block 2.
 
 ### 1a. Design Read, Measure and Contrast
 
@@ -55,7 +55,7 @@ Non-negotiable, no overrides, and a failure here outranks everything in Block 2.
 
 ### 1b. Status, Focus, Hit Target and Motion
 
-4. **Count** status indications carried by colour with no icon and no word beside them. Expect 0. `forge-ui-not-color-alone`
+4. **Count** status indications carried by color with no icon and no word beside them. Expect 0. `forge-ui-not-color-alone`
 5. **Grep** `rg 'outline-none'` and, for each hit, name the replacement ring on the same element. Expect every hit paired with
    `focus-visible:ring-2 focus-visible:ring-ring`. `forge-ui-focus-ring`
 6. **Count** interactive elements whose box is under 28px on either axis. Expect 0. `forge-ui-hit-target`
@@ -74,16 +74,16 @@ Non-negotiable, no overrides, and a failure here outranks everything in Block 2.
 ### 1d. Tokens, Inline Style, Scale and Viewport Units
 
 11. **Grep** `rg 'bg-\[#|text-\[#|border-\[#|rgb\(|hsl\(|oklch\('`. Expect 0 hits. `forge-ui-color-token-only`
-12. **Grep** `rg 'style='`. Expect 0 hits — forge's SSR renderer drops the attribute silently. `forge-ui-no-inline-style`
+12. **Grep** `rg 'style='`. Expect 0 hits. `forge-ui-no-inline-style`
 13. **Grep** `rg -o '\b[a-z]+-\[[0-9]' | wc -l` for arbitrary sizing and spacing values. Expect 0. `forge-ui-spacing-scale-only`
-14. **Grep** `rg 'h-screen|w-screen'`. Expect 0 hits; `min-h-dvh` is the replacement — a Floor rule that carries no id.
+14. **Grep** `rg 'h-screen|w-screen'`. Expect 0 hits; `min-h-dvh` is the replacement. `forge-ui-no-h-screen`
 
-### 1e. Cards, Foreground Pairing, Colour Budget and Radius
+### 1e. Cards, Foreground Pairing, Color Budget and Radius
 
 15. **Count** `Card` elements that have a `Card` ancestor. Expect 0. `forge-ui-no-nested-card`
 16. **Count** background token utilities, then count paired foregrounds on the same element or its parent. Expect equal, and expect
     `rg 'text-white/|text-black/'` to return 0 hits. `forge-ui-foreground-pairing`
-17. **Count** distinct text colour utilities per surface. Expect at most 2. `forge-ui-text-color-budget`
+17. **Count** distinct text color utilities per surface. Expect at most 2. `forge-ui-text-color-budget`
 18. **List** every corner-radius utility used: `rg -o 'rounded[a-z-]*'`. Expect every one to be a step of the `--radius` family, and no arbitrary
     value. `forge-ui-one-radius`
 
@@ -103,7 +103,7 @@ Non-negotiable, no overrides, and a failure here outranks everything in Block 2.
 
 ## 2. Block 2 — Defaults
 
-Rebuttable only by a written brief. Where you depart, name the brief line beside the count.
+Only a written brief rebuts an item in this block. Where you depart, name the brief line beside the count.
 
 ### 2a. Hierarchy and Component Choice
 
@@ -145,7 +145,7 @@ Rebuttable only by a written brief. Where you depart, name the brief line beside
 43. **Count** label-shaped elements that are not `Label`, not `FormField.Label`, and do not apply `FIELD_LABEL_CLASSES` through `cn`. Expect 0.
     `forge-ui-type-label-class`
 
-### 2d. Colour
+### 2d. Color
 
 44. **Grep** `rg 'bg-(gray|slate|zinc|stone|neutral|red|blue|emerald|yellow|amber)-[0-9]'` in application markup. Expect 0 hits. For a status
     surface the answer is a `--status-*` token — `bg-status-danger-subtle`, `bg-status-success-strong` — or the `Alert`, `Toast` or `Badge` tone
@@ -156,13 +156,13 @@ Rebuttable only by a written brief. Where you depart, name the brief line beside
 46. **If you authored a `--gray-*` scale**, name its measured pairs — `--foreground` on `--background`, `--muted-foreground` on `--muted`, `--card`
     against the page, `--input` and `--ring` against the surface behind them — in both modes. Expect every one recorded, and expect 0 repaired by
     lowering the ramp's chroma. `forge-ui-color-ramp-author-audit-pairs`
-47. **Count** opacity modifiers applied to a colour utility to fake an intermediate shade. Expect 0; move one stop along the ramp instead.
+47. **Count** opacity modifiers applied to a color utility to fake an intermediate shade. Expect 0; move one stop along the ramp instead.
     `forge-ui-color-scale-no-adhoc-tint`
 
 ### 2e. Media
 
-48. **Count** text elements rendered over a photograph, then count `absolute inset-0` scrims behind them. Expect equal — the ratio must be token
-    against token before `forge-ui-contrast-floor` can be measured at all. `forge-ui-media-text-scrim`
+48. **Count** text elements rendered over a photograph, then count `absolute inset-0` scrims behind them. Expect equal —
+    `forge-ui-contrast-floor` can be measured only once the ratio is token against token. `forge-ui-media-text-scrim`
 49. **Grep** `rg '<img'` and, for each hit, name its `alt`. Expect 0 without one, and expect every empty `alt` paired with the surrounding text that
     carries the same meaning. `forge-ui-media-alt-required`
 50. **Count** images whose proportions the surface does not control — uploads, avatars, third-party thumbnails — then count those inside an
@@ -217,7 +217,7 @@ Rebuttable only by a written brief. Where you depart, name the brief line beside
 
 ### 2k. Platform
 
-The platform rules an agent writes from muscle memory, and that one grep answers with a number. The rest of
+This section holds the platform rules that an agent writes from muscle memory and that one grep answers with a number. The rest of
 [`reference/16-platform.md`][platform] is read when the task reaches it; these are checked on every surface. **Items 73–77 are Floor, in
 `floor.md`, and no brief rebuts them**; 78 and 79 are Defaults like the rest of this block.
 
@@ -243,10 +243,10 @@ The platform rules an agent writes from muscle memory, and that one grep answers
 says the surface passes, without the numbers that say so, has not run the audit.
 
 **An item you cannot answer with a number is a failed item, not a passed one**: "looks fine", "not applicable" and silence are all failures, because
-the first two are the judgements the checklist replaces and an unrun item reads like a clean one. Where an item genuinely cannot apply, name it and
+the first two are the judgements the checklist replaces and an unrun item reads like a clean one. Where an item cannot apply, name it and
 say what makes it inapplicable.
 
-A Block 1 failure blocks the work. A Block 2 failure is either repaired or reported with the brief line that overrode it — and there is no third
-disposition, per `forge-ui-review-unattributed-finding`.
+A Block 1 failure blocks the work. Repair a Block 2 failure, or report it with the brief line that overrode it.
+`forge-ui-review-unattributed-finding` allows no third disposition.
 
 [platform]: ./reference/16-platform.md

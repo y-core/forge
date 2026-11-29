@@ -1,15 +1,15 @@
 ---
 title: Upgrading Forge
-description: "The checklist for moving an app from forge 0.7.7 to the next release: each break in the order to take it, and each consuming app's own list."
+description: "The checklist for moving an app from forge 0.7.7 to 0.8.0: each break in the order to take it, and each consuming app's own list."
 audience: consumer
 ---
 
 # Upgrading Forge
 
-> Owns the upgrade checklist from forge 0.7.7 to the next release: the order an app takes the breaks in, the edit each one asks for, the
-> symptom that names it, and each consuming app's own list.
+> Owns the upgrade checklist from forge 0.7.7 to 0.8.0: the order an app takes the breaks in, the edit each one asks for, the symptom that
+> names it, and each consuming app's own list.
 >
-> Owns no rule. Each step links the section that rules on what it asks, and `CHANGELOG.md`'s `[Unreleased]` entries record what changed.
+> Owns no rule. Each step links the section that rules on what it asks, and `CHANGELOG.md`'s `[0.8.0]` entries record what changed.
 >
 > Defers to: [`FORGE_CONSUMPTION.md`][fc-4c] §4c for how an upgrade is committed; [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e for the chain and
 > its guard policy; [`SECURITY_HARDENING.md`][sh-4e] §4e for rate limits; [`FORGE_ERRORS.md`][eh-3e] §3e for refusals;
@@ -37,12 +37,12 @@ audience: consumer
 - §7c Auth Statuses and Logs: the step-up `429`, the ceremony's problem+json, and the flows' logger
 - §7d `authNav` Takes No Ring: the sign-out control, `csrfMinter`'s replacement, and the default `paths`
 - §8 Composition Lists: `createPrimaryNav`'s list, and the slots and health checks to adopt
-- §9 Markup, Stylesheets, the Service Worker and the Rest: the dialog trigger, `sources.css`, old caches, and the remaining breaks
+- §9 Markup, Stylesheets, Service Worker and the Rest: the dialog trigger, `sources.css`, old caches, and the remaining breaks
 - §10 Tests and Logs: `sql`'s import, injected log channels, `Unhandled error`, node bundles, the markup readers, and the specs that flip
 - §11 Each App's Checklist: the items above that each consuming app takes
 - §11a cad-forge: a group per limiter binding, the route shape moved under `forMethod`, its kept `503`s, and the specs that flip
 - §11b cornellaw: one root policy, the covered confirmation page, the staff refusal hook, its rings and injected channels
-- §11c crucible: the session slot and its one-time sign-out, the root policy, the notes split, its refusal page, and the auth limits
+- §11c crucible: discontinued, and excluded from this upgrade
 - §11d starter: the root policy, the auth contributions, groups, and its refusal hooks
 - §11e task-forge: the chain in place of its stack, one window, and the dialog trigger
 
@@ -50,19 +50,18 @@ audience: consumer
 
 ## 1. Taking the Upgrade
 
-**Take the upgrade as its own commit, with nothing else in it** ([`FORGE_CONSUMPTION.md`][fc-4c] §4c). Before the release is cut, an app works
-through this list against forge's working tree with `bun run dev:forge`, and `bun i` restores the pinned release afterwards.
+**Take the upgrade as its own commit, with nothing else in it** ([`FORGE_CONSUMPTION.md`][fc-4c] §4c).
 
 **Work in the order of the sections.** §2 regenerates what the gate compares against, so the later failures are the app's own. §3 to §9 are
 grouped by concern; §10 is what the app's specs meet; §11 lists which items each consuming app takes.
 
 **Most breaks fail loudly, and the message is the instruction.** A removed option is a type error, and a wiring mistake throws when
-`applyMiddlewareChain` registers, naming the option, the group's paths or both values compared. A stale ring becomes a compile error: a
-`ring` reads only the bindings it is typed over, and under the default bindings each one is `unknown`, so a 0.7.7
-`(c) => configStore.get(c.env)` ring fails `bun check` rather than answering `500` on its first request. Name the app's bindings where the ring is
-passed, `applyMiddlewareChain<Env>(app, …)`, `authRequestServices<Env>(…)`, `defineApproval<Env>(…)` or `AuthOptions<Env>`, and write
-`(bindings) => configStore.get(bindings)`. A ring cast past its type still throws on its first request, naming the rewrite. Read the
-message before reaching for a cast: a cast turns the signal into a runtime failure later ([`FORGE_CONSUMPTION.md`][fc-4c] §4c).
+`applyMiddlewareChain` registers, naming the option, the group's paths or both values compared. A stale ring becomes a compile error. A `ring` reads
+only the bindings it is typed over, and under the default bindings each one is `unknown`. A 0.7.7 `(c) => configStore.get(c.env)` ring therefore
+fails `bun check` rather than answering `500` on its first request. Name the app's bindings where the ring is passed, as
+`applyMiddlewareChain<Env>(app, …)`, `authRequestServices<Env>(…)`, `defineApproval<Env>(…)` or `AuthOptions<Env>`, and write
+`(bindings) => configStore.get(bindings)`. A ring cast past its type still throws on its first request, naming the rewrite. Read the message before
+reaching for a cast: a cast turns the signal into a runtime failure later ([`FORGE_CONSUMPTION.md`][fc-4c] §4c).
 
 **Code samples name the resolver parameter `bindings`.** `oxlint.base.json` turns on `eslint/no-shadow`, so `(env) => …` fails lint in any
 module that imports `env` from `@y-core/forge/config`.
@@ -76,10 +75,10 @@ module that imports `env` from `@y-core/forge/config`.
 **Run `forge cf gen env` first** — the app's `bun run gen:env`. It emits `RATELIMITS`, `{ NAME: { limit, period } }`, from `wrangler.jsonc`'s
 `ratelimits`, beside `EnvSchema`. Until it runs, `validate-env-schema` fails in the unit tier, because the committed module lacks the table.
 
-**A rate limit's `period` is one value across every environment.** Generation fails, naming the binding and the environment, where an
-`env.<name>` sets a different `period`, or a `period` other than 10 or 60. An environment may set a different `limit`; `RATELIMITS` carries
-the top-level one, and only the `period` is read at runtime, as the `Retry-After` a `429` sends. Choose one window per binding in
-`wrangler.jsonc` and keep per-environment differences to `limit` ([`SECURITY_HARDENING.md`][sh-4e] §4e).
+**A rate limit's `period` is one value across every environment.** Where an `env.<name>` sets a different `period`, or any `period` is one that the
+`period` type in `src/tooling/cf/gen/types.ts` does not allow, generation fails and names the binding and the environment. An environment may set a
+different `limit`; `RATELIMITS` carries the top-level one, and only the `period` is read at runtime, as the `Retry-After` a `429` sends. Choose one
+window per binding in `wrangler.jsonc` and keep per-environment differences to `limit` ([`SECURITY_HARDENING.md`][sh-4e] §4e).
 
 ### 2b. The Row Types
 
@@ -108,8 +107,8 @@ const session = createAnonymousSession<Env>({
   A secret that differs per host cannot live in a ring; resolve it per request outside one.
 - **Drop the `createKeyRingResolver(…)` wrapper around a `ring` option** and pass the function itself. The option refuses it. Keep the wrapper only
   for a ring a handler resolves for itself.
-- **Delete any memoisation of your own around a ring.** Forge resolves every `ring` once per `env` through
-  `memoizePerEnv` (`@y-core/forge/context`), which an app may use for its own per-`env` values.
+- **Delete any memoisation of your own around a ring.** Forge resolves every `ring` once per `env` through `memoizePerEnv`
+  (`@y-core/forge/context`), which an app may use for its own per-`env` values.
 - **Replace a per-request `cors({ origins: … })` wrapper with an origins resolver.** `cors({ origins: (bindings) => … })` resolves once per
   `env` and reuses its matcher, so a middleware that rebuilt `cors` on every request to read config goes.
 
@@ -123,15 +122,15 @@ takes the storage choice and caches per `env` ([`AUTH_MOUNTING.md`][am-1] §1). 
 slot.
 
 - **Bind the CSRF token to the session with `subject: "session"`**, in place of `subject: (c) => sessionCtx.getOptional(c)?.id`.
-- **With auth mounted, give the session cookie a `maxAge` of at least the auth session's absolute lifetime** — `604800` seconds for the
-  default 7 days, `AUTH_SESSION_MAX_MS / 1000`. The chain throws at registration, naming both values, where the cookie's `maxAge` is shorter
-  or unset. `createAnonymousSession`'s default passes.
+- **With auth mounted, give the session cookie a `maxAge` of at least the auth session's absolute lifetime** — `AUTH_SESSION_MAX_MS / 1000`
+  seconds by default. The chain throws at registration, naming both values, where the cookie's `maxAge` is shorter or unset.
+  `createAnonymousSession`'s default passes.
 - **Adding a `maxAge`, `createAnonymousSession`'s default included, logs every visitor out once, at deploy.** With a `maxAge` set, a value
   carrying no expiry reads as absent, so every visitor holding one from 0.7.7 starts afresh. A spec fixture that builds the value by hand
   passes the same `maxAge`, or no signed-in spec authenticates.
 - **Restate the KV `prefix` when `createAnonymousSession` replaces a hand-built KV store.** Its default is `"session"`, and under any other
   prefix the stored records go unread: every visitor starts afresh.
-- **Sign-out destroys the session**, visitor data with it. Move visitor data that must outlive a sign-out into the browser, or pass
+- **Sign-out destroys the session**, visitor data with it. Move visitor data meant to outlive a sign-out into the browser, or pass
   `signOut: { keepVisitorData: true }` to the auth options. A caller of `clearAuthSession` that writes to the session afterwards writes first
   or passes the same option.
 - **Import `createUnsignedCookie`, `UnsignedCookie`, `UnsignedCookieOptions` and `CookieAttributes` from `@y-core/forge/http`.**
@@ -147,18 +146,19 @@ removed from `@y-core/forge/form`, and a contribution carrying `csrf` fails to c
 - **Move every policy into the root `csrf`**, beside `session`. Where several sources each carried one, merge them: the root's `paths` and
   `exclude` cover what each did. Rename `CsrfProtectionOptions` to `CsrfPolicyOptions`.
 - **Sort the app's mutating paths into the policy's path classes.** A target a visitor posts with no session, such as a contact form, goes on
-  `unboundPaths`. An endpoint a server or a tool calls, such as an MCP endpoint, a webhook or a CSP report receiver, sends no token: it goes on the
-  policy's `exclude`, or outside its `paths`, and its guard group takes `origin: { …, missing: "allow" }`, since such a caller sends no `Origin`
+  `unboundPaths`. An endpoint that a server or a tool calls, such as an MCP endpoint, a webhook or a CSP report receiver, sends no token. It goes on
+  the policy's `exclude`, or outside its `paths`. Its guard group takes `origin: { …, missing: "allow" }`, since such a caller sends no `Origin`
   either. Everything else stays bound. Never exclude the auth mount or the approval prompt; a policy that misses either throws at registration
   (§7a).
 - **Keep `paths: ["*"]`, the default, when the app renders `authNav`.** A mutation to a URL no route matches then answers `403` before the
   `404`, which is deliberate ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e): a spec expecting `404` for an unrouted `POST` reads `403`.
-- **A token verifies for 24 hours by default.** `maxAgeMs` on the policy sets another value; below 20 hours the app owes the visitor a warning
-  and a way to extend.
+- **A token verifies for `CSRF_MAX_AGE_MS_DEFAULT` by default.** `maxAgeMs` on the policy sets another value; below 20 hours, meeting WCAG 2.2.1
+  falls to the app ([`INPUT_VALIDATION.md`][iv-3a] §3a).
 - **`maxBytes` is the policy's alone.** Raise the policy's to the largest body any covered route takes, and keep a tighter per-route cap as
-  `defineAction`'s own `maxBytes` ([`INPUT_VALIDATION.md`][iv-2c] §2c). Forge's own auth and approval forms keep a 100 KiB cap
-  (`FORM_MAX_BYTES_DEFAULT`) whatever the policy's: a larger body answers `413`, though the policy still reads up to its own cap first.
-- **A body the policy cannot parse answers `400` `unreadable-body`**, and one over `maxBytes` `413` `too-large`, both through the refusal hook.
+  `defineAction`'s own `maxBytes` ([`INPUT_VALIDATION.md`][iv-2c] §2c). Forge's own auth and approval forms keep the `FORM_MAX_BYTES_DEFAULT`
+  cap whatever the policy's: a larger body answers `413`, though the policy still reads up to its own cap first.
+- **A body the policy cannot parse answers `400` `unreadable-body`**, and a body over `maxBytes` answers `413` `too-large`, both through the
+  refusal hook.
 - **An app wiring `app.use` by hand mounts `csrfMintStage(options)`** where it mounted `csrfProtection`; forge's router verifies anything
   still armed.
 
@@ -176,7 +176,7 @@ verify ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). A route's own `middleware` 
   its limit counts, so a `GET` under `methods: ["POST"]` passes without it.
 - **Wrap a guard moved into a group's `shape` in `forMethod` with its route's verb**, as `forMethod("POST", requireFormContentType())`, with
   `forMethod` from `@y-core/forge/router` and an array where the paths serve several verbs. `shape` runs on every method of the group's
-  paths, and passing safe methods is not enough: unwrapped, `requireFormContentType` answers `415` to a `PUT` or `DELETE` on a `POST`-only
+  paths, and passing safe methods is not enough. Unwrapped, `requireFormContentType` answers `415` to a `PUT` or `DELETE` on a `POST`-only
   path that the router answers `404`.
 - **Register `cors(...)` with `app.use("/api/*", …)` after `applyMiddlewareChain`, not in a group's `shape`**
   ([`SECURITY_HARDENING.md`][sh-3a] §3a). The CSRF policy never arms a preflight, though a group's rate limit and `guards` still run on one.
@@ -202,8 +202,8 @@ const contactLimit: RateLimitOptions = { binding: "RATE_LIMITER", methods: ["POS
 - **Pass the generated `RATELIMITS` to `applyMiddlewareChain` as `rateLimits`** (§2a).
 - **Declare each group's binding** in the chain's `bindings` schema, or as a contribution's `BindingSpec`. Required fails every path when the
   binding is absent; optional answers `503` on its own paths only, and there only for the methods its limit counts
-  ([`SECURITY_HARDENING.md`][sh-4b] §4b). A `bindings` that is not a valibot
-  object schema, such as a `v.intersect`, moves the binding to a contribution's `BindingSpec`.
+  ([`SECURITY_HARDENING.md`][sh-4b] §4b). A `bindings` that is not a valibot object schema, such as a `v.intersect`, moves the binding to a
+  contribution's `BindingSpec`.
 - **A group's `rateLimit` takes an array**, run in order, where an app stacked limits.
 - **Set `trustCfHeaders: true` once, on `applyMiddlewareChain`, and delete it from every `rateLimit`**, an approval's included. A group's
   limit with no `key` under a chain without it throws at registration. Off Cloudflare, pass a custom `key`.
@@ -223,7 +223,7 @@ old hook received as its argument, and `refusal.guard` narrows it.
 - **Return `undefined` from a hook for every refusal it does not render** ([`FORGE_ERRORS.md`][eh-3e] §3e). The next hook out answers it,
   forge's default where none does, and a `429` keeps its `Retry-After`. A hook that copied forge's plain-text bodies to cover the rest
   declines them instead.
-- **A CSRF refusal is answered by the last-registered matching group that verifies and declares `onRefuse`**, outside its `exclude`, whichever
+- **The last-registered matching group that verifies and declares `onRefuse` answers a CSRF refusal**, outside its `exclude`, whichever
   group's verify ran the check. A slice's narrow group, such as a contact form's with `refuseAsFragment`, answers its own refusal under a
   broader root group such as `/api/*`; the chain's hook answers where no such group matches. A group that verifies nothing takes none.
 - **Re-key log queries on `security.<guard>.refused`**, logged at `warn` for a 4xx and `error` for a 5xx: `form.refused` reads
@@ -269,16 +269,16 @@ registerApproval(app, approval);
 - **Pass `services: resolveServices` to `requireAuth`, `resolveAuth` and `createAuthGuards`' `auth`**, in place of a `sessions` resolver, where
   `resolveServices` is what `authRequestServices` returns. Set the session bounds once, as `authRequestServices`' `sessionOptions`, and delete any
   second session store built for the guards. A hand-built `AuthRequestServicesResolver` adds `absoluteLifetimeMs`, or is replaced by
-  `authRequestServices` (§7c). Moving to `authRequestServices`, pass `prefixes: { challenge, nonce }` with the prefixes the hand-built challenge and
-  nonce stores used: under forge's defaults, `auth:challenge` and `auth:nonce`, a ceremony in flight fails once and a single-use token spent just
-  before the deploy can be spent once more within its lifetime. A prefix holding `||` or ending in `|` is refused, here and by
+  `authRequestServices` (§7c). When you move to `authRequestServices`, pass `prefixes: { challenge, nonce }` with the prefixes that the hand-built
+  challenge and nonce stores used. Under forge's defaults, `auth:challenge` and `auth:nonce`, a ceremony in flight fails once, and a single-use
+  token spent just before the deploy can be spent once more within its lifetime. A prefix holding `||` or ending in `|` is refused, here and by
   `createChallengeStore` and `createNonceStore` built by hand.
 - **Add `approval.contribution` to `contributions`, and call `registerApproval(app, approval)` with no options.** Without the contribution
   the approval prompt answers `500`. Delete `trustCfHeaders` from `defineApproval`'s `rateLimit`.
 - **Cover every auth route and the approval prompt with the root `csrf` policy.** Every group `createAuthGuards` returns lists every auth route as
-  its `csrfCovers`, so a group spread into another contribution keeps them, and `approval.contribution` lists its prompt. The chain throws
-  at registration where there is no `csrf` policy, its `paths` miss one, or an `exclude` entry matches one, naming the route, the
-  contribution or guard group listing it, and the entry. Narrow such an entry, as `/members/*` over a mount at `/members`, to the paths
+  its `csrfCovers`, so a group spread into another contribution keeps them, and `approval.contribution` lists its prompt. Where there
+  is no `csrf` policy, its `paths` miss one, or an `exclude` entry matches one, the chain throws at registration. The error names the route,
+  the contribution or guard group that lists it, and the entry. Narrow such an entry, as `/members/*` over a mount at `/members`, to the paths
   beside the mount.
 - **Delete `authCsrfRefusal(paths.auth)` wherever it answers a refusal**, the CSRF policy's `onForbidden` and a hook composing it included.
   `createAuthGuards` sends a sign-out refused for a stale token to the sign-out confirm page itself, so its `onRefuse` holds only what the
@@ -335,11 +335,11 @@ health checks as a plain object, and the root passes the list, as it does for th
 
 ---
 
-## 9. Markup, Stylesheets, the Service Worker and the Rest
+## 9. Markup, Stylesheets, Service Worker and the Rest
 
 - **`asyncDialogTrigger` emits `command="show-modal"` and `commandfor`**, not `data-dialog-open`. Re-key the app's CSS, client code and spec
   lookups on `commandfor`.
-- **Each forge namespace whose markup the app imports needs its `sources.css`.** With `assetConfig` set, `validate-consumer-css-sources`
+- **Import the `sources.css` of each forge namespace whose markup the app imports.** With `assetConfig` set, `validate-consumer-css-sources`
   follows each value import through forge's own modules and fails until a `css[].input` reaches `@import "@y-core/forge/<ns>/sources.css"`
   for every namespace whose markup that reaches; the failure names the namespace and the importing line ([`FORGE_STRUCTURE.md`][fs-3d]
   §3d). `@y-core/forge/app` and `auth/web` reach `render/htmx` as well as their own; `logging` and `auth` alone reach none.
@@ -367,13 +367,13 @@ self.addEventListener("activate", (event) => {
 The predicate matches whatever names the previous worker used, a bare digest in this sample; it never matches a `forge-precache` name.
 
 - **Rebuild the service worker before a test reads it.** An app with a `js.serviceWorker` runs `bun run build:assets` once after
-  upgrading: `validate-service-worker` fails every tier above `static` until a build has written `.forge/sw.inputs.json`, and fails every
+  upgrading. Until a build has written `.forge/sw.inputs.json`, `validate-service-worker` fails every tier above `static`. It fails every
   tier once a file the worker's bundle read, the app's `tsconfig.json`, an imported package or the worker's build options change after that
   build ([`ASSET_PIPELINE.md`][ap-4d] §4d).
-- **Worker source may not name `Bun`, `Buffer` or `process`, or import `node:process`, `process`, `node:buffer` or `buffer`.** Use
+- **Worker source shall not name `Bun`, `Buffer` or `process`, or import `node:process`, `process`, `node:buffer` or `buffer`.** Use
   `Uint8Array` and the env binding, import `Bun`'s functions from `"bun"` in a spec, or move the code into build-time tooling.
-- **Run the zone sync again** where the app keeps a zone allow-list: a `:param` matches within one segment, so a deeper route the list let
-  through needs its own entry in `paths`.
+- **Where the app keeps a zone allow-list, run the zone sync again.** A `:param` matches within one segment, so a deeper route that the list
+  let through needs its own entry in `paths`.
 - **Collect `readPdfFontPack`'s and `readPdfEmbeddedFonts`' `PdfResult`s**, and drop the cast on the parsed `packs.json`.
 - **Stop announcing a `defineAction` failure yourself.** `renderError`'s and `renderValidationErrors`' banners carry `ANNOUNCE_FAILURE_ATTR`,
   so forge's client runtime speaks the `422`, `413`, `400` and `500` fragments once on the `failure` channel ([`FORGE_ERRORS.md`][eh-2a]
@@ -396,11 +396,11 @@ The predicate matches whatever names the previous worker used, a bare digest in 
 - **Inject the app's log channels, and drop a preload that wraps `console.log`.** Forge has no process-wide channel to swap
   ([`STRUCTURED_LOGGING.md`][sl-3d] §3d). The composition root takes its channels as a parameter; a spec passes `quietChannel()` from
   `@y-core/forge/testing` to drop every record, or `captureLogs().channel` to assert on them. `src/testing/README.md` shows the wiring.
-- **Drop `createApp({ logger })` if it existed only to route `Unhandled error` into the chain's channels.** With logging configured, the
-  error boundary writes `onError override threw` and one `Unhandled error` (`source: "app"`, with whatever `logging.bindings` adds, such as
-  the `requestId`) through the request
-  logger, so channels built from `env` receive them too. `createApp`'s `logger` takes only an error thrown where no request logger runs:
-  before `requestLogger`, or in an app with no logging configured. A query or matcher on lowercase `unhandled error` reads `Unhandled error`.
+- **Drop `createApp({ logger })` if it existed only to route `Unhandled error` into the chain's channels.** With logging configured, the error
+  boundary writes `onError override threw` and one `Unhandled error` (`source: "app"`, with whatever `logging.bindings` adds, such as the
+  `requestId`) through the request logger, so channels built from `env` receive them too. `createApp`'s `logger` takes only an error thrown where no
+  request logger runs: before `requestLogger`, or in an app with no logging configured. A query or matcher on lowercase `unhandled error` reads
+  `Unhandled error`.
 - **Drop an `Unhandled error` line from your `createApp` `onError` override.** The error boundary now writes that record before it calls the
   override, so an override that also logs the error records it twice. An override that only builds the `Response`, such as
   `createErrorPage(...)`, needs no change, and the error it renders is now recorded where it was not before ([`FORGE_ERRORS.md`][eh-5b] §5b).
@@ -414,10 +414,11 @@ The predicate matches whatever names the previous worker used, a bare digest in 
   `src/validation/mod.node.mjs` ([`BUILD_TOOLING.md`][bt-2n] §2n). An import through a `@y-core/forge/<subpath>` needs nothing.
 - **`tagsOf`, `attrValuesOf`, `attrOf`, `innerOf` and `tagOf` see camelCase tag names**, such as SVG's `linearGradient`. An absence assertion
   over inline SVG may start failing, correctly; an assertion written as a substring check for that reason can use `attrValuesOf`.
-- **A `createD1Client` built by hand or a KV store given no `logger` writes `warn` and above to the console**, and `elementOf` reads an
-  element through nested children of the same name to its own closing tag. A spec asserting a silent console passes such a client or store a
-  `logger`; one written around the cut-short element reads the whole one. A module-level `defineD1Binding` needs nothing: given no `logger`,
-  its schema monitor and client write to the request logger, so the injected channels take their records.
+- **A `createD1Client` built by hand, or a KV store given no `logger`, writes `warn` and above to the console.** A spec asserting a silent
+  console passes such a client or store a `logger`. A module-level `defineD1Binding` needs nothing: given no `logger`, its schema monitor and
+  client write to the request logger, so the injected channels take their records.
+- **`elementOf` reads an element through nested children of the same name to its own closing tag.** A spec written around the cut-short
+  element reads the whole one.
 - **Re-read the flipped statuses and bodies:** `429` for a tokenless `POST` past quota (§6d), `403` for an unrouted mutation (§5), `400` for
   an unreadable CSRF body (§5), `429` for a step-up budget (§7c), `Service Unavailable` for a rate-limit `503` (§6c), and
   `security.<guard>.refused` for a log lookup (§6c).
@@ -472,8 +473,8 @@ what else each app holds, found in its own source.
   `503` spec on a path forge's default answers reads `Service Unavailable`.
 - §7a: `createAuthGuards` moves into `contributions`, beside `approval.contribution` and the contribution carrying the staff identity's
   `globals`. Its `onRefuse` is the admin refusal page alone, returning `undefined` for every refusal but `admin` in place of an empty body
-  at the status; `createAuthGuards` recovers a stale sign-out itself, so `authCsrfRefusal` goes. `authRequestServices` replaces
-  the hand-built staff services and their second session store; `resolveAuth` and the guards take `services:`; `trustCfHeaders` leaves
+  at the status; `createAuthGuards` recovers a stale sign-out itself, so `authCsrfRefusal` goes. `authRequestServices` replaces the
+  hand-built staff services and their second session store; `resolveAuth` and the guards take `services:`; `trustCfHeaders` leaves
   `defineApproval`, and its own staff CSRF guard goes.
 - §7b: `auth` and `auth.verify` keep explicit keys on one staff limit, `keySuffix: () => "staff"`, so sign-in and step-up share a budget;
   `account` and `admin` take `false`.
@@ -495,7 +496,7 @@ what else each app holds, found in its own source.
 
 ### 11c. crucible
 
-- crucible have been discontinued and is excluded from this initiative
+- crucible is discontinued, and this upgrade excludes it.
 
 ### 11d. starter
 
@@ -514,8 +515,8 @@ what else each app holds, found in its own source.
   `AuthRequestServicesResolver` becomes `authRequestServices` (§7c), logging through the request logger, on the default
   `auth:challenge` and `auth:nonce` prefixes, since nothing was live to carry over. Its auth hook answers `admin` refusals and returns
   `undefined` for the rest, and the `authCsrfRefusal` it composed goes. It re-wraps `createAuthGuards`' groups in its own contribution,
-  and their `csrfCovers` travel with them, so nothing is forwarded by hand. `rpName` and `issuer` are
-  resolvers reading the validated config per request.
+  and their `csrfCovers` travel with them, so nothing is forwarded by hand. `rpName` and `issuer` are resolvers
+  that read the validated config per request.
 - §7b: no auth limit key is repeated only to restate a parent's. `account.passkeyCeremony`'s explicit key only restated its parent's
   `routeKeySuffix` limit, which it now inherits with the pattern keyed once, so it goes; the shared `auth.*` ceremony keys stay.
 - §7c: step-up specs read `429`. §7d: `authNav` drops its `ring`.
@@ -525,8 +526,8 @@ what else each app holds, found in its own source.
 - §8: each slice exports its `NavContribution`, home sections and health checks as values, and the root passes feature-marked lists;
   `mount(app, nav)` becomes a `nav` value.
 - §9: the hand-rolled service worker's caches are pruned in a second `activate` listener beside `attachPrecache`'s; one
-  `bun run build:assets` writes the `.forge/sw.inputs.json` record `validate-service-worker` reads above `static`, and runs again after every
-  `bun run dev:forge`, since the record covers forge's `package.json`; `warden sync` follows any sync that changes the corpus's synced
+  `bun run build:assets` writes the `.forge/sw.inputs.json` record that `validate-service-worker` reads above `static`, and runs again after
+  every `bun run dev:forge`, since the record covers forge's `package.json`. `warden sync` follows any sync that changes the corpus's synced
   `.claude/` files, which the `warden` step reports as drift. The contact client speaks only success swaps, leaving a marked failure
   banner to forge, and its browser spec reads the announcer's slots and settle time from `@y-core/forge/ui/contracts`. Exact-body banner
   specs read the marker, twice inside `refuseAsFragment`'s wrapper. §2b: a copy curated with no tables runs `forge db types`.
@@ -565,6 +566,7 @@ what else each app holds, found in its own source.
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [fs-3d]: ./FORGE_STRUCTURE.md#3d-css-source-scanning-stops-at-ui
 [iv-2c]: ./INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
+[iv-3a]: ./INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
 [ram-1e]: ./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3a]: ./ROUTING_AND_MIDDLEWARE.md#3a-global-vs-route-level-middleware
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder

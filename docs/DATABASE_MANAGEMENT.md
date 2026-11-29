@@ -32,7 +32,7 @@ audience: consumer
 - §6a The Apply Lock: one apply per home at a time
 - §6c `status --check` Exit Conditions: exactly what makes the gate fail
 - §6d Check, then Apply: what refuses an apply, how a migration and its history row reach the database together, and naming a refused local load
-- §6e Who Else Holds the Database to Its Fingerprint: what each verb does with the drift read, and which verbs stay off the list
+- §6e Other Verbs That Check the Fingerprint: what each verb does with the drift read, and which verbs stay off the list
 - §6f Rehearsing Against Real Rows: the pending migrations applied to a copy restored from a backup, before the target is touched
 - §7 The Seed Contract: identity, hashing, variables, places, and the guards a seed run shares with a migrate
 - §7a Migration or Seed: add, fill, tighten — and a seed that changes the schema is refused
@@ -65,8 +65,6 @@ Consequences a consumer acts on:
   report `mismatch` until the file is put back or the database is rebuilt (§4a).
 - **A migration is numbered above every migration already applied.** A pending file numbered below an applied one is refused before anything runs,
   naming the file to renumber: it would land after a migration composed against a history that did not include it.
-- **Anything destructive is refused until its line approves it** (§9b), and compose writes that line only once `--allow-destructive <digest>`
-  says the plan was read (`SCHEMA_COMPOSITION.md` §4).
 
 ---
 
@@ -84,7 +82,11 @@ config declares more than one. A config declaring several databases and a run na
 
 **`remote` and `preview` are refused while the id is not a real one.** A `database_id` (or `preview_database_id` for `preview`) that is missing,
 empty, or still a placeholder aborts the run with the command that provisions it (`forge cf sync --commit` for a `database_id`, `wrangler d1 create`
-for a preview database) — since D1's REST API addresses a deployed database by that id and nothing else.
+for a preview database). D1's REST API addresses a deployed database by that id and nothing else.
+
+**A target's home is the directory of the wrangler config that reaches it**: the app's own config directory for `local`, `remote` and
+`preview`, and the generated `.forge/standby/<database>/` for `standby` (`resolveHome` in `src/tooling/db/home.ts`). A home holds the
+apply lock (§6a) and, off Cloudflare, the state the table's third column names.
 
 ### 2a. Standby — a Second Local Database
 
@@ -111,8 +113,6 @@ before it acts. The restore prints its own undo whatever D1 answers, as long as 
 captured at the restore. A bookmark forge read just before the restore is the fallback, because a write landing between that read and the restore is
 missing from it. Before the bookmark, a `migrate` refuses a database whose schema moved since the last certified fingerprint (§6d).
 
-**The cheapest undo is not needing one:** `forge db migrate --rehearse` makes a migration that only fails on real rows fail on a copy (§6f).
-
 **On `local` and `standby`, the undo is a dump and a reset.** Time Travel does not exist off Cloudflare, so the sequence is explicit and in
 separate verbs: back up, reset, restore.
 
@@ -120,7 +120,7 @@ separate verbs: back up, reset, restore.
 database that holds rows and has no recent dump that still describes them ([`DATABASE_BACKUPS.md`][db-5] §5), and it demands the database be
 named back to it, so a stale `--target` cannot aim it at the wrong one.
 
-**The undo halves do not cross.** `forge db backup` keeps a deployed database's dump in R2, past Time Travel's thirty days, and `forge db restore`
+**The undo halves do not cross.** `forge db backup` keeps a deployed database's dump in R2, past Time Travel's window, and `forge db restore`
 imports one into a new database, never the live one ([`DATABASE_BACKUPS.md`][db-4] §4). `reset` stays refused for `remote` and `preview`, where Time
 Travel is the undo, and `bookmark` is refused for `local` and `standby`, which have no Time Travel to read.
 
@@ -139,14 +139,10 @@ Forge keeps two tables of its own beside the app's, each `STRICT`, each created 
 than the app's, so a reader needs one convention instead of two. The prefix keeps both tables out of the schema fingerprint (§4a), out of what
 compose reads as the app's schema (`SCHEMA_COMPOSITION.md` §3), and out of the rows a reset counts as the app's ([`DATABASE_BACKUPS.md`][db-5] §5).
 
-**Forge owns the migration history outright.** No verb runs `wrangler d1 migrations apply` or writes wrangler's `d1_migrations` table. `migrate` and
-`migrate status` read it, as the table an entry's `migrations_table` names, and only when the database holds it: a migration wrangler recorded that
-forge never applied refuses the apply (§6d) and fails `status --check` (§6c). Wrangler is a local transport and nothing more — its in-process D1
-binding.
-
-Past that read, the migration analysis leaves the table out of the scratch copy it diffs against (§9b). Everywhere else it counts as one of the
-**app's** own tables: it enters the schema fingerprint, and a backup carries its rows. Drop it before forge's first apply to such a database; after
-that apply the fingerprint covers it.
+**Forge owns the migration history outright.** No verb runs `wrangler d1 migrations apply` or writes wrangler's `d1_migrations` table, and
+wrangler serves only as a local transport: its in-process D1 binding. `migrate` and `migrate status` read the table an entry's `migrations_table`
+names, where the database holds it, to refuse a migration forge never applied (§6d, §6c). The migration analysis leaves that table out of its
+scratch copy (§9b); everywhere else it is one of the **app's** own tables, inside the schema fingerprint and carried by a backup.
 
 ### 4a. `_forge_migrations` — The Migration History
 
@@ -196,28 +192,28 @@ name)` as a unique index over a synthetic `id`. The contract it enforces is §7'
 
 ## 5. The Migration Lint Rules
 
-`forge db lint` checks the migrations the target does not hold yet (§9b). The same rules run before every apply, and over every migration compose
-emits, where a finding is a forge bug — save `auth-key-blocks-delete`, the app's own key — and the file is not written. Comments, strings and
-quoted identifiers are masked first, so a rule never fires on a comment or a column called `"delete from"`; a `CREATE TRIGGER … BEGIN … END;` is
-one statement, so its `BEGIN` is not a transaction.
+`forge db lint` checks the migrations the target does not hold yet (§9b). The same rules run before every apply. They also run over every migration
+compose emits, where any finding leaves the file unwritten and is a forge bug, save `auth-key-blocks-delete`, which names a key in the app's
+declared schema. Comments, strings and quoted identifiers are masked first, so a rule never fires on a comment or a column called `"delete from"`;
+a `CREATE TRIGGER … BEGIN … END;` is one statement, so its `BEGIN` is not a transaction.
 
 | Rule | Matches | Why |
 | --- | --- | --- |
-| `drop-no-if-exists` | `DROP TABLE`, `INDEX`, `VIEW` or `TRIGGER` without `IF EXISTS` — except the `DROP TABLE` of a rebuild that just copied the table into `_forge_new_<name>` | It fails the whole migration when the object is already gone |
-| `unbounded-update` | `UPDATE … SET` with no `WHERE` in the statement — an upsert's `DO UPDATE SET` is not one | It rewrites every row in the table |
-| `unbounded-delete` | `DELETE FROM` with no `WHERE` in the statement | It empties the table |
-| `virtual-table` | `CREATE VIRTUAL TABLE` | D1's export throws on a virtual table, leaving the database unbackupable |
+| `drop-no-if-exists` | `DROP TABLE`, `INDEX`, `VIEW` or `TRIGGER` without `IF EXISTS` — except the `DROP TABLE` of a rebuild that just copied the table into `_forge_new_<name>` | <!-- rule:forge-db-drop-if-exists --> It fails the whole migration when the object is already gone |
+| `unbounded-update` | `UPDATE … SET` with no `WHERE` in the statement — an upsert's `DO UPDATE SET` is not one | <!-- rule:forge-db-update-bounded --> It rewrites every row in the table |
+| `unbounded-delete` | `DELETE FROM` with no `WHERE` in the statement | <!-- rule:forge-db-delete-bounded --> It empties the table |
+| `virtual-table` | `CREATE VIRTUAL TABLE` | <!-- rule:forge-db-no-virtual-table --> D1's export throws on a virtual table, leaving the database unbackupable |
 | `autoincrement` | `AUTOINCREMENT` | A restore replays keys from the dump, and an engine-allocated key needs `sqlite_sequence` carried with it |
-| `explicit-transaction` | A statement that is `BEGIN`, `COMMIT`, `ROLLBACK` or `END` | The load of a migration is already one transaction (§6d), and a nested one fails |
-| `attach-database` | `ATTACH` or `DETACH` | D1 is one database |
-| `add-column-not-null-no-default` | `ALTER TABLE … ADD [COLUMN]` whose column refuses `NULL`, by `NOT NULL` or a `CHECK`, with no non-`NULL` `DEFAULT` | D1 refuses it on any table that already has rows: the `NOT NULL` form as a `NOT NULL` column with default `NULL`, the `CHECK` form as a failed `CHECK` constraint |
-| `add-column-non-constant-default` | `ADD COLUMN` whose `DEFAULT` is `CURRENT_TIME`, `CURRENT_DATE`, `CURRENT_TIMESTAMP` or a parenthesised expression | SQLite refuses it |
-| `add-column-constrained` | `ADD COLUMN … PRIMARY KEY` or `… UNIQUE` | SQLite refuses it; a constrained column is a rebuild |
-| `alter-column-unsupported` | `ALTER COLUMN` in an `ALTER TABLE` | D1's SQLite has no `ALTER COLUMN`; changing a column is a rebuild, which compose emits |
-| `pragma-unsupported` | `PRAGMA foreign_keys`, in any form | D1 always enforces foreign keys and ignores the pragma, so the author believes something false; only `defer_foreign_keys` relaxes them, inside a transaction (`SCHEMA_COMPOSITION.md` §4) |
+| `explicit-transaction` | A statement that is `BEGIN`, `COMMIT`, `ROLLBACK` or `END` | <!-- rule:forge-db-migration-no-transaction --> The load of a migration is already one transaction (§6d), and a nested one fails |
+| `attach-database` | `ATTACH` or `DETACH` | <!-- rule:forge-db-no-attach --> D1 is one database |
+| `add-column-not-null-no-default` | `ALTER TABLE … ADD [COLUMN]` whose column refuses `NULL`, by `NOT NULL` or a `CHECK`, with no non-`NULL` `DEFAULT` | <!-- rule:forge-db-add-column-null-or-default --> D1 refuses it on any table that already has rows: the `NOT NULL` form as a `NOT NULL` column with default `NULL`, the `CHECK` form as a failed `CHECK` constraint |
+| `add-column-non-constant-default` | `ADD COLUMN` whose `DEFAULT` is `CURRENT_TIME`, `CURRENT_DATE`, `CURRENT_TIMESTAMP` or a parenthesised expression | <!-- rule:forge-db-add-column-constant-default --> SQLite refuses it |
+| `add-column-constrained` | `ADD COLUMN … PRIMARY KEY` or `… UNIQUE` | <!-- rule:forge-db-add-column-unconstrained --> SQLite refuses it; a constrained column is a rebuild |
+| `alter-column-unsupported` | `ALTER COLUMN` in an `ALTER TABLE` | <!-- rule:forge-db-no-alter-column --> D1's SQLite has no `ALTER COLUMN`; changing a column is a rebuild, which compose emits |
+| `pragma-unsupported` | `PRAGMA foreign_keys`, in any form | <!-- rule:forge-db-pragma-supported --> D1 always enforces foreign keys and ignores the pragma, so the author believes something false; only `defer_foreign_keys` relaxes them, inside a transaction (`SCHEMA_COMPOSITION.md` §4) |
 | `pragma-unsupported` | Any `PRAGMA` outside D1's supported set, which `D1_PRAGMAS` in `src/tooling/db/migrate/lint.ts` holds | D1 refuses it with `SQLITE_AUTH`, so the migration fails where it runs |
-| `table-too-wide` | A `CREATE TABLE` of more than 100 columns, table constraints not counted | D1 refuses a table that wide (`D1_LIMITS.columns`, `STORAGE_BINDINGS.md` §1h); compose also refuses a declared table that wide, which catches an `ADD COLUMN` |
-| `auth-key-blocks-delete` | A foreign key to an `auth_` table that is neither `ON DELETE CASCADE` nor `SET NULL` on columns that can hold `NULL`; `src/tooling/db/migrate/lint.ts` holds which constraints count as refusing `NULL` | D1 refuses the auth deletes `purgeAuthEphemera` and `remove` make; a key the lint misses — such as one whose `CHECK` refuses `NULL` another way, like `typeof(col) = 'text'` — shows as the purge's `blocked` |
+| `table-too-wide` | A `CREATE TABLE` of more columns than `D1_LIMITS.columns`, table constraints not counted | <!-- rule:forge-db-table-column-limit --> D1 refuses a table that wide (`STORAGE_BINDINGS.md` §1h); compose also refuses a declared table that wide, which catches an `ADD COLUMN` |
+| `auth-key-blocks-delete` | A foreign key to an `auth_` table that is neither `ON DELETE CASCADE` nor `SET NULL` on columns that can hold `NULL`; `src/tooling/db/migrate/lint.ts` holds which constraints count as refusing `NULL` | <!-- rule:forge-db-auth-key-cascades --> D1 refuses the auth deletes `purgeAuthEphemera` and `remove` make; a key the lint misses — such as one whose `CHECK` refuses `NULL` another way, like `typeof(col) = 'text'` — shows as the purge's `blocked` |
 | `generated-edited` | A file with no `forge:compose` stamp, or one whose stamp's `body` hash differs from the file below it | Compose writes every migration (§9b); edit `schema.sql` and compose again |
 
 `generated-edited` is what holds every migration to compose, and the whole composer rests on it: were DDL able to reach the database without
@@ -238,17 +234,18 @@ for, and a drop or a rename is judged by its effect (§9b), never by a rule read
 **`--to <NNNN|name>` cuts the pending set.** A name matching nothing is refused with the list of what is on disk, and the migrations left over are
 reported as left for a later run.
 
-**Only the pending files are linted.** A library migration that has been applied for a year must not newly abort every apply in every consuming app
-because a lint rule was added since.
+**Only the pending files are linted.** So a library migration that has been applied for a year does not newly abort every apply in every
+consuming app when a lint rule is added.
 
 ### 6a. The Apply Lock
 
-An apply takes a lock at `<home>/.forge/db-apply.lock` holding the pid that took it and the time, and releases it however the run ends. A second
-apply against the same home is refused while the lock is held, naming the pid and the time. A lock older than an hour is taken over as a dead
-process's: the taker renames the file aside, which is atomic, and checks that what it renamed is the lock it judged stale before writing its own —
-a fresh lock written in between is put back and the taker refuses. Without an OS lock, the moment between that rename and the check is the
-only window left. The lock is per checkout, so two machines applying to the same remote database
-are not excluded from each other, and it is always the app's own home's — one under `.forge/scratch/` would exclude nothing.
+An apply takes a lock at `<home>/.forge/db-apply.lock` holding the pid that took it and the time, and releases it however the run ends. **Each
+database's home holds its own lock** (§2): a `standby` migrate or seed locks under `.forge/standby/<database>/`, every other place under the app's
+config directory, and nothing locks under `.forge/scratch/`, where a lock would exclude nothing. A second apply against the same home is refused
+while the lock is held, naming the pid and the time. A lock older than `APPLY_LOCK_TTL_MS` (`src/tooling/db/migrate/lock.ts`) is taken over as a
+dead process's: the taker renames the file aside, which is atomic, and checks that it renamed the lock it judged stale before it writes its own. A
+fresh lock written in between is put back, and the taker refuses. Without an OS lock, the moment between that rename and the check is the only
+window left. The lock is per checkout, so two machines applying to the same remote database are not excluded from each other.
 
 **A seed takes the same lock, for every target including a deployed one.** The runs it excludes are two local processes: a seed whose
 pending-migration check passed before a concurrent migration committed would otherwise write rows during that migration's rebuild, and rows
@@ -258,9 +255,7 @@ written after the copy and before the drop are lost — with the seed recorded a
 
 `forge db migrate status --check` exits non-zero when any of these holds, and zero otherwise:
 
-- a migration is `pending`;
-- a migration is `mismatch` — applied, and its file now hashes differently;
-- a migration is `drift` — applied, with no file on disk;
+- a migration is `pending`, `mismatch` or `drift` (§4a);
 - the entry's wrangler history table records a migration forge never applied (§6d);
 - a fingerprint is certified and does not match the schema as it now stands;
 - migrations are applied and no fingerprint was ever certified — the `NULL` case of §4a.
@@ -272,8 +267,7 @@ fingerprint exists for it to contradict, and a fingerprint that does contradict 
 
 A declared file edited and never composed is `forge db schema check`'s to catch, not this check's (`SCHEMA_COMPOSITION.md` §6).
 
-A Worker reads the fingerprint clause as a report, never as an exit code or a refused request ([`STORAGE_BINDINGS.md`][sb-1f] §1f). The repair is
-`forge db migrate`.
+A Worker reads the fingerprint clause as a report, never as an exit code or a refused request ([`STORAGE_BINDINGS.md`][sb-1f] §1f).
 
 ### 6d. Check, then Apply
 
@@ -286,10 +280,9 @@ repair, and none has an override:
    `wrangler d1 migrations apply` ran against this database. It is checked on every target where the database holds that table. Where forge has
    applied nothing, drop the table before bringing the database under forge (§4); otherwise restore the database to a point before that run —
    `forge db bookmark restore` on a deployed target, `forge db reset` and then a restore from a dump on a local one.
-3. **A migration compose did not write.** A pending file with no `forge:compose` stamp, or one whose stamp's `body` digest does not match the file
-   (§9b). Change `schema.sql` and compose again.
-4. **A moved fingerprint.** The newest certified fingerprint — rows a part-applied batch left `NULL` are read past — is not the fingerprint of the
-   schema as it now stands. The cause is hand-run DDL or a batch whose body committed without its history row, which at the database look the
+3. **A migration compose did not write.** A pending file's `forge:compose` stamp is missing or fails (§9b). Change `schema.sql` and compose again.
+4. **A moved fingerprint.** The newest certified fingerprint — rows a part-applied batch left `NULL` are read past — is not the fingerprint of
+   the schema as it now stands. The cause is hand-run DDL or a batch whose body committed without its history row, which at the database look the
    same. Restore the database to the bookmark the last apply printed, or reset and restore it locally. A database where no row ever certified one
    is not refused here (§6c).
 5. **A mis-stamped migration.** A pending generated migration whose stamp's baseline is not the digest of the files before it on disk — composed
@@ -322,7 +315,7 @@ row: a row written from the file alone would assert that the body ran, which is 
 **The fingerprint is certified after the batch, in a statement of its own.** A crash before that `UPDATE` leaves the last history row with a `NULL`
 fingerprint — reported, not failed (§4a), and certified by the next apply.
 
-### 6e. Who Else Holds the Database to Its Fingerprint
+### 6e. Other Verbs That Check the Fingerprint
 
 **The fingerprint is not `migrate`'s alone.** The comparison is one rule — read the newest certified fingerprint, hash the schema as it stands, say
 whether they agree — and every verb that opens the target reaches it through `schemaDrift`. What differs is what each verb does with the answer:
@@ -343,12 +336,12 @@ counts still match.
 
 **`forge db migrate --rehearse` applies the pending migrations to a copy of real data first.** Every other check reads a schema, and compose's
 proof holds one synthetic row per table ([`SCHEMA_COMPOSITION.md`][sc-4] §4). A statement that fails only on particular values — a `NOT NULL` over
-NULLs, a `UNIQUE` over duplicates — passes all of them and fails on the target.
+`NULL` values, a `UNIQUE` over duplicates — passes all of them and fails on the target.
 
 A rehearsal loads the newest complete local R2 dump, or the one `--dump` names, into a throwaway database under `.forge/scratch/rehearse/`. It
 checks the load against the dump's sidecar, then applies and records the pending migrations there **before the confirmation, under the lock**. So
 one that fails leaves the target untouched, naming the migration it stopped on and what the database said. A deployed target is refused, having no
-local scratch, and a dry run rehearses nothing. **The dump must have been taken at the migration this target is at**: one taken earlier or later is
+local scratch, and a dry run rehearses nothing. **The dump shall be one taken at the migration this target is at**: one taken earlier or later is
 refused, naming both, so the pending files run over the schema they will meet.
 
 ---
@@ -386,8 +379,8 @@ load, so a refusal leaves nothing written.
 and `standby` ask nothing and capture nothing. A seed and its history row are loaded as one file (§6d), so a crash cannot leave a seed applied and
 unrecorded. `seed status` is the dry run, and `--check` exits non-zero while any seed would run or has changed — an `excluded` seed is neither.
 
-**Idempotence within one file is the author's**: write `INSERT OR IGNORE` or `INSERT … ON CONFLICT DO NOTHING` rather than relying on the history
-table as the only guard. Seed lint holds a seed to `seed-insert-not-idempotent`, which names an `INSERT` with neither, and to `unbounded-update`,
+<!-- rule:forge-db-seed-insert-idempotent --> **Idempotence within one file is the author's**: the history table guards a file, and
+`seed reset` (§4c) runs every file again over the rows it wrote. Seed lint holds a seed to `seed-insert-not-idempotent` and to `unbounded-update`,
 `unbounded-delete` and `attach-database` (§5). Every seed rule is an error, refused on every place before anything is loaded. A seed's drop needs no
 rule of its own, because the schema check refuses it (§7a).
 
@@ -399,12 +392,12 @@ these steps in order, each of which the previous Worker survives:
 1. **Add.** Compose adds the new shape so the rows already there satisfy it: a new table, or a column that is nullable or carries a constant
    `DEFAULT`. Compose refuses a `NOT NULL` column with no `DEFAULT` on a table that exists, so this step is never skipped.
 2. **Fill.** A seed, or the app, writes the data: a backfill is an `UPDATE … WHERE` over the rows still unfilled, and a lookup table the code reads
-   is `INSERT OR IGNORE` rows in a seed. A fill that must reach a deployed database names the places on its first line —
-   `-- forge:places local,standby,preview,remote` — because a seed with no places line stays off it (§7). `seed apply` refuses while a migration
-   is pending, so the fill lands on the shape the add put there, and `_forge_seed_history` (§4c) keeps it from running twice on one database.
+   is `INSERT OR IGNORE` rows in a seed. A fill that targets a deployed database names the places on its first line —
+   `-- forge:places local,standby,preview,remote` — because a seed with no places line stays off it (§7). The fill lands on the shape the add put
+   there, since `seed apply` refuses while a migration is pending (§7).
 3. **Tighten or remove.** A later compose makes the column `NOT NULL`, gives it its `CHECK`, or drops what the fill replaced. A tightening is a
-   rebuild over rows the fill must already satisfy — compose warns that it depends on them, and `--rehearse` (§6f) proves it on a copy of real rows.
-   A removal is a drop, approved by the line compose writes for it (§9b).
+   rebuild, so the fill shall already have made every row satisfy it — compose warns that the rebuild depends on those rows, and `--rehearse` (§6f)
+   proves it on a copy of real rows. A removal is a drop, approved by the line compose writes for it (§9b).
 
 **A row is environment content when it may differ by place**: development users, sample posts, an admin whose address differs by place. It may
 be re-run, and it is never what makes the deployed database correct. It is a seed with no places line, or one naming only the places it belongs to.
@@ -430,7 +423,7 @@ caches so a regeneration never empties a database a cached model was built again
 - **A path outside every declared seeds directory (§8), or one not ending `.sql`** — a seed forge does not read is a file nothing applies.
 - **A table the declared schema does not create.**
 - **A row missing a column the schema declares.** An authored key the schema does not declare is reported in the outcome and not emitted, because
-  nothing has to be edited for a drop.
+  a drop needs no edit.
 - **A `${VAR}` or `${VAR:-default}` anywhere in the emitted text**, which `seed apply` would substitute (§7). The scan is for the expander's own
   pattern rather than a bare `${`: anything it would not substitute, it would also not refuse.
 - **A load the schema rejects** — a `CHECK` or a foreign key, named by the constraint. Foreign keys are on, since a scratch database with them off
@@ -445,8 +438,7 @@ release. The same rows give the same `sha256`, so "regenerate, then expect an em
 ## 8. Every Position Is Declared
 
 **The host config, `db.config.ts` in the app's `config/` directory, default-exporting `defineDbConfig({...})`, names every file `forge db` reads,
-and nothing else is read.** An installed package contributes DDL only because the
-app asked for it, by path, in a file a reviewer can see.
+and nothing else is read.** An installed package contributes DDL only because the app asked for it, by path, in a file a reviewer can see.
 
 It declares the desired-state files in load order, the seeds directories in run order, the one migrations directory, where the composed snapshot
 lives, and where backups go. The fields, their defaults and a worked `db.config.ts` are the README's; `DbHostConfig` in `src/tooling/db/types.ts` is
@@ -464,7 +456,7 @@ the name a refusal, the snapshot, `status` and the companion tables all use (§4
 
 **A library publishes a desired state and no SQL that runs.** The app composes one migration sequence of its own from every declared schema
 ([`SCHEMA_COMPOSITION.md`][sc-1] §1), and nothing is copied in or renamed on the way. A library change that needs data takes §7a's sequence across
-releases: one adds the shape, a CHANGELOG entry names the fill the consumer writes, and a later one tightens it. A library checkout composes no
+releases: one adds the shape, a `CHANGELOG.md` entry names the fill the consumer writes, and a later one tightens it. A library checkout composes no
 migration and keeps no snapshot; `forge db schema check --replay` (`SCHEMA_COMPOSITION.md` §6) loading its declarations into a throwaway D1 is all
 it can check about itself. No verb prints the declarations as one document, which would be another rendering to keep in step.
 
@@ -472,39 +464,27 @@ it can check about itself. No verb prints the declarations as one document, whic
 
 ## 9. The CI Gate
 
-**These lines belong in CI, before the deploy step:**
-
-```bash
-forge db schema check                    # schema.sql, its snapshot and the migrations agree
-forge db migrate status --check --target remote    # the deployed database agrees with the migrations
-```
+**`forge db schema check` and `forge db migrate status --check --target remote` belong in CI, before the deploy step.** The lines to copy are in
+the README's [Wiring it into scripts and CI][db-readme-ci].
 
 **Both lines are needed, and neither covers the other**: the first asks, from files alone, whether the migrations say what the declarations say
 (`SCHEMA_COMPOSITION.md` §6); the second asks whether the database has had them applied (§6c). Together they catch a deploy shipping code that
 expects a column no migration has applied, at the last cheap place to catch it.
 
-`dbSteps()` from `@y-core/forge/tooling/gate` is the first line as gate rows, with the lint every consumer would otherwise have to remember. It
-returns them by tier: the digest check in `static`, and `forge db lint` and `--replay` in `runtime`. An app on the shared Worker table takes the
-same rows from `cloudflareWorkerSteps({ db: true })`.
-
 ### 9a. The Workers Builds Deploy Command
 
-**Set the Workers Builds deploy command to:**
-
-```bash
-forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && wrangler deploy
-```
+**The Workers Builds deploy command is the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]): a remote migrate, then
+`&& wrangler deploy`.
 
 **`&&` is what stops the deploy, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having applied
-nothing, and a failed apply exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving. With nothing pending
-the migrate exits 0 and the build deploys.
+nothing, and a failed apply exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
 
-**`--yes` is required.** A deployed migrate asks before it applies (§9b) and a build has no terminal to ask at, so without `--yes` the migrate is
-refused and the build ships nothing. `--yes` confirms the apply; it passes no refusal.
+**The command carries `--yes`.** A deployed migrate asks before it applies (§9b) and a build has no terminal to ask at, so without `--yes` the
+migrate is refused and the build ships nothing. `--yes` confirms the apply; it passes no refusal.
 
-**The build authenticates from two flags alone:** `--account-id` and `--api-token`, never an exported variable, `wrangler login` or the config's
-`account_id`; a missing one is named before any request. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs; a refusal
-names that permission and what was applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
+**The build authenticates from `--account-id` and `--api-token` alone**, never an exported variable, `wrangler login` or the config's
+`account_id`. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission and what was
+applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
 
 A team that keeps the apply a human step makes `forge db migrate status --check --target remote` the first half instead: it exits 1 while
 anything is pending (§6c).
@@ -579,16 +559,16 @@ which no analysis could make for them.
 
 ### 9c. Recovering From a Torn Deploy
 
-**A failed apply** stops the command at the migrate, so nothing was deployed (§9a): restore to the run's `undo:` bookmark with
-`forge db bookmark restore`, fix the cause, and run the command again. **A `wrangler deploy` that fails after the migrate succeeded** leaves the
-new schema under the previous Worker, which §9b keeps safe: fix the deploy and run the command again — the migrate finds nothing pending and exits
-0, so only the deploy runs.
+**A failed apply** stops the command at the migrate, so nothing was deployed (§9a). **A `wrangler deploy` that fails after the migrate
+succeeded** leaves the new schema under the previous Worker, which §9b keeps safe, so the same command finishes the deploy unchanged. The recovery
+steps for each case are in the README's [Wiring it into scripts and CI][db-readme-ci].
 
 [bt-1c]: ./BUILD_TOOLING.md#1c-errors-carry-a-kind-not-an-exit-code
 [db]: ./DATABASE_BACKUPS.md
 [db-4]: ./DATABASE_BACKUPS.md#4-the-restore-ladder
 [db-5]: ./DATABASE_BACKUPS.md#5-reset-and-rehearse-rely-on-a-local-dump
 [db-readme]: ../src/tooling/db/README.md
+[db-readme-ci]: ../src/tooling/db/README.md#wiring-it-into-scripts-and-ci
 [namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
 [sb-1]: ./STORAGE_BINDINGS.md#1-storagedb--d1-database-client
 [sb-1f]: ./STORAGE_BINDINGS.md#1f-schema-health

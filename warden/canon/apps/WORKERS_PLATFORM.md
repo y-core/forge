@@ -5,18 +5,18 @@ description: "The V8 isolate model and what module scope may hold, post-response
 
 # Workers Platform
 
-> Owns the runtime facts an application must design around: the isolate model, work that outlives a response, rate limiting, deployment safety, and
+> Owns the runtime facts an application designs around: the isolate model, work that outlives a response, rate limiting, deployment safety, and
 > asset serving. These are platform properties, not preferences.
 >
 > Defers to: [`CODE_RULES.md`][cr-1] §1 for the zero-global-state rule §1 here justifies; [`APP_ARCHITECTURE.md`][aa-3] §3 for typed config access;
-> [`BOUNDARIES.md`][boundaries-5] §5 for the fail-closed posture §3 depends on.
+> [`BOUNDARIES.md`][boundaries-5] §5 for the fail-closed posture §3 depends on; [`AGENT_GUIDE.md`][ag-8a] §8a for the normative words.
 
 ---
 
 ## 0. Quick Reference
 
 - §1 The Isolate Model: one isolate, no shared heap, no background threads
-- §1a One Request at a Time, Recycled Isolates: what actually bleeds
+- §1a One Request at a Time, Recycled Isolates: what bleeds between requests
 - §1b Safe and Unsafe Module Scope: the two patterns
 - §1c No Background Threads: the two places async work can live
 - §1d Cold Start Versus Warm Reuse: keep module init cheap and pure
@@ -32,7 +32,7 @@ description: "The V8 isolate model and what module scope may hold, post-response
 - §4 Deploy Safety: secrets, parity, and the pre-deploy gate
 - §4a Secrets Are Provisioned, Never Committed: the CLI path
 - §4b Local Development Variables: the gitignored file
-- §4c The Pre-Deploy Gate: what must pass, and what must not be skipped
+- §4c The Pre-Deploy Gate: what shall pass, and what shall not be skipped
 - §4d Environment Parity: schema validation surfaces misconfiguration early
 - §4e Development Transport Posture: https at every hop, so origins survive the round trip
 - §5 Static Assets: serving files without spending Worker CPU
@@ -83,10 +83,11 @@ There is no third option, and code written as though there were one silently los
 
 ### 1d. Cold Start Versus Warm Reuse
 
-**Module scope runs only on cold start**, so module initialisation is cheap and side-effect-free: no network connections, no environment reads, no
-work whose result depends on which request came first.
+<!-- rule:workers-platform-pure-module-init --> Module scope runs only on cold start, and every request the isolate later serves inherits what it
+left, so initialization stays cheap and owes nothing to which request came first. The platform refuses I/O at global scope outright; the
+environment is the input it still admits there.
 
-An expensive module-level computation is not amortised in the way it would be in a long-lived process — it is paid on every cold start, which under
+An expensive module-level computation is not amortized in the way it would be in a long-lived process — it is paid on every cold start, which under
 bursty traffic is often.
 
 ---
@@ -95,12 +96,8 @@ bursty traffic is often.
 
 ### 2a. The `waitUntil` Pattern
 
-`c.executionCtx.waitUntil(promise)` keeps the isolate alive until the promise settles, _after_ the response is sent: use it for work that must not
-block the response but must finish before the isolate is recycled.
-
-```ts
-c.executionCtx.waitUntil(logChannel.flush());
-```
+`c.executionCtx.waitUntil(promise)` keeps the isolate alive until the promise settles, _after_ the response is sent. Use it for work that
+finishes before the isolate is recycled but does not block the response.
 
 Log flushing is the canonical case: the records accumulate during the request and are written afterwards, so storage latency never lands on the
 user's response time.
@@ -114,19 +111,19 @@ is silent.
 c.executionCtx.waitUntil(logChannel.flush().catch((err) => console.error("flush failed", err)));
 ```
 
-Attach a catch wherever the failure is worth knowing about.
+Wherever the failure is worth knowing about, attach a catch.
 
 ### 2c. Cover Every Started Promise
 
-**The promise handed to `waitUntil` must cover every piece of work the function started**, since a detached branch — a fire-and-forget cleanup, a
-probabilistic purge — is untracked and the isolate may suspend before it settles.
+<!-- rule:workers-platform-waituntil-covers-work --> A detached branch — a fire-and-forget cleanup, a probabilistic purge — is untracked, and the
+isolate may suspend before it settles.
 
 The failure is load-dependent and therefore ships: under light traffic the isolate lives long enough for the detached work to finish anyway, and the
 bug appears only when it matters.
 
 ### 2d. Limits
 
-`waitUntil` work counts against the isolate's CPU budget. Keep post-response work small. Work that is genuinely large — a bulk import, a fan-out —
+`waitUntil` work counts against the isolate's CPU budget. Keep post-response work small. Work that is large — a bulk import, a fan-out —
 belongs in a queue or a durable object, not in the tail of a request.
 
 ---
@@ -136,8 +133,8 @@ belongs in a queue or a durable object, not in the tail of a request.
 ### 3a. The Rate Limit Binding
 
 Rate limiting is configured as a platform binding with an explicit limit and period, and the guard that consumes it returns `429` when the window is
-exceeded. **The limit and period live in the deployment config, not in code** — they are an operational dial, and changing one should not be a code
-review.
+exceeded. **The guard names only the binding, so the limit and period live in the deployment config**: an operational dial, changed without a
+code review.
 
 ### 3b. An Absent Limiter Fails Closed
 
@@ -145,7 +142,7 @@ review.
 exception is a build armed by `forge cf dev`, where the `#relax/rate-limit` development module skips the guard and logs a warning, so a local run
 without the binding still serves.
 
-**No option turns the skip on, and none should be added.** A registration flag is a value a production config can carry; a module the deployed
+**No option turns the skip on.** A registration flag is a value a production config can carry; a module the deployed
 build never resolves is not ([`APP_ARCHITECTURE.md`][aa-1c] §1c). A test that needs the route to answer binds a limiter; a test asserting the
 `503` leaves it out, and [`CODE_REVIEW.md`][cr-6] §6 records that this `503` is not a finding.
 
@@ -174,21 +171,25 @@ remedy, and it is not a code change.
 
 ### 4b. Local Development Variables
 
-Local development reads secrets from a **gitignored variables file**, with obviously non-production values: **verify it is gitignored before
-adding the first value**, and **commit an example file** listing the required keys with placeholder values, so a new checkout fails with a
-missing-key error rather than a mysterious one.
+Local development reads secrets from a variables file, with obviously non-production values.
+
+<!-- rule:workers-platform-dev-vars-ignored --> A value written there before the ignore entry exists is one `git add` from history, where §4a's
+rotation is the only remedy.
+
+**Commit an example file** that lists the required keys with placeholder values, so that a new checkout fails with a missing-key error rather than
+a mysterious one.
 
 ### 4c. The Pre-Deploy Gate
 
-**The full verification gate must pass before every deployment** ([`TESTING.md`][testing-6] §6), and asset builds run before deploy, not as part of
-it.
+<!-- rule:workers-platform-gate-before-deploy --> A deploy ships whatever tree it is handed, and the gate ([`TESTING.md`][testing-6] §6) is the one
+run that proves that tree whole. Asset builds run before the deploy, not as part of it.
 
-<!-- rule:workers-platform-no-force-deploy --> The validation exists because a deploy that half-succeeds leaves markup pointing at assets that were
-never uploaded, and the symptom is an unstyled production site.
+<!-- rule:workers-platform-no-force-deploy --> The build and asset validation exists because a deploy that half-succeeds leaves markup
+pointing at assets that were never uploaded, and the symptom is an unstyled production site.
 
 ### 4d. Environment Parity
 
-**The config schema validates the environment at request time**, so a missing or malformed variable throws a structured error naming the field
+**The config schema validates the environment on first access**, so a missing or malformed variable throws a structured error naming the field
 rather than defaulting silently ([`ERROR_HANDLING.md`][eh-5d] §5d).
 
 This is what makes staging worth having: a misconfiguration surfaces as an immediate, legible failure in the first environment it reaches, instead
@@ -198,26 +199,26 @@ of as a subtly wrong behaviour in the last one.
 
 **Development is https at every hop.** Origin guards compare origins by exact string, so any scheme mismatch between what the browser sends and what
 the app believes its own origin to be rejects every write. The dev server stamps its configured local protocol onto the request URL and onto every
-origin-bearing header, so an app serving http behind a TLS-terminating proxy sees the browser's `https://` origin arrive as `http://` and 403s its
-own forms.
+origin-bearing header. An app that serves http behind a TLS-terminating proxy therefore sees the browser's `https://` origin arrive as
+`http://`, and it answers its own forms with `403`.
 
 The ruling:
 
 - **The dev server's local protocol is set to https.** This is what makes the scheme survive the round trip; it is not optional tuning.
-- **The configured site origin is whatever URL the browser is actually pointed at**, https and all. It is one variable with one meaning and three
+- **The configured site origin is whatever URL the browser is pointed at**, https and all. It is one variable with one meaning and three
   values, each supplied by the surface that owns the environment: the deployed origin in production; the TLS-terminating proxy's origin in the local
   variables file, for ordinary development in a container (§4b); and the loopback https port on the dev server's own command line, for a browser
-  suite that reaches the app without the proxy. It is the single source of truth the allowed-origin set is derived from, and it is validated at boot
-  like every other environment value (§4d).
-- **Never a scheme-rewriting middleware** correcting the request URL or `Origin` header before the guard runs: a guard whose input the app rewrites
-  launders an attacker-supplied origin into a trusted one, and is a dev-only path in the production chain. Fix the transport, not the evidence.
+  suite that reaches the app without the proxy. It is the single source of truth from which the allowed-origin set is derived. It is validated on
+  first access like every other environment value (§4d).
+- <!-- rule:workers-platform-no-scheme-rewrite --> A guard whose input the app rewrites launders an attacker-supplied origin into a trusted one,
+  and is a dev-only path in the production chain. Fix the transport, not the evidence.
 - **A browser suite targets loopback https**, rather than dropping to http and diverging from the posture under test.
-- **`upgrade-insecure-requests`, HSTS, and `Secure` cookies stay hardcoded.** They are not made conditional on the environment, because under this
-  posture they are correct in development by construction.
+- <!-- rule:workers-platform-transport-headers-unconditional --> Under this posture all three are correct in development by construction, so a
+  switch on them can only ever weaken production.
 
-An origin the site origin cannot express comes from a development entry point the production bundle never imports, each a normalized
-https-or-loopback origin that throws at boot otherwise. Carried as an ordinary environment variable instead, an extra-origins list is a production
-allowlist waiting to be widened by a typo.
+An origin that the site origin cannot express comes from a development entry point that the production bundle never imports. Each such origin is
+a normalized https-or-loopback origin, and any other throws at boot. If an extra-origins list is carried as an ordinary environment variable
+instead, it is a production allowlist that a typo can widen.
 
 ---
 
@@ -230,22 +231,24 @@ directory is build output, not source** — it is generated by the asset pipelin
 
 ### 5b. Serve Assets Before the Worker
 
-**Configure static assets to be served without invoking the Worker.** Routing an asset request through a handler spends CPU on a file that needs no
-dynamic logic and bypasses edge caching.
+<!-- rule:workers-platform-assets-before-worker --> Routing an asset request through a handler spends CPU on a file that needs no dynamic logic and
+bypasses edge caching.
 
 ### 5c. Cache Busting
 
 Where the pipeline does not fingerprint filenames, cache correctness depends on the platform's own asset versioning. **If fingerprinting is added,
-the markup that references the assets must be updated in the same change**, or the reference 404s after the first deploy.
+the markup that references the assets shall be updated in the same change**, or the reference 404s after the first deploy.
 
 ### 5d. Never Serve Files From a Handler
 
-<!-- rule:workers-platform-no-public-file-route --> It wastes CPU, bypasses the edge cache, and — worse — introduces a path-handling surface where
-directory traversal becomes possible. The asset pipeline has no such surface because it never takes a path from a request.
+<!-- rule:workers-platform-no-public-file-route --> A file-serving route wastes CPU, bypasses the edge cache, and — worse — introduces a
+path-handling surface where directory traversal becomes possible. The asset pipeline has no such surface because it never takes a path from a
+request.
 
 [aa-1c]: ./APP_ARCHITECTURE.md#1c-development-relaxations-are-modules-the-build-selects
 [aa-3]: ./APP_ARCHITECTURE.md#3-dependency-injection-through-config
 [aa-3b]: ./APP_ARCHITECTURE.md#3b-environment-and-context-type-parameters
+[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words
 [boundaries-3c]: ./BOUNDARIES.md#3c-trust-boundaries-on-inbound-headers
 [boundaries-5]: ./BOUNDARIES.md#5-fail-closed
 [cr-1]: ../shared/CODE_RULES.md#1-zero-global-state-rule

@@ -168,17 +168,25 @@ describe("bareRelativeImports()", () => {
 
 describe("compileFences()", () => {
   const project = { tsconfig: fileURLToPath(new URL("../../../tests/fixtures/workers-consumer/tsconfig.json", import.meta.url)), paths: {} };
-  const fenceDirs = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith("forge-fences-"));
 
   it("reports a type error at the markdown line and removes its temp dir afterwards", () => {
-    const before = fenceDirs();
-    const diagnostics = compileFences([{ file: "design/types.md", line: 7, body: "const count: number = 'one';" }], project);
+    // A private TMPDIR, because parallel workers compile fences of their own in the shared one.
+    const own = mkdtempSync(join(tmpdir(), "forge-fences-own-"));
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = own;
+    try {
+      const diagnostics = compileFences([{ file: "design/types.md", line: 7, body: "const count: number = 'one';" }], project);
 
-    expect(diagnostics).toEqual({
-      ok: true,
-      data: [{ fence: 0, file: "design/types.md", line: 7, code: 2322, message: "Type 'string' is not assignable to type 'number'." }],
-    });
-    expect(fenceDirs()).toEqual(before);
+      expect(diagnostics).toEqual({
+        ok: true,
+        data: [{ fence: 0, file: "design/types.md", line: 7, code: 2322, message: "Type 'string' is not assignable to type 'number'." }],
+      });
+      expect(readdirSync(own)).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+      rmSync(own, { recursive: true, force: true });
+    }
   });
 
   it("declares a fence's ambient names, so app context compiles", () => {
@@ -236,6 +244,40 @@ describe("compileFences()", () => {
     });
 
     expect(result).toEqual({ ok: true, data: [] });
+  });
+
+  it("points a `types` reference to a mapped specifier at its file, which a `types` lookup seeks under `node_modules`", () => {
+    const body =
+      '/// <reference types="@y-core/forge/testing/node" />\nimport { readFileSync } from "node:fs";\nconst text: string = readFileSync("a.txt", "utf-8");\nvoid text;';
+    const node = fileURLToPath(new URL("../../../src/testing/node.d.ts", import.meta.url));
+
+    expect(compileFences([{ file: "README.md", line: 3, body }], { ...project, paths: { "@y-core/forge/testing/node": [node] } })).toEqual({
+      ok: true,
+      data: [],
+    });
+  });
+
+  it("declares each name a fence imports from an untyped module as a value and a type, so a type import compiles", () => {
+    const body =
+      'import type { Env as Generated } from "app:./env.schema";\nimport { load } from "app:./env.schema";\nconst env: Generated & { A: string } = load();\nvoid env;';
+
+    expect(compileFences([{ file: "README.md", line: 3, body }], project, new Map(), ["app:./env.schema"])).toEqual({ ok: true, data: [] });
+  });
+
+  it("keeps a module a fence imports whole shorthand, so any member it reads still compiles", () => {
+    const body = 'import * as schema from "app:./env.schema";\nvoid schema.anything;';
+
+    expect(compileFences([{ file: "README.md", line: 3, body }], project, new Map(), ["app:./env.schema"])).toEqual({ ok: true, data: [] });
+  });
+
+  it("includes a mapped module a fence augments without importing it, since an augmentation resolves only a module in the program", () => {
+    const body = 'declare module "@y-core/forge/config" {\n  interface DeclaredEnv {\n    A: string;\n  }\n}';
+    const config = fileURLToPath(new URL("../../../src/config/mod.ts", import.meta.url));
+
+    expect(compileFences([{ file: "README.md", line: 3, body }], { ...project, paths: { "@y-core/forge/config": [config] } })).toEqual({
+      ok: true,
+      data: [],
+    });
   });
 
   it("fails when the step tsconfig cannot be read", () => {

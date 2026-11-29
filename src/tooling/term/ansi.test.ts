@@ -77,7 +77,7 @@ describe("stripAnsi", () => {
     expect(stripAnsi(`${ESC}]8;;https://example.com/${ST}label${ESC}]8;;${ST}`)).toBe("label");
   });
 
-  it("removes a cursor-movement sequence, not only a colour one", () => {
+  it("removes a cursor-movement sequence, not only a color one", () => {
     expect(stripAnsi(`${ESC}[2Kline${ESC}[1A`)).toBe("line");
   });
 

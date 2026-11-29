@@ -65,9 +65,9 @@ test.describe("Switch — the checked paint reaches both halves of the control",
     await mountCompiled(page);
     const primary = await paintedHex(page, "var(--primary)");
 
-    const colours = await acrossToggle(page, TRACK, "background-color");
-    expect(await paintedHex(page, colours.before)).not.toBe(primary);
-    expect(await paintedHex(page, colours.after)).toBe(primary);
+    const colors = await acrossToggle(page, TRACK, "background-color");
+    expect(await paintedHex(page, colors.before)).not.toBe(primary);
+    expect(await paintedHex(page, colors.after)).toBe(primary);
   });
 });
 

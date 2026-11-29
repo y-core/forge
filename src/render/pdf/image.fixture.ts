@@ -22,7 +22,7 @@ export async function pngBytes(options: {
   width: number;
   height: number;
   depth: number;
-  colour: number;
+  color: number;
   rows: readonly (readonly number[])[];
   palette?: readonly number[] | undefined;
   interlaced?: boolean | undefined;
@@ -30,7 +30,7 @@ export async function pngBytes(options: {
   /** The PNG filter each row is stored under; every row is stored unfiltered where it says nothing. */
   filters?: readonly number[] | undefined;
 }): Promise<Uint8Array> {
-  const head = header(options.width, options.height, options.depth, options.colour);
+  const head = header(options.width, options.height, options.depth, options.color);
   if (options.interlaced === true) head[12] = 1;
   return new Uint8Array([
     ...SIGNATURE,
@@ -42,8 +42,8 @@ export async function pngBytes(options: {
   ]);
 }
 
-function header(width: number, height: number, depth: number, colour: number): number[] {
-  return [...be32(width), ...be32(height), depth, colour, 0, 0, 0];
+function header(width: number, height: number, depth: number, color: number): number[] {
+  return [...be32(width), ...be32(height), depth, color, 0, 0, 0];
 }
 
 /** A PNG whose IHDR declares `length` rather than its own, which is what a hostile chunk length is. */
@@ -55,10 +55,10 @@ export function pngDeclaringLength(length: number): Uint8Array {
 }
 
 /** A PNG whose IDAT carries `data` as it stands, so a test can state bytes that do not inflate. */
-export function pngRawIdat(options: { width: number; height: number; depth: number; colour: number; data: readonly number[] }): Uint8Array {
+export function pngRawIdat(options: { width: number; height: number; depth: number; color: number; data: readonly number[] }): Uint8Array {
   return new Uint8Array([
     ...SIGNATURE,
-    ...chunk("IHDR", header(options.width, options.height, options.depth, options.colour)),
+    ...chunk("IHDR", header(options.width, options.height, options.depth, options.color)),
     ...chunk("IDAT", [...options.data]),
     ...chunk("IEND", []),
   ]);

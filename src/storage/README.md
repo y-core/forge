@@ -45,7 +45,7 @@ a failed read is not — [`FORGE_ERRORS.md`][eh-5e] §5e owns that split, and [`
 that the binding check is a shape check, not a presence check.
 
 KV and R2 take two steps — a binding check at app level and a resolver in the handler — with the store's own options passed through. The `| null`
-in a resolver's return type belongs to `required: false` alone; under the default it throws, so the non-null assertion is the honest spelling:
+in a resolver's return type belongs to `required: false` alone; under the default it throws, so the non-null assertion is correct there:
 
 ```ts
 import { jsonCodec, resolveKVStore, validateKVBinding } from "@y-core/forge/storage/kv";
@@ -89,7 +89,7 @@ const page = await db.query<User>(sql`SELECT * FROM users WHERE ${active} ORDER 
 
 Because the client accepts a `SqlFragment` and nothing else, a concatenated string is a compile error rather than an injection. What the fragment's
 brand does and does not cover — notably an identifier such as a column name, which no bind parameter can carry — is [`STORAGE_BINDINGS.md`][sb-1b]
-§1b's. In a generic helper that receives `unknown` and must reject look-alikes, `isSqlFragment(value)` is the runtime guard.
+§1b's. In a generic helper that receives `unknown` and rejects look-alikes, `isSqlFragment(value)` is the runtime guard.
 
 `rowsWritten` is the number of rows the statement changed, so a single write needs no `batch` to learn whether it matched. Every outcome's `meta`
 also says what D1 billed and where the call ran:
@@ -103,10 +103,10 @@ read.meta.servedBy; // { region, primary }
 ```
 
 With no `logger`, a client writes only `warn` records — the `d1.request.budget` warnings and a `d1.query` raised by `slowQueryMs` — and drops
-the per-call `debug` record. One `resolveD1Client` or `defineD1Binding` builds writes them to the request logger, and any other to the
-console. Pass `{ logger }` as `createD1Client`'s second argument, or as `resolveD1Client`'s `client` option, to log one `d1.query` record
-per call with the SQL text, cost and placement. The record never carries a bound value; why that matters is [`STORAGE_BINDINGS.md`][sb-1a]
-§1a's.
+the per-call `debug` record. A client that `resolveD1Client` or `defineD1Binding` builds writes them to the request logger; any other client
+writes them to the console. Pass `{ logger }` as `createD1Client`'s second argument, or as `resolveD1Client`'s `client` option, to log one
+`d1.query` record per call with the SQL text, cost and placement. The record never carries a bound value; why that matters is
+[`STORAGE_BINDINGS.md`][sb-1a] §1a's.
 
 ---
 
@@ -162,8 +162,8 @@ every query reaches the primary anyway and the middleware changes nothing; when 
 
 ## Querying with a long list of values
 
-D1 binds at most 100 parameters per statement, and the client refuses a statement with more before sending it. So bind a list as **one** JSON
-parameter and read it with `json_each`:
+D1 caps the parameters one statement binds at `D1_LIMITS.boundParams`, and the client refuses a statement over that cap before sending it. So
+bind a list as **one** JSON parameter and read it with `json_each`:
 
 ```ts
 import { createD1Client, sql } from "@y-core/forge/storage/db";
@@ -184,7 +184,30 @@ const read = await createD1Client(c.env.DB).query<User>(
 );
 ```
 
-An empty list reads no rows. The limits, and how a bulk write stays under the per-invocation query cap, are [`STORAGE_BINDINGS.md`][sb-1h] §1h's.
+An empty list reads no rows. The limits are [`STORAGE_BINDINGS.md`][sb-1h] §1h's.
+
+---
+
+## Writing many rows in bulk
+
+A Worker invocation can send only so many queries ([`STORAGE_BINDINGS.md`][sb-1h] §1h names the cap), so one statement per row runs out long
+before a large import does. Write about 1,000 rows per statement, bound as one JSON parameter:
+
+```ts
+import { createD1Client, sql } from "@y-core/forge/storage/db";
+
+const db = createD1Client(c.env.DB);
+const written = await db.execute(
+  sql`INSERT INTO users (id, email)
+      SELECT json_extract(value, '$.id'), json_extract(value, '$.email') FROM json_each(${JSON.stringify(chunk)})`,
+);
+```
+
+**Spread a job larger than one invocation over several.** A Queue consumer that takes one chunk per message keeps each invocation under the cap.
+
+**Run an `UPDATE` or `DELETE` over a very large table in steps.** One statement over hundreds of thousands of rows exceeds D1's execution
+limits however it is batched. Bound each statement with a key range and run the steps one after another; `purgeAuthEphemera` is forge's own
+stepped delete, and its form is [`STORAGE_BINDINGS.md`][sb-1h] §1h's.
 
 ---
 
@@ -206,6 +229,9 @@ const outcome = await db.batch([
 A guarded write that matches no row still commits as a success — the trap `requireRowsWritten()` exists for, appended directly after the write it
 protects. That, the ban on writing `BEGIN`/`COMMIT` at runtime, and where a repository's fragments should stop and a use case's batch should start
 are [`STORAGE_BINDINGS.md`][sb-1g] §1g's.
+
+**A Queue send, an R2 put or an email is outside the batch.** To make one follow the batch's outcome, write an outbox row in the same batch and
+let a scheduled handler drain it. Forge ships no helper for this; why is [`STORAGE_BINDINGS.md`][sb-1g] §1g's.
 
 ---
 
@@ -265,10 +291,11 @@ const health = healthCheck<Bindings>({ ...db.health }); // checks `DB` and `DB:s
 ```
 
 The boot check refuses every request while `DB` is missing or is not a D1 binding. The monitor logs one `d1.schema.health` record per isolate, and
-another each time `recheckMs` has passed (60 s by default). The health route answers 503 while the schema differs from the one `forge db migrate`
-certified, and re-reads it on the same interval, so drift that starts mid-isolate shows up within one interval. Every part reads the binding by
-`name`; pass `client` for the client's options and `logger` for the monitor's records and the client's, unless `client.logger` names another.
-The monitor and the health route share that read, so polling the health route adds no D1 reads while the schema matches.
+another each time `recheckMs` has passed (`SCHEMA_RECHECK_MS` in [`db/health.ts`](db/health.ts) by default). The health route answers 503 while the
+schema differs from the one `forge db migrate` certified, and re-reads it on the same interval, so drift that starts mid-isolate shows up within one
+interval. Every part reads the binding by `name`; pass `client` for the client's options and `logger` for the monitor's records and the client's,
+unless `client.logger` names another. The monitor and the health route share that read, so polling the health route adds no D1 reads while the
+schema matches.
 
 Which schema states fail the check, what the monitor logs at which level, and why nothing here ever repairs the schema are
 [`STORAGE_BINDINGS.md`][sb-1f] §1f's. The repair is `forge db migrate` on the CLI ([`DATABASE_MANAGEMENT.md`][dm]). The low-level pieces
@@ -311,10 +338,10 @@ const tokens = createKVStore<string>(c.env.TOKENS, { codec: textCodec() }); // s
 const blobs = createKVStore<Uint8Array>(c.env.BLOBS, { codec: bytesCodec() }); // Uint8Array here, ArrayBuffer there
 ```
 
-`jsonCodec<T>()` is the default, for records and arrays. Which to pick for a given namespace is [`STORAGE_BINDINGS.md`][sb-2b] §2b's, and it must
-match the format already stored there — a codec is not a migration.
+`jsonCodec<T>()` is the default, for records and arrays. Which to pick for a given namespace is [`STORAGE_BINDINGS.md`][sb-2b] §2b's. Pick the one
+that matches the format already stored there: a codec is not a migration.
 
-A custom codec's `type` must name the wire form `decode` expects, because the store dispatches the read on it.
+The store reads with the wire form that a custom codec's `type` names, so `decode` receives that form and no other.
 
 ---
 
@@ -392,9 +419,9 @@ async function receive() {
 }
 ```
 
-`expiresInSeconds` defaults to `3600` and must be a whole number of seconds from 1 up to `MAX_SIGNED_URL_LIFETIME`, or signing throws. The
-refusal reasons, what the HMAC covers, the order the checks run in, and why the reason belongs in your logs rather than in the response are
-[`STORAGE_BINDINGS.md`][sb-3c] §3c's.
+`expiresInSeconds` takes its default from [`r2/signing.ts`](r2/signing.ts) and shall be a whole number of seconds from 1 up to
+`MAX_SIGNED_URL_LIFETIME`, or signing throws. The refusal reasons, what the HMAC covers, the order the checks run in, and why the reason belongs in
+your logs rather than in the response are [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
 
 To guard a whole download route, mount `signedObjectLink` in front of it. It verifies the request URL, refuses a bad link with a bare 403 and
 logs the reason, and hands the handler the verified key through `signedObjectKey`. Pass `onRefuse` to answer a refusal another way.
@@ -408,8 +435,8 @@ app.use("/download/*", signedObjectLink<Bindings>({ ring: (env) => importKeyRing
 const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
 ```
 
-**Give signed URLs a secret of their own.** Reusing the CSRF secret ties the two rotations together, and a leak of one retires both. The ring
-signs under a `signed-url` subkey, and both functions throw on the auth key ring.
+**Signed URLs sign under a secret of their own** ([`STORAGE_BINDINGS.md`][sb-3c] §3c): reusing the CSRF secret would tie the two rotations together.
+The ring signs under a `signed-url` subkey, and both functions throw on the auth key ring.
 
 ---
 
@@ -431,10 +458,10 @@ links you still need under the new secret. The retention rule is [`STORAGE_BINDI
 
 ---
 
-## Swapping the binding for a fake in tests
+## Testing against a fake binding
 
 Every client is written against a structural contract — `D1DatabaseLike`, `KVNamespaceLike`, `R2BucketLike` — that describes only the surface forge
-actually calls, so a stub implementing that much is accepted with no cast and no `@cloudflare/workers-types` value in the test
+calls, so a stub implementing that much is accepted with no cast and no `@cloudflare/workers-types` value in the test
 ([`STORAGE_BINDINGS.md`][sb-4c] §4c). `@y-core/forge/testing` ships one fake per service.
 
 ```ts
@@ -469,7 +496,7 @@ const logStore = resolveKVStore<Bindings>(c, {
 ```
 
 Declare the same binding `optional: true` in the env schema so the registered check states what the code already does
-([`STORAGE_BINDINGS.md`][sb-4b] §4b). Which features may degrade this way, and which must keep `required` at its default and fail closed, are
+([`STORAGE_BINDINGS.md`][sb-4b] §4b). Which features may degrade this way, and which shall keep `required` at its default and fail closed, are
 [§5a][sb-5a] and [§5b][sb-5b].
 
 ## Listing backups from an admin page
@@ -485,8 +512,8 @@ const dumps = await listD1Backups(c.env.BACKUPS, { databaseId: c.env.D1_DATABASE
 const page = Response.json(dumps);
 ```
 
-Pass the same `prefix` the backup was given, if it was given one; it defaults to `d1-backups`. `databaseId` is the deployed database's id, the
-one the backup filed its dumps under.
+Pass the same `prefix` the backup was given, if it was given one; both default to `DEFAULT_BACKUP_PREFIX` ([`backup/list.ts`](backup/list.ts)).
+`databaseId` is the deployed database's id, the one the backup filed its dumps under.
 
 **A dump marked `complete: false` never finished.** Its sidecar was never written, so nothing relies on it. Show it, but do not offer it as a
 backup.
@@ -494,7 +521,7 @@ backup.
 Mount the page in your admin route group, so the admin guard runs first ([`AUTH_MOUNTING.md`][am-2] §2). Starting a backup or a restore is not
 something a Worker can do; both stay with `forge db` ([`DATABASE_BACKUPS.md`][db-6] §6).
 
-## Alerting when the last backup is too old
+## Alerting on a stale backup
 
 `latestD1Backup` answers the newest complete dump, or `null` when there is none, so a health check compares its `takenAt` with the schedule:
 
@@ -521,7 +548,7 @@ dumper will not reproduce, by table and column. Why each hazard exists, and what
 [`DATABASE_BACKUPS.md`][db-2] §2.
 
 **A sidecar `forge db backup` did not write is refused, not answered.** `readD1Backup` throws a `D1BackupError` whose `kind` is `"malformed"`
-when the `.json` beside a dump is not one, so catch it where a stray object in the bucket must not break the page.
+when the `.json` beside a dump is not one, so catch it where a stray object in the bucket shall not break the page.
 
 ---
 
@@ -529,16 +556,19 @@ when the `.json` beside a dump is not one, so catch it where a stray object in t
 
 **No client here accepts an `AbortSignal`, because no binding forge wraps does.** `StoreGetOptions` carries a `range` and nothing else; KV's and
 D1's methods take no such option at all. A cancelled request therefore does not stop storage I/O already in flight — the platform decides when that
-work ends — and **no storage client retries**, because how many attempts a call is worth is the consumer's decision, not this layer's. What is left
-is the failure answer: catch it, log it, fail closed as a `503` ([`FORGE_ERRORS.md`][eh-5c] §5c), Cloudflare's `Network connection lost` included.
+work ends. **A storage client retries only on the consumer's word**: the D1 client tries a `transient` failure again only on a call marked
+`{ idempotent: true }`, with the backoff `D1ClientOptions.retry` tunes ([`STORAGE_BINDINGS.md`][sb-1g] §1g), and no other client retries.
+What is left is the failure answer: catch it, log it, fail closed as a `503` ([`FORGE_ERRORS.md`][eh-5c] §5c), Cloudflare's `Network connection
+lost` included.
 
-**KV is eventually consistent and globally cached.** A write is not immediately visible everywhere it can be read. Anything that must be read back
-correctly the moment it is written belongs in D1.
+**KV is eventually consistent and globally cached.** A write is not immediately visible everywhere it can be read. Data a reader expects to see
+the moment it is written belongs in D1.
 
 **A KV `prefix` is a namespace, not a permission.** It keeps two logical stores from colliding inside one namespace; it does nothing to stop a
 handler reading another prefix. Gate a sensitive read in the handler.
 
-**`getOrSet` is not a lock.** Two concurrent misses both run the factory and both write — fine for a cache, wrong for anything that must run once.
+**`getOrSet` is not a lock.** Two concurrent misses both run the factory and both write — fine for a cache, wrong for anything
+that is safe to run only once.
 
 **`rowsWritten` is D1's `changes`, not its `rows_written`** — the number of rows the statement matched, which is the signal a guard rests on, rather
 than an IO counter that also counts index rows.

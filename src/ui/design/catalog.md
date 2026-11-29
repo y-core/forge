@@ -3,11 +3,10 @@ title: Component Catalog
 description: "Which component to reach for, for which job — every rule a rebuttable default, with floor ids cited rather than restated."
 ---
 
-# Catalog
+# Component Catalog
 
-Which component for which job: the Floor (`floor.md`) says what you may never do, this file what to reach for first.
-
-Floor ids are cited, not restated.
+This file says which component to reach for first, for each job a builder names. It is for anyone composing a forge UI surface. The Floor
+(`floor.md`) says what you may never do; this file holds rebuttable defaults, and cites Floor ids rather than restating them.
 
 ---
 
@@ -21,13 +20,13 @@ Floor ids are cited, not restated.
 - §1e Forms and Input: which control takes which kind of value
 - §1f Data Display and Navigation: tables, empty states, stats, links, breadcrumbs, pagination
 - §1g The Application Shell: navbar, dock, toolbar, theme toggle, bound controls
-- §2 Choosing Between Near Neighbours: the pairs that are genuinely close, and the test that separates each
+- §2 Choosing Between Near Neighbours: the close pairs, and the test that separates each
 - §2a Actions and Confirmation: one primary per surface, and when a confirmation earns its dialog
 - §2b Waiting and Notification: skeleton against spinner, alert against toast
 - §2c Overlays and Disclosure: the lightest overlay the job survives, and tabs against accordion
 - §2d Choosing an Input Control: option count, the field wrapper, and which barrel to import from
 - §2e Containers and Bounded Regions: when a card earns its elevation, when a scroll region does
-- §3 Wrong Tool → Right Tool: the substitutions that actually happen, and what decides each
+- §3 Wrong Tool → Right Tool: the common wrong substitutions, and what decides each
 
 ---
 
@@ -49,7 +48,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Carry a result across a redirect | `Flash` / `FlashContainer` / `createFlash` | `@y-core/forge/ui/server` |
 | Swap a notification into a live page out-of-band | `FlashOob` | `@y-core/forge/ui/server` |
 | Tell a screen reader something without showing it | `Announcer` once in the layout, then `announce()` from `ui/client` | `@y-core/forge/ui/core` |
-| Show a record's liveness as a coloured dot | `Status` (needs a `label`) | `@y-core/forge/ui/core` |
+| Show a record's liveness as a colored dot | `Status` (needs a `label`) | `@y-core/forge/ui/core` |
 | Hang a count or a dot off the corner of a control | `Indicator` (`.Item` takes `placement`) | `@y-core/forge/ui/core` |
 
 ### 1b. Overlays and Disclosure
@@ -97,9 +96,9 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Name a standalone control | `Label` | `@y-core/forge/ui/core` |
 | Take one line of text | `Input` | `@y-core/forge/ui/core` |
 | Take several lines of text | `Textarea` | `@y-core/forge/ui/core` |
-| Pick one of many options (more than five) | `Select` (needs an `icon`) | `@y-core/forge/ui/core` |
+| Pick one of many options (§2d sets the count) | `Select` (needs an `icon`) | `@y-core/forge/ui/core` |
 | Show several options at once without a popup | `Select` with `rows` | `@y-core/forge/ui/core` |
-| Pick one of two to five, all worth showing | `RadioGroup` or `ToggleGroup` `type="single"` | `@y-core/forge/ui/core` |
+| Pick one of a few options, all worth showing (§2d sets the count) | `RadioGroup` or `ToggleGroup` `type="single"` | `@y-core/forge/ui/core` |
 | Pick any number from a visible set | `CheckboxGroup` or `ToggleGroup` `type="multiple"` | `@y-core/forge/ui/core` |
 | Flip a single setting that applies immediately | `Switch` | `@y-core/forge/ui/core` |
 | Toggle one mode in a toolbar | `Toggle` | `@y-core/forge/ui/core` |
@@ -141,13 +140,13 @@ when you are building a control strip inside a surface rather than around it.
 
 ## 2. Choosing Between Near Neighbours
 
-Each of these is a pair a reader can reasonably arrive at from either side. The rule states the default; the sentence after it is the test that
-separates the two.
+Each pair below is one a reader can arrive at from either side. The rule states the default. Where a sentence follows the marker, it is the
+test that separates the two.
 
 ### 2a. Actions and Confirmation
 
-<!-- rule:forge-ui-catalog-action-pyramid --> Those looks _are_ the pyramid — a second primary button on the same surface asserts two first actions,
-and the user reads neither as first.
+<!-- rule:forge-ui-catalog-action-pyramid --> The outline and ghost appearances _are_ the pyramid: a second primary button on the
+same surface asserts two first actions, and the user reads neither as first.
 
 <!-- rule:forge-ui-catalog-destructive-confirm -->
 
@@ -155,7 +154,8 @@ and the user reads neither as first.
 
 <!-- rule:forge-ui-catalog-skeleton-over-spinner --> A `Skeleton` holds the layout, so the load does not end in a reflow.
 
-<!-- rule:forge-ui-catalog-alert-vs-toast --> The test is dismissal: a `Toast` that leaves before it is read must have been safe to miss.
+<!-- rule:forge-ui-catalog-alert-vs-toast --> The test is dismissal: a `Toast` can leave before it is read, so only a result that is safe
+to miss belongs in one.
 
 ### 2c. Overlays and Disclosure
 
@@ -169,15 +169,12 @@ makes an app feel heavy.
 <!-- rule:forge-ui-catalog-choice-count -->
 
 <!-- rule:forge-ui-catalog-select-rows --> `rows` sets how many options the control shows before it scrolls, which turns the popup into a listbox:
-the chevron goes, and the control fills its wrapper rather than taking a token height.
-
-**`Select` does not take the DOM's `size`.** The prop named `size` is forge's own scale token, as it is on every other control, and the native
-`size` attribute is spelled `rows`. A caller spreading a wider object onto `Select` will not silently set a row count through `size` — the type
-removes it.
+the chevron goes, and the control fills its wrapper rather than taking a token height. Why the row count is not `size` is in
+[`../README.md`][readme-tone].
 
 <!-- rule:forge-ui-catalog-field-wrapper --> `FormField`'s members and the control's `field` descriptor derive the `id`, the `for` and the
-`aria-describedby` from the one `name` they share, and the `aria-invalid` from the descriptor's `error`, which is how `forge-ui-accessible-name` and
-`forge-ui-not-color-alone` are satisfied without hand-wiring. `../README.md` carries the worked wiring.
+`aria-describedby` from the one `name` they share. They derive the `aria-invalid` from the descriptor's `error`. That derivation satisfies
+`forge-ui-accessible-name` and `forge-ui-not-color-alone` without hand-wiring. [`../README.md`][readme-wire] carries the worked wiring.
 
 <!-- rule:forge-ui-catalog-bound-controls --> The two barrels publish the same names deliberately; the `ui/controls` variant adds `bind` and
 pre-spreads the resumable-scope attributes. A module needing both variants of a name aliases the second, per `forge-ui-form-one-barrel`.
@@ -198,12 +195,15 @@ pre-spreads the resumable-scope attributes. A module needing both variants of a 
 | `Spinner` in a slot whose shape is known | the shape is known, so the layout is knowable | <!-- rule:forge-ui-catalog-wrong-spinner --> |
 | `Dialog` for a small anchored form or an optional detail | nothing is blocked | <!-- rule:forge-ui-catalog-wrong-dialog --> |
 | `Alert` for the outcome of an action just completed | the condition is over | <!-- rule:forge-ui-catalog-wrong-alert --> |
-| `Toast` for a condition that is still true | the user must act on it | <!-- rule:forge-ui-catalog-wrong-toast --> |
+| `Toast` for a condition that is still true | it waits on the user to act | <!-- rule:forge-ui-catalog-wrong-toast --> |
 | `Badge` wired to click | it is a label, with no hit target and no focus ring | <!-- rule:forge-ui-catalog-wrong-badge --> |
-| `Tooltip` carrying text the user must read | a hint is not guaranteed reachable | <!-- rule:forge-ui-catalog-wrong-tooltip --> |
+| `Tooltip` carrying text written for the user to read | a hint is not guaranteed reachable | <!-- rule:forge-ui-catalog-wrong-tooltip --> |
 | `Progress` for a value in a fixed range | nothing is progressing | <!-- rule:forge-ui-catalog-wrong-progress --> |
-| a raw `<input>`, `<select>`, `<textarea>` or `<button>` where the `ui/core` control exists | the label, the id, the error and the focus ring are not free | Floor: `forge-ui-catalog-wrong-raw-input`, in `floor.md` |
-| `ui/core` `Input` for a signal-bound control | it has no `bind` prop | Floor: `forge-ui-catalog-wrong-unbound-input`, in `floor.md` |
+| a raw `<input>`, `<select>`, `<textarea>` or `<button>` where the `ui/core` control exists | the label, the id, the error and the focus ring are not free | Floor: `forge-ui-catalog-wrong-raw-input` |
+| `ui/core` `Input` for a signal-bound control | it has no `bind` prop | Floor: `forge-ui-catalog-wrong-unbound-input` |
 
 Where the wrong tool would also breach the Floor — an unfocusable clickable `Badge` breaches `forge-ui-focus-ring` and `forge-ui-hit-target` — the
 Floor decides.
+
+[readme-tone]: ../README.md#choose-tone-appearance-and-size
+[readme-wire]: ../README.md#wire-a-fields-label-description-and-error

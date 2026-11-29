@@ -3,7 +3,7 @@ import { defineRules } from "../../define";
 export default defineRules([
   {
     id: "apps-boundaries-log-pii",
-    statement: "A log record never contains user-identifiable or credential data, on any channel.",
+    statement: "A log record shall not contain user-identifiable or credential data, on any channel.",
     detectors: [
       {
         kind: "rg",
@@ -18,8 +18,49 @@ export default defineRules([
     ],
   },
   {
+    id: "apps-boundaries-log-stack",
+    statement: "A log record bound for a persisted channel shall not carry a stack trace.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:log|logger)\.(?:debug|info|warn|error)\(.*\.stack\b`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
+        level: "warn",
+        triage:
+          "A record that only a development console sink receives is fine; one that reaches a persisted channel, such as a KV or D1 log store, is the defect.",
+        examples: {
+          hits: [["src/app/errors.ts", 'logger.error("request failed", { requestId, stack: error.stack });']],
+          passes: [["src/app/errors.ts", 'logger.error("request failed", { requestId, error: error.message });']],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-boundaries-log-redaction",
+    statement: "Code shall not relax the platform's default log redaction without a reviewed exception recorded where the configuration lives.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`allow-unredacted-logs|defineLogRedaction\(\s*\{[^}]*\ballow\s*:`,
+        paths: ["src/"],
+        exclude: ["*.test.*"],
+        level: "warn",
+        triage: "A hit with a reviewed exception recorded beside the configuration is fine; any other hit is the defect.",
+        examples: {
+          hits: [
+            ["src/app/logging.ts", 'const log = createLogger("app", { redact: "allow-unredacted-logs" });'],
+            ["src/app/logging.ts", 'const redact = defineLogRedaction({ allow: ["sessionCount"] });'],
+          ],
+          passes: [["src/app/logging.ts", 'const redact = defineLogRedaction({ also: ["handle"] });']],
+        },
+      },
+    ],
+  },
+  {
     id: "apps-boundaries-log-fields",
-    statement: "Pass a log record's data as discrete key-value fields, never interpolated into its message string.",
+    statement: "Code shall pass a log record's data as discrete key-value fields, not interpolated into its message string.",
     detectors: [
       {
         kind: "rg",
@@ -34,7 +75,7 @@ export default defineRules([
   },
   {
     id: "apps-boundaries-required-false",
-    statement: "CSRF verification, authentication middleware, origin and Referer checks and signature validation never take `required: false`.",
+    statement: "CSRF verification, authentication middleware, origin and Referer checks and signature validation shall not take `required: false`.",
     detectors: [
       {
         kind: "rg",
@@ -50,7 +91,7 @@ export default defineRules([
   },
   {
     id: "apps-boundaries-private-cache",
-    statement: "A response whose body depends on who asked is `private` or `no-store`, never `public`.",
+    statement: "A response whose body depends on who asked shall be `private` or `no-store`, not `public`.",
     detectors: [
       {
         kind: "rg",

@@ -33,7 +33,7 @@ describe("rgbToAnsi256() and ansi256To16()", () => {
     expect(rgbToAnsi256(255, 255, 255)).toBe(231);
   });
 
-  it("maps pure red into the colour cube", () => {
+  it("maps pure red into the color cube", () => {
     expect(rgbToAnsi256(255, 0, 0)).toBe(196);
   });
 
@@ -55,7 +55,7 @@ describe("createAnsiCodes()", () => {
     expect(createAnsiCodes(1).colors.red).toEqual({ open: sgr("31"), close: sgr("39") });
   });
 
-  it("spells a background colour with its own close", () => {
+  it("spells a background color with its own close", () => {
     expect(createAnsiCodes(1).colors.bgRed).toEqual({ open: sgr("41"), close: sgr("49") });
   });
 
@@ -108,7 +108,7 @@ describe("createColorize()", () => {
     expect(c.bgRed("a\nb")).toBe(`${sgr("41")}a${sgr("49")}\n${sgr("41")}b${sgr("49")}`);
   });
 
-  it("takes a hex colour", () => {
+  it("takes a hex color", () => {
     expect(createColorize(3).hex("#E0115F")("x")).toBe(`${sgr("38;2;224;17;95")}x${sgr("39")}`);
   });
 

@@ -9,7 +9,7 @@ import { cva } from "./utils/cva";
 import { toneTokens } from "./utils/tone";
 
 // Module-level, as `tone.ts` writes its recipes: `--tone-text` is set by `toneTokens` on the same
-// element, which the class-position colour rule cannot see.
+// element, which the class-position color rule cannot see.
 const LINK_BASE = "rounded-sm text-(--tone-text) focus-ring-outset";
 
 const linkBox = cva({

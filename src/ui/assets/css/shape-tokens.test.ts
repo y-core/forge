@@ -38,7 +38,7 @@ describe("the shape tokens `theme-base.css` owns", () => {
     ]);
   });
 
-  it("appears in no colour scheme, which is what lets any scheme compose with any shape", () => {
+  it("appears in no color scheme, which is what lets any scheme compose with any shape", () => {
     const offenders = readdirSync(CSS_DIR)
       .filter((name) => name.startsWith("theme-") && name !== "theme-base.css")
       .flatMap((name) => {

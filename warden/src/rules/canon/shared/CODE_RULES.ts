@@ -4,24 +4,24 @@ export default defineRules([
   {
     id: "code-rules-comment-budget",
     statement:
-      "Exactly three forms of comment are allowed in the source tree: one line of TSDoc on an exported symbol, the visibility tags, and a rare inline why of one or two lines.",
+      "A comment in the source tree shall take one of exactly three forms: one line of TSDoc on an exported symbol, the visibility tags, and a rare inline why of one or two lines.",
     detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
     id: "code-rules-comment-forbidden",
     statement:
-      "Never write multi-paragraph TSDoc, an `@example` block, a restatement of the code, a section banner, commented-out code, narration of the obvious, meta-commentary, a defence of an unobservable choice or a TODO.",
+      "An author shall not write multi-paragraph TSDoc, an `@example` block, a restatement of the code, a section banner, commented-out code, narration of the obvious, meta-commentary, a defence of an unobservable choice or a TODO.",
     detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
     id: "code-rules-field-gloss",
     statement:
-      "A field's gloss earns its one line only by adding a default, a unit, a constraint or a caveat, never by spelling the field name back.",
+      "A field's gloss shall earn its one line only by adding a default, a unit, a constraint or a caveat, not by spelling the field name back.",
     detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
     id: "code-rules-module-state",
-    statement: "Never store request-scoped data in a module-level variable.",
+    statement: "Code shall not store request-scoped data in a module-level variable.",
     detectors: [
       {
         kind: "rg",
@@ -37,7 +37,7 @@ export default defineRules([
   },
   {
     id: "code-rules-factory-verb",
-    statement: "Name a factory with the `create` prefix, never `make` or `new`.",
+    statement: "Code shall name a factory with the `create` prefix, not `make` or `new`.",
     detectors: [
       {
         kind: "rg",
@@ -53,12 +53,12 @@ export default defineRules([
   {
     id: "code-rules-validation-facade",
     statement:
-      "All validation goes through the project's validation facade, never the underlying schema library imported directly, in application code, a shared namespace or a test.",
+      "All validation shall go through the project's validation facade, not the underlying schema library imported directly, in application code, a shared namespace or a test.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "code-rules-directive-reason",
-    statement: "A directive's human-readable reason is self-contained, never a pointer to a note elsewhere.",
+    statement: "A directive's human-readable reason shall be self-contained, not a pointer to a note elsewhere.",
     detectors: [
       {
         kind: "rg",
@@ -71,5 +71,101 @@ export default defineRules([
           "A reason citing a governing document by name and section survives alone and is fine; one pointing at a nearby comment is the defect.",
       },
     ],
+  },
+  {
+    id: "code-rules-config-class-factory",
+    statement: "A class holding configuration shall be built through a factory function, not a public constructor.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*(?:public\s+)?constructor\s*\(`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.fixture.*", "*.d.ts"],
+        level: "warn",
+        triage:
+          "A class the platform or a framework instantiates, such as an Error subclass or an editor widget, takes a public constructor legitimately, as does a carve-out recorded in docs/; a configuration holder with one is the defect.",
+        examples: {
+          hits: [["src/storage/client.ts", "  constructor(options: ClientOptions) {"]],
+          passes: [
+            ["src/storage/client.ts", "  private constructor(options: ClientOptions) {"],
+            ["src/storage/client.test.ts", "  constructor(options: ClientOptions) {"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "code-rules-fake-capture",
+    statement: "A test shall assert the argument a fake captured with an exact `toBe`, not the number of times the fake was called.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`toHaveBeenCalled|\.callCount\b|calls\.length`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage:
+          "A spy asserting that a step never ran, where there is no argument to capture, is fine; a count standing in for the captured value is the defect.",
+        examples: {
+          hits: [["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(1);"]],
+          passes: [
+            ["src/session/store.test.ts", '    expect(capturedKey).toBe("session:abc123");'],
+            ["src/session/store.browser.ts", "    expect(put).toHaveBeenCalledTimes(1);"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "code-rules-import-alias",
+    statement: "An import alias shall resolve a real name collision, not rename a symbol for taste.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`import\s+(?:type\s+)?\{[^}]*\b\w+\s+as\s+\w+`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
+        level: "warn",
+        triage:
+          "An alias that separates two bindings of one name, such as a wrapper importing the component it wraps or two modules exporting the same name, is fine; one that renames a lone import is the defect.",
+        examples: {
+          hits: [["src/ui/controls/select.tsx", 'import { Select as CoreSelect } from "../core/select";']],
+          passes: [
+            ["src/ui/controls/select.tsx", 'import { Select } from "../core/select";'],
+            ["src/tooling/gate/checks/paths.ts", 'import * as path from "node:path";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "code-rules-named-exports",
+    statement:
+      "A module shall use named exports, keeping a default export for a Worker entry or a config module that a loader reads by convention.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^export\s+default\b`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
+        exclude: ["*.config.*"],
+        level: "warn",
+        triage:
+          "A Worker entry, a config module, or another file a loader reads by its default export, such as a lint plugin or a test-runner setup, is fine; a library or application module exporting by default is the defect.",
+        examples: {
+          hits: [["src/http/respond.ts", "export default function respond(body: string): Response {"]],
+          passes: [
+            ["src/http/respond.ts", "export function respond(body: string): Response {"],
+            ["config/steps.config.ts", "export default defineSteps({"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "code-rules-order-independent-tests",
+    statement: "A test shall pass whatever order its runner picks.",
+    detectors: [{ kind: "step", label: "test" }],
   },
 ]);

@@ -103,7 +103,7 @@ test.describe("pasteText", { tag: "@cross-engine" }, () => {
 });
 
 test.describe("paintedHex", { tag: "@cross-engine" }, () => {
-  test("paints a declared custom property as its hex colour", async ({ page }) => {
+  test("paints a declared custom property as its hex color", async ({ page }) => {
     await mount(page, "<style>:root { --probe-red: rgb(255, 0, 0); }</style><div>probe</div>");
     expect(await paintedHex(page, "var(--probe-red)")).toBe("#ff0000");
   });
@@ -123,7 +123,7 @@ test.describe("paintedHex", { tag: "@cross-engine" }, () => {
     await expect(paintedHex(page, "var(--color-input)")).rejects.toThrow("--color-input");
   });
 
-  test("paints a colour with no custom property as its hex colour", async ({ page }) => {
+  test("paints a color with no custom property as its hex color", async ({ page }) => {
     await mount(page, "<div>probe</div>");
     expect(await paintedHex(page, "rgb(0, 0, 255)")).toBe("#0000ff");
   });

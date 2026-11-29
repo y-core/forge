@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkTree, MUST_IGNORE } from "./check";
+import { CLAUDE_ROOT } from "../paths";
+import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkTree, MUST_IGNORE } from "./check";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -238,6 +239,47 @@ describe("checkAgents()", () => {
     const repo = tree({ "CLAUDE.md": "no agent named here" }, "warden-agents-empty-");
 
     expect(checkAgents(repo)).toEqual([{ code: "absent", detail: "no agent is defined and none is named — this check measured nothing" }]);
+  });
+});
+
+describe("checkPlacement()", () => {
+  const TABLE = "## Where new code goes\n\n| Adding… | Goes to | Recipe |\n| --- | --- | --- |\n";
+
+  it("passes a finished CLAUDE.md, a slot spelled in code, and a repository with no CLAUDE.md or no placement table", () => {
+    const done = tree(
+      {
+        "CLAUDE.md": `# CLAUDE.md\n\nSync renders \`{{repo}}\`.\n\n${TABLE}| A page | \`src/a.ts\` | \`APP.md\` §5a |\n| A pipe | \`a|b\` | \`APP.md\` §2c |\n\n## Checks\n\n| Check | Command |\n| --- | --- |\n| Task | none |\n`,
+      },
+      "warden-placement-ok-",
+    );
+    const fenced = tree({ "CLAUDE.md": "```md\n{{CONCERN}}\n```\n" }, "warden-placement-fence-");
+
+    expect(checkPlacement(done)).toEqual([]);
+    expect(checkPlacement(fenced)).toEqual([]);
+    expect(checkPlacement(tree({ "README.md": "x" }, "warden-placement-none-"))).toEqual([]);
+  });
+
+  it("names every slot a seed left unfilled and every row whose recipe cites no section", () => {
+    const repo = tree(
+      {
+        "CLAUDE.md": `# CLAUDE.md\n\n{{ONE_PARAGRAPH_DESCRIPTION: what it is, in three lines at most}}\n\n${TABLE}| A page | \`src/a.ts\` | see the docs |\n| {{CONCERN}} | x | \`APP.md\` §1 |\n`,
+      },
+      "warden-placement-drift-",
+    );
+
+    expect(checkPlacement(repo)).toEqual([
+      { code: "unfilled", detail: "CLAUDE.md:3 {{ONE_PARAGRAPH_DESCRIPTION}} — fill the seed's slot, or delete the line holding it" },
+      { code: "unfilled", detail: "CLAUDE.md:10 {{CONCERN}} — fill the seed's slot, or delete the line holding it" },
+      { code: "recipe", detail: 'CLAUDE.md:9 "A page" — the row\'s recipe cites no section; name the document and its §' },
+    ]);
+  });
+
+  it("holds each shipped CLAUDE.md seed unfinished until its slots are filled", () => {
+    for (const seed of ["CLAUDE.libs.md", "CLAUDE.apps.md"]) {
+      const repo = tree({ "CLAUDE.md": readFileSync(join(CLAUDE_ROOT, "seed", seed), "utf-8") }, "warden-placement-seed-");
+      const codes = new Set(checkPlacement(repo).map(({ code }) => code));
+      expect(codes).toEqual(new Set(["unfilled"]));
+    }
   });
 });
 

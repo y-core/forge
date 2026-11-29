@@ -6,7 +6,8 @@ description: "How to review: the blocking invariants, tiered detection with a co
 # Code Review Standards
 
 > Owns the review process: what blocks a merge, how to _detect_ each violation rather than hand-inspect for it, how to calibrate severity, and which
-> suspicious-looking patterns are correct.
+> suspicious-looking patterns are correct. The reader is anyone who reviews a change, human or agent. Normative words follow
+> [`AGENT_GUIDE.md`][ag-8a] §8a.
 >
 > **This document restates no rule.** Every item below is either a `detect:` command or a link to the document that owns the rule. To know _why_ a
 > rule exists, follow the link.
@@ -19,7 +20,7 @@ description: "How to review: the blocking invariants, tiered detection with a co
 - §1a Pre-Review Preparation: establish a green baseline first
 - §1b Review Output Format: the fields a finding carries, impact first
 - §2 Blocking Invariants: the violations that always block a merge
-- §3 Detection by Tier: how each rule is actually checked
+- §3 Detection by Tier: how each rule is checked
 - §3a Tier 1 — Gated: rules a gate step already proves
 - §3b Tier 2 — Pattern Sweep With Triage: where the patterns live, and the triage classes that shape them
 - §3c Tier 3 — Judgement: what to read when no command can decide
@@ -34,8 +35,8 @@ description: "How to review: the blocking invariants, tiered detection with a co
 ### 1a. Pre-Review Preparation
 
 1. **Establish a green baseline** — run the `unit` tier with `--reuse` before reviewing, so pre-existing failures are not attributed to the
-   change (`AGENT_WORKFLOW.md` §4). The author's task-check receipt for these exact bytes answers it at once; the full gate is not the reviewer's
-   to run.
+   change (`AGENT_WORKFLOW.md` §4). The author's task-check receipt for these exact bytes settles the baseline at once; the full gate is
+   not the reviewer's to run.
 2. Identify the affected namespaces and read their barrels — the public surface is where a change does lasting damage.
 3. Work §2, then §3a → §3b → §3c. **Verify per §5 before reporting; classify per §4.**
 
@@ -44,14 +45,14 @@ description: "How to review: the blocking invariants, tiered detection with a co
 **Name the consequence, not the rule.** A finding that only cites a rule number gives the author nothing to weigh, and a reader who has to look the
 rule up before they can judge the finding will not look it up.
 
-Every finding carries six fields, in this order. The order is the point: a busy engineer decides in about ninety seconds whether to act, and impact
-is what decides it.
+Every finding carries these fields, in this order. The order is the point: a busy engineer decides in about ninety seconds whether to act, and
+impact is what decides it.
 
 - **Impact** — what an attacker gets, or what breaks, in one sentence. First, because it sets priority.
 - **Where** — `path/file.ts:123`, and the function name.
 - **What** — two or three sentences: the untrusted source, the dangerous operation it reaches, and why nothing in between stops it.
 - **Exploit scenario** — concrete. Not "an attacker could inject SQL": what they send, what the code then does, and what they get back.
-- **Preconditions** — what has to be true for this to work: an authenticated session, a feature flag, a specific deployment. An empty list is worth
+- **Preconditions** — the conditions the exploit depends on: an authenticated session, a feature flag, a specific deployment. An empty list is worth
   writing, because "none" is the strongest version of this field.
 - **Fix** — stated as an outcome, and aimed at the root cause. The sink is where the fix belongs; patching one caller leaves the next one.
 
@@ -76,13 +77,13 @@ This:
     Fix: parameterise the query in `searchUsers`. Every caller reaches the sink through this one
       function, so fixing it there closes the class rather than this instance.
 
-Group by file, then severity, critical first. **Never write a secret's value into a finding** (`AGENT_WORKFLOW.md` §7).
+Group findings by file, then by severity, critical first. **Never write a secret's value into a finding** (`AGENT_WORKFLOW.md` §7).
 
 ---
 
 ## 2. Blocking Invariants
 
-**Any one of these blocks a merge regardless of severity argument.**
+**Any one of these blocks a merge, whatever argument is made about its severity.**
 
 | Invariant | Owner |
 | --- | --- |
@@ -102,7 +103,7 @@ Group by file, then severity, critical first. **Never write a secret's value int
 | No interface field carries a gloss that spells its own name back | [`CODE_RULES.md`][cr-5f] §5f |
 
 **The pre-1.0 shim ban is the one most often argued away.** A published shim is unrecoverable: once a consumer depends on it, removing it is a
-breaking change — which is precisely what a pre-1.0 version number exists to avoid.
+breaking change — which is what a pre-1.0 version number exists to avoid.
 
 ---
 
@@ -129,12 +130,12 @@ The repository's step-list config names the current steps ([`TESTING.md`][testin
 ### 3b. Tier 2 — Pattern Sweep With Triage
 
 **Every §2 invariant that no gate step proves carries a pattern in the repository's own rule register, run by `warden check`.** The patterns are
-written with the repository's real package names, namespace directories and exemption globs, which makes them implementation and is why none lives
+written with the repository's real package names, namespace directories and exemption globs. That makes them implementation, so none lives
 here. `validate-rules` refuses a `warn` pattern with no triage note and a `fail` pattern with one, compiles every pattern, and refuses a lookaround
 without `pcre`. Most patterns are `warn` because of one of these false-positive classes; the class dictates how the pattern is written:
 
-- **An exempt tier.** A rule that holds for runtime source but not for build-time tooling or tests needs its exemption as exclusion globs, or the
-  pattern returns dozens of legitimate hits and is ignored.
+- **An exempt tier.** A rule that holds for runtime source but not for build-time tooling or tests carries its exemption as exclusion globs.
+  Without them, the pattern returns dozens of legitimate hits and is ignored.
 - **A pattern that also occurs as data.** A marker inside a test fixture that feeds it in as input, or inside a template literal a generator
   emits, matches too. Anchor narrowly, and read the hit before deleting anything.
 
@@ -176,7 +177,8 @@ answers — and conversely, does the name carry a word that earns nothing?_ ([`C
 **Prose that earns nothing.** Read every comment and every README paragraph in the diff. _Does this sentence say something the name, the type, the
 signature, or a test does not?_ A per-field gloss, a per-symbol restatement, and a paragraph narrating how the code works are the same defect at
 different scales ([`CODE_RULES.md`][cr-5b] §5b, [`AGENT_GUIDE.md`][ag-6c] §6c). Where the sentence asserts behaviour, the question is sharper:
-_which test pins this?_ — and where none does, the finding is the missing assertion ([`CODE_RULES.md`][cr-5e] §5e).
+_which test pins this?_ — and where none does, the finding is the missing assertion ([`CODE_RULES.md`][cr-5e] §5e). For document prose, the
+`doc-standard` rules are the test, and a finding cites the one it breaks by `DOC-` id (`PLAIN_LANGUAGE.md` §1).
 
 **Net entropy.** Read the change as a whole, after the items above. _Is the repository more ordered for it, or less?_ A second way to do a thing
 that had one, a rule nothing checks, a claim no test holds, or a pattern added beside the one it should have retired is entropy added, and a green
@@ -198,7 +200,7 @@ gate does not clear it. The reverse holds too: disorder fixed outside the change
   second layer where another layer already blocks the attack.
 
 **Excess prose is Major, absence is Minor — the asymmetry is deliberate**: a missing summary line costs one read, an unbudgeted one is re-read on
-every pass and goes stale silently. **Never report "expand this comment" as a finding.**
+every pass and goes stale silently. **"Expand this comment" is not a finding.**
 
 **The asymmetry reaches README prose on the same terms.** A section restating a signature, narrating how the code works, or re-housing prose the
 comment budget evicted is Major; a task a README does not yet teach is Minor. "Document this more fully" is not a finding.
@@ -231,7 +233,7 @@ file to read, a command to run — that would settle it.
 
 ## 6. Valid Patterns — Do Not Flag
 
-These look wrong and are correct. Each has been mistaken for a defect before.
+These look wrong and are correct.
 
 | Pattern | Why it is correct |
 | --- | --- |
@@ -253,6 +255,7 @@ These look wrong and are correct. Each has been mistaken for a defect before.
 carve-out, a public constructor, a fail-open surface ratified under [`BOUNDARIES.md`][boundaries-5c] §5c — in the same two columns.
 
 [ag-6c]: ../shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
+[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words
 [boundaries-1]: ./BOUNDARIES.md#1-ssr-versus-browser--the-hard-runtime-boundary
 [boundaries-3]: ./BOUNDARIES.md#3-validate-at-the-boundary
 [boundaries-4]: ./BOUNDARIES.md#4-no-pii-in-logs

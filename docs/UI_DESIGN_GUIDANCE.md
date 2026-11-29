@@ -7,8 +7,7 @@ audience: consumer
 # UI Design Guidance
 
 > Owns the scheme the consumer-facing design corpus at `src/ui/design/` is written against: the two tiers a rule may occupy, the identifier every
-> rule carries, the admission test a candidate rule must pass, the anti-drift contract with the design gate, and forge's ratified dial
-> defaults.
+> rule carries, the admission test a candidate rule shall pass, the anti-drift contract with the design gate, and forge's ratified dial defaults.
 >
 > It governs the corpus's _shape_, never its content. No design rule is stated here.
 >
@@ -23,20 +22,20 @@ audience: consumer
 - §1 Corpus Purpose and Composition Gap: what a correct-but-low-craft UI looks like, and why the API reference cannot close it
 - §1a Termination in a Forge Primitive: the property that makes most rules grep-checkable
 - §2 Rule Tiers — Floor and Defaults: the only two strengths a corpus rule may have
-- §2a Floor — Verify and Refuse: bare imperatives, split into the two halves
+- §2a Floor — Verify and Refuse: unhedged `shall` statements, split into the two halves
 - §2b Defaults — Rebuttable Aesthetic Guidance: the `Default:` opener, the mandatory `unless …` condition, and a tell's prose order
 - §2c Override Authority — the Written Brief: who may rebut a Default, and who may not
 - §3 Rule Identifier Scheme: the corpus's stable citation anchor
 - §3a Marker Syntax and Placement: the HTML comment opening its block, with the register's statement rendered there
 - §3b Identifier Stability and Citation: ids are never renamed, never renumbered, never reused; the retired list
-- §3c The Forge-Primitive Admission Test: what a candidate rule must name to be admitted
-- §4 Anti-Drift Contract with the Design Gate: the corpus may not describe an API forge lacks
+- §3c The Forge-Primitive Admission Test: what a candidate rule shall name to be admitted
+- §4 Anti-Drift Contract with the Design Gate: the corpus shall not describe an API forge lacks
 - §4a Gate Enforcement Across Both Tiers: the gate's second direction, and why a gated rule is not thereby a Floor rule
 - §4b Enforcement Mechanisms: the check steps, the oxlint plugin and the browser set, and the register naming which one catches each rule
 - §4c Code Fences Compile Against the Exports: every tsx fence is a module; forge names imported, app context free
 - §5 Three-Way Documentation Boundary: which of three homes owns a given statement
 - §5a Routing Rule for a New Design Rule: design rules and anti-patterns never land in `docs/`
-- §6 The Corpus Is Subject to the Governing-Doc Format: numbering and a Quick Reference, because warden reads both
+- §6 The Corpus Follows the Governing-Doc Format: numbering and a Quick Reference, because warden reads both; a purpose paragraph opens each file
 - §7 Sourcing Constraint and Attribution: facts are usable, prose is not, credit is owed
 - §7a Attribution Placement — Corpus Footer and File Footers: where a `## Sources` section belongs, and where one would be noise
 - §8 Dial Defaults — Density, Variance, Motion: forge's ratified app-UI setting on three scales
@@ -59,8 +58,7 @@ semantic token, a class utility, or a state attribute.
 "Establish a clear visual hierarchy" terminates in nothing and is therefore unactionable. "Body copy uses the muted foreground token; the surface's
 default foreground token is reserved for the primary line" terminates in two named tokens, and a reviewer can grep for the literal that violates it.
 
-This is what makes most corpus rules mechanically checkable rather than merely persuasive, and it is the property the admission test in §3c
-enforces.
+This property makes most corpus rules mechanically checkable, not only persuasive. The admission test in §3c enforces it.
 
 ---
 
@@ -70,14 +68,14 @@ A corpus rule occupies exactly one of two tiers; a rule that fits neither is not
 
 ### 2a. Floor — Verify and Refuse
 
-**Tier 1, the Floor, is invariant: no brief, from anyone, overrides a Floor rule.** Each is checkable by a reviewer against a named forge primitive
-(§1a), not necessarily by a command, and its statement, which the register holds (§3a), is a bare imperative — no hedging, no "prefer", no
-"consider".
+<!-- rule:forge-design-floor-unhedged --> **Tier 1, the Floor, is invariant: no brief, from anyone, overrides a Floor rule.** Each is checkable by a
+reviewer against a named forge primitive (§1a), not necessarily by a command, and its statement, which the register holds (§3a), is a `shall` or
+`shall not` sentence with no hedging — no "prefer", no "consider".
 
 The Floor is split into two halves, and the split is structural rather than cosmetic:
 
-- **Verify** — an obligation. Something that must be present, satisfied, or measured before the work is done.
-- **Refuse** — a prohibition. Something that must never appear in output, regardless of what was asked for.
+- **Verify** — an obligation. Something that shall be present, satisfied or measured before the work is done.
+- **Refuse** — a prohibition. Something that shall not appear in output, whatever the request asked for.
 
 The two halves are read at different moments. Verify is a pre-completion pass; Refuse is a constraint held during generation. Interleaving them
 produces a list that serves neither.
@@ -89,13 +87,13 @@ that mark work as machine-composed rather than designed.
 
 <!-- rule:forge-design-default-form --> Every Default rule's statement, which the register holds (§3a), obeys two formal requirements:
 
-1. It opens with the literal token `Default:`. The token is what distinguishes a rebuttable position from a Floor imperative when the two sit on
-   adjacent lines, and it is what a reader scanning for "what may I change" matches on.
-2. It ends with its **override condition** — the circumstance under which departing is correct, as an `unless …` clause.
-   A Default with no stated override condition is either a Floor rule that was misfiled, or a preference with no argument behind it. Both are
-   defects.
+1. It opens with the literal token `Default:`, which tells a rebuttable position from an adjacent Floor rule, and which a reader asking "what
+   may I change" scans for.
+2. It ends with its **override condition** — the circumstance under which departing is correct, as an `unless …` clause. A Default with none is a
+   misfiled Floor rule or a preference with no argument behind it, a defect either way.
 
-The prose after the marker argues the default and restates neither the opener nor the override condition.
+The prose after the marker argues the default and restates neither the opener nor the override condition. It registers as `guidance`: review weighs
+it, nothing enforces it, and the ratchet's review-only share omits it.
 
 A tell in `src/ui/design/tells.md` names in its statement the pattern it avoids. Its prose runs in a fixed order: the pattern, the reason it reads
 as generated, then whatever of the remedy the statement does not carry.
@@ -104,15 +102,15 @@ as generated, then whatever of the remedy the statement does not carry.
 
 A Default is overridable **only by an explicit written brief from the consumer**.
 
-Never the agent's own preference, a judgement that the default looks plain here, or inference from the surrounding code: rebutting a Default without
-a brief deletes the guidance. A brief that contradicts a Floor rule (§2a) is refused.
+The agent's own preference, a judgement that the default looks plain here and an inference from the surrounding code never override it: rebutting a
+Default without a brief deletes the guidance. A brief that contradicts a Floor rule (§2a) is refused.
 
 ---
 
 ## 3. Rule Identifier Scheme
 
-Every rule in the corpus carries a stable identifier. The scheme is the corpus's load-bearing mechanism: it is what lets a checklist item, a
-detector finding, and a review report all point at the same rule, exactly as `§N` numbers are cited across `docs/`.
+Every rule in the corpus carries a stable identifier. The identifier lets a checklist item, a detector finding and a review report point at the same
+rule, as `§N` numbers are cited across `docs/`.
 
 ### 3a. Marker Syntax and Placement
 
@@ -128,8 +126,8 @@ marker when it serves the section, so a reader through warden gets the rule and 
 
 An HTML comment carries it because it is invisible when rendered, while `rg 'rule:forge-ui-'` enumerates the whole normative surface in one pass.
 
-One marker per rule, and each opens a block of its own: two rules argued together are two paragraphs, because a finding that cites a paragraph
-tells a reader which paragraph, not which rule.
+Each rule has one marker, and each marker opens a block of its own: two rules argued together are two paragraphs, because a finding that cites a
+paragraph tells a reader which paragraph, not which rule.
 
 ### 3b. Identifier Stability and Citation
 
@@ -156,8 +154,8 @@ restate (§7), so it goes to the corpus's `## Sources` footer, credited to whoev
 ## 4. Anti-Drift Contract with the Design Gate
 
 The corpus makes claims about forge's API on nearly every line — it names components, token names, variant names, and utility signatures. Those
-claims drift the moment the API moves, and a corpus that teaches a component forge does not have is worse than one that teaches nothing, because it
-is followed.
+claims drift when the API moves. A corpus that teaches a component forge does not have is worse than one that teaches nothing, because readers
+follow it.
 
 <!-- rule:forge-design-api-exists --> Enforcement is a gate step. `warden/src/checks/design.ts` owns the policy — what is asserted, what fails, in
 what order, with what message — and `src/tooling/gate/checks/design-parse.ts` owns the matchers it decides on: how a claim is extracted from prose,
@@ -170,18 +168,18 @@ only the contract the script exists to uphold, and the fact that the corpus is s
 
 ### 4a. Gate Enforcement Across Both Tiers
 
-These properties of that gate step are not derivable from the contract sentence above, and a reader who assumes either one wrongly draws a
-conclusion about rule strength that is not there.
+The contract in §4 does not imply the two properties of the gate step below. A reader who assumes either one wrongly draws a false conclusion about
+rule strength.
 
 **Enforcement runs in both directions.** The corpus is checked against forge's API by `validate-design`, and forge's own source is checked against
 the corpus by the `lint` step — **all of it that renders markup, not `src/ui/` alone**. The second direction is why a rule the corpus publishes for
-consumers can fail forge's own build: forge is held to the guidance it ships, and its worked examples most tightly of all, because an example that
-contradicts the rule beside it teaches the contradiction rather than the rule.
+consumers can fail forge's own build. Forge is held to the guidance it ships, and its worked examples are held most tightly: an example that
+contradicts the rule beside it teaches the contradiction, not the rule.
 
 The scope is the whole source tree because the corpus states rules about _markup_, and forge renders markup outside `ui/` — `logging/viewer/` is an
-entire surface. Narrowed to `ui/`, the second direction would be a claim wider than the check behind it. Where a rule
-is genuinely local to one directory, an `overrides` entry in `.oxlintrc.json` scopes it, because that scoping is part of what the rule means rather
-than a property of where a walk happens to start.
+entire surface. Narrowed to `ui/`, the second direction would be a claim wider than the check behind it. Where a rule is local to one directory, an
+`overrides` entry in `.oxlintrc.json` scopes it, because that scoping is part of what the rule means rather than a property of where a walk happens
+to start.
 
 **An enforced rule is not thereby a Floor rule.** Which rules are checked statically is decided by mechanical checkability (§1a) alone, so the
 enforced set spans both tiers, and a Tier-2 Default that the AST reveals is checked exactly as a Floor rule is. That does not promote it. An
@@ -197,21 +195,19 @@ remove rather than an override to accept.
 
 ### 4b. Enforcement Mechanisms
 
-Which mechanism enforces a corpus rule is a property of **what the rule has to read** rather than of its tier, or of whether its subject is markup
-or a class string. A rule whose parts read different things has one mechanism per part, and the register lists each.
+Which mechanism enforces a corpus rule is a property of **what the rule reads** rather than of its tier, or of whether its subject is markup or a
+class string. A rule whose parts read different things has one mechanism per part, and the register lists each.
 
 **forge's oxlint plugin** — `@y-core/forge/tooling/lint`, run by the `lint` step — owns every rule a **parsed file settles**. That is both families:
 a class string, and markup structure. A tag name, an attribute, an ancestor chain and the body between two tags are all things `JSXOpeningElement`
-and a parent walk give directly, so a hand-written scanner buys nothing the parser is not already offering. The parser is also
-what makes a rule precise: a CSS property name in a generated table, a sentence containing the word `prose`, and a class name quoted in an assertion
-are not class strings, because the parser says they are not. A plugin rule's per-site suppression is
-`oxlint-disable-next-line forge/<key> -- <why>`, and because the rule is a lint rule it is also eligible for a fixer — a `CheckStep` can never carry
-one.
+and a parent walk give directly, so a hand-written scanner buys nothing the parser is not already offering. The parser is also what makes a rule
+precise: a CSS property name in a generated table, a sentence containing the word `prose`, and a class name quoted in an assertion are not class
+strings, because the parser says they are not. A plugin rule's per-site suppression is `oxlint-disable-next-line forge/<key> -- <why>`, and because
+the rule is a lint rule it is also eligible for a fixer — a `CheckStep` can never carry one.
 
-**`validate-contrast`** owns a rule no source text states: `forge-ui-contrast-floor` is measured off resolved colours, so it reads no `.tsx` at
-all.
+**`validate-contrast`** owns a rule no source text states: `forge-ui-contrast-floor` is measured off resolved colors, so it reads no `.tsx` at all.
 
-**`validate-faded-text`** owns the part of that rule a class does state: a fade below full strength — an `opacity-*` or a text colour's `/alpha`
+**`validate-faded-text`** owns the part of that rule a class does state: a fade below full strength — an `opacity-*` or a text color's `/alpha`
 modifier in a class string, or either one in a stylesheet's `@apply` — which the contrast audit measures at 100%. A fade that paints only the
 disabled state is exempt. What holds such a site is [`THEME_GENERATION.md`][tg-3a] §3a's.
 
@@ -233,13 +229,13 @@ by id ([`SOURCE_OF_TRUTH.md`][sot-5b] §5b).
 **Which rules are enforced, by which mechanism, and what each matches is not restated here**, for the reason §4 gives: the register and the plugin
 own it.
 
-Some plugin rules resolve a class against the design system itself — which utility roots take a spacing value, which take a colour, and what
-steps the scale offers. Those facts are generated from the compiled stylesheet into `src/tooling/lint/data/design-scale.ts` and held there by
+Some plugin rules resolve a class against the design system itself — which utility roots take a spacing value, which take a color, and what steps
+the scale offers. Those facts are generated from the compiled stylesheet into `src/tooling/lint/data/design-scale.ts` and held there by
 `validate-design-scale`, on the same drift contract `validate-class-groups` holds `cn`'s table to.
 
 **The two derivations are parallel and are deliberately not folded into one.** Both read the same compiled design system, which is the source of
-truth they actually share; but the other one's output is `cn`'s conflict model ([`UI_CLASS_COMPOSITION.md`][ucc-1c] §1c), and coupling the linter's
-data to it would make each a hostage of the other's changes.
+truth they share; but the other one's output is `cn`'s conflict model ([`UI_CLASS_COMPOSITION.md`][ucc-1c] §1c), and coupling the linter's data to
+it would make each a hostage of the other's changes.
 
 **`spacing-scale-only` reports an arbitrary value only where a scale step states that exact length.** `p-[8px]` is reported because `p-2` is the
 same eight pixels; `p-[7px]` is not, because no step is seven. The promise worth making is a suggestion the author can act on. A rule that also
@@ -257,16 +253,16 @@ the consumer fixture's compiler options and its ambient declarations. A fence th
 breach §4 forbids, written in code rather than in prose.
 
 - **A name forge exports is imported in the fence that uses it.** A missing import is a finding that names the subpath exporting it.
-- **Any other name a fence uses without defining is app context** — `errors`, `rows`, `hrefFor`, an `AppIcon` bound elsewhere. The check declares
-  it `any`; the fence never declares it.
+- **Any other name a fence uses without defining is app context** — `errors`, `rows`, `hrefFor`, an `AppIcon` bound elsewhere. The check declares it
+  `any`; the fence never declares it.
 - **A top-level JSX expression ends in `;`**, or the next one parses as its continuation.
 - <!-- rule:forge-design-wrong-example-compiles --> Markup that is not TSX is tagged `html`, `ts` or `text`, and is not compiled.
 - **A diagnostic outside a fence fails the check.** It means the run compiled something other than the fences: a missing ambient declaration, or a
   forge source that breaks under consumer options.
 
-**There is no opt-out marker and no hidden prelude.** A marker is a second way to write a fence, and it exempts exactly the fence that goes stale.
-A prelude is an invisible second copy of the context the fence already shows. App context needs neither, because a name the compiler cannot find
-and forge does not export can only be the app's own.
+**There is no opt-out marker and no hidden prelude.** A marker is a second way to write a fence, and it exempts exactly the fence that goes stale. A
+prelude is an invisible second copy of the context the fence already shows. App context needs neither, because a name the compiler cannot find and
+forge does not export can only be the app's own.
 
 ---
 
@@ -276,13 +272,13 @@ Each home for a statement about forge's UI answers a different question:
 
 | Home | Owns | The question it answers |
 | --- | --- | --- |
-| `docs/` | forge-**internal** constraints | What must forge's own source do? |
+| `docs/` | forge-**internal** constraints | What shall forge's own source do? |
 | `src/ui/README.md` | **API usage** | How do I call this, with what arguments? |
 | `src/ui/design/` | consumer-facing **design judgement** | Which one should I call, and what does good look like? |
 
-The distinction between the second and third is the one that is actually hard, so state it concretely: that a component accepts a given variant is
-API usage. That one of those variants is the right choice for a destructive confirmation, and that reaching for a different one signals severity the
-interaction does not carry, is design judgement.
+The second and third homes are the hard pair to tell apart. That a component accepts a given variant is API usage. That one of those variants is the
+right choice for a destructive confirmation, and that reaching for a different one signals severity the interaction does not carry, is design
+judgement.
 
 The first row is unchanged from [`AGENT_GUIDE.md`][ag-6c] §6c — it is restated here only because the three-way split is unreadable with one row
 missing.
@@ -293,18 +289,24 @@ missing.
 governing document is read by forge's own contributors and never by the consumers it was written for, while the corpus that should carry it develops
 a gap nobody notices.
 
-The reverse holds too: a constraint on forge's own source — what a component must render or never accept — is a governing-document rule, however
-design-shaped it sounds.
+The reverse holds too: a constraint on forge's own source — what a component shall render or shall not accept — is a governing-document rule,
+however design-shaped it sounds.
 
 ---
 
-## 6. The Corpus Is Subject to the Governing-Doc Format
+## 6. The Corpus Follows the Governing-Doc Format
 
 `config/steps.config.ts` gives the docs check the corpus at `src/ui/design/` as an `extraDirs` entry marked `numbered`, which is what puts a tree
 outside `docs/` under the whole format rather than the per-line prose rules alone.
 
 **The corpus is fully subject to that format** — `## N.` numbered headings, a `## 0. Quick Reference` naming every one of them, the frontmatter
-fields, and the size thresholds — exactly as this document is.
+fields, and the size thresholds — exactly as this document is, except for its opening.
+
+**A corpus file opens with its purpose paragraph, not with a blockquote.** The first block after the H1 is a plain paragraph that says what the
+file is for and who reads it: the job [`AGENT_GUIDE.md`][ag] §7 gives the opening blockquote of a document under `docs/`. A blockquote may follow
+that paragraph only where it carries something the paragraph does not. The corpus is read as guidance by someone composing a UI, and a quoted
+opening marks its purpose as an aside to the text below it, which is the reverse of its role. `validate-design` fails a corpus file whose first
+block after the H1 is not a paragraph.
 
 The reason is retrieval, not house style. Warden indexes the corpus, and the Quick Reference line is where a section's **gloss** comes from: the
 one-line summary a search result prints under the heading trail, and a ranked column in its own right, weighted far above the section's body text. A
@@ -315,6 +317,10 @@ Reference line carries more than one idea and wants `###` children.
 
 A numbered section and a rule id (§3) address different things and neither replaces the other: **a rule id names a sentence; a section number names
 a chunk.** A finding cites the sentence it rests on. Only the section number is addressable by `knowledge_read`.
+
+<!-- rule:forge-spelling-us-color --> The corpus describes CSS, Tailwind utilities and tokens, which all spell the word `color`. Prose that
+uses the same spelling as the code it describes gives a reader and a search one term per concept (DOC-040), so a query for `color` finds the
+section that explains `--color-primary`.
 
 None of this is a constraint on how the corpus reads. Its files are still organized for a reader learning to compose a UI; numbering the sections
 that organization already produces costs that reader nothing and is what makes the corpus reachable by a question.
@@ -331,13 +337,13 @@ The line runs between facts and expression:
   themselves are the corpus's — `src/ui/design/floor.md` carries each one beside the rule it anchors, and repeating them here would put a second
   copy under a document the design gate does not walk (§5a).
 - **Source prose is not.** No sentence, phrasing, table, or ordered structure is carried over from a source. Where a source's argument is used, it
-  is re-derived against forge's primitives (§1a), which is a rewrite in the only sense that matters.
+  is re-derived against forge's primitives (§1a), so the corpus rewrites the argument rather than paraphrasing it.
 
 **Attribution is owed** in the corpus's `## Sources` footer — every text whose reasoning shaped a rule, credited by name. The footer is also where
 material that fails the admission test lands (§3c).
 
 This constraint exists because forge is a published npm package. The corpus ships inside it, to every consumer, under forge's license. Guidance that
-would be merely awkward in an internal document is a licensing defect when it is distributed.
+would be awkward in an internal document is a licensing defect when it is distributed.
 
 ### 7a. Attribution Placement — Corpus Footer and File Footers
 
@@ -346,7 +352,7 @@ shaped its rules, and that footer covers every file, because the re-derivation t
 page.
 
 **A file carries its own footer only when it rests on a source of its own that the corpus-level credit does not cover** — a named third-party
-palette a forge stylesheet resamples, with its version and license, rather than an argument re-derived in forge's terms. The colour-authoring
+palette a forge stylesheet resamples, with its version and license, rather than an argument re-derived in forge's terms. The color-authoring
 reference is in that position, because its subject is values forge carries rather than judgements forge re-argued.
 
 **A file with no such source carries no footer**, because a `## Sources` section on every file teaches a reader to skip the two that mean something.

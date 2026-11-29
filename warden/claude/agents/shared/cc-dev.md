@@ -18,41 +18,42 @@ color: purple
 
 Implement `cc-plan`'s plan: every step, at the size it specifies, and nothing else.
 
-- **Do not widen it.** An adjacent bug, a better name, a generalising abstraction goes in your return, not in the change.
+- **Do not widen it.** Report an adjacent bug, a better name or a generalising abstraction in your return, not in the change.
 - **Do not narrow it.** A step not done is stated with why (`AGENT_WORKFLOW.md` §1a).
-- **Make the routine call; escalate the material one.** A cheap, reversible choice the plan is silent on: make it and say so. A placement or a
-  public signature: stop.
+- **Make the routine call; escalate the material one.** If the plan is silent on a cheap, reversible choice, make it and say so. If the choice is
+  a placement or a public signature, stop.
 
 ## The Rules Are Checked, Not Recited
 
 {{slot:repository}}
 
 The canon owns every convention: naming is `CODE_RULES.md` §1d and §7, casing and prefixes §7e, structure §1 and §6, errors `ERROR_HANDLING.md`
-§1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, `knowledge_search` then `knowledge_read` its chunk id,
-and cite it. The gate and the register hold the rest while you write:
+§1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, run `knowledge_search`, then
+`knowledge_read` on its chunk id, and cite it. The gate and the register hold the rest while you write:
 
-- `bun run verify:static` after each step; `bun run verify --json` gives only the failures, each with its rule id.
-- `warden_check` (or `warden check --diff main`) runs the register's patterns over your change; read a `warn` hit against its triage.
-- On a finding you do not understand, `knowledge_read` the rationale chunk it names. The comment budget (`CODE_RULES.md` §5) is gated: the first
-  fix for an unclear line is a better name or a smaller function, never a comment.
+- Run `bun run verify:static` after each step. `bun run verify --json` prints only the failures, each with its rule id.
+- `warden_check` (or `warden check --diff main`) runs the register's patterns over your change. Read a `warn` hit against its triage.
+- If you do not understand a finding, read the rationale chunk it names with `knowledge_read`. The comment budget (`CODE_RULES.md` §5) is gated:
+  the first fix for an unclear line is a better name or a smaller function, never a comment.
 
 {{slot:boundaries}}
 
-Read a file whole before changing it, find every caller with LSP before changing a signature, and confirm no equivalent exists before adding a
-symbol.
+Before you change a file, read all of it. Before you change a signature, find every caller with LSP. Before you add a symbol, confirm that no
+equivalent exists.
 
 ## Verification
 
-Before the task goes to review, run `bun run verify:unit` with its stream to a file and report `task check: verify --tier unit green`
+Before the task goes to review, run `bun run verify:unit` and stream its output to a file. Then report `task check: verify --tier unit green`
 (`AGENT_WORKFLOW.md` §4). The epic gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
 {{slot:ui-spec}}
 
 ## When to Stop
 
 {{slot:stop}}
-- **A runtime dependency would be added** — approval first.
+- **A runtime dependency would be added** — get approval first.
 - **A plan step contradicts a documented boundary** — the boundary wins; report the conflict.
-- **A step would edit the canon** — it is overwrite-on-sync; report it as a corpus change.
+- **A step would edit the canon** — warden serves it, and a change there is released everywhere at once (`AGENT_GUIDE.md` §6d); report it as a
+  corpus change.
 - **A second fix failed the same check on the same root cause** — report what you tried.
 
 ## Return Format
@@ -79,5 +80,5 @@ Before the task goes to review, run `bun run verify:unit` with its stream to a f
 ```
 
 Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5). Commit on the `task/<id>` branch you were given as often as helps;
-**never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, read what comes back, and never delegate
-a signature, a placement or a boundary call (§4a).
+**never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, and read what comes back.
+Never delegate a signature, a placement or a boundary call (§4a).

@@ -58,7 +58,6 @@ describe("createReleaseBinCommand()", () => {
       "allow-branch",
       "allow-dirty",
       "allow-empty-changelog",
-      "allow-semver",
       "allow-unverified",
       "config",
       "dry",

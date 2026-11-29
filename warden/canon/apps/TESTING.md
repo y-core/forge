@@ -6,7 +6,7 @@ description: "The app-request pattern, environment fixtures, exact-match asserti
 # Testing Discipline
 
 > Owns how an application is tested: driving the composition root through its own request entry, the environment fixture, the assertion rules, the
-> security cases every guarded route needs, and the verification gate.
+> security cases every guarded route needs, and the verification gate. It is for anyone who writes, reviews or gates an application's tests.
 >
 > Defers to: [`BOUNDARIES.md`][boundaries-2d] §2d for the status each refusal returns; [`APP_ARCHITECTURE.md`][aa-1] §1 for the composition root
 > under test; [`CODE_RULES.md`][cr-5d] §5d for the comment budget inside tests.
@@ -20,7 +20,7 @@ description: "The app-request pattern, environment fixtures, exact-match asserti
 - §1b The Request Entry Point: path, init, environment
 - §1c What Is Still a Unit Test: pure functions and schemas
 - §2 Test Placement and the Environment Fixture: where tests live and what they inject
-- §2a Test Placement Is a Repository Decision, Stated Once: and why
+- §2a Each Repository States Its Test Placement Once: and why
 - §2b The Browser-Spec Suffix Is `*.browser.ts`: fleet-wide, and what it stops colliding with
 - §2c The Minimum Environment Fixture: the smallest env that boots the app
 - §2d Optional Bindings Are Deliberately Absent: proving graceful degradation
@@ -41,11 +41,11 @@ description: "The app-request pattern, environment fixtures, exact-match asserti
 - §5c Negative Case Structure: assert status and body
 - §5d No 200 on Guard Failure: never adjust the assertion to match
 - §5e No Mocking of Security Primitives: a testability signal, not a mocking one
-- §6 The Verification Gate: what must pass before a task closes, and before an epic does
+- §6 The Verification Gate: what shall pass before a task closes, and before an epic does
 - §6a One Command, Nested Tiers: what a step needs, the heavy step, what an absent prerequisite means, and how a table nests its tiers
 - §6b What Each Tool Catches: the failure classes
 - §6c A Scoped Run Is Not a Gate Run: why a narrowed selection brands itself, and where a runtime row's reach comes from
-- §6d Local Ports Are Slots, and a Slot Is a Port and a Bind Address: what each half is, and who overrides which
+- §6d A Port Slot Is a Port and a Bind Address: what each half is, and who overrides which
 - §6e One Tier per Moment: which tier each moment takes, why `verify:scheduled` is never an agent's, a browser spec by judgement, and the cron
   run
 
@@ -64,16 +64,7 @@ would still pass with every guard removed is not testing the route.
 ### 1b. The Request Entry Point
 
 The app exposes a request entry that bypasses the network entirely and drives the Worker directly — no dev server required. It takes a path, a
-request init, and an **environment object**, so bindings and secrets are under test control.
-
-```ts
-import app from "../src/worker";
-
-it("returns 200", async () => {
-  const res = await app.request("/", {}, MINIMUM_ENV);
-  expect(res.status).toBe(200);
-});
-```
+request init, and an **environment object**, so bindings and secrets are under test control. The `@y-core/forge/app` README teaches the call.
 
 **The environment is an argument, not a global.** That is what makes a missing-binding case testable at all, and it is why §2c's fixture is a value
 rather than an ambient setup step.
@@ -89,10 +80,10 @@ The dividing question: _does the behaviour depend on the middleware chain, the r
 
 ## 2. Test Placement and the Environment Fixture
 
-### 2a. Test Placement Is a Repository Decision, Stated Once
+### 2a. Each Repository States Its Test Placement Once
 
-**Whether tests sit beside their source or in a dedicated directory is a per-repository choice, recorded in that repository's `docs/` docs, and it
-is not re-argued per file.**
+**Whether tests sit beside their source or in a dedicated directory is a per-repository choice, recorded in that repository's `docs/`, and it is
+not re-argued per file.**
 
 **The choice is uniform and stated**: a repository with tests both co-located and in a test directory has neither convention, and a reader cannot
 tell whether a missing neighbour means missing coverage.
@@ -104,16 +95,17 @@ end-to-end — rather than by the file they cover. That is a legitimate taxonomy
 `headers.test.ts`, wherever that file sits. Grouping by question governs _placement_, not names: a test named after its question leaves the source
 file with no test findable from its own name.
 
-**Where a repository does dedicate a directory to the browser set, it is named `browser/`** — the same word as the `test:browser` verb that runs it,
-so the directory and the command a reader types are one name. That is a naming rule for a directory that exists, not a requirement to grow one.
+<!-- rule:apps-testing-browser-dir-name --> The directory takes the same word as the `test:browser` verb that runs it, so the directory and the
+command a reader types are one name. That is a naming rule for a directory that exists, not a requirement to grow one.
 
 ### 2b. The Browser-Spec Suffix Is `*.browser.ts`
 
-**A browser spec is named `*.browser.ts`, and this is fleet-wide rather than a repository's choice.** The unit runner collects `*.test.*`,
+<!-- rule:apps-testing-browser-suffix --> The suffix is fleet-wide rather than a repository's choice. The unit runner collects `*.test.*`,
 `*_test.*`, `*.spec.*` and `*_spec.*` — never `*.browser.ts`. A browser spec named `.spec.ts` is therefore collected by a bare unit run, which
-cannot execute it; `.browser.ts` makes that collision impossible by construction rather than avoided by hand-scoping the gate's test paths.
+cannot execute it. The `.browser.ts` suffix makes that collision impossible by construction rather than avoided by hand-scoping the gate's
+test paths.
 
-**A repository never narrows the preset's `tests` option to dodge the unit collector**; narrowing it for a deliberate tier split — a set whose
+**A repository never narrows the preset's `tests` option to dodge the unit collector.** Narrowing it for a deliberate tier split — a set whose
 every spec starts a real runtime, held to its own step — stays legitimate, and those specs keep `.test.ts` because their own runner collects them.
 
 The suffix also makes a helper safe to keep beside the specs it serves: a driver or a fixture module under the browser directory is collected by
@@ -122,14 +114,7 @@ neither runner, where the same file beside a `.spec.ts` would be.
 ### 2c. The Minimum Environment Fixture
 
 **Define one shared fixture holding the smallest environment that boots the app**, and derive every variant from it by spreading and overriding.
-
-```ts
-const MINIMUM_ENV = {
-  ASSETS: { fetch: async () => new Response("", { status: 200 }) },
-  SITE_ORIGIN: "https://example.com",
-  CSRF_SECRET: "…64 hex characters…",
-};
-```
+The `@y-core/forge/testing` README teaches the fakes that stand in for its bindings.
 
 These properties make it useful rather than ceremonial:
 
@@ -138,7 +123,7 @@ These properties make it useful rather than ceremonial:
 - **A field is present only because its absence breaks the boot.** A fixture that lists every binding the app has ever had stops telling a reader
   what is required.
 
-**The fixture's required fields are documented in `docs/`** with what each one must satisfy — a key length, a URL scheme — because a wrong value
+**The fixture's required fields are documented in `docs/`** with what each one shall satisfy — a key length, a URL scheme — because a wrong value
 produces a confusing failure rather than a clear one.
 
 ### 2d. Optional Bindings Are Deliberately Absent
@@ -153,8 +138,8 @@ Add such a binding only in the test that exercises it, never to the shared fixtu
 
 ### 2e. A Configuration File Gets No Test
 
-**A config names values; it has no logic to exercise**, so a test over it can only restate the file back to itself and fail whenever the config
-legitimately changes.
+<!-- rule:apps-testing-no-config-test --> A config names values and has no logic to exercise, so a test over it can only restate the file back to
+itself and fail whenever the config legitimately changes.
 
 Where such a test looks like it proves something, the property belongs to the code that _reads_ the config, and the fix is to enforce it there. A
 route map is the usual case: the assertion worth writing is that requesting each declared path reaches a handler, not that the literal array still
@@ -175,7 +160,8 @@ expect(html).toBe("<td>O&#39;Brien &amp; Associates</td>");
 ```
 
 **An assertion string too long to write is shortened by extracting the relevant element and asserting exactly on that, never by switching to a
-substring match.** Substring matching stays legitimate on non-markup strings — an error message, a log line, a query fragment.
+substring match.** Substring matching stays legitimate on non-markup strings — an error message, a log line, a query fragment. The ban on a
+substring match over markup is [`CODE_REVIEW.md`][cr-3b] §3b's sweep.
 
 ### 3b. Nondeterministic Output
 
@@ -204,8 +190,9 @@ A correct renderer escapes **every** string child, static and interpolated alike
 | `>` (greater-than) | `&gt;` |
 | `"` in attributes | `&#34;` or `&quot;` |
 
-**Never assert a raw `&`, `<`, `>`, `'` or `"` on the strength of a literal having been written that way in the source.** A URL-bearing
-attribute goes through a sanitizer, so a hostile scheme renders as a safe placeholder — assert the sanitized form.
+<!-- rule:apps-testing-escaped-markup --> How a literal was spelled in the source says nothing about the bytes the renderer emits, so a raw `&`,
+`<`, `>`, `'` or `"` in an expectation passes only against a renderer that failed to escape. A URL-bearing attribute goes through a sanitizer, so a
+hostile scheme renders as a safe placeholder — assert the sanitized form.
 
 ### 3d. Headers and Status Are Always Exact
 
@@ -216,7 +203,7 @@ expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 expect(res.status).toBe(403);
 ```
 
-A range assertion on a status passes for `403` when the test meant `422`, which is precisely the distinction [`BOUNDARIES.md`][boundaries-2d] §2d
+A range assertion on a status passes for `403` when the test meant `422`, which is the distinction [`BOUNDARIES.md`][boundaries-2d] §2d
 exists to keep.
 
 ### 3e. Assert the Contract, Not the Implementation Restated
@@ -226,7 +213,8 @@ exists to keep.
 **The deletion check: delete the mechanism the test names; a test that still passes was never testing it.** Such a test
 reads an _outcome_ that a second, independent mechanism also produces — usually a guard clause, whose early return makes "nothing visibly happened"
 true whether or not its caller was ever there. **Pin the mechanism, and pin that it was armed**: "the timer never fired" is worth nothing without "a
-timer was scheduled", cheapest as one assertion. A negative assertion over an optional path — `expect(probe?.[0]).not.toBe("x")` — passes when
+timer was scheduled", and one assertion is the cheapest way to pin both. A negative assertion over an optional path —
+`expect(probe?.[0]).not.toBe("x")` — passes when
 `probe` is absent outright, so it asserts nothing.
 
 **The copied-literal check: a literal copied from the source under test is not an expected value.** The deletion check cannot reach it: a
@@ -249,14 +237,14 @@ This does not weaken §3a: the exact markup a view emitted, written out whole wh
 §3e refuses the derived form — a class constant imported or transcribed from the source and recomposed into the expectation, so both sides move
 together.
 
-**An expected value has to come from somewhere other than the source.** In descending order of strength:
+**An expected value shall come from somewhere other than the source.** In descending order of strength:
 
 - **A published standard's test vectors.** Literals from a standards body make transcription structurally impossible.
 - **A table generated from the domain rule** — every shape a discriminator can produce, enumerated from the rule rather than from the branches.
 - **A real dependency's own answer** — a query plan from a real database over real migrations, a DOM state after a real event in a real browser.
 - **The observable outcome of a request**, asserted whole: status, body, and headers, per §3a and §3d.
 
-**Where a constant genuinely is the contract, write it as a literal rather than importing it.** Read back out of the module under test, it cannot
+**Where a constant is the contract, write it as a literal rather than importing it.** Read back out of the module under test, it cannot
 fail when the value changes. The reverse holds for a value the repository does not own: a
 cap or a limit defined by the shared library is imported, so a library change surfaces as a failure here rather than as silent disagreement.
 
@@ -289,15 +277,15 @@ copied back out of the source, has not landed — it has been restated in a new 
 A fake is a minimal in-test implementation of a real interface, written as a plain object literal typed to that interface. **TypeScript enforces
 that every member is present**, so interface drift breaks the test at compile time — which is the whole of the argument for fakes over mocks.
 
-<!-- rule:apps-testing-no-mock-library --> They detect no API change, couple the test to call order and argument matchers, and pass happily against
-a stale signature.
+<!-- rule:apps-testing-no-mock-library --> Mock libraries detect no API change, couple the test to call order and argument matchers, and pass
+against a stale signature.
 
 **Prefer the shared library's fixtures over hand-rolled ones** — in-memory storage fakes, a render helper, a request builder. A fake every suite
 writes for itself is a fake that drifts per suite ([`FORGE_CONSUMPTION.md`][fc-1b] §1b).
 
 ### 4b. Stubbing an Outbound Call
 
-**Stub at the network seam, not at the service.** Replacing the global fetch for the duration of a test keeps the service's own logic — its request
+<!-- rule:apps-testing-network-seam-stub --> Replacing the global fetch for the duration of a test keeps the service's own logic — its request
 shaping, its error mapping, its `Result` construction — under test. Replacing the service deletes exactly the code the test was for.
 
 The exception is a **handler** test, where the service is legitimately a collaborator: inject a fake service and assert the handler's branch on each
@@ -309,7 +297,7 @@ outcome.
 
 ### 5a. Both Pass and Fail Cases Required
 
-**Security-sensitive code requires both a positive case — the guard allows a valid request — and a negative case — the guard blocks an invalid
+**Security-sensitive code shall have both a positive case — the guard allows a valid request — and a negative case — the guard blocks an invalid
 one.** A happy-path-only suite is not merged.
 
 | Feature | Required positive case | Required negative case |
@@ -335,9 +323,10 @@ check ([`CODE_REVIEW.md`][cr-3c] §3c) fails it. Each case is valid in every res
 ### 5c. Negative Case Structure
 
 **The negative case asserts the exact status AND a meaningful body fragment** — not the status alone. That proves the error path _renders_, rather
-than merely that the request exited early.
+than merely that the request exited early. The fragment is asserted exactly, by §3a: extract the element that carries the error and compare it
+whole, never by a substring match.
 
-**"Body is non-empty" is a code smell.** An assertion that the body is not the empty string asserts nothing. Reserve loose checks for genuinely
+**"Body is non-empty" is a code smell.** An assertion that the body is not the empty string asserts nothing. Reserve loose checks for
 runtime-dependent values.
 
 ### 5d. No 200 on Guard Failure
@@ -349,7 +338,7 @@ requiring root-cause investigation.
 
 ### 5e. No Mocking of Security Primitives
 
-**Do not mock a security primitive to make a test pass.** Test the real implementation against a fake binding — mint a real token with the same
+<!-- rule:apps-testing-no-mock-security-primitive --> Test the real implementation against a fake binding — mint a real token with the same
 utility the app uses, and let the real verifier check it.
 
 If the real implementation is too hard to invoke from a test, that is a **testability signal — refactor to accept injectable dependencies**, not a
@@ -376,28 +365,28 @@ moment takes. The step table is owned by its config file; read it there, not fro
 | `runtime` | needs workerd or a local database, and runs only when the pending changes reach it |
 | `scheduled` | is heavy, or judges a finished change — the deployed bundle; every row at this tier runs whole. An empty changelog entry is the release command's refusal, not a row |
 
-**A heavy step goes to `scheduled`, and that is the one line cost draws.** A step is heavy when any of these holds:
+**A heavy step goes to `scheduled`; this is the only tier boundary that cost decides.** A step is heavy when any of these holds:
 
 - it starts a browser, or runs any suite under Playwright — a Worker-runtime suite on Playwright included;
 - it runs a Worker-runtime suite on every change, with nothing declaring which changes reach it;
 - it is a soak, a live-network or a deep property run;
-- its test set takes more than 60 seconds, or one test in it more than 10.
+- its test set takes more than 60 seconds, or one test in it more than 10 seconds.
 
 That budget is stated here and nowhere else. **A step that is not heavy stays where what it needs puts it**, however slow it feels, because a tier
 whose membership follows taste is a tier nobody can predict.
 
-<!-- rule:apps-testing-split-not-dropped --> The `unit` row's sources leave it out — the deliberate tier split §2b allows — and a `testStep`
-with its own label and sources runs it.
+<!-- rule:apps-testing-split-not-dropped --> The `unit` row's sources leave a heavy test out — the deliberate tier split §2b allows — and a
+`testStep` with its own label and sources runs it.
 
 **The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the epic gate.** A
 step worth proving only periodically — another browser engine — goes in the `scheduled` tier of `config/steps.config.ts`, which a tag and the cron
 both run (§6e).
 
-**Every application declares `verify:scheduled`.** The cron runs it, so an application without it is outside the cron, and that is a gap rather
-than a choice (`CONFIG_BASELINE.md` §4).
+<!-- rule:apps-testing-declares-scheduled --> The cron runs that script, so an application without it is outside the cron, and that is a gap
+rather than a choice (`CONFIG_BASELINE.md` §4).
 
 **An absent prerequisite is a skip below `runtime` and a failure from `runtime` up**, because those tiers promise that a runtime ran, and an epic
-may not be closed on a step nobody ran.
+shall not be closed on a step nobody ran.
 
 **The tier is part of the verdict**, since the tiers are different assurances — and so is a skipped step: a green that skipped one is not the green
 that ran it.
@@ -424,7 +413,7 @@ a fail-fast run stops there without being told to.
 ### 6c. A Scoped Run Is Not a Gate Run
 
 `Selection`'s `scoped` flag owns the brand a narrowed run puts on every summary line, so a scoped green never reads as a green gate. **A selection
-resolving to zero steps is refused**: a gate that ran nothing must never pass for one that passed.
+resolving to zero steps is refused**: a gate that ran nothing shall never pass for one that passed.
 
 **Leaving a row untouched at `runtime` is not a scoped selection.** It is the tier's own definition (§6a), fixed by the tree and the commit it sits
 on, so its green is a gate green. What it ran depends on that commit, so its receipt records it, and a `runtime` receipt answers a reuse only at the
@@ -443,7 +432,7 @@ declares nothing it reads runs whole on every change.
 and the tree hash that run judged, so its green is that run's green, carried only to bytes it covered. An `--affected` run whose changes touch no
 step says so, exits 0 and carries the scoped brand, so it is never a green gate.
 
-### 6d. Local Ports Are Slots, and a Slot Is a Port and a Bind Address
+### 6d. A Port Slot Is a Port and a Bind Address
 
 **Each slot declares both halves:**
 
@@ -470,9 +459,9 @@ moves the application.
 has no port problem to solve. A fixed 8788 still collides when two repositories' browser sets run at once; an environment-variable override covers
 that in one line.
 
-**`reuseExistingServer` is `false`.** The dev command builds the stylesheet as it boots, so a reused server serves the CSS the source had at boot
-time — a run against edited views then measures the previous layout and reports it as current. A repository that cannot make `false` work records
-the exception with its compensating control.
+<!-- rule:apps-testing-no-reuse-server --> The dev command builds the stylesheet as it boots, so a reused server serves the CSS the source had at
+boot time — a run against edited views then measures the previous layout and reports it as current. A repository that cannot make `false` work
+records the exception with its compensating control.
 
 ### 6e. One Tier per Moment
 
@@ -506,14 +495,13 @@ is logged and filed as nothing, since it says nothing about the code.
 `crossEngineStep()` into its `scheduled` tier. A tag and the cron run then each take Firefox and WebKit, and each needs the second Playwright
 server below, because an absent server fails a `scheduled` run (§6a).
 
-**Firefox and WebKit run on a second Playwright server, started only on request, whose endpoint `PLAYWRIGHT_COMPAT_WS_ENDPOINT` names.** The test
-runner reads only the primary server's variable, so the application's `playwright.config.ts` points its `firefox` and `webkit` projects at the
-second through `use.connectOptions`, which replaces the environment's connection whole, and declares them only when the variable is set.
+**Firefox and WebKit run on a second Playwright server, started only on request.** The `@y-core/forge/tooling/playwright` README teaches how
+`playwright.config.ts` points the `firefox` and `webkit` projects at it.
 
 **An application that opts into Firefox and WebKit runs every spec on them; it tags no cross-engine subset.** An engine difference found there is
 fixed, or skipped as the first line of the case with `test.skip(browserName === "…", "<task-id>: <symptom on this engine>")`, the task filed before
-the skip is written. A spec that needs a Chromium-only Playwright capability — the CDP virtual WebAuthn authenticator has no Firefox or WebKit
-equivalent — is skipped on the other two the same way.
+the skip is written — the one skip §6a's split rule accepts. A spec that needs a Chromium-only Playwright capability — the CDP virtual WebAuthn
+authenticator has no Firefox or WebKit equivalent — is skipped on the other two the same way.
 
 <!-- rule:apps-testing-no-retries --> A retry turns an intermittent failure into a green.
 
@@ -524,6 +512,7 @@ environment, because a worker past it only queues; a set whose specs share one d
 [boundaries-2]: ./BOUNDARIES.md#2-middleware-ordering-and-guard-placement
 [boundaries-2d]: ./BOUNDARIES.md#2d-rejection-status-discipline
 [boundaries-5b]: ./BOUNDARIES.md#5b-required-false--non-security-features-only
+[cr-3b]: ./CODE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
 [cr-3c]: ./CODE_REVIEW.md#3c-tier-3--judgement
 [cr-5d]: ../shared/CODE_RULES.md#5d-tests-are-not-exempt
 [fc-1b]: ./FORGE_CONSUMPTION.md#1b-capability-classes-the-library-owns

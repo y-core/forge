@@ -153,7 +153,7 @@ for (const dark of [false, true]) {
 
 for (const dark of [false, true]) {
   test(
-    `every solid and soft tone's dismiss outlines itself on hover in a colour clearing the 1.4.11 floor, its glyph still clearing 1.4.3, in ${dark ? "dark" : "light"}`,
+    `every solid and soft tone's dismiss outlines itself on hover in a color clearing the 1.4.11 floor, its glyph still clearing 1.4.3, in ${dark ? "dark" : "light"}`,
     { tag: "@cross-engine" },
     async ({ page }) => {
       const panels = TONES.flatMap((tone) => (["solid", "soft"] as const).map((appearance) => ({ id: `${appearance}-${tone}`, tone, appearance })));

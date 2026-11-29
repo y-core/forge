@@ -21,8 +21,8 @@ Documentation specialist for a namespace-based Cloudflare Workers library: `docs
 <!-- /slot -->
 
 <!-- slot:readme -->
-A namespace README is headed `` # `@y-core/forge/<subpath>` `` and imports from that subpath. Start it from the tasks a developer arrives with; the
-barrel is what an example is checked against, never the outline.
+A namespace README is headed `` # `@y-core/forge/<subpath>` `` and imports from that subpath. Start it from the tasks a developer arrives with;
+check an example against the barrel, never against the outline.
 <!-- /slot -->
 
 <!-- slot:verify -->

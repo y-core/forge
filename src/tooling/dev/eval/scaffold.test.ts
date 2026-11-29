@@ -4,6 +4,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { CLAUDE_ROOT } from "../../../../warden/src/paths";
+import { check } from "../../../../warden/src/sync/check";
+import { syncPlan } from "../../../../warden/src/sync/sync";
 import type { SpawnSync } from "../../cli/types";
 import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
 import {
@@ -213,6 +216,12 @@ describe("createTree() and removeTree()", () => {
 });
 
 describe("consumerTemplate()", () => {
+  // The template's own `warden` row makes this comparison inside every consumer eval task's base tree; here it runs in forge's gate.
+  it("overlays a consumer-base whose synced corpus matches what an apps sync writes — cd tests/evals/consumer-base && bun ../../../warden/src/bin.ts sync", () => {
+    const base = join(import.meta.dir, "../../../../tests/evals/consumer-base");
+    expect(check(base, syncPlan(CLAUDE_ROOT, "apps", base))).toEqual([]);
+  });
+
   it("overlays consumer-base on the fixture and points the forge dependency at the packed tarball", () => {
     const w = world();
     consumerSources(w);

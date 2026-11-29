@@ -43,7 +43,7 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
     exit: processExit as (code: number) => never,
   };
 
-  // Two levels, not one: `forge verify > log.txt` must still colour progress on the terminal
+  // Two levels, not one: `forge verify > log.txt` must still color progress on the terminal
   // stderr is still attached to, while the redirected stdout stays clean.
   const env = process.env;
   const ctx: CliContext = {

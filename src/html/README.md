@@ -6,16 +6,17 @@ audience: consumer
 
 # `@y-core/forge/html`
 
-Markup that carries a request's values must not let a user's name become a `<script>` tag. This namespace is the set of primitives every forge
-renderer escapes through — a tagged template that escapes by default, so you opt out of safety rather than into it, and the functions beneath it.
+When markup carries a request's values unescaped, a user's name can become a `<script>` tag. This namespace holds the primitives that every forge
+renderer escapes through. Its tagged template escapes by default, so you opt out of safety rather than into it. Beneath the template are the
+functions it escapes with.
 
 ```ts
 import { escapeHtml, html, rawHtml, safeUrl } from "@y-core/forge/html";
 ```
 
 **If you are rendering JSX you rarely call any of these** — [`@y-core/forge/render/jsx`][jsx-readme] escapes every child and routes URL attributes
-through `safeUrl` for you. Reach for this namespace when you are building a markup string by hand. Sending one is
-[`@y-core/forge/http`][http-readme]'s: `htmlResponse` and `fragmentResponse` take the `SafeHtml` these primitives produce.
+through `safeUrl` for you. Reach for this namespace when you are building a markup string by hand.
+[`@y-core/forge/http`][http-readme] sends that string: `htmlResponse` and `fragmentResponse` take the `SafeHtml` these primitives produce.
 
 ---
 
@@ -49,8 +50,8 @@ html`<div>${rawHtml(trustedMarkupFromAnotherRenderer)} ${userInput}</div>`; // o
 ```
 
 **Inside a `<script>` or `<style>` element, reach for `scriptJson` or `styleText` rather than `rawHtml`.** Those two elements hold _raw text_, so
-escaping a child corrupts it and `JSON.parse(el.textContent)` throws; `rawHtml` has the opposite problem, emitting a `</script>` in your data byte
-for byte and ending the element early.
+escaping a child corrupts it and `JSON.parse(el.textContent)` throws. `rawHtml` has the opposite problem: it emits a `</script>` in your data byte
+for byte and ends the element early.
 
 ```tsx
 import { scriptJson, styleText } from "@y-core/forge/html";
@@ -63,11 +64,11 @@ import { scriptJson, styleText } from "@y-core/forge/html";
 value `JSON.stringify` cannot represent — a function or `undefined`.
 
 Outside a template — an error page assembled by hand, a mail body, a string you are concatenating — `escapeHtml` does the same escaping as a plain
-function, and `isSafeHtml` tells you whether a value came from this toolkit. `escapeHtml` covers HTML text nodes and double-quoted attribute values;
+function. `isSafeHtml` tells you whether a value came from this toolkit. `escapeHtml` covers HTML text nodes and quoted attribute values;
 [`FORGE_ERRORS.md`][eh-3c] §3c owns the character map it applies.
 
-**Prefer JSX components over `html` where you have the choice** — [`FORGE_ERRORS.md`][eh-3b] §3b is the ruling, and the tag is for building raw
-string fragments to splice into existing HTML strings.
+**The tag builds raw string fragments to splice into existing HTML strings**; markup a component can render is written as JSX
+([`FORGE_ERRORS.md`][eh-3b] §3b).
 
 ---
 
@@ -82,9 +83,9 @@ import { escapeHtml, safeUrl } from "@y-core/forge/html";
 const href = escapeHtml(safeUrl(userSuppliedUrl));
 ```
 
-`safeUrl` admits `http:`, `https:`, `mailto:`, `tel:` and anything scheme-less — a relative path, a fragment, a query — and collapses the rest to
-`"#"`, including protocol-relative forms like `//host` and `/\host`. It strips control characters and whitespace before reading the scheme, so
-`java\tscript:` and a leading-newline variant are caught too.
+`safeUrl` admits `http:`, `https:`, `mailto:`, `tel:` and a scheme-less value — a relative path, a fragment, a query. It collapses everything else
+to `"#"`, and that includes the protocol-relative forms `//host` and `/\host`. It strips control characters and whitespace before reading the
+scheme, so `java\tscript:` and a leading-newline variant are caught too.
 
 Inside JSX you do not call either one: the renderer already routes URL-bearing attributes through `safeUrl` and escapes the result. The full
 account, including why no `hx-*` attribute is covered, is [`SECURITY_HARDENING.md`][sh-2d] §2d.
@@ -94,19 +95,19 @@ account, including why no `hx-*` attribute is covered, is [`SECURITY_HARDENING.m
 ## Gotchas
 
 **`html` renders `false` as the text `false`.** Only `null` and `undefined` become the empty string. The JSX habit of writing `${cond && markup}` to
-render nothing therefore prints `false` into the page — write `${cond ? markup : null}` instead.
+render nothing therefore prints `false` into the page. Write `${cond ? markup : null}` instead.
 
 **`SafeHtml` is a class, not a string.** Read the markup out with `String(value)` or by interpolating it; `String.prototype` methods are not on it.
-The barrel exports it as a **type only**, so you get one from `html`, `rawHtml`, `scriptJson` or `styleText`, or from a renderer that returns one,
+The barrel exports it as a **type only**. You get one from `html`, `rawHtml`, `scriptJson` or `styleText`, or from a renderer that returns one,
 such as `renderToString` from `@y-core/forge/render/jsx`.
 
 **Calling `html(value)` as a plain function throws a `TypeError`** rather than emitting its argument unescaped.
 
 **`isSafeHtml` is an `instanceof` check**, so it answers `false` across two copies of this module. Forge ships raw TypeScript and a bundler produces
-one copy per build, so this only bites when two forge versions are bundled together.
+one copy per build, so this matters only when two forge versions are bundled together.
 
 **`escapeHtml` is text-node and quoted-attribute grade.** It is not sufficient inside an unquoted attribute, inside `<script>` or `<style>`, or for
-a URL. Quote your attributes, and use `safeUrl` for URLs.
+a URL. Quote your attributes. Use `safeUrl` for URLs.
 
 ---
 

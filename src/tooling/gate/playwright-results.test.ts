@@ -9,7 +9,7 @@ import { readPlaywrightResults } from "./playwright-results";
 const REPORT = readFileSync(fileURLToPath(new URL("../../../tests/fixtures/playwright-json/report.json", import.meta.url)), "utf-8");
 
 describe("readPlaywrightResults()", () => {
-  it("names each failing test by engine, spec, describe chain and the first line of its error, colour stripped", () => {
+  it("names each failing test by engine, spec, describe chain and the first line of its error, color stripped", () => {
     expect(readPlaywrightResults(REPORT)).toEqual([
       { engine: "chromium", spec: "a.spec.ts", title: "top", error: "Error: boom" },
       { engine: "firefox", spec: "a.spec.ts", title: "top", error: "Error: boom" },

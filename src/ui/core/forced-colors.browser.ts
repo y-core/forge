@@ -20,7 +20,7 @@ async function forced(page: Page, html: string): Promise<void> {
   await mount(page, await withCompiledCss(html));
 }
 
-// Chromium's forced `Highlight` carries an alpha, so the comparison is between computed colour
+// Chromium's forced `Highlight` carries an alpha, so the comparison is between computed color
 // strings rather than painted hexes — a translucent value composites to something else on canvas.
 function systemColor(page: Page, keyword: string): Promise<string> {
   return page.evaluate((c) => {
@@ -142,7 +142,7 @@ async function surround(page: Page, selector: string): Promise<number[]> {
   return Array.from(await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } }));
 }
 
-/** The largest change any colour channel of any pixel makes between two same-sized PNGs. */
+/** The largest change any color channel of any pixel makes between two same-sized PNGs. */
 function strongestChange(page: Page, before: number[], after: number[]): Promise<number> {
   return page.evaluate(
     async (pngs) => {
@@ -387,7 +387,7 @@ async function pressedPair(page: Page): Promise<void> {
 test.describe("forced colors — a checked menu row and a pressed toolbar item stay distinguishable", { tag: "@cross-engine" }, () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("a checked row draws its tick in the row's own forced colour and an unchecked row draws none", async ({ page }) => {
+  test("a checked row draws its tick in the row's own forced color and an unchecked row draws none", async ({ page }) => {
     await checkRows(page);
 
     const read = await page.evaluate(() => {
@@ -405,9 +405,9 @@ test.describe("forced colors — a checked menu row and a pressed toolbar item s
     });
 
     expect({
-      on: { bottom: read.on.bottom, end: read.on.end, sameColour: read.on.color === read.on.text },
+      on: { bottom: read.on.bottom, end: read.on.end, sameColor: read.on.color === read.on.text },
       off: { bottom: read.off.bottom, end: read.off.end },
-    }).toEqual({ on: { bottom: "2px", end: "2px", sameColour: true }, off: { bottom: "0px", end: "0px" } });
+    }).toEqual({ on: { bottom: "2px", end: "2px", sameColor: true }, off: { bottom: "0px", end: "0px" } });
   });
 
   test("a checked row paints a full-contrast change against an unchecked one of the same label", async ({ page, browserName }) => {
@@ -445,7 +445,7 @@ test.describe("forced colors — a checked menu row and a pressed toolbar item s
     expect(read).toEqual({ width: "2px", style: "solid", color: await systemColor(page, "CanvasText"), offset: "2px" });
   });
 
-  test("a pressed toolbar item opts out of forced colour adjustment and an unpressed one keeps it", async ({ page, browserName }) => {
+  test("a pressed toolbar item opts out of forced color adjustment and an unpressed one keeps it", async ({ page, browserName }) => {
     test.skip(browserName === "webkit", "WebKit does not implement forced-color-adjust, so it computes no value to read");
     await pressedPair(page);
 

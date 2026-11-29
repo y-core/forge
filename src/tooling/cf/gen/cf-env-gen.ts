@@ -97,6 +97,16 @@ export function collectNamedEnvVars(cfg: Record<string, unknown>, declared: Read
   return [...bases].filter(([name]) => !declared.has(name)).map(([name, base]) => ({ name, expr: `v.optional(${refine(name, base, opts)})` }));
 }
 
+/** Throws on an `optional` name that is also a top-level `vars` key: every deploy writes that value over the one set in the dashboard. @internal */
+export function refuseOptionalVars(wranglerVars: Record<string, unknown>, opts: GenOptions): void {
+  const clashing = [...opts.optional].filter((name) => Object.hasOwn(wranglerVars, name));
+  if (clashing.length === 0) return;
+  throw new Error(
+    `optional ${clashing.map((name) => `"${name}"`).join(", ")} also in wrangler.jsonc's top-level vars — ` +
+      `every deploy writes that value over the one set in the dashboard; delete it from vars, or drop it from optional`,
+  );
+}
+
 /** An optional string var for each `optional` name nothing else declares, such as one set only in the dashboard. @internal */
 export function collectPolicyVars(declared: ReadonlySet<string>, opts: GenOptions): Entry[] {
   return [...opts.optional]

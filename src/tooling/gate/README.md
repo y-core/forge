@@ -6,18 +6,17 @@ audience: internal
 
 # `@y-core/forge/tooling/gate`
 
-A project's verification gate is **one command over one table**. You declare the table in `config/steps.config.ts`; `forge verify` finds it,
-resolves which rows the requested tier wants, and runs them fail-fast. Nothing else is yours to write: no binding script, and no spawnable file per
-check.
+A project's verification gate is **one command over one table**. You declare the table in `config/steps.config.ts`. `forge verify` finds it,
+resolves the rows that the requested tier selects, and runs them fail-fast. You write no binding script and no spawnable file per check.
 
-Reach for this namespace when you are wiring a repository's gate, adding a check to one, or reading a repository's version state.
+Use this namespace to wire a repository's gate, to add a check to one, or to read a repository's version state.
 
 ```ts
 import { cloudflareWorkerSteps, defineSteps, mergeTiers, tier, type StepTiers } from "@y-core/forge/tooling/gate";
 ```
 
-> **Node.js / Bun only.** This namespace shells out to your build tools via `node:child_process` and reads and writes files via `node:fs`. **Do not
-> import it into a Cloudflare Worker or a client bundle.**
+> **Node.js / Bun only.** This namespace shells out to your build tools through `node:child_process` and reads and writes files through `node:fs`.
+> **Do not import it into a Cloudflare Worker or a client bundle.**
 
 > The rulings behind this surface are [`BUILD_TOOLING.md`][bt-2] §2's, and the general law behind the tiers is [`TESTING.md`][testing-6a] §6a.
 
@@ -25,10 +24,10 @@ import { cloudflareWorkerSteps, defineSteps, mergeTiers, tier, type StepTiers } 
 
 ## Getting started
 
-**One file.** `config/steps.config.ts` default-exports `defineSteps({ tiers })`, and nothing else. It is a config module, so the preset's
-`validate-config-files` row fails a named export or a top-level statement that runs ([`CONFIG_BASELINE.md`][cb-6] §6). Each tier is a key
-listing its rows in the order they run. A preset is a whole table, so the usual file is the preset plus your own rows. Anything forge ships no
-step for is an ordinary `cmd` row, as `check:bindings` is below.
+**One file.** `config/steps.config.ts` default-exports `defineSteps({ tiers })` and nothing else. It is a config module, so the preset's
+`validate-config-files` row fails a named export or a top-level statement that runs ([`CONFIG_BASELINE.md`][cb-6] §6). Each tier is a key that lists
+its rows in the order they run. A preset is a whole table, so the usual file is the preset plus your own rows. A check that forge ships no step for
+is an ordinary `cmd` row, as `check:bindings` is below.
 
 ```ts
 // config/steps.config.ts
@@ -42,8 +41,8 @@ export default defineSteps({
 ```
 
 A hand-written row states its `label` (the `--only` token and the name reported on failure), its `cmd`, and the `tail` of captured output to show
-when it fails. Add `fix` for what `--fix` should spawn instead, `requires` for a tool the machine may not have, and `watches` for the paths
-`--affected` should run it on. Its tier is the key you list it under.
+when it fails. Add `fix` for what `--fix` spawns instead, `requires` for a tool the machine may not have, and `watches` for the paths that
+`--affected` runs it on. Its tier is the key you list it under.
 
 Then wire the scripts:
 
@@ -60,15 +59,15 @@ Then wire the scripts:
 }
 ```
 
-`config/steps.config.ts` is the default path, published as `DEFAULT_STEPS_CONFIG`. **An absent default path is an error, not a silent empty
-gate.** So is a `--config` naming a file that does not exist, and so is a module whose default is not a `defineSteps` table, so a typo can never
-read as a green run.
+`config/steps.config.ts` is the default path, published as `DEFAULT_STEPS_CONFIG`. **An absent default path is an error, not a silent empty gate.**
+So is a `--config` that names a file that does not exist, and so is a module whose default is not a `defineSteps` table, so a typo never reads as
+green.
 
 ---
 
 ## Picking the tier for the moment
 
-Each script is a tier, and in a table built from a preset each tier runs everything the one above it in this table runs:
+Each script is a tier. In a table built from a preset, each tier runs everything that the tier above it in this table runs:
 
 | When you are | Run | What it adds |
 | --- | --- | --- |
@@ -77,61 +76,63 @@ Each script is a tier, and in a table built from a preset each tier runs everyth
 | Closing an epic | `bun run verify` | The runtime rows — the database rows — over your pending changes. No Playwright spec |
 | Tagging a release, and the daily cron run | `bun run verify:scheduled` | Every runtime row whole, the browser set on Chromium (and on Firefox and WebKit where you added `crossEngineStep()`), the workerd set, and the rows that judge a finished change: the deployed bundle |
 
-Which tier a row belongs to is decided by [`TESTING.md`][testing-apps-6a] §6a's lines. **A heavy row runs at `scheduled`** — every Playwright row is
-one: the browser set on each engine, and the workerd set — by the rule in the library canon's [`TESTING.md`][testing-6c] §6c. A broken page or a
-request workerd mishandles is therefore caught by the cron run's `verify:scheduled`, or by the one before a tag, rather than at an epic's close.
-To confirm a UI change in a browser before then, run the one spec that covers it — `bun run test:browser -- <spec>` — never the whole set. `forge
-verify --list` prints the rows a tier resolves to.
+[`TESTING.md`][testing-apps-6a] §6a's lines decide which tier a row belongs to. **A heavy row runs at `scheduled`**, by the rule in the library
+canon's [`TESTING.md`][testing-6c] §6c, and every Playwright row is a heavy row: the browser set on each engine, and the workerd set. The cron run's
+`verify:scheduled`, or the run before a tag, therefore catches a broken page or a request that workerd mishandles, not the run at an epic's close.
+To confirm a UI change in a browser before then, run the one spec that covers it, `bun run test:browser -- <spec>`, never the whole set. `forge
+verify --list` prints the rows that a tier resolves to.
 
-**At `runtime`, a runtime row runs only as much as your pending changes need**, and the next section is how a row decides. At `scheduled` every
-row runs whole.
+**At `runtime`, a runtime row runs only as much as your pending changes need**, as the next section explains. At `scheduled`, every row runs whole.
 
 ---
 
 ## Deciding which runtime rows a change reaches
 
-**An application declares nothing for this by default.** At `runtime` the database rows run on every change, and no Playwright row is at `runtime`.
-The pending changes are the working tree against `HEAD`, read as `--affected` reads them (below). **A run that leaves a row untouched is still the
-gate**, not a scoped run, and it records a receipt.
+**By default, an application declares nothing for this.** At `runtime`, the database rows run on every change, and no Playwright row is at
+`runtime`. The pending changes are the working tree against `HEAD`, read as `--affected` reads them (below). **A run that leaves a row untouched is
+still the gate**, not a scoped run, and it records a receipt.
 
 **Leave `watches` off a Playwright row** ([`TEST_RUNNERS.md`][testing-6] §6).
 
-**Every `watches` glob must match a file in the work tree**, tracked or untracked. A glob that matches nothing — usually a directory you renamed —
-fails the gate before any row runs, naming the row, the field and the glob. A glob with no `/` is exempt, because it may name a root-level config
-you have not created yet, and so is one starting `../`, which lies outside the tree. `src/x` and `src/x/**` answer for each other.
+**The gate holds every `watches` glob to a file in the work tree**, tracked or untracked. A glob that matches nothing, usually a directory you
+renamed, fails the gate before any row runs, naming the row, the field and the glob. A glob with no `/` is exempt, because it may name a root-level
+config you have not created yet, and so is a glob that starts with `../`, which lies outside the tree. `src/x` and `src/x/**` answer for each other.
 
-**The database rows run on every change unless you pass `exercises` and `graph`**, because `config/db.config.ts` can name a schema outside `root`. A
-repository that checks a namespace graph with `namespaceGraphStep` passes the same graph and the namespaces the database tooling runs; the rows then
-watch each of those, every namespace they reach through the graph's edges, the graph's primitives, and `root`. An absolute `root` still runs them
-on every change. `dbSteps` returns its rows by tier, so merge it onto your table rather than taking `db: true`:
+**The database rows run on every change unless you pass `exercises` and `graph`**, because `config/db.config.ts` can name a schema outside `root`.
+If a repository checks a namespace graph with `namespaceGraphStep`, it passes the same graph and the namespaces that the database tooling runs. The
+rows then watch each of those namespaces, every namespace they reach through the graph's edges, the graph's primitives, and `root`. An absolute
+`root` still runs them on every change. `dbSteps` returns its rows by tier, so merge it onto your table instead of taking `db: true`:
 
 ```ts
+import { cloudflareWorkerSteps, dbSteps, mergeTiers } from "@y-core/forge/tooling/gate";
+
 mergeTiers(cloudflareWorkerSteps(), dbSteps({ root: "tests/fixtures/db-schema", exercises: ["tooling/db"], graph: GRAPH }))
 ```
 
-A namespace the graph does not declare, or `exercises` without `graph`, throws when the table loads. When `forge` names a source file rather than
-the installed binary — `["bun", "run", "src/cli.ts"]` — a change to anything that file imports runs the database rows whole.
+A namespace that the graph does not declare, or `exercises` without `graph`, throws when the table loads. When `forge` names a source file instead
+of the installed binary (`["bun", "run", "src/cli.ts"]`), a change to anything that file imports runs the database rows whole.
 
 ---
 
 ## Choosing which checks your gate runs
 
-Every validator forge runs on itself is a pre-built step you can drop into a table, and a published function you can call on its own. Pick the rows
-that match rules your repository actually holds. Each builder is named for its check — `exportsStep`, `markdownStep`, `contrastStep` — and its TSDoc
-line in `src/tooling/gate/builders.ts` says what it proves; `forge verify --list` prints the label each row answers `--only` to. `bundleStep` takes
-its label from you, for a committed bundle that a node process loads.
+Every validator that forge runs on itself is a pre-built step that you can drop into a table, and a published function that you can call on its own.
+Pick the rows that match rules your repository holds. Each builder is named for its check (`exportsStep`, `markdownStep`, `contrastStep`), and its
+TSDoc line in `src/tooling/gate/builders.ts` says what it proves. `forge verify --list` prints the label that each row answers `--only` to.
+`bundleStep` takes its label from you, for a committed bundle that a node process loads.
 
-Tool rows such as `typecheckStep` and `testStep` carry no check and simply spawn; `testStep` takes a `label` of your own for one set of a split
-suite. `typecheckStep` spawns `bun check` and `formatStep` spawns `bun fmt`, so a table holding either, as `cloudflareWorkerSteps` and
-`forgeChecks` both do, needs the Bun that forge's `engines.bun` names, and no `typescript` or `oxfmt` install.
+Tool rows such as `typecheckStep` and `testStep` carry no check and only spawn. `testStep` takes a `label` of your own for one set of a split suite.
+`typecheckStep` spawns `bun check` and `formatStep` spawns `bun fmt`. A table that holds either, as `cloudflareWorkerSteps` and `forgeChecks` both
+do, therefore needs the Bun that forge's `engines.bun` names, and no `typescript` or `oxfmt` install.
 
-`browserStep`, `workerdStep` and `dbSteps` spawn something a machine may not have. `dbSteps` lints against the local database's history to
-pick the pending files, and no row gates on its status: a fresh checkout has none, so every file is pending there, and the replay is what proves the
-migrations apply.
+`browserStep`, `workerdStep` and `dbSteps` spawn something that a machine may not have. `dbSteps` lints against the local database's history to pick
+the pending files, and no row gates on its status. A fresh checkout has no history, so every file is pending there, and the replay is what proves
+that the migrations apply.
 
-**`leavesNoTemp: true` fails a spawned step that exits with anything in the `TMPDIR` the gate gives it**, naming each entry. `testStep` and
-`workerdStep` take it. A step's `tempCaches` globs name the entries it keeps by design, and the check skips only those: `workerdStep` declares
-`playwright-transform-cache-*`, which the Playwright runner writes before any test starts, so a `miniflare-*` scratch directory is still reported.
+**`leavesNoTemp: true` fails a spawned step that exits with anything in the `TMPDIR` that the gate gives it**, and the failure names each entry.
+`testStep` and `workerdStep` take it. The check skips only the entries that a step's `tempCaches` globs name as kept by design. `workerdStep`
+declares `playwright-transform-cache-*`, which the Playwright runner writes before any test starts, so a `miniflare-*` scratch directory is still
+reported.
 
 **The documentation, changelog, design and knowledge-index rows are warden's, not this namespace's.** They come from `@y-core/forge/warden/steps`,
 and an application merges the ones it needs onto its table with `mergeTiers(…, wardenAppSteps(…))`. No preset here can emit them: this namespace
@@ -141,24 +142,25 @@ lives under `src/`, and nothing there may import warden.
 
 ## Starting from a preset
 
-Presets compose the tables this fleet shares, so a repository names its policy rather than its rows. **Each returns a complete table by tier**, so a
-preset alone is a whole gate, `tiers: cloudflareWorkerSteps()`; `mergeTiers(preset, yours)` adds your rows, in the order its TSDoc gives.
+Presets compose the tables that this fleet shares, so a repository names its policy instead of its rows. **Each preset returns a complete table by
+tier**, so a preset alone is a whole gate: `tiers: cloudflareWorkerSteps()`. `mergeTiers(preset, yours)` adds your rows in its TSDoc's order.
 
-To put a row earlier in a tier than a merge would, write that tier's list yourself:
+To put a row earlier in a tier than a merge puts it, write that tier's list yourself:
 
 ```ts
+import { cloudflareWorkerSteps, defineSteps } from "@y-core/forge/tooling/gate";
+
 const preset = cloudflareWorkerSteps();
 
 export default defineSteps({ tiers: { ...preset, static: [myStep, ...(preset.static ?? [])] } });
 ```
 
-**Merge one complete preset, never two.** Each includes its own lower tiers, so two of them hold those rows twice, and the gate refuses the table
-as a duplicate label. `wardenAppSteps` is built to merge: it declares rows and no reference.
+**Merge one complete preset, never two.** Each preset includes its own lower tiers, so two presets hold those rows twice, and the gate refuses the
+table because of the duplicate label. `wardenAppSteps` is built to merge: it declares rows and no reference.
 
-**`cloudflareWorkerSteps(options?)` — a Worker application.** Generation leads judgement in the order it declares, so a stale generated type
-surfaces as a type error rather than a mystery; `verify --list` prints the rows a given tier resolved to.
+**`cloudflareWorkerSteps(options?)` — a Worker application.** Its rows run generation before judgement ([`BUILD_TOOLING.md`][bt-2g] §2g).
 
-Most rows are opt-in, and each option is a question about your repository rather than a switch:
+Most rows are opt-in, and each option is a question about your repository, not a switch:
 
 | You have | State | What it adds |
 | --- | --- | --- |
@@ -168,7 +170,7 @@ Most rows are opt-in, and each option is a question about your repository rather
 | An env schema `forge cf gen env` writes elsewhere, or none at all | `envSchema: { out, config }`, or `envSchema: false` | Moves or drops `validate-env-schema`, the default-on row that fails a committed schema a fresh `gen env` would write differently; `--fix` rewrites it |
 | A suite split by the question each set answers | `testSets` | One labelled `bun test` row per set, replacing the single `test` row that `tests` feeds |
 | `ui/*` components and a Tailwind stylesheet | `design` | The platform-CSS and class rows; `design.cssDir` adds `validate-css-tokens` |
-| Contrast pairs this repository actually draws | `contrast` | `validate-contrast` — the audit fails a run that measured no pairs |
+| Contrast pairs this repository draws | `contrast` | `validate-contrast` — the audit fails a run that measured no pairs |
 | A browser-only directory tier of your own | `ssrBoundary` | `validate-ssr-boundary`; `ssrBoundary.serverDirs` adds `validate-client-boundary`, which fails a module under `clientDirs` importing one of those directories at value |
 | A directory or source file the rest of `src/` may not import, save named files | `importBoundary` | `validate-import-boundary`; `importBoundary.features: true` also reads the feature manifest, and a root without one checks no features |
 | A third-party tree copied into your source | `vendorDir` | `validate-vendor-boundary` — a module inside it may import the tree itself and packages, never a directory or source file beside it under its parent |
@@ -177,60 +179,66 @@ Most rows are opt-in, and each option is a question about your repository rather
 | Cloned `.claude/` trees | `warden: true` | The `warden sync --check` row |
 | D1 schemas, Playwright specs, workerd specs | `db`, `browser`, `workerd` | The prerequisite-bearing rows: the database rows close `static` and follow `tier("unit")` in `runtime`, and `test:browser` and `test:workerd` close `scheduled` |
 
-**`validate-dev-boundary` is the one row an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest, so an app
-that configures nothing still fails on a deployed module importing `@y-core/forge/testing`, whose fakes lose every write. Name the app's own
-dev-only code `*.dev.ts`, and put code the shared path calls behind the app's `#app/relax` alias ([`src/relax/README.md`][relax-readme]);
-[`NAMESPACES.md`][namespaces-5i] §5i owns what the row fails.
+**`validate-dev-boundary` is the one row that an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest. An app
+that configures nothing therefore still fails on a deployed module that imports `@y-core/forge/testing`, whose fakes lose every write. Name the
+app's own dev-only code `*.dev.ts`, and put code that the shared path calls behind the app's `#app/relax` alias
+([`src/relax/README.md`][relax-readme]). [`NAMESPACES.md`][namespaces-5i] §5i owns what the row fails.
 
-**`validate-consumer-css-sources` fails a stylesheet entry that would render forge's markup unstyled.** Your non-test source requires
-`@import "@y-core/forge/<ns>/sources.css";`, verbatim in a `css[].input` of your assets config, when it imports a namespace's markup: when a
-`@y-core/forge/…` subpath it imports at value reaches, through forge's own value imports, a module under `<ns>` that declares classes.
-Importing `@y-core/forge/app` therefore requires `app/sources.css` and `render/htmx/sources.css`, and `@y-core/forge/auth/web` requires
-`auth/sources.css` and `render/htmx/sources.css`, while `@y-core/forge/logging` requires nothing and `@y-core/forge/logging/viewer` requires
-`logging/sources.css`. Each failure names the stylesheet and the line to add. A type-only import
-requires nothing, and no Tailwind install is needed.
+**`validate-dev-bundle` follows `validate-dev-boundary`, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild, from the
+project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,
+or a module from a directory that a `forge.devOnly` subpath is published from. A module that tree-shaking removed does not count. The row also fails
+when the shell's `WRANGLER_BUILD_CONDITIONS` names `forge-dev`, because a deploy from that shell would bundle every development module. `forge cf
+dev` sets it in wrangler's child process only ([`NAMESPACES.md`][namespaces-5i] §5i). The row refuses `alias` at the top level, and `build`,
+`define`, `rules` or a `compatibility_flags` that carries `nodejs_compat` or `nodejs_compat_v2` in any deployment, because it models none of them.
 
-**`validate-dev-bundle` follows it, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild — from the project, or from
-wrangler's own dependency — and fails when a `*.dev.ts` module, the app's or a dependency's, or a module from a directory a `forge.devOnly` subpath
-is published from, contributes to the output. A module tree-shaking removed does not count. It also fails when the shell's
-`WRANGLER_BUILD_CONDITIONS` names `forge-dev`, since a deploy from that shell would bundle every development module; `forge cf dev` sets it in
-wrangler's child process only ([`NAMESPACES.md`][namespaces-5i] §5i). It refuses `alias` at the top level, and `build`, `define`, `rules` or a
-`compatibility_flags` carrying `nodejs_compat` or `nodejs_compat_v2` in any deployment, since it models none of them.
+**`validate-consumer-css-sources` fails a stylesheet entry that would render forge's markup unstyled.** When your non-test source imports a
+namespace's markup, the row requires `@import "@y-core/forge/<ns>/sources.css";` verbatim in a `css[].input` of your assets config. Your source
+imports a namespace's markup when a `@y-core/forge/…` subpath that it imports at value reaches, through forge's own value imports, a module under
+`<ns>` that declares classes. Importing `@y-core/forge/app` therefore requires `app/sources.css` and `render/htmx/sources.css`, and
+`@y-core/forge/auth/web` requires `auth/sources.css` and `render/htmx/sources.css`. `@y-core/forge/logging` requires nothing, and
+`@y-core/forge/logging/viewer` requires `logging/sources.css`. Each failure names the stylesheet and the line to add. A type-only import requires
+nothing, and the row needs no Tailwind install.
 
-**`validate-exposure` and `validate-compatibility` judge each deployment as wrangler builds it**, so stating a key once at the top level settles
-every environment that leaves it out.
+**`validate-exposure` and `validate-compatibility` judge each deployment as wrangler builds it**, so a key stated once at the top level settles
+every environment that leaves the key out.
 
-**Each row sits in the tier [`TESTING.md`][testing-apps-6a] §6a's lines put it in.** The `test` rows are in `unit`, the database rows that need
-workerd in `runtime`, and the browser set, the workerd set and `validate-dev-bundle` in `scheduled`. Everything else is in `static`, including
-`validate-config-files`, which holds your `config/*.config.ts` modules ([`CONFIG_BASELINE.md`][cb-6] §6). It fails a `config/` holding none, so
-a repository that keeps its step table elsewhere passes `configFiles: false` to either preset. Under `cloudflareWorkerSteps()` the same row holds
-`tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to the bases forge exports as `@y-core/forge/tooling/tsconfig.app.json`,
-`oxlint.base.json` and `oxfmt.base.json`: the first two extend theirs by the `node_modules` path `TSCONFIG_BASE` and `OXLINT_BASE` spell, the
-formatter's copies its base, and each adds without restating a key.
+**Each row sits in the tier that [`TESTING.md`][testing-apps-6a] §6a's lines put it in.** The `test` rows are in `unit`, the database rows that need
+workerd are in `runtime`, and the browser set, the workerd set and `validate-dev-bundle` are in `scheduled`. Everything else is in `static`,
+including `validate-config-files`, which holds your `config/*.config.ts` modules ([`CONFIG_BASELINE.md`][cb-6] §6). That row fails a `config/` that
+holds no config module, so a repository that keeps its step table elsewhere passes `configFiles: false` to either preset. Under
+`cloudflareWorkerSteps()`, the same row holds `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to the bases that forge exports as
+`@y-core/forge/tooling/tsconfig.app.json`, `oxlint.base.json` and `oxfmt.base.json`. The first two extend their bases by the `node_modules` path
+that `TSCONFIG_BASE` and `OXLINT_BASE` spell, the formatter's config copies its base, and each adds keys without restating one. Once a file under
+`src/` or `tests/` imports `@y-core/forge/testing/harness`, the row also fails a `.gitignore` that does not ignore `.wrangler-harness-*.json`.
 
-**Build the `contrast` option with `appContrast()`** rather than resolving forge's stylesheet directory yourself. It cascades forge's three token
-files before yours and measures forge's pairs and floors:
+**Build the `contrast` option with `appContrast()`** instead of resolving forge's stylesheet directory yourself. It cascades forge's token files
+before yours, and it measures forge's pairs and floors:
 
 ```ts
-contrast: appContrast({ root: ROOT, cssDir: "src/assets/css", tokenFiles: ["src/assets/css/custom.css"], accepted: ACCEPTED }),
+import { appContrast, cloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+
+cloudflareWorkerSteps({
+  contrast: appContrast({ root: ROOT, cssDir: "src/assets/css", tokenFiles: ["src/assets/css/custom.css"], accepted: ACCEPTED }),
+});
 ```
 
-`design.sources` does not fall back to the table's top-level `sources`, and `design.deferred` defaults to `[]` rather than forge's own list — no
-application should inherit deferrals keyed to `src/ui/…` paths.
+`design.sources` does not fall back to the table's top-level `sources`. `design.deferred` defaults to `[]`, not to forge's own list
+(`MODERN_CSS_DEFERRED`), because that list is keyed to paths in forge's own tree.
 
 **`forgeChecks({ root, pkg })` — a library published under an `exports` map.** `pkg` is `{ name, version, exports, files }` verbatim from
 `package.json`, and `exports`, `jsx` and `classOrder` each merge over the config derived from it. Only checks whose config is derivable from `root`
-and the manifest live here; anything carrying project-specific policy is named alongside. It returns all four tiers too, so it is a whole table
-on its own.
+and the manifest live here; a check with project-specific policy is named alongside. It returns every tier too, so it is a whole table on its own.
 
 ---
 
 ## Configuring a check
 
-Configuration goes to the builder, in the step table itself — a check's allowlists live there rather than in a config file of their own.
+Configuration goes to the builder, in the step table itself. A check's allowlists live there, not in a config file of their own.
 
 ```ts
 // config/steps.config.ts
+import { exportsStep } from "@y-core/forge/tooling/gate";
+
 exportsStep({
   root: ROOT,
   packageName: pkg.name,
@@ -238,52 +246,76 @@ exportsStep({
   files: pkg.files,
   browserOnly: [],
   sealedInternal: ["src/crypto/primitives/mod.ts"],
-}),
+});
 ```
 
-**Where the tree already states a fact, the check derives it and the config field is the override, not the declaration.** `browserOnly` is empty
-above because a subpath under a `client` segment is browser-only by its own name; an entry is for one that is browser-only under another name. The
-escapes — `browserOnly`, `sideEffectOnly`, `sealedInternal` — are each held to the tree they name: an entry the convention already derives, or
-one naming a subpath the map does not have, fails rather than sitting inert.
+**Where the tree already states a fact, the check derives it, and the config field is the override, not the declaration.** `browserOnly` is empty
+above because a subpath under a `client` segment is browser-only by its own name. An entry is for a subpath that is browser-only under another name.
+Each escape (`browserOnly`, `sideEffectOnly`, `sealedInternal`) is held to the tree it names: an entry that the convention already derives, or an
+entry that names a subpath the map does not have, fails instead of sitting inert.
 
-Every builder takes `{ requires, watches }` as its last argument: its dependency replaced, or dropped with `requires: null`, and the paths
-`--affected` reads it by replaced, or dropped with `watches: null`. A check's tier is the key you list it under, so moving it is moving its entry.
+Every builder takes `{ requires, watches }` as its last argument. `requires` replaces the builder's dependency, and `requires: null` drops it.
+`watches` replaces the paths `--affected` reads it by, and `watches: null` drops them. A check's tier is the key you list it under, so to move a
+check, move its entry.
 
 ### Opting out of a markdown rule
 
-`markdownStep` walks every `.md` under `sources` (default `["src"]`), honouring both a `!`-prefixed source and the `exclude` list — the latter is
-where a generated tree goes, whose bytes another tool owns.
+`markdownStep` walks every `.md` under `sources` (default `["src"]`), and it honours both a `!`-prefixed source and the `exclude` list. A generated
+tree, whose bytes another tool owns, goes in `exclude`.
 
 ```ts
-markdownStep({ root: ROOT, sources: ["src", "docs", "README.md"], exclude: ["CHANGELOG.md", ".claude"], rules }),
+import { markdownStep } from "@y-core/forge/tooling/gate";
+
+markdownStep({ root: ROOT, sources: ["src", "docs", "README.md"], exclude: ["CHANGELOG.md", ".claude"], rules: { tables: "off" } });
 ```
 
-Every rule is optional and every one accepts `"off"`, so a project opts out without forking the check. `rules.lineLength` is off by default and
-takes a `scope` of path prefixes, for the common case of a tree where part already holds a wrap column and part does not.
+Every rule is optional and accepts `"off"`, so a project opts out without forking the check. `rules.lineLength` is off by default and takes a
+`scope` of path prefixes, for a tree where one part already holds a wrap column and another part does not.
 
-**The fixer applies only the mechanical rules**, the ones whose correct form is unambiguous — padding, markers, whitespace. A rule that needs a
-judgement, such as a bare fence or an over-long line, is report-only.
+**The fixer applies only the mechanical rules**, whose correct form is unambiguous: padding, markers, whitespace. A rule that needs a judgement,
+such as a bare fence or an over-long line, is report-only.
 
-### Deferring a CSS finding you cannot fix yet
+### Deferring a CSS finding you cannot fix
 
-`modernCssStep` scans `.css`, `.scss`, `.sass`, `.ts` and `.tsx` under each entry of `sources`; a `!`-prefixed entry **excludes** a subtree, which
-is how a design corpus or a fixture directory quoting the very patterns the check forbids stays out of the scan. Findings whose rule is `fail`
-block the gate; the rest are warnings that survive a passing step.
+`modernCssStep` scans `.css`, `.scss`, `.sass`, `.ts` and `.tsx` under each entry of `sources`. A `!`-prefixed entry **excludes** a subtree, which
+keeps a design corpus or a fixture directory that quotes the forbidden patterns out of the scan. A finding whose rule is `fail` blocks the gate, and
+the other findings are warnings that survive a passing step.
 
 ```ts
+import { modernCssStep } from "@y-core/forge/tooling/gate";
+
 modernCssStep({
   root: ROOT,
   sources: ["src", "!src/fixtures"],
-  deferred: [{ path: "src/legacy", ruleId: "forge-ui-platform-logical-spacing", owner: "ABCD-412" }],
-}),
+  deferred: [{ path: "src/legacy", ruleId: "forge-ui-platform-logical-spacing", owner: "task-1" }],
+});
 ```
 
-`deferred` is a **shrink-only** list: one entry per path and rule, each naming the task that closes it. An entry with an empty `owner`, and an entry
-whose path does not violate its rule, both fail. Naming it replaces forge's own list rather than adding to it.
+`deferred` is a **shrink-only** list: one entry per path and rule, each naming the task that closes it. An entry with an empty `owner` fails, and so
+does an entry whose path does not violate its rule. Naming the list replaces forge's own list instead of adding to it.
 
-Every rule id, its tier, its severity and the feature that replaces it are owned by `MODERN_CSS_RULES` in
-[`@y-core/forge/tooling/lint`][lint-readme]; the rule each finding cites is explained for readers in forge's design corpus, at
-`src/ui/design/floor.md` for a Tier A rule and at `src/ui/design/reference/16-platform.md` for the rest.
+`MODERN_CSS_RULES` in [`@y-core/forge/tooling/lint`][lint-readme] owns every rule id, its tier, its severity and the feature that replaces it.
+Forge's design corpus explains the rule that each finding cites: `src/ui/design/floor.md` for a Tier A rule, and
+`src/ui/design/reference/16-platform.md` for the other rules.
+
+---
+
+## Gating the comment budget
+
+`commentBudgetStep` fails a comment outside the comment budget. List it in your `static` tier, for the reason that
+[`FORGE_CONSUMPTION.md`][fc-1d] §1d gives:
+
+```ts
+// config/steps.config.ts
+import { resolveAppRoot } from "@y-core/forge/tooling/cli";
+import { cloudflareWorkerSteps, commentBudgetStep, defineSteps, mergeTiers } from "@y-core/forge/tooling/gate";
+
+const ROOT = resolveAppRoot();
+
+export default defineSteps({
+  tiers: mergeTiers(cloudflareWorkerSteps(), { static: [commentBudgetStep({ root: ROOT, sources: ["src", "config"] })] }),
+});
+```
 
 ---
 
@@ -300,16 +332,15 @@ bun run verify --affected          # run only the steps this change touches (bra
 bun run verify:scheduled --report tmp/gate/ # write tmp/gate/report.json and every step's whole log, whatever the verdict
 ```
 
-**`--report <dir>` is for a run nobody is watching**, such as a cron one. `report.json` names the tier, the `HEAD` commit, the tree, the start
-time, the duration and the verdict, then each step's status — `passed`, `failed`, `setup`, `skipped`, `untouched` or `unreached` — with its
-duration and the log file beside it. A browser row also lists its failing tests by engine, spec, title and first error line, read from Playwright's
-JSON reporter, which the gate adds to the row only under `--report`, beside the `failures` reporter, so the row's log holds only the
-failing tests and the summary. A browser row that never reached a test — `webServer` or `globalSetup`
-failed, or the Playwright server was absent — is `setup`, not `failed`, because it says nothing about the code. `--report` takes no `--list`,
-`--fix`, `--reuse` or `--affected`.
+**`--report <dir>` is for a run that nobody watches**, such as a cron run. `report.json` names the tier, the `HEAD` commit, the tree, the start
+time, the duration and the verdict. Then it gives each step's status (`passed`, `failed`, `setup`, `skipped`, `untouched` or `unreached`), with the
+step's duration and the log file beside it. A browser row also lists its failing tests by engine, spec, title and first error line, read from
+Playwright's JSON reporter. The gate adds that reporter to the row only under `--report`, beside the `failures` reporter, so the row's log holds
+only the failing tests and the summary. A browser row that never reached a test is `setup`, not `failed`, because it says nothing about the code:
+`webServer` or `globalSetup` failed, or the Playwright server was absent. `--report` takes no `--list`, `--fix`, `--reuse` or `--affected`.
 
-`forge verify --help` lists every flag. An unknown `--tier` is refused, and an unknown `--only` label is refused with the known ones listed.
-`--root` is the directory every step runs in, and the base a relative `--config` resolves against.
+`forge verify --help` lists every flag. The gate refuses an unknown `--tier`, and it refuses an unknown `--only` label with the known labels listed.
+`--root` is the directory that every step runs in, and the base that a relative `--config` resolves against.
 
 Output is one line per step, then one verdict line:
 
@@ -322,14 +353,15 @@ Output is one line per step, then one verdict line:
 ```
 
 **The verdict is the summary line**, not the raw tool output beneath it. A failing step exits 1, so `prepublishOnly: "bun run verify:scheduled"`
-blocks a red gate. A failing step's untruncated output is written to one log per repository and step, overwritten by its next failure, and its path
-is printed under the excerpt, so a signal outside the `tail` window is still recoverable. A run filtered by `--only` or `--affected` brands its
-summary as scoped, so a scoped green never reads as a green gate.
+blocks a red gate. The gate writes a failing step's untruncated output to one log per repository and step, which the step's next failure overwrites,
+and prints the log's path under the excerpt. A signal outside the `tail` window is therefore still recoverable. A run filtered by `--only` or
+`--affected` brands its summary as scoped, so a scoped green never reads as a green gate.
 
-**`--only` and `--fix` are the two halves of a dev loop, and they are not the same verb.** `--only lint` runs the check and writes nothing; `--fix`
-writes and checks nothing, and closes by naming the run that confirms it. Script them as `lint` and `fix` so the distinction shows at the call site.
+**`--only` and `--fix` are the two halves of a dev loop, and they are different verbs.** `--only lint` runs the check and writes nothing, and
+`--fix` writes and checks nothing and closes by naming the run that confirms it. Script them as `lint` and `fix`, so the distinction shows where
+they are called.
 
-**`createGateCommand` stays published** for the case the binary cannot serve, taking the bin's flags minus `--config` and `--root`:
+**`createGateCommand` stays published** for the case that the binary cannot serve. It takes the bin's flags except `--config` and `--root`:
 
 ```ts
 import { execute, resolveAppRoot } from "@y-core/forge/tooling/cli";
@@ -344,8 +376,8 @@ await execute(createGateCommand({ cwd: resolveAppRoot(), tiers: steps.tiers }));
 
 ## Skipping a run this tree already passed
 
-`--reuse` is for the second run of a tree nobody has touched since the first — a reviewer's baseline after the developer's closing run. **If the
-gate has a passing run of these exact bytes on record, it prints one line and exits 0**:
+`--reuse` is for the second run of a tree that nobody has touched since the first run, such as a reviewer's baseline after the developer's closing
+run. **If the gate has a passing run of these exact bytes on record, it prints one line and exits 0**:
 
 ```text
 ✓ verify — reused the passing scheduled run of tree 9d1e5c2a07b4f36e8a51c0d9b2f7e4a6c3185d20; no step ran
@@ -357,96 +389,100 @@ Otherwise it says why and runs the gate as if the flag were absent:
 ○ no passing run of tree 5a27f0c8e3d19b64a7c2e8f1d05b3a96e4c7d812 on record at runtime or above; running the gate
 ```
 
-**Only a green run of the whole gate records a receipt.** The run must be unscoped — no `--only` and no `--affected` — pass at least one step, fail
-none and skip none. `--fix` and `--list` never record one, and `--reuse` refuses to be combined with any of them, because it stands in for a whole
-gate run. A red or skipped unscoped run deletes the receipt it finds, so the newest verdict on a tree is the one that stands. A scoped run leaves
-the receipt alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes one.
+**Only a green run of the whole gate records a receipt.** That run is unscoped (no `--only` and no `--affected`), passes at least one step, and
+fails and skips none. `--fix` and `--list` never record a receipt, and `--reuse` refuses to combine with any of these flags, because it stands in
+for a whole gate run. A red or skipped unscoped run deletes the receipt it finds, so the newest verdict on a tree is the one that stands. A scoped
+run leaves the receipt alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes a receipt.
 
-**The receipt names a hash of the working tree.** Tracked and untracked files are both hashed and ignored files are not, so an edit,
-a new untracked file or a deletion each means the next `--reuse` runs the gate, and reverting the change makes the old receipt answer again. If
-something writes into the tree while the gate runs, the run records nothing and prints `○ the tree changed during the run — no receipt written`.
+**The receipt names a hash of the working tree.** The hash covers tracked and untracked files but not ignored files, so an edit, a new untracked
+file or a deletion makes the next `--reuse` run the gate, and reverting the change makes the old receipt answer again. If something writes into the
+tree while the gate runs, the run records nothing and prints `○ the tree changed during the run — no receipt written`.
 
-**A receipt answers its own tier and every tier below it.** A `scheduled` pass answers `verify --reuse` and `verify --tier static --reuse`; a
-`static` pass never answers `verify --reuse`. A later lower-tier pass on the same tree keeps the higher-tier receipt rather than replacing it. The
+**A receipt answers its own tier and every tier below it.** A `scheduled` pass answers `verify --reuse` and `verify --tier static --reuse`, and a
+`static` pass never answers `verify --reuse`. A later lower-tier pass on the same tree keeps the higher-tier receipt instead of replacing it. The
 receipt also lists the steps it ran, so a table that now selects a step the receipt does not name runs the gate again.
 
-**A `runtime` receipt also names the `HEAD` it read your changes against, and answers only on that commit.** What its runtime rows ran depended on
-those changes, so the same tree on another commit runs the gate again. A `scheduled` receipt ran every row whole and carries no such limit.
+**A `runtime` receipt also names the `HEAD` that it read your changes against, and it answers only on that commit.** What its runtime rows ran
+depended on those changes, so the same tree on another commit runs the gate again. A `scheduled` receipt ran every row whole and has no such limit.
 
-**The receipt lives in the git directory**, at `git rev-parse --git-path forge-verify-receipt.json` — `.git/forge-verify-receipt.json`, and a
-linked worktree gets its own. Nothing in your `.gitignore` needs to change. Why it lives there is [`BUILD_TOOLING.md`][bt-2f] §2f's.
+**The receipt lives in the git directory**, at `git rev-parse --git-path forge-verify-receipt.json`, which is `.git/forge-verify-receipt.json`, and
+a linked worktree gets its own receipt. Your `.gitignore` does not change. [`BUILD_TOOLING.md`][bt-2f] §2f says why the receipt lives there.
 
-**Outside a git work tree there is no hash, so there is no receipt.** A passing run records nothing, and `--reuse` prints
-`○ not a git work tree — no receipt to reuse; running the gate` and runs.
+**Outside a git work tree there is no hash, so there is no receipt.** A passing run records nothing, and `--reuse` prints `○ not a git work tree —
+no receipt to reuse; running the gate` and runs.
 
-**A nested git repository inside the tree is hashed as a gitlink**, which records only the commit its `HEAD` points at. An uncommitted edit inside
-it therefore changes no hash, and a receipt recorded before the edit still answers. Run the gate without `--reuse` after working in one.
+**The hash records a nested git repository inside the tree as a gitlink**, which holds only the commit that the nested repository's `HEAD` points
+at. An uncommitted edit inside it therefore changes no hash, and a receipt recorded before the edit still answers. After you work in a nested
+repository, run the gate without `--reuse`.
 
 ---
 
 ## Running only what a change touches
 
-`--affected` runs the steps a working-tree change can affect and skips the rest. It is for the inner loop: **the run is always branded scoped**,
-even when every step ran, and it never records a receipt, so a task still closes on the unscoped gate ([`TESTING.md`][testing-6] §6).
+`--affected` runs the steps that a working-tree change can affect and skips the rest. It is for the inner loop: **the run is always branded
+scoped**, even when every step ran, and it never records a receipt, so a task still closes on the unscoped gate ([`TEST_RUNNERS.md`][testing-6] §6).
 
-The change is the working tree against `HEAD`: staged and unstaged edits, deletions, untracked files, and both halves of a rename, with ignored
-files left out. The whole repository is read, so a change above `--root` is seen too. Outside a git work tree the flag is refused.
+The change is the working tree against `HEAD`: staged and unstaged edits, deletions, untracked files, and both halves of a rename, but not ignored
+files. The gate reads the whole repository, so it also sees a change above `--root`. Outside a git work tree, the gate refuses the flag.
 
-**A step runs when a changed path matches one of its `watches` globs**, which are relative to the directory the gate runs in. `*` stays inside one
-path segment, `**` crosses segments, and dot-directories match. `dir/**` matches everything beneath `dir` but not `dir` itself. **A step with no
+**A step runs when a changed path matches one of its `watches` globs**, which are relative to the directory that the gate runs in. `*` stays inside
+one path segment, `**` crosses segments, and dot-directories match. `dir/**` matches everything beneath `dir` but not `dir` itself. **A step with no
 `watches` runs on every change**, which is the safe reading of a step whose inputs nobody declared.
 
 **Builders derive `watches` from their own config**, so most rows need nothing: `jsxStep({ root: ROOT, sources: ["src"] })` watches `src` and
-everything under it. A builder whose inputs no path list bounds — the type program, a test suite, a bundle built from an import graph — derives
-none and runs on every change. The `watches` option overrides the derived value:
+everything under it. A builder whose inputs no path list bounds (the type program, a test suite, a bundle built from an import graph) derives none
+and runs on every change. The `watches` option overrides the derived value:
 
 ```ts
-contrastStep(config, { watches: ["src/ui/assets/css/**", "src/ui/contracts/theme/**"] }), // replaces the derived list
-lintStep({ sources: ["src/"], watches: null }), // drops it, so the step runs on every change
-{ label: "check:bindings", tail: 30, cmd: ["bun", "run", "tools/check-bindings.ts"], watches: ["tools/**", "wrangler.jsonc"] },
+import { contrastStep, lintStep, type Step } from "@y-core/forge/tooling/gate";
+
+const rows: Step[] = [
+  contrastStep(config, { watches: ["src/ui/assets/css/**", "src/ui/contracts/theme/**"] }), // replaces the derived list
+  lintStep({ sources: ["src/"], watches: null }), // drops it, so the step runs on every change
+  { label: "check:bindings", tail: 30, cmd: ["bun", "run", "tools/check-bindings.ts"], watches: ["tools/**", "wrangler.jsonc"] },
+];
 ```
 
-A table that declares `watches: []` or an entry starting with `!` is refused: a declaration may only widen what a step runs on, and either form
-would silently skip the step.
+The gate refuses a table that declares `watches: []` or an entry that starts with `!`. A declaration may only widen what a step runs on, and either
+form would skip the step silently.
 
-**A change to a gate-wide input runs every step.** `DEFAULT_GATE_INPUTS` names the paths every step reads, the manifest and lockfile among them,
-and anything above the gate's root. `forge verify` adds the step-table module itself. To add paths of your own, list them as the table's `inputs`.
-They are appended to the default and can never remove from it:
+**A change to a gate-wide input runs every step.** `DEFAULT_GATE_INPUTS` names the paths that every step reads, the manifest and lockfile among
+them, and anything above the gate's root. `forge verify` adds the step-table module itself. To add paths of your own, list them as the table's
+`inputs`, or as `gateInputs` if you embed the gate through `createGateCommand`. The gate appends them to the default, and they never remove from it:
 
 ```ts
 // config/steps.config.ts
+import { cloudflareWorkerSteps, defineSteps } from "@y-core/forge/tooling/gate";
+
 export default defineSteps({ inputs: ["tools/gate/**"], tiers: cloudflareWorkerSteps() });
 ```
 
-Embedding the gate through `createGateCommand` instead, pass the same list as `gateInputs`.
+**When no step is touched, nothing runs and the exit is 0.** A clean tree prints `○ verify --affected — no change against HEAD; nothing ran ⚠ scoped
+run (0 of N steps) — not the gate`. A change that matches no step says how many paths it saw instead. Neither line is a green gate.
 
-**When no step is touched, nothing runs and the exit is 0.** A clean tree prints
-`○ verify --affected — no change against HEAD; nothing ran ⚠ scoped run (0 of N steps) — not the gate`, and a change that matches no step says
-how many paths it saw instead. Neither line is a green gate.
-
-The flag composes with the rest. `--tier` picks the tier first, `--only` then narrows to the labels it names, and `--affected` narrows what is left.
-`--fix --affected` runs the fixers of the affected steps, and `--list --affected` prints the affected selection without running it. Only `--reuse`
-refuses it.
+The flag composes with the others. `--tier` picks the tier first, `--only` then narrows to the labels it names, and `--affected` narrows what is
+left. `--fix --affected` runs the fixers of the affected steps, and `--list --affected` prints the affected selection without running it. Only
+`--reuse` refuses `--affected`.
 
 ---
 
-## Requiring a tool the machine may not have
+## Requiring a tool that may be missing
 
-A step declares `requires` — the tool's name, the predicate that answers whether it is present, and the remedy to print. **The tier answers its
-absence**: below `runtime` the step is skipped, and from `runtime` up the run fails it. The predicate may return a promise, for a dependency only
-a request can find.
+A step declares `requires`: the tool's name, the predicate that answers whether the tool is present, and the remedy to print. **The tier answers the
+tool's absence**: below `runtime` the gate skips the step, and from `runtime` up the run fails it. The predicate may return a promise, for a
+dependency that only a request can find.
 
 ```text
 ✗ validate-tooling-lint-plugin-bundle — esbuild not found; run `bun add -d esbuild`
 ```
 
-`hint` is **printed verbatim**, so it carries its own verb and backticks: `requires: { tool: "esbuild", hint: "run \`bun add -d esbuild\`" }`.
-Probe for the **thing**, not the CLI that uses it — `hasWorkerd` answers for the runtime rather than for `bun`. Probing the CLI instead would pass
-vacuously and let every spec fail at launch.
+`hint` is **printed verbatim**, so it carries its own verb and backticks:
+`` requires: { tool: "esbuild", hint: "run `bun add -d esbuild`" } ``. Probe for the **thing**, not the CLI that uses it: `hasWorkerd` answers
+for the runtime, not for `bun`. A CLI probe would pass vacuously and let every spec fail at launch.
 
-**`browserStep` requires the Playwright server `PW_TEST_CONNECT_WS_ENDPOINT` names, and never a local browser.** With the variable unset the step
-fails rather than letting Playwright launch one. Otherwise it asks the server whether the installed `@playwright/test` may connect, and a failure
-prints a hint naming its cause:
+**`browserStep` requires the Playwright server that `PW_TEST_CONNECT_WS_ENDPOINT` names, and never a local browser.** If the variable is unset, the
+step fails instead of letting Playwright launch a local browser. Otherwise the step asks the server whether the installed `@playwright/test` may
+connect, and a failure prints a hint that names its cause:
 
 ```text
 ✗ test:browser — Playwright server not found; `PW_TEST_CONNECT_WS_ENDPOINT` is unset; set it to the Playwright container's ws:// URL
@@ -455,30 +491,33 @@ prints a hint naming its cause:
 ✗ test:browser — Playwright server at ws://playwright:3000/ not found; `@playwright/test` cannot be resolved (Cannot find package '@playwright/test'); add it as a devDependency at the server's Playwright version
 ```
 
-**`browserStep` and `workerdStep` spawn the installed `playwright test` off `binDir`, under node** — never `bunx`, which may install from the
-registry, and never bun, where a sandboxed browser cannot reach the `webServer` and `createTestHarness` answers no request. Declare both projects in
-your `playwright.config.ts`, and make your `test:browser` and `test:workerd` scripts run the same commands so the two cannot diverge.
+**`browserStep` and `workerdStep` spawn the installed `playwright test` from `binDir`, under node.** They never use `bunx`, which may install from
+the registry, and never bun, where a sandboxed browser cannot reach the `webServer` and `createTestHarness` answers no request. Declare both
+projects in your `playwright.config.ts`, and make your `test:browser` and `test:workerd` scripts run the same commands, so the two cannot diverge.
 
 ---
 
 ## Running Firefox and WebKit
 
 Firefox and WebKit are one row, `test:browser:cross-engine`, which you merge into your `scheduled` tier. The tag's run and the daily cron run take
-it, and no tier below does:
+the row, and no lower tier does:
 
 ```ts
+import { cloudflareWorkerSteps, crossEngineStep, mergeTiers } from "@y-core/forge/tooling/gate";
+
 mergeTiers(cloudflareWorkerSteps({ browser: true }), { scheduled: [crossEngineStep()] })
 ```
 
-`crossEngineStep()` spawns `playwright test --project=firefox --project=webkit`. Under `--report` it lists each failing spec with its engine, as
-`test:browser` does.
+`crossEngineStep()` spawns `playwright test --project=firefox --project=webkit`. Under `--report`, it lists each failing spec with its engine, like
+`test:browser`.
 
-**The row requires the compat Playwright server, and at `scheduled` an absent requirement fails the run.** Once you add it, every
-`verify:scheduled`, the one before a tag included, needs `playwright-compat` up: `devctl infra up playwright-compat`, with
-`PLAYWRIGHT_COMPAT_WS_ENDPOINT` set to its URL (`ws://playwright-compat:3000/` in the devctl environment).
+**The row requires the compat Playwright server, and at `scheduled` an absent requirement fails the run.** After you add the row, every
+`verify:scheduled`, including the run before a tag, needs `playwright-compat` up. Start it with `devctl infra up playwright-compat`, and set
+`PLAYWRIGHT_COMPAT_WS_ENDPOINT` to its URL (`ws://playwright-compat:3000/` in the devctl environment).
 
-The compat server is started only on request. Playwright reads only `PW_TEST_CONNECT_WS_ENDPOINT`, and a project's `connectOptions` replaces that
-connection whole, so your config carries `exposeNetwork` and `headers` itself and declares the two projects only when the variable is set:
+The compat server starts only on request. Playwright reads only `PW_TEST_CONNECT_WS_ENDPOINT`, and a project's `connectOptions` replaces that
+connection whole. Your config therefore carries `exposeNetwork` and `headers` itself, and it declares the two projects only when the variable is
+set:
 
 ```ts
 // playwright.config.ts
@@ -506,21 +545,21 @@ export default defineConfig({
 });
 ```
 
-Every spec runs on them: an application's cross-engine run is the whole browser set on each engine, never a subset ([`TESTING.md`][testing-apps-6e]
-§6e).
+Every spec runs on both engines: an application's cross-engine run is the whole browser set on each engine, never a subset
+([`TESTING.md`][testing-apps-6e] §6e).
 
 ---
 
 ## Writing your own check
 
-A check takes a config and returns findings rather than printing and exiting, so the same function serves a gate row, a script, and a test.
+A check takes a config and returns findings instead of printing and exiting, so the same function serves a gate row, a script and a test.
 
 ```ts
 import { checkResult, fail, type CheckResult, reportCheck, scannedNothing, warn } from "@y-core/forge/tooling/gate";
 
 export function checkBindings(config: { root: string; sources: readonly string[] }): CheckResult {
   const files = collect(config);
-  if (files.length === 0) return scannedNothing("bindings", config.sources);
+  if (files.length === 0) return scannedNothing(`${config.sources.join(", ")} matched no file`, "bindings");
   const findings = files.flatMap((file) => (isStale(file) ? [fail(`stale binding`, { file })] : [warn(`unverified`, { file })]));
   return checkResult(findings, `checked ${files.length} files`);
 }
@@ -528,20 +567,20 @@ export function checkBindings(config: { root: string; sources: readonly string[]
 process.exit(reportCheck(checkBindings({ root, sources: ["src"] })));
 ```
 
-`ok` is **derived** from the findings and never passed: a `fail` finding fails the check, a `warn` is reported and does not. `checkStep(label, run,
-options)` wraps the function as a table row, and `run` is handed the run's tier, so one row can vary its strictness by tier.
+`ok` is **derived** from the findings and never passed: a `fail` finding fails the check, and a `warn` finding is reported and does not.
+`checkStep(label, run, options)` wraps the function as a table row. The gate hands `run` the run's tier, so one row can vary its strictness by tier.
 
-A check runs in-process: the runner prints its findings directly, so nothing is truncated to `tail` lines and warnings survive a passing step. A
-check that throws fails its own step rather than unwinding the run. Its fixer runs in-process too, and nothing is probed before it.
+A check runs in-process. The runner prints its findings directly, so nothing is truncated to `tail` lines and warnings survive a passing step. A
+check that throws fails its own step instead of unwinding the run. Its fixer also runs in-process, and nothing is probed before it.
 
-A published function's prefix names the layer it belongs to; the vocabulary and its purity rules are [`BUILD_TOOLING.md`][bt-2i] §2i's.
+A published function's prefix names the layer it belongs to. [`BUILD_TOOLING.md`][bt-2i] §2i owns the vocabulary and its purity rules.
 
 ---
 
 ## Testing your own step table
 
-`resolveTiers` and `selectSteps` are pure: no disk, no spawning, no clock, and no probe. So the whole selection surface is assertable at zero step
-cost.
+`resolveTiers` and `selectSteps` are pure: no disk, no spawning, no clock and no probe. A test can therefore assert the whole selection surface
+without running a step.
 
 ```ts
 import { type GateTier, resolveTiers, selectSteps } from "@y-core/forge/tooling/gate";
@@ -564,17 +603,17 @@ const touched = selectSteps(resolved.data, { tier: "unit", changed: ["src/ui/x.t
 if (touched.ok) expect(touched.steps.map((s) => s.label)).not.toContain("validate-exposure");
 ```
 
-**A tier the table does not declare resolves to the nearest declared tier below it**, with `from` naming that tier, so a table needs no `runtime`
-key that only says `tier("unit")`; `verify` prints the fallback in its verdict as `(as unit)`. Both answer `{ ok: false, error }` rather than
-throwing. `resolveTiers` refuses the whole table, whichever tier you go on to ask for: a `tier()` naming a tier neither the table nor any tier below
-it declares, or one not below the tier holding it, and a label one resolved tier holds twice. `selectSteps` refuses a tier with no declared tier at
-or below it, `watches: []` or a `!` entry in `watches`, a `watches` glob matching none of the `files` you pass, an unknown `--only` label, and a
-selection of zero steps. **A zero-step selection is not refused when `changed` is given**: it comes back `ok` with no steps, and an empty `changed`
-selects nothing at all, not even a step with no `watches`. **The `watches` rules are a property of the table**, so they are checked over every tier
-before the run's tier is applied and before `--only` narrows.
+**A tier that the table does not declare resolves to the nearest declared tier below it**, with `from` naming that tier. A table therefore needs no
+`runtime` key that only says `tier("unit")`, and `verify` prints the fallback in its verdict as `(as unit)`. Both functions answer `{ ok: false,
+error }` instead of throwing. `resolveTiers` refuses the whole table, whichever tier you then ask for, when it holds any of these: a `tier()` that
+names a tier which neither the table nor any tier below it declares, a `tier()` that names a tier not below the tier that holds it, or a label that
+one resolved tier holds twice. `selectSteps` refuses a tier with no declared tier at or below it, `watches: []` or a `!` entry in `watches`, a
+`watches` glob that matches none of the `files` you pass, an unknown `--only` label, and a selection of zero steps. **A zero-step selection is not
+refused when `changed` is given**: it comes back `ok` with no steps. An empty `changed` selects nothing at all, not even a step with no `watches`.
+**The `watches` rules are a property of the table**, so they are checked over every tier before the run's tier applies and `--only` narrows.
 
-**A program compiled under `"types": []` — a Worker app's tests — takes a check's config and result types from
-`@y-core/forge/tooling/gate/types`.** The barrel pulls in Node-only modules, so importing a type from it fails that program's typecheck.
+**A program compiled under `"types": []`, such as a Worker app's tests, takes a check's config and result types from
+`@y-core/forge/tooling/gate/types`.** The barrel pulls in Node-only modules, so a type imported from the barrel fails that program's typecheck.
 
 ```ts
 import type { CheckResult, ImportBoundaryCheckConfig } from "@y-core/forge/tooling/gate/types";
@@ -586,8 +625,8 @@ type CheckImportBoundary = (config: ImportBoundaryCheckConfig) => CheckResult;
 
 ## Reading and promoting a changelog
 
-Pure string transforms — no filesystem, no clock, no git. Failures are **returned, not thrown**, so a caller can report every malformed heading in
-one pass.
+These are pure string transforms: no filesystem, no clock and no git. They **return failures instead of throwing them**, so a caller can report
+every malformed heading in one pass.
 
 ```ts
 import { formatReleaseDate, parseChangelog, promoteUnreleased } from "@y-core/forge/tooling/gate";
@@ -604,14 +643,16 @@ const result = promoteUnreleased(source, {
 if (result.ok) console.log(result.data);
 ```
 
-The heading grammar a parse holds a changelog to — the separator is an **em dash** (U+2014) — what makes `unreleased.empty` true, and the round-trip
-guarantee are [`BUILD_TOOLING.md`][bt-2d] §2d's. The compare link is omitted when `compareUrlBase` is absent or there is no earlier released
-version.
+[`BUILD_TOOLING.md`][bt-2d] §2d owns the heading grammar that a parse holds a changelog to, what makes `unreleased.empty` true, and the round-trip
+guarantee. The separator in a heading is an **em dash** (U+2014). The compare link is omitted when `compareUrlBase` is absent or no earlier released
+version exists.
 
-For versions on their own, `parseSemVer` returns `null` rather than throwing on leading zeros, negatives or malformed input, and the other semver
+For versions on their own, `parseSemVer` returns `null` instead of throwing on leading zeros, negatives or malformed input, and the other semver
 functions work over what it returns. A bump zeroes every lower component.
 
 ```ts
+import { bumpSemVer, formatSemVer, parseSemVer } from "@y-core/forge/tooling/gate";
+
 formatSemVer(bumpSemVer(parseSemVer("v1.2.3")!, "minor")); // "1.3.0"
 ```
 
@@ -619,29 +660,30 @@ formatSemVer(bumpSemVer(parseSemVer("v1.2.3")!, "minor")); // "1.3.0"
 
 ## Gotchas
 
-**Tools that both claim markdown undo each other**, so a project running `validate-markdown` puts `**/*.md` in `.oxfmtrc.json`'s `ignorePatterns`
-([`BUILD_TOOLING.md`][bt-2g] §2g).
+**Tools that both claim markdown undo each other.** A project that runs `validate-markdown` therefore puts `**/*.md` in the `ignorePatterns` of
+`.oxfmtrc.json` ([`BUILD_TOOLING.md`][bt-2g] §2g).
 
-**A types-only assets artifact passes a `static` run alone.** `gen types` maps every logical name to itself and those files deliberately do not
-exist, which is what lets `bun check` run on a clean checkout — so `validate-asset-manifest` lets it through on `static` and fails it on every tier
-above, where passing on an artifact nobody built is exactly the 404 the check exists to prevent.
+**A types-only assets artifact passes a `static` run alone.** `gen types` maps every logical name to itself, and those files deliberately do not
+exist, which lets `bun check` run on a clean checkout. `validate-asset-manifest` therefore lets the artifact through on `static` and fails it on
+every higher tier, because a pass on an artifact that nobody built is the 404 that the check exists to prevent.
 
-**A service worker rebuilt by hand is the only way past `validate-service-worker`.** `forge assets build` records the files the worker's bundle
-read in `sw.inputs.json`, beside the emitted module. The row fails on every tier once one of those files has changed since that build, so run
-your `build:assets` before a test reads the built `sw.js`. With no build recorded, it passes on `static` and nowhere else, as the manifest row does.
+**Rebuild the service worker before a test reads `sw.js`.** `forge assets build` records the files that the
+worker's bundle read in `sw.inputs.json`, beside the emitted module. Once one of those files has changed since that build, the row fails on every
+tier, so run your `build:assets` before a test reads the built `sw.js`. With no build recorded, the row passes on `static` only, like the manifest
+row.
 
-**A `playwright.config.ts` reaches forge only through a `forge.node` subpath, never a barrel** ([`TEST_RUNNERS.md`][testing-7f] §7f). Your
+**A `playwright.config.ts` reaches forge only through a `forge.node` subpath, never through a barrel** ([`TEST_RUNNERS.md`][testing-7f] §7f). Your
 own package's Node-reached subpaths follow the same rule, and `nodeExportsStep` holds them to it ([`BUILD_TOOLING.md`][bt-2n] §2n).
 
-**A value your table imports from outside `config/` is an input no builder can see.** `--affected` reads a builder's `watches` from its config
-paths, so an allowlist or rule table imported from `src/…` is invisible to it, and an edit there skips the step. State `watches` on that row
-yourself, or add the module's path to the table's `inputs`.
+**A value that your table imports from outside `config/` is an input that no builder can see.** `--affected` reads a builder's `watches` from its
+config paths. An allowlist or rule table imported from `src/…` is therefore invisible to it, and an edit there skips the step. State `watches` on
+that row yourself, or add the module's path to the table's `inputs`.
 
-**`--affected` drops a row whose `watches` miss the change before its `widen` is asked.** A database row can therefore skip a change to its
-`forge` entry's imports. The run is scoped and never the gate, so the gate an epic closes on still runs it.
+**`--affected` drops a row whose `watches` miss the change before it asks the row's `widen`.** A database row can therefore skip a change to its
+`forge` entry's imports. That run is scoped and never the gate, so the gate that an epic closes on still runs the row.
 
-**An empty `--only` array is the flag's absence, not a request for nothing.** That is what a repeatable flag resolves to when it was never given,
-and reading it as "select no steps" would refuse every unscoped run.
+**An empty `--only` array is the flag's absence, not a request for nothing.** A repeatable flag that was never given resolves to an empty array, and
+a reading of it as "select no steps" would refuse every unscoped run.
 
 ---
 
@@ -662,6 +704,7 @@ and reading it as "select no steps" would refuse every unscoped run.
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules
 [cli-readme]: ../cli/README.md
+[fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [lint-readme]: ../lint/README.md
 [namespaces-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
 [relax-readme]: ../../relax/README.md

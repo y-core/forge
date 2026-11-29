@@ -6,7 +6,7 @@ description: "Structural principles: the dependency facade, the runtime-only no-
 # Library Architecture
 
 > Owns the library's structural principles — how it is layered, why it ships raw TypeScript, and the constraints that keep it portable across
-> Workers runtimes.
+> Workers runtimes. Reader: anyone who adds a namespace, a dependency or module-scope code to the library.
 >
 > Defers to: [`NAMESPACE_DESIGN.md`][nd-3] §3 for the leaf/integration classification; [`CODE_RULES.md`][cr] for the coding rules;
 > [`BOUNDARIES.md`][boundaries] for the runtime and layering boundaries; `tsconfig.json` for the compiler configuration.
@@ -21,13 +21,13 @@ description: "Structural principles: the dependency facade, the runtime-only no-
 - §1c Demand Composition Principle: single-purpose namespaces
 - §1d Web-APIs-Only Constraint: the permitted runtime surface
 - §1e The Build-Time Exemption Is Reachability: why a path glob is evidence, not the rule
-- §1f Semantic Tokens Are a Facade Over the Scale: what a published component may resolve
+- §1f Semantic Tokens Are the Scale's Facade: what a published component may resolve
 - §2 Namespace Dependency Tiers: pointer to the owning classification
 - §3 Consequences of Shipping Source: what raw TypeScript requires
 - §3a No Build Step in the Gate: the library is always consumed as source
 - §3b TypeScript Configuration Constraints: the ambient-types ban, and where the stub rule lives
 - §3c Optional Peer Dependencies for Build Tools: declaring what the pipeline shells out to
-- §3d Asset Scanning Stops at the Component Tier: what a consumer's build must be told
+- §3d Asset Scanning Stops at the Component Tier: what a consumer's build is told
 - §4 Facade Pattern Implementation: how a facade namespace is written
 - §4a Re-export Rules for Facade Namespaces: expose what consumers need
 - §4b Thin Pass-Through Facades: minimal surface, unchanged rule
@@ -45,11 +45,11 @@ description: "Structural principles: the dependency facade, the runtime-only no-
 
 <!-- rule:library-architecture-facade-import --> **The library wraps every external dependency behind its own export map.**
 
-The benefit is containment: **a dependency's version bump or API change is absorbed inside the library**, and a consumer that reaches past the
-facade takes on that coupling and will not follow the next upgrade.
+The benefit is containment: **the library absorbs a dependency's version bump or API change**. A consumer that reaches past the facade takes on
+that coupling, and it will not follow the next upgrade.
 
 **Not every namespace is a facade**: an in-house runtime — a renderer, a validation pipeline, a component set — wraps nothing. Each namespace's
-README says whether it is one; which dependency each facade covers is implementation, because those names change.
+README says whether it is one. Which dependency each facade covers is implementation, because those names change.
 
 ### 1b. Runtime-Only Library Constraint
 
@@ -57,7 +57,7 @@ README says whether it is one; which dependency each facade covers is implementa
 
 - No `dist/` directory and no compile step in CI.
 - The consumer's bundler compiles library source inline.
-- **Any file that cannot be consumed directly by the consumer's bundler is a build failure by definition.**
+- **Any file that the consumer's bundler cannot consume directly is a build failure by definition.**
 
 This is the constraint that makes most of the others load-bearing: there is no build stage in which a non-portable API could be polyfilled away.
 
@@ -67,11 +67,9 @@ This is the constraint that makes most of the others load-bearing: there is no b
 
 ### 1d. Web-APIs-Only Constraint
 
-**Runtime source files may use only Web Platform APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, `URLSearchParams`, `crypto.subtle`,
-`TextEncoder` / `TextDecoder`, `ReadableStream` / `WritableStream`.
-
-<!-- rule:library-architecture-web-apis-only --> A Worker supplies none of them natively, so code reaching one passes under a local runtime and
-fails, or quietly behaves differently, once deployed.
+<!-- rule:library-architecture-web-apis-only --> **Runtime source is written against Web Platform APIs.** A local runtime supplies
+`process.env`, `require()` and the Node.js built-ins, and a deployed Worker supplies none of them natively. Code that reaches one passes under a
+local runtime, then fails or quietly behaves differently once deployed.
 
 **Build-time and release tooling is exempt** — it runs on a developer's machine or in CI, never inside a Worker.
 
@@ -82,19 +80,18 @@ fails, or quietly behaves differently, once deployed.
 Where a namespace's surface is mixed, the exemption reaches its build-time modules alone, and **the burden sits on the caller**: such a helper is
 imported from a config file or a script, never from a Worker-executed path. A namespace a Worker does execute is never exempt.
 
-Reachability, unlike a directory list, cannot quietly grow: a new glob is cheap to add and impossible to audit, whereas "does a Worker reach this"
+Reachability, unlike a directory list, cannot quietly grow. A new glob is cheap to add and impossible to audit, whereas "does a Worker reach this"
 has one answer per module.
 
-### 1f. Semantic Tokens Are a Facade Over the Scale
+### 1f. Semantic Tokens Are the Scale's Facade
 
-**A published component resolves a semantic token and never a numbered scale step**: the scale is the dependency, and the semantic name is the
-library's facade over it (§1a).
+<!-- rule:library-architecture-semantic-color-token --> The scale is the dependency, and the semantic name is the library's facade over it (§1a).
 
-That containment is what a retheme is: a consumer swaps the scheme and every component follows, because each asked for a _role_ and never a colour;
-one component reaching for a step makes a retheme a component-by-component audit again.
+That containment is what a retheme is: a consumer swaps the scheme and every component follows, because each asked for a _role_ and never a color.
+One component that reaches for a step makes a retheme a component-by-component audit again.
 
-**This constrains the library, not the consumer**: an application composing its own markup may use the published scale directly — that half belongs
-to the application governance corpus, and the two halves let one scheme drive a prescriptive component set and an expressive page.
+**This constrains the library, not the consumer**: an application composing its own markup may use the published scale directly. That half belongs
+to the application governance corpus. The two halves let one scheme drive a prescriptive component set and an expressive page.
 
 **Which families exist, how many steps each carries, and which step each semantic name resolves to are implementation**, owned by the scheme file.
 
@@ -117,30 +114,32 @@ nobody made.
 
 ### 3b. TypeScript Configuration Constraints
 
-`tsconfig.json` is the source of truth. One decision is load-bearing and easy to undo by accident: **no ambient type packages are auto-included**,
-because every added `@types/*` widens what source files believe the runtime offers, which is the exact belief §1d exists to constrain.
+`tsconfig.json` is the source of truth.
+
+<!-- rule:library-architecture-no-ambient-types --> One decision there is load-bearing and easy to undo by accident: an absent `types` key
+includes every installed `@types/*` package. Each one widens what source files believe the runtime offers, and §1d exists to constrain that belief.
 
 The hard ban on a runtime-specific type package, and the hand-written stub that replaces it, are owned by [`TESTING.md`][testing-1b] §1b.
 
 ### 3c. Optional Peer Dependencies for Build Tools
 
-Tools used only by the asset or release pipeline are **optional peer dependencies**. None is in the main dependency tree, none is imported by
-runtime source, and none reaches a Worker bundle.
+A tool that only the asset or release pipeline uses is an **optional peer dependency**. None is in the main dependency tree, no runtime source
+imports one, and none reaches a Worker bundle.
 
-**A tool the pipeline shells out to is a peer dependency, declared**, since spawning a binary counts as importing a module: an undeclared
-requirement only stops being checked, and surfaces as a `command not found` mid-build.
+**A tool the pipeline shells out to is a peer dependency, declared**, since spawning a binary counts as importing a module. An undeclared
+requirement only stops being checked, and it surfaces as a `command not found` mid-build.
 
 ### 3d. Asset Scanning Stops at the Component Tier
 
-**A CSS scanner never scans `node_modules`**, so a consumer's build sees the library's markup only if something tells its scanner where to look,
-and a class with no rule does nothing.
+**A CSS scanner never scans `node_modules`**, so a consumer's build sees the library's markup only if something tells its scanner where to look.
+A class with no rule does nothing.
 
-The library's own stylesheet answers that for components, with source paths **relative to itself** so they resolve wherever the package landed; a
+The library's own stylesheet answers that for components, with source paths **relative to itself** so they resolve wherever the package landed. A
 consumer-side path would hardcode an install layout.
 
-**The scope stops at the component tier, by decision**: importing the component namespace _is_ the statement that its classes will be rendered. A
-namespace whose markup is opt-in is not scanned by default, because mounting it is the app's call; it publishes **its own source declaration**
-instead — a stylesheet beside it with paths relative to itself, which the app imports rather than writing a path.
+**The scope stops at the component tier, by decision**: importing the component namespace _is_ the statement that its classes will be rendered.
+The default scan leaves out a namespace whose markup is opt-in, because mounting it is the app's call. Such a namespace publishes **its own source
+declaration** instead: a stylesheet beside it with paths relative to itself, which the app imports rather than writing a path.
 
 ---
 
@@ -150,10 +149,10 @@ instead — a stylesheet beside it with paths relative to itself, which the app 
 
 When a namespace wraps a third-party package:
 
-- **Export only what consumers actually need.**
+- **Export only what consumers need.**
 - <!-- rule:library-architecture-no-namespace-reexport --> A star re-export publishes the third party's surface as the library's own.
 - **Name exports by the library's own convention**, not the third party's naming quirks.
-- **Never leak a third-party type into a library signature** where a library-owned type would do — a leaked type re-couples every consumer to the
+- **Never leak a third-party type into a library signature** where a library-owned type would do. A leaked type re-couples every consumer to the
   package the facade was hiding.
 
 ### 4b. Thin Pass-Through Facades
@@ -166,7 +165,7 @@ rule** (§1a): what makes it a facade is that the coupling has exactly one site.
 When a consumer needs a third-party feature the facade does not yet expose:
 
 1. Add the export to the appropriate namespace barrel.
-2. Run the gate — export validation must pass.
+2. Run the gate. Expected result: export validation passes.
 
 <!-- rule:library-architecture-no-node-modules-path --> A local workaround that bypasses the facade is a fork of the facade with no owner.
 
@@ -182,8 +181,8 @@ Apps compose the namespaces they need, one import per namespace, each from that 
 
 ### 5b. No Namespace Aggregators
 
-**There is no all-in-one subpath and no root index that re-exports everything.** An aggregator would defeat tree-shaking and make every consumer
-appear to depend on every namespace.
+<!-- rule:library-architecture-no-aggregator --> An aggregator would defeat tree-shaking and make every consumer appear to depend on every
+namespace.
 
 ---
 
@@ -191,17 +190,15 @@ appear to depend on every namespace.
 
 Each request runs in a V8 isolate. There is no shared memory between requests and no persistent in-process cache across isolate lifetimes.
 
-**Module-level initialization must not:**
+<!-- rule:library-architecture-module-scope-inert --> Module scope runs once per isolate, before any request reaches it: the runtime refuses
+I/O there, and bindings arrive on the request context in handlers, not at load. Request-scoped mutable state stays out of it as well, by
+[`CODE_RULES.md`][cr-1a] §1a.
 
-- open network connections,
-- read environment variables — bindings arrive on the request context in handlers,
-- store request-scoped mutable state ([`CODE_RULES.md`][cr-1a] §1a).
+**Use the execution context's `waitUntil(p)` for work that continues after the response**: logging, analytics, cache warming. The runtime can kill
+an unguarded async side effect when the response stream closes.
 
-**Use the execution context's `waitUntil(p)` for work that must outlive the response** — logging, analytics, cache warming — because an unguarded
-async side effect can be killed when the response stream closes.
-
-**The promise handed to `waitUntil` must cover every piece of work the function started**: a detached `void work().catch(…)` branch is untracked,
-and the isolate may suspend before it settles.
+<!-- rule:library-architecture-waituntil-covers-work --> A detached `void work().catch(…)` branch is untracked, and the isolate may suspend
+before it settles.
 
 [boundaries]: ./BOUNDARIES.md
 [cr]: ../shared/CODE_RULES.md

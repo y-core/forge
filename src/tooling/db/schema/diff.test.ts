@@ -14,7 +14,7 @@ import {
   schemaDiffIsEmpty,
 } from "./diff";
 import { assembleSchemaModel } from "./introspect";
-import { twoTableRows } from "./introspect.test";
+import { twoTableRows } from "./introspect.fixture";
 import type { SchemaColumn, SchemaDiff, SchemaModel, SchemaTable, TableChange } from "./types";
 
 const column = (name: string, definitionSource: string, over: Partial<SchemaColumn> = {}): SchemaColumn => ({

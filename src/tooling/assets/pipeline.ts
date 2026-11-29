@@ -347,7 +347,7 @@ const WEEK = 604800;
 /** Icon filenames are stable across builds, so they are revalidated rather than pinned. @internal */
 const ICON_CACHE: CacheControlInit = { public: true, maxAge: DAY, staleWhileRevalidate: WEEK };
 
-/** The manifest is how an installed app learns its name, colours and icon set changed. @internal */
+/** The manifest is how an installed app learns its name, colors and icon set changed. @internal */
 const MANIFEST_CACHE: CacheControlInit = { public: true, maxAge: 0, mustRevalidate: true };
 
 /** A hashed name is a new URL, so the old one can be pinned for as long as a cache will hold it. @internal */

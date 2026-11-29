@@ -81,7 +81,10 @@ describe("checkDesign() — tsx fences compile against the exports", () => {
       fencedDocs,
       tsconfig: consumerTsconfig,
     });
-    return result.findings.filter(({ file }) => file?.endsWith(".md")).map(({ file, line, message }) => ({ file, line, message }));
+    // A fixture opens on its fence, so the opening finding is dropped: these tests are about the fences.
+    return result.findings
+      .filter(({ file, message }) => file?.endsWith(".md") && !message.startsWith("opens with a"))
+      .map(({ file, line, message }) => ({ file, line, message }));
   }
 
   it("fails an unknown prop at the markdown line of its tag", () => {
@@ -246,6 +249,27 @@ describe("checkDesign() — a Floor rule sits in the Floor document", () => {
   });
 });
 
+describe("checkDesign() — a corpus file opens with its purpose paragraph", () => {
+  function openingFindings(source: string): readonly Finding[] {
+    const dir = root();
+    writeFileSync(join(dir, "design", "cards.md"), source, "utf-8");
+    return checkDesign({ root: dir, packageName: "@y-core/forge", exports: {}, designDir: "design", cssDir: "css", sourceDir: "src" }).findings;
+  }
+
+  it("fails a corpus file whose first block after the H1 is a blockquote", () => {
+    const findings = openingFindings("---\ntitle: Cards\n---\n\n# Cards\n\n> This file is for an author who places a card.\n");
+
+    expect(findings).toEqual([
+      fail("opens with a blockquote after its H1 — a corpus file opens with its purpose paragraph", { file: "design/cards.md", line: 7 }),
+    ]);
+  });
+
+  it("passes a purpose paragraph followed by a blockquote, and a paragraph a rule marker opens", () => {
+    expect(openingFindings("# Cards\n\nThis file is for an author who places a card.\n\n> A note the paragraph does not carry.\n")).toEqual([]);
+    expect(openingFindings("# Cards\n\n<!-- rule:forge-ui-card --> Why a card earns its border.\n")).toEqual([]);
+  });
+});
+
 describe("checkDocFences() — README `ts` fences compile against the exports", () => {
   const forgeFile = (path: string): string => fileURLToPath(new URL(`../../../src/${path}`, import.meta.url));
   const consumerTsconfig = fileURLToPath(new URL("../../../tests/fixtures/workers-consumer/tsconfig.json", import.meta.url));
@@ -346,6 +370,23 @@ describe("checkDocFences() — README `ts` fences compile against the exports", 
     expect(nodeResult.findings.map(({ line, message }) => ({ line, message }))).toEqual([
       { line: 8, message: expect.stringMatching(/^`ts` fence does not compile: Cannot find module '@y-core\/forge\/testing\/nope'/) },
     ]);
+  });
+
+  it("passes a runtime global the package also exports as app context, only when `runtimeGlobals` names it", () => {
+    const kvDir = root();
+    writeFileSync(join(kvDir, "README.md"), fence("ts", "const kv: KVNamespace = env.SESSIONS;", "void kv;"), "utf-8");
+    const run = (runtimeGlobals: readonly string[]) =>
+      checkDocFences({
+        root: kvDir,
+        packageName: "@y-core/forge",
+        exports: { "./storage/kv": forgeFile("storage/kv/mod.ts") },
+        fencedDocs: ["README.md"],
+        tsconfig: consumerTsconfig,
+        runtimeGlobals,
+      }).findings.map(({ message }) => message);
+
+    expect(run([])).toEqual(["`KVNamespace` is not imported — `@y-core/forge/storage/kv` exports it"]);
+    expect(run(["KVNamespace"])).toEqual([]);
   });
 
   it("reports scanning nothing when `fencedDocs` names no markdown", () => {

@@ -5,9 +5,10 @@ description: "Labels, help text, validation timing and error placement — what 
 
 # Forms
 
-Everything here is a **Default** — rebuttable only by an explicit written brief. The Floor rules cited below are not.
+This reference sets how a forge form chooses its field primitives, wires its ids and places its errors, for an author who builds a form. Every
+rule here is a **Default**, which only an explicit written brief may rebut. The Floor rules it cites are not rebuttable.
 
-A form is where craft is easily skipped, because every part of it already works: an unlabelled input still submits. The rules below are about the
+A form is where craft is easily skipped, because every part of it already works: an unlabelled input still submits. The rules below cover the
 parts that do not announce their absence.
 
 ---
@@ -36,23 +37,24 @@ These primitives look interchangeable and are not.
 | A one-time code the reader types or pastes | `OtpInput` inside `FormField` | One `<input autocomplete="one-time-code">` painted as cells; the value is the platform's, not assembled |
 | A `<label>` you place yourself, beside a control you have already wired | `Label` | A real `<label for>` with a `required` marker and nothing else — no row, no fieldset, no id derivation |
 
-<!-- rule:forge-ui-form-formfield-default --> `Field` is not a lighter `FormField`; it has no error slot, so choosing it for a validated control
-means the error has nowhere to render.
+<!-- rule:forge-ui-form-formfield-default --> `Field` is not a lighter `FormField`. It has no error slot, so a validated control inside a `Field`
+has nowhere to render its error.
 
-<!-- rule:forge-ui-form-bare-label --> `Label` is the one primitive that wires nothing — its `for` is yours to get right — and `Field` and
-`FormField` each replace it, so reaching for `Label` inside either is two labels for one control.
+<!-- rule:forge-ui-form-bare-label --> `Label` is the one primitive that wires nothing: its `for` is yours to get right. `Field` and `FormField`
+each replace it, so a `Label` inside either gives one control two labels.
 
-<!-- rule:forge-ui-form-group-primitive --> Both accept `name`, `scope`, `description`, `error`, `disabled` and `orientation`, and expose `.Label`,
-`.Item`, `.Description` and `.Error`.
+<!-- rule:forge-ui-form-group-primitive --> `CheckboxGroup` and `RadioGroup` put the description and error wiring of a `FormField` around
+the whole set, and derive each item's id from the group's `name` and the item's `value`. Their props and statics are in
+`src/ui/core/checkable-group.tsx`.
 
 <!-- rule:forge-ui-form-legend-variant --> `legend` renders at `text-base`, `label` at `text-sm` — a section heading versus a field label. Choosing
-by size instead of by role is what produces a legend that outranks the form's own heading.
+by size instead of by role produces a legend that outranks the form's own heading.
 
-A one-time code is one field: `forge-ui-form-otp-one-field`, in `floor.md`.
+The Floor rule `forge-ui-form-otp-one-field`, in [`floor.md`][floor], makes a one-time code one field.
 
 ## 2. `Toggle`, `Switch` and `ToggleGroup`
 
-Two-state controls, and all of them submit — what separates them is what the value means.
+All three are two-state controls, and all three submit. What separates them is what the value means.
 
 | Given | Choose | What it renders |
 | --- | --- | --- |
@@ -60,7 +62,7 @@ Two-state controls, and all of them submit — what separates them is what the v
 | A mode the reader presses on and off | `Toggle` | A `<label>` around a native checkbox, styled through `:has(:checked)` |
 | One choice out of a small visible set | `ToggleGroup` | A `<fieldset>` of pressed buttons; `type` picks single or multiple |
 
-Which of them a value takes is Floor: `forge-ui-form-toggle-by-submission`, in `floor.md`.
+The Floor rule `forge-ui-form-toggle-by-submission`, in [`floor.md`][floor], decides which of them a value takes.
 
 <!-- rule:forge-ui-form-filter-when --> `Filter` is a different shape: a row of chips where choosing one hides the others and shows a reset, so the
 narrowed facet stays visible and clearable.
@@ -69,16 +71,18 @@ narrowed facet stays visible and clearable.
 
 ## 3. Never hand-write the wiring
 
-<!-- rule:forge-ui-form-id-helpers --> Forge exports the id derivation as functions precisely so two places cannot disagree about an id. A
+<!-- rule:forge-ui-form-id-helpers --> Forge exports the id derivation as functions so that two places cannot disagree about an id. A
 hand-written `for="email"` beside an `id="field-email"` is silent: nothing errors, nothing warns, and clicking the label stops focusing the control.
-Each helper — `fieldId`, `fieldDescriptionId`, `fieldErrorId`, `fieldControlProps`, `fieldDescribedBy` — states what it derives on its export.
+Each helper that the `ui/core` barrel exports from `src/ui/core/field.tsx` states what it derives on its export.
 
 <!-- rule:forge-ui-form-control-props --> `Input`, `Select` and `Textarea` call `fieldControlProps` internally when given `field`.
 
 <!-- rule:forge-ui-form-label-classes --> A second label class string is how "field label" comes to mean two sizes.
 
-<!-- rule:forge-ui-form-scope-collision --> A sign-in and a sign-up form both holding `email` otherwise emit one id twice, and the second label
-points at the first control. Pass the same `scope` to the control and to every compound member.
+<!-- rule:forge-ui-form-scope-collision --> Without a `scope`, a sign-in form and a sign-up form that both hold `email` emit one id twice, and the
+second label points at the first control.
+
+The Floor rule `forge-ui-form-scope-consistent`, in [`floor.md`][floor], holds the control and every compound member to one `scope`.
 
 ### 3a. Before / after
 
@@ -114,39 +118,42 @@ import { FormField, Input } from "@y-core/forge/ui/core";
 
 ## 4. `ui/core` bases versus `ui/controls` bound variants
 
-`@y-core/forge/ui/controls` exports `Input`, `Select`, `Slider`, `Switch`, `Textarea` and `ToggleGroup` under the _same names_ as
-`@y-core/forge/ui/core`, adding a required `bind` prop that stamps `data-field` for the client signal runtime.
+`@y-core/forge/ui/controls` exports bound variants of `@y-core/forge/ui/core` controls under the _same names_; its barrel,
+`src/ui/controls/mod.ts`, lists them. Each variant adds a required `bind` prop that stamps `data-field` for the client signal runtime; on a
+compound group the prop is on its `.Item`, not on the root.
 
 | Given | Import from |
 | --- | --- |
 | The value is read by the server on submit | `@y-core/forge/ui/core` |
-| A browser signal must see the value as it changes | `@y-core/forge/ui/controls` |
+| A browser signal reads the value as it changes | `@y-core/forge/ui/controls` |
 | Both — a bound control inside a submitted form | `@y-core/forge/ui/controls`, plus a `field` descriptor |
 
 <!-- rule:forge-ui-form-bind-when-client --> `bind` without a registered scope is an inert `data-field` attribute.
 
-<!-- rule:forge-ui-form-one-barrel --> Two `Input`s in one file resolve by whichever import came last, and the loser is invisible. Aliasing
-explicitly at the import makes the pair readable:
+<!-- rule:forge-ui-form-one-barrel --> Both barrels export the same names, so two unaliased `Input` imports in one module are a duplicate
+declaration, and the module fails to parse. An explicit alias at the import makes the pair legal and shows at each use which control is bound:
 
 ```tsx
 import { Switch } from "@y-core/forge/ui/controls";
 import { Switch as SwitchPrimitive } from "@y-core/forge/ui/core";
 ```
 
-<!-- rule:forge-ui-form-bind-and-field --> `field` wires accessibility; `bind` wires the signal. Dropping `field` because a control is bound is how
-a bound control loses its label.
+<!-- rule:forge-ui-form-bind-and-field --> `field` wires accessibility; `bind` wires the signal. If an author drops `field` because a control is
+bound, the control loses its label.
 
 ---
 
 ## 5. Error UX
 
-Where a field's error renders is Floor: `forge-ui-form-error-inline`, in `floor.md`.
+The Floor rule `forge-ui-form-error-inline`, in [`floor.md`][floor], decides where a field's error renders.
 
-<!-- rule:forge-ui-form-error-summary --> An `Alert` `destructive` above the `Form`, naming the count and linking to the first failure.
+<!-- rule:forge-ui-form-error-summary --> The summary is a `destructive` `Alert` above the `Form`. It names the count and links to the first
+failure.
 
-<!-- rule:forge-ui-form-validate-timing --> Never on first blur of a field the user has not filled: tabbing through a form should not paint it red.
+<!-- rule:forge-ui-form-validate-timing --> Do not validate on the first blur of a field the user has not filled: tabbing through a form should not
+paint it red.
 
-How an invalid field is marked is Floor: `forge-ui-form-invalid-triple`, in `floor.md`.
+The Floor rule `forge-ui-form-invalid-triple`, in [`floor.md`][floor], decides how an invalid field is marked.
 
 ```tsx
 import { FormField, Input } from "@y-core/forge/ui/core";
@@ -158,7 +165,7 @@ import { FormField, Input } from "@y-core/forge/ui/core";
 </FormField>
 ```
 
-Costs: nothing reaches the accessibility tree, and a user who cannot distinguish the border colour sees an ordinary field.
+Costs: nothing reaches the accessibility tree, and a user who cannot distinguish the border color sees an ordinary field.
 
 ```tsx
 // Right — state, semantics and a glyph, from one prop plus one icon.
@@ -181,20 +188,19 @@ const error = "That card number is not valid.";
 
 ## 6. Form-level composition
 
-`Form` renders a `<form>`, wires CSRF from a `csrfToken` prop, and passes htmx attributes through.
+<!-- rule:forge-ui-form-turnstile-placement --> The `Turnstile` widget goes inside the form so that the token input Cloudflare injects is
+submitted with it. It goes above submit so that a challenge, when it appears, does not push away the button the user is reaching for.
 
-<!-- rule:forge-ui-form-turnstile-placement --> Inside, so the token input Cloudflare injects is submitted with the form; above submit, so a
-challenge appearing does not push the button the user is reaching for.
-
-The widget loads eagerly, which is right for a form the page exists for. Give `load='focus'` to a form that is incidental to its page — a footer
-contact form, a demo — where loading eagerly issues a challenge to every reader who scrolls past rather than to the ones who submit.
+The widget loads eagerly, which is right for a form the page exists for. With `load='focus'` it loads when the form first takes focus, which
+suits a form that is incidental to its page — a footer contact form, a demo — where loading eagerly issues a challenge to every reader who scrolls
+past rather than to the ones who submit.
 
 <!-- rule:forge-ui-form-one-primary --> Cancel and secondary paths take `secondary` or `ghost`.
 
 ```tsx
 import { Button, Form, Turnstile } from "@y-core/forge/ui/core";
 
-<Form method='post' csrfToken={csrfToken} hx-post='/contact' hx-target='#contact-result'>
+<Form method='post' action='/contact'>
   {/* fields */}
   <Turnstile siteKey={turnstileSiteKey} />
   <Button type='submit'>Send message</Button>
@@ -203,3 +209,5 @@ import { Button, Form, Turnstile } from "@y-core/forge/ui/core";
 
 <!-- rule:forge-ui-form-mark-smaller-set --> When most fields are required, mark the optional ones in a `FormField.Description`; when most are
 optional, mark the required ones.
+
+[floor]: ../floor.md

@@ -1,10 +1,10 @@
 ---
-title: Library Architecture
-description: "Structural principles: the dependency facade, the runtime-only no-build-step constraint, demand composition, and the Web-APIs-only rule."
+title: Forge Structure
+description: "Forge's structure: no build step, TypeScript config, peer build tools, CSS scanning, facades, pre-1.0 breaks, types.ts, fixtures."
 audience: internal
 ---
 
-# Library Architecture
+# Forge Structure
 
 > Owns forge's structural principles — how it is layered, why it ships raw TypeScript, and the constraints that keep it portable across Workers
 > runtimes.
@@ -43,7 +43,7 @@ audience: internal
 
 See [`LIBRARY_ARCHITECTURE.md`][la-1] §1 for the structural principles — facade over dependencies, runtime-only, demand composition,
 Web-APIs-only — and [`LIBRARY_ARCHITECTURE.md`][la-1e] §1e for why the build-time exemption is reachability rather than a path glob. What forge
-wraps, and which of its namespaces are wholly build-time, is §3 and §4 below.
+wraps, and which of its namespaces are wholly build-time, are in §3 and §4 below.
 
 ---
 
@@ -66,17 +66,22 @@ See [`NAMESPACE_DESIGN.md`][nd-3] §3 for the leaf/integration split. forge's me
 standard Web-API libs and nothing else**, so a Node or Bun global is a type error rather than a portability bug found at deploy time. Test files
 reach `bun:test` through a hand-written stub instead of a package — [`TEST_RUNNERS.md`][testing-1b] §1b owns that rule and the reason.
 
+<!-- rule:forge-tooling-subpath-build-time-only --> The same program keeps the `tooling` subpaths out of Worker source and specs. A tooling module
+imports `node:*` built-ins and dev-only packages, which the Web-API program cannot type and a Worker bundle cannot load. `config/`, `scripts/` and
+`playwright.config.ts` sit outside `tsconfig.json`'s `include` so that they may, and `src/tooling/config/oxlint.base.json` refuses the import
+everywhere else.
+
 ### 3c. Peer Dependencies for Build Tools
 
 The packages the `tooling/assets` pipeline needs are **optional peer dependencies** (`package.json`'s `peerDependenciesMeta`). None is in the main
 dependency tree — only apps that build assets need them, and none is ever imported by runtime source, so none reaches a Worker bundle.
 
-**An optional peer is reached lazily or it is not optional**: `src/tooling/assets/peers.ts` is the one door, and a static import in a module the
-barrel re-exports makes the package required for every app that reads an asset config.
+<!-- rule:forge-optional-peer-dynamic --> **An optional peer is reached lazily or it is not optional**: `src/tooling/assets/peers.ts` is the one
+door, and a static import in a module the barrel re-exports makes the package required for every app that reads an asset config.
 
 **A subpath that exists only to use a peer may import it statically**: an app importing `@y-core/forge/render/markdown/editor/client` has chosen
 CodeMirror, so a lazy door would only defer the requirement to the first mount. The exemption is the subpath, never a module a wider barrel
-re-exports.
+re-exports; `peerSubpaths` in `config/steps.config.ts` lists them, and `validate-packaging` follows every other subpath's static imports.
 
 **A tool the pipeline shells out to is a peer dependency, declared** — `tailwindcss` as much as `esbuild` and `sharp` — because an undeclared
 requirement surfaces as a `command not found` mid-build where `bun install` should have warned.
@@ -85,8 +90,8 @@ requirement surfaces as a `command not found` mid-build where `bun install` shou
 both a flat install and a process started at the project root; `peerFile()` uses `import.meta.resolve`, so the lookup runs from forge's own module
 and follows the install wherever it landed.
 
-Declaring it also makes Tailwind's default theme CSS readable to the contrast audit (`src/tooling/gate/checks/contrast.ts`), which resolves the
-status hues rather than pinning a measurement of them — a consequence of the declaration, not its justification.
+Declaring `tailwindcss` also makes Tailwind's default theme CSS readable to the contrast audit (`src/tooling/gate/checks/contrast.ts`), which
+resolves the status hues rather than pinning a measurement of them — a consequence of the declaration, not its justification.
 
 ### 3d. CSS Source Scanning Stops at `ui/`
 
@@ -119,7 +124,7 @@ directory that resolves outside `src/ui/`. A class-declaring file outside `ui/` 
 
 When a namespace wraps a third-party package:
 
-- **Export only what consumers actually need.**
+- **Export only what consumers need.**
 - **Name exports by forge convention**, not the third party's naming quirks.
 
 <!-- rule:forge-facade-no-namespace-reexport --> `src/validation/mod.ts` reaches valibot only through `v`, beside forge's own helpers, rather than
@@ -150,24 +155,24 @@ from is described by its namespace's README ([`NAMESPACES.md`][namespaces-3a] §
 
 ## 6. Cloudflare Workers Runtime Model
 
-See [`LIBRARY_ARCHITECTURE.md`][la-6] §6 for the isolate model, the module-scope prohibitions, and the rule that a `waitUntil` promise must cover
+See [`LIBRARY_ARCHITECTURE.md`][la-6] §6 for the isolate model, the module-scope prohibitions, and the rule that a `waitUntil` promise shall cover
 every piece of work its function started. Runtime background and worked examples are in `src/app/README.md`.
 
 ---
 
 ## 7. Pre-1.0 API Evolution
 
-**Before v1.0.0, forge ships no deprecation shim and no backward-compatible path.** A renamed export is renamed; a removed one is removed; a changed
-signature changes. There is no alias left behind, no `@deprecated` re-export, and no dual code path that accepts both the old shape and the new one.
+<!-- rule:forge-no-deprecation-shim --> **Before v1.0.0, forge ships no backward-compatible path.** A renamed export is renamed; a removed one is
+removed; a changed signature changes. There is no alias left behind, no `@deprecated` re-export, and no dual code path that accepts both the old
+shape and the new one.
 
-**A published shim is unrecoverable.** Once a consumer depends on it, removing it is itself a breaking change — which is precisely what a pre-1.0
+**A published shim is unrecoverable.** Once a consumer depends on it, removing it is itself a breaking change — which is what a pre-1.0
 version number exists to avoid. The shim therefore does not defer the break; it doubles it, and the second one lands after the version number has
 stopped warning anybody.
 
-**What ships instead is the signal.** A commit altering or removing a published export carries the `minor:` subject prefix, so the version number
-moves and the surface guard is answered rather than silenced ([`BUILD_TOOLING.md`][bt-2j] §2j). Consumers pin a released tarball by version
-([`FORGE_CONSUMPTION.md`][fc-4c] §4c), so nobody is upgraded without choosing to; the changelog entry written in the same commit is what tells
-them what changed.
+**What ships instead is the signal.** Consumers pin a released tarball by version ([`FORGE_CONSUMPTION.md`][fc-4c] §4c), so nobody is upgraded
+without choosing to; the changelog entry written in the same commit is what tells them what changed. The version a release carries is the
+user's to choose, and a `minor:` or `major:` subject is how they ask for that bump ([`BUILD_TOOLING.md`][bt-2a] §2a).
 
 **This expires at 1.0.0, and not before.** After that the same rule reads differently — a breaking change becomes a `major:` and the question of a
 migration path is open on its own merits. Until then, the absence of shims is what keeps the surface small enough to reach 1.0 at all.
@@ -222,7 +227,7 @@ rule forbids, so the rule is the lint plugin's ([`BUILD_TOOLING.md`][bt-1] §1).
 
 ## 9. A Test-Only Module Is Named `*.fixture.ts`
 
-**A module that exists only for tests carries `.fixture` before its extension** — `coverage.fixture.ts`, `dom.fixture.ts`. The suffix is the
+**A module that exists only for tests carries `.fixture` before its extension** — `escape.fixture.ts`, `dom.fixture.ts`. The suffix is the
 whole convention: a reader knows from the name that nothing a consumer imports reaches it, and the tarball excludes the class rather than the file.
 
 <!-- rule:forge-files-array-by-class --> Its negations are suffix classes, plus `src/tooling/dev/` — the tree of commands for developing forge
@@ -230,20 +235,24 @@ itself, which a consumer has no use for. A per-file exclusion is what the conven
 has to be remembered when a fixture is added.
 
 **A fixture is not a place to put production code.** It is reached by tests and by nothing else, so a helper the library itself needs belongs in a
-module a subpath reaches — and the packaging gate below is what notices when that stops being true in either direction.
+module a subpath reaches — and `validate-packaging` (§9a) fails it in either direction: a module the tarball carries that only a test reaches,
+and a fixture a published subpath reaches.
 
 ### 9a. What Enforces It
 
 **`validate-packaging` computes reachability and names the rename.** It walks `src/`, resolves every relative specifier — `import(…)` included —
-from each `exports` entry and each `bin` script, and fails any module the tarball carries that only a test reaches. Its remedy is the file's
-`*.fixture.ts` spelling, not a `files` entry, so the fix is always the same fix.
+from each target of the `exports` and `imports` maps and each `bin` script, and fails any module the tarball carries that only a test reaches. Its
+remedy is the file's `*.fixture.ts` spelling, not a `files` entry, so the fix is always the same fix.
 
-<!-- rule:forge-test-suffix-one-list --> `isTestSource` is where that list lives. Each takes the same exemption in its own terms: the co-location
-check asks no test of a `*.fixture.ts`, on the terms a `types.ts` is excused on (§8); the namespace graph classifies one as test source, so a
-fixture's imports raise no cross-namespace edge; and the boundary checks do not scan one, so a fixture may reach `src/testing`, a build-time module,
-or the browser runtime that a deployable module may not. The CSS source scan skips one, so a class string written to exercise the parser is not read
-as a declaration the stylesheet must cover; and the JSX pragma check skips one, because the pragma pair exists for a file compiling under a
-_consumer's_ tsconfig and a fixture reaches none.
+<!-- rule:forge-test-suffix-one-list --> `isTestSource` (`src/tooling/gate/checks/source-scan.ts`) holds the list of test suffixes. Each check
+that exempts a test file takes the same exemption in its own terms:
+
+- The co-location check asks no test of a `*.fixture.ts`, on the terms a `types.ts` is excused on (§8).
+- The namespace graph classifies one as test source, so a fixture's imports raise no cross-namespace edge.
+- The boundary checks do not scan one, so a fixture may reach `src/testing`, a build-time module, or the browser runtime that a deployable module
+  may not.
+- The CSS source scan skips one, so a class string written to exercise the parser is not read as a declaration for the stylesheet to cover.
+- The JSX pragma check skips one, because the pragma pair exists for a file compiling under a _consumer's_ tsconfig and a fixture reaches none.
 
 ---
 
@@ -263,8 +272,8 @@ that belongs in a README.
 
 ### 10a. What Enforces It
 
-**`validate-comment-budget` walks `.css` beside `.ts` and `.tsx`.** `isBudgetedSource` picks the files, and under `coverTracked` the step fails one
-its sources leave out.
+**`validate-comment-budget` walks `.css` beside `.ts` and `.tsx`.** `isBudgetedSource` picks the files, and under `coverTracked` the step fails a
+tracked file its sources leave out.
 
 **The stylesheet lexer reads block comments only.** CSS has no line comment, so the `//` in `url(//…)` is data and never a finding.
 
@@ -273,7 +282,7 @@ its sources leave out.
 **A block comment that opens on a rule — a run of separator or box-drawing characters — is a banner**, and the step fails it whatever its length.
 
 [bt-1]: ./BUILD_TOOLING.md#1-toolingcli-namespace
-[bt-2j]: ./BUILD_TOOLING.md#2j-task-branches-and-the-amend-floor
+[bt-2a]: ./BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-5a]: ../warden/canon/shared/CODE_RULES.md#5a-the-entire-permitted-budget
 [cr-5b]: ../warden/canon/shared/CODE_RULES.md#5b-forbidden-outright

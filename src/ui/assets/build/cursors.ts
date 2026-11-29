@@ -48,7 +48,7 @@ function substitute(template: string, replacements: Record<string, string>, meta
   });
 }
 
-/** Resolves a token to its colour literal for one mode, taking the matching branch of each `light-dark()` on the way. */
+/** Resolves a token to its color literal for one mode, taking the matching branch of each `light-dark()` on the way. */
 function resolveColor(name: string, tokens: Map<string, string>, dark: boolean): string | null {
   let value = resolveToken(name, tokens);
   for (let hops = 0; value !== null && hops < MAX_COLOR_HOPS; hops++) {
@@ -66,7 +66,7 @@ function resolveCssVars(svg: string, tokens: Map<string, string>, dark: boolean,
     const raw = resolveColor(name, tokens, dark);
     if (raw === null) throw new Error(`[forge-assets] cursor "${key}" references missing token "${name}" via cssvar()`);
     const rgb = parseColor(raw);
-    if (!rgb) throw new Error(`[forge-assets] cursor "${key}" token "${name}" resolved to an unparseable colour: ${raw}`);
+    if (!rgb) throw new Error(`[forge-assets] cursor "${key}" token "${name}" resolved to an unparseable color: ${raw}`);
     return toHex(rgb);
   });
 }
@@ -130,7 +130,7 @@ export function buildCursors(config: CursorsConfig, cssText: string): Record<str
           }
           const signalRgb = parseColor(signalRaw);
           if (!signalRgb) {
-            throw new Error(`[forge-assets] cursor "${entry.key}" token "${signalToken}" resolved to an unparseable colour: ${signalRaw}`);
+            throw new Error(`[forge-assets] cursor "${entry.key}" token "${signalToken}" resolved to an unparseable color: ${signalRaw}`);
           }
           signal = toHex(signalRgb);
         }

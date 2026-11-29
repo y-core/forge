@@ -269,3 +269,20 @@ describe("the state names the lint rules hand-list", () => {
     expect([...STATE_ATTR_KEYS].sort()).toEqual(Object.keys(STATE_ATTRS).sort());
   });
 });
+
+describe("client repaints — each pinned by its controller's test", () => {
+  const clientDir = join(UI_DIR, "client");
+  const repainters = readdirSync(clientDir).filter(
+    (name) => /^[a-z-]+\.ts$/.test(name) && readFileSync(join(clientDir, name), "utf-8").includes("applyStateAttrs("),
+  );
+
+  it("finds the controllers that repaint through applyStateAttrs", () => {
+    expect(repainters.length).toBeGreaterThan(0);
+  });
+
+  it.each(repainters)("pins %s with a co-located test reading an aria- attribute and a state attribute", (name) => {
+    const test = readFileSync(join(clientDir, name.replace(/\.ts$/, ".test.ts")), "utf-8");
+    const stateNames = Object.values(STATE_ATTRS);
+    expect({ aria: test.includes("aria-"), state: stateNames.some((attr) => test.includes(attr)) }).toEqual({ aria: true, state: true });
+  });
+});

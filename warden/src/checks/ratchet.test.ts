@@ -31,7 +31,7 @@ function rule(id: string, detector: RuleDetector): RegisteredRule {
 const LINTED = rule("forge-a", { kind: "lint", key: "forge/a" });
 const REVIEWED = rule("forge-b", { kind: "review" });
 
-const BASELINE: RatchetBaseline = { rules: { total: 2, reviewOnly: 1 }, words: { "docs/A.md": 3, "docs/B.md": 5 } };
+const BASELINE: RatchetBaseline = { rules: { total: 2, reviewOnly: 1 } };
 
 function fixture(files: Record<string, string>): string {
   const root = gateFixtureRoot(files, "warden-ratchet-");
@@ -39,12 +39,12 @@ function fixture(files: Record<string, string>): string {
   return root;
 }
 
-function run(baseline: unknown, rules: readonly RegisteredRule[] = [LINTED, REVIEWED], extra: Record<string, string> = {}): CheckResult {
-  const files = { "docs/A.md": "Three words here.\n", "docs/B.md": "Five words of prose here.\n", ...extra };
+function run(baseline: unknown, rules: readonly RegisteredRule[] = [LINTED, REVIEWED]): CheckResult {
+  const files = { "docs/A.md": "Prose.\n" };
   const root = fixture(
     baseline === undefined ? files : { ...files, "config/rules-baseline.json": typeof baseline === "string" ? baseline : JSON.stringify(baseline) },
   );
-  return checkRatchet({ root, rules, documents: Object.keys(files) });
+  return checkRatchet({ root, rules });
 }
 
 function messages(result: CheckResult): string[] {
@@ -56,14 +56,7 @@ describe("checkRatchet()", () => {
     const result = run(BASELINE);
 
     expect(messages(result)).toEqual([]);
-    expect(result.summary).toBe("2 rules, 50.0% (1/2) review-only; 2 documents within budget");
-  });
-
-  it("passes a document below its budget, naming the slack the fixer would take", () => {
-    const result = run({ ...BASELINE, words: { ...BASELINE.words, "docs/B.md": 9 } });
-
-    expect(result.ok).toBe(true);
-    expect(result.summary).toContain("4 words of slack in 1");
+    expect(result.summary).toBe("2 rules, 50.0% (1/2) review-only");
   });
 
   it("fails with no baseline", () => {
@@ -72,7 +65,7 @@ describe("checkRatchet()", () => {
 
   it("fails on a baseline that is not one", () => {
     expect(run("{ not json").ok).toBe(false);
-    expect(messages(run({ rules: { total: 1 }, words: {} }))[0]).toContain("could not be read as a ratchet baseline");
+    expect(messages(run({ rules: { total: 1 } }))[0]).toContain("could not be read as a ratchet baseline");
   });
 
   it("fails where the review-only share rose", () => {
@@ -83,64 +76,48 @@ describe("checkRatchet()", () => {
     ]);
   });
 
+  it("leaves guidance out of the share, so adding it neither raises nor dilutes it", () => {
+    const guided = [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" }), rule("forge-d", { kind: "guidance" })];
+    const result = run(BASELINE, guided);
+
+    expect(messages(result)).toEqual([]);
+    expect(result.summary).toBe("2 rules, 50.0% (1/2) review-only");
+    expect(run(BASELINE, [LINTED, rule("forge-c", { kind: "guidance" }), REVIEWED, rule("forge-d", { kind: "review" })]).ok).toBe(false);
+  });
+
+  it("tightens to the counted rules, guidance excluded", () => {
+    const tightened = tightenRatchet(BASELINE, [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" })]);
+
+    expect(tightened.ok && tightened.data.rules).toEqual({ total: 2, reviewOnly: 1 });
+  });
+
   it("holds a share that fell, even as review-only rules were added", () => {
     const rules = [LINTED, LINTED, LINTED, REVIEWED, rule("forge-c", { kind: "review" })];
 
     expect(run(BASELINE, rules).ok).toBe(true);
   });
-
-  it("fails a document over its budget", () => {
-    expect(messages(run({ ...BASELINE, words: { ...BASELINE.words, "docs/B.md": 4 } }))).toEqual([
-      "docs/B.md: holds 5 words, over its budget of 4",
-    ]);
-  });
-
-  it("fails a document with no budget", () => {
-    expect(messages(run(BASELINE, undefined, { "docs/C.md": "New.\n" }))).toEqual(["docs/C.md: has no word budget in config/rules-baseline.json"]);
-  });
-
-  it("fails a budget for a document that no longer exists", () => {
-    expect(messages(run({ ...BASELINE, words: { ...BASELINE.words, "docs/GONE.md": 10 } }))).toEqual([
-      "config/rules-baseline.json: budgets `docs/GONE.md`, which is no longer an owned document",
-    ]);
-  });
 });
 
 describe("tightenRatchet()", () => {
-  const words = new Map([
-    ["docs/A.md", 2],
-    ["docs/B.md", 8],
-    ["docs/C.md", 4],
-  ]);
-
-  it("lowers a budget, never raises one, adds a new document and drops a deleted one", () => {
-    const baseline = { ...BASELINE, words: { ...BASELINE.words, "docs/GONE.md": 1 } };
-    const tightened = tightenRatchet(baseline, [LINTED, REVIEWED], words);
-
-    expect(tightened).toEqual({
-      ok: true,
-      data: { rules: { total: 2, reviewOnly: 1 }, words: { "docs/A.md": 2, "docs/B.md": 5, "docs/C.md": 4 } },
-    });
+  it("writes the rule counts alone", () => {
+    expect(tightenRatchet(BASELINE, [LINTED, REVIEWED])).toEqual({ ok: true, data: { rules: { total: 2, reviewOnly: 1 } } });
   });
 
   it("records the rule counts where the share fell", () => {
-    const tightened = tightenRatchet(BASELINE, [LINTED, LINTED, REVIEWED], words);
+    const tightened = tightenRatchet(BASELINE, [LINTED, LINTED, REVIEWED]);
 
     expect(tightened.ok && tightened.data.rules).toEqual({ total: 3, reviewOnly: 1 });
   });
 
   it("errs where the share rose, recording nothing", () => {
-    const tightened = tightenRatchet(BASELINE, [REVIEWED], words);
+    const tightened = tightenRatchet(BASELINE, [REVIEWED]);
 
     expect(tightened.ok).toBe(false);
     expect(!tightened.ok && tightened.error).toContain("only tightens");
   });
 
   it("seeds a baseline from the current counts where there is none", () => {
-    expect(tightenRatchet(undefined, [REVIEWED], new Map([["docs/A.md", 3]]))).toEqual({
-      ok: true,
-      data: { rules: { total: 1, reviewOnly: 1 }, words: { "docs/A.md": 3 } },
-    });
+    expect(tightenRatchet(undefined, [REVIEWED])).toEqual({ ok: true, data: { rules: { total: 1, reviewOnly: 1 } } });
   });
 });
 
@@ -176,7 +153,7 @@ describe("ratchetStep()", () => {
     await built.fix?.();
 
     const written = readFileSync(join(root, "config/rules-baseline.json"), "utf-8");
-    expect(JSON.parse(written)).toEqual({ rules: { total: 1, reviewOnly: 1 }, words: { "canon/shared/AGENT_GUIDE.md": 2, "docs/RULES.md": 5 } });
+    expect(JSON.parse(written)).toEqual({ rules: { total: 1, reviewOnly: 1 } });
     expect((await built.run("unit")).ok).toBe(true);
   });
 
@@ -188,13 +165,11 @@ describe("ratchetStep()", () => {
 
     const check = spawnSync("bun", ["fmt", "--no-script", "--check", "config/rules-baseline.json"], { cwd: root, encoding: "utf-8" });
     expect(check.status).toBe(0);
-    expect(readFileSync(join(root, "config/rules-baseline.json"), "utf-8")).toBe(
-      '{ "rules": { "total": 1, "reviewOnly": 1 }, "words": { "canon/shared/AGENT_GUIDE.md": 2, "docs/RULES.md": 5 } }\n',
-    );
+    expect(readFileSync(join(root, "config/rules-baseline.json"), "utf-8")).toBe('{ "rules": { "total": 1, "reviewOnly": 1 } }\n');
   });
 
   it("throws from its fixer where the share rose, leaving the baseline as it was", async () => {
-    const baseline = JSON.stringify({ rules: { total: 1, reviewOnly: 0 }, words: {} });
+    const baseline = JSON.stringify({ rules: { total: 1, reviewOnly: 0 } });
     const root = fixture({ ...files, "config/rules-baseline.json": baseline });
 
     expect(() => step(root).fix?.()).toThrow("only tightens");

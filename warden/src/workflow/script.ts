@@ -1,10 +1,13 @@
 import type { WorkflowEnv } from "./git";
 import { handoff, type HandoffTask } from "./handoff";
-import { mergeReviewed, preparePush } from "./merge";
+import { clean, type CleanOptions, type CleanReport, push, pushStatus, type PushStatus } from "./push";
+import { formatScope, type ReviewedTask, type StaleTask } from "./scope";
 
-function split(argv: readonly string[]): { positional: string[]; flags: Map<string, string> } {
+const SWITCHES = new Set(["full", "structure-approved"]);
+
+function split(argv: readonly string[]): { positional: string[]; flags: Map<string, string[]> } {
   const positional: string[] = [];
-  const flags = new Map<string, string>();
+  const flags = new Map<string, string[]>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
     if (!arg.startsWith("--")) {
@@ -12,85 +15,134 @@ function split(argv: readonly string[]): { positional: string[]; flags: Map<stri
       continue;
     }
     const eq = arg.indexOf("=");
-    if (eq !== -1) flags.set(arg.slice(2, eq), arg.slice(eq + 1));
-    else if (["full", "structure-approved"].includes(arg.slice(2))) flags.set(arg.slice(2), "true");
-    else flags.set(arg.slice(2), argv[++i] ?? "");
+    const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+    const value = eq !== -1 ? arg.slice(eq + 1) : SWITCHES.has(name) ? "true" : (argv[++i] ?? "");
+    flags.set(name, [...(flags.get(name) ?? []), value]);
   }
   return { positional, flags };
 }
 
-const HANDOFF_USAGE = "usage: handoff.ts <task-id>[@<base>] … [--message <one commit's message>]";
-
-const MERGE_USAGE =
-  "usage: merge.ts merge <task-id>=<reviewed sha> …  |  merge.ts push [--message <msg>] [--ids a,b] [--full] [--checked <sha>] [--structure-approved]";
+const HANDOFF_USAGE = "usage: handoff.ts <task-id>[=<base>..<tip>[ -- <paths>]] … [--since <task-id>=<reviewed tip>]";
 
 /** Runs the `handoff` skill's script over `argv`, printing the resolutions and the brief, and answering the exit code. @public */
 export function handoffScript(argv: readonly string[], env: WorkflowEnv): number {
   const { positional, flags } = split(argv);
-  const message = flags.get("message");
-  if (positional.length === 0 || (message !== undefined && positional.length > 1)) {
-    console.error(message === undefined ? HANDOFF_USAGE : `--message names one commit, so hand off one task with it\n${HANDOFF_USAGE}`);
+  const since = new Map((flags.get("since") ?? []).map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
+  const named = new Set(positional.map((arg) => (arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg)));
+  const strayFlag = [...flags.keys()].some((flag) => flag !== "since");
+  const straySince = [...since.keys()].some((id) => id === "" || !named.has(id)) || [...since.values()].some((tip) => tip === "");
+  if (positional.length === 0 || positional.some((arg) => arg.startsWith("-") || arg.startsWith("=")) || strayFlag || straySince) {
+    console.error(HANDOFF_USAGE);
     return 2;
   }
   const tasks = positional.map((arg): HandoffTask => {
-    const [id = "", base] = arg.split("@");
-    return { id, ...(base === undefined ? {} : { base }), ...(message === undefined ? {} : { message }) };
+    const eq = arg.indexOf("=");
+    const id = eq === -1 ? arg : arg.slice(0, eq);
+    const tip = since.get(id);
+    return { id, ...(eq === -1 ? {} : { scope: arg.slice(eq + 1) }), ...(tip === undefined ? {} : { since: tip }) };
   });
   const result = handoff(env, tasks);
   if (!result.ok) {
     console.error(`handoff stopped: ${result.error}`);
     return 1;
   }
-  for (const task of result.data.tasks) console.log(`${task.id} resolution: ${task.resolution} …   (check log: ${task.log})`);
+  for (const task of result.data.tasks)
+    console.log(`${task.id} resolution: ${task.resolution} …   (check log: ${task.log}${task.cached ? ", reused" : ""})`);
   console.log(`\ncc-reviewer brief:\n${result.data.brief}`);
   return 0;
 }
 
-/** Runs the `merge` skill's script over `argv` — its `merge` or its `push` step — and answers the exit code; it never pushes. @public */
-export function mergeScript(argv: readonly string[], env: WorkflowEnv): number {
+const PUSH_USAGE = [
+  "usage: push.ts status <X> --reviewed <id>=<tip> …",
+  "       push.ts push <X> --subject <subject> --reviewed <id>=<tip> … [--full --checked <sha>] [--structure-approved]",
+  "       push.ts clean [--ids a,b]",
+].join("\n");
+
+function reviewedOf(flags: Map<string, string[]>): ReviewedTask[] | undefined {
+  const pairs = (flags.get("reviewed") ?? []).flatMap((value) => value.split(",")).filter((pair) => pair !== "");
+  const tasks = pairs.map((pair) => {
+    const eq = pair.indexOf("=");
+    return { id: eq === -1 ? "" : pair.slice(0, eq), tip: eq === -1 ? "" : pair.slice(eq + 1) };
+  });
+  return tasks.length === 0 || tasks.some((task) => task.id === "" || task.tip === "") ? undefined : tasks;
+}
+
+// Tasks migrated together share one scope, so one drifted file would otherwise print a reopen line per task.
+function staleLines(stale: readonly StaleTask[]): string[] {
+  const groups = new Map<string, StaleTask[]>();
+  for (const task of stale) {
+    const key = JSON.stringify([formatScope(task.reopen), task.reopen.since ?? "", task.files]);
+    groups.set(key, [...(groups.get(key) ?? []), task]);
+  }
+  return [...groups.values()].map((tasks) => {
+    const scopes = tasks.map((task) => `'${task.id}=${formatScope(task.reopen)}'`).join(" ");
+    const since = tasks.map((task) => `--since ${task.id}=${task.reopen.since ?? ""}`).join(" ");
+    return `stale: ${tasks.map((task) => task.id).join(", ")} on ${tasks[0]?.files.join(", ") ?? ""} — reopen with handoff.ts ${scopes} ${since}`;
+  });
+}
+
+function statusLines(status: PushStatus): string[] {
+  const { coverage } = status;
+  const covered = coverage.files.filter((file) => file.state === "covered").length;
+  return [
+    `candidate: ${status.x} tree ${status.tree}`,
+    `upstream: origin/main ${status.upstream}${status.contained ? "" : " — not an ancestor of the candidate; rebase main onto it"}`,
+    `coverage: ${covered} of ${coverage.files.length} file(s) covered by ${coverage.covering.join(", ") || "no task"}`,
+    ...staleLines(coverage.stale),
+    ...(coverage.uncovered.length === 0 ? [] : [`uncovered: ${coverage.uncovered.join(", ")}`]),
+    `structure: ${status.structure.length === 0 ? "nothing new" : status.structure.join("; ")}`,
+    `check: ${status.checked ? `green on tree ${status.tree.slice(0, 8)}` : "not yet green on this tree"}`,
+  ];
+}
+
+function cleanLines(report: CleanReport): string[] {
+  return [
+    ...report.items.map((entry) => `${entry.state.padEnd(9)} ${entry.item} — ${entry.detail}`),
+    `clean: ${report.green ? "green" : "needs attention"}`,
+  ];
+}
+
+/** Runs the `push` skill's script over `argv` — its `status`, `push` or `clean` step — printing its report and answering the exit code; `sweep.tmp` is where its clean sweeps. @public */
+export function pushScript(argv: readonly string[], env: WorkflowEnv, sweep: Pick<CleanOptions, "tmp"> = {}): number {
   const [step, ...rest] = argv;
   const { positional, flags } = split(rest);
-  if (step === "merge") {
-    const tasks = positional.map((arg) => {
-      const [id = "", sha = ""] = arg.split("=");
-      return { id, sha };
-    });
-    if (tasks.length === 0 || tasks.some((task) => task.id === "" || task.sha === "")) {
-      console.error(MERGE_USAGE);
-      return 2;
-    }
-    const merged = mergeReviewed(env, tasks);
-    if (!merged.ok) {
-      console.error(`merge stopped: ${merged.error}`);
+  const reviewed = reviewedOf(flags);
+  const x = positional[0];
+  if (step === "status" && x !== undefined && reviewed !== undefined) {
+    const status = pushStatus(env, { x, reviewed });
+    if (!status.ok) {
+      console.error(`status stopped: ${status.error}`);
       return 1;
     }
-    for (const task of merged.data) console.log(`merged ${task.id} ${task.sha.slice(0, 8)}${task.rebased ? " (rebased, patch id unchanged)" : ""}`);
+    for (const line of statusLines(status.data)) console.log(line);
     return 0;
   }
-  if (step === "push") {
-    const message = flags.get("message");
-    const ids = flags.get("ids");
-    const checked = flags.get("checked");
-    const prepared = preparePush(env, {
-      ...(message === undefined ? {} : { message }),
-      ...(ids === undefined ? {} : { ids: ids.split(",").filter((id) => id !== "") }),
+  const subject = flags.get("subject")?.at(-1);
+  if (step === "push" && x !== undefined && reviewed !== undefined && subject !== undefined) {
+    const checked = flags.get("checked")?.at(-1);
+    const pushed = push(env, {
+      x,
+      subject,
+      reviewed,
       ...(flags.has("full") ? { full: true } : {}),
       ...(checked === undefined ? {} : { checked }),
       ...(flags.has("structure-approved") ? { structureApproved: true } : {}),
+      ...sweep,
     });
-    if (!prepared.ok) {
-      console.error(`push stopped: ${prepared.error}`);
+    if (!pushed.ok) {
+      console.error(`push stopped: ${pushed.error}`);
       return 1;
     }
-    if (prepared.data.state === "needs-full-gate") {
-      console.log(`rebased; ${prepared.data.next}`);
-      return 0;
-    }
-    console.log(
-      `squashed to ${prepared.data.sha.slice(0, 8)}, identical to the checked tip ${prepared.data.checked.slice(0, 8)}. Run:\n${prepared.data.push.join("\n")}`,
-    );
+    const { s, tree, main, clean: cleaned } = pushed.data;
+    for (const line of [`pushed ${s} for ${pushed.data.x}: tree equal (${tree})`, `main: ${main}`, ...cleanLines(cleaned)]) console.log(line);
     return 0;
   }
-  console.error(MERGE_USAGE);
+  if (step === "clean" && positional.length === 0) {
+    const ids = (flags.get("ids") ?? []).flatMap((value) => value.split(",")).filter((id) => id !== "");
+    const report = clean(env, { ids, ...sweep });
+    for (const line of cleanLines(report)) console.log(line);
+    return report.green ? 0 : 1;
+  }
+  console.error(PUSH_USAGE);
   return 2;
 }

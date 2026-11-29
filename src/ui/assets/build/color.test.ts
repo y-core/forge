@@ -23,7 +23,7 @@ describe("oklchToSrgb()", () => {
     expect(toHex(oklchToSrgb(1, 0, 0))).toBe("#ffffff");
   });
 
-  it("clips an out-of-gamut high-chroma colour without throwing", () => {
+  it("clips an out-of-gamut high-chroma color without throwing", () => {
     const hex = toHex(oklchToSrgb(0.5, 0.4, 30));
     expect(hex).toHaveLength(7);
     expect(hex.startsWith("#")).toBe(true);

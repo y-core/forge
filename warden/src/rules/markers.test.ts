@@ -24,11 +24,11 @@ function opens(markdown: string): boolean[] {
 
 describe("collectMarkers() — where a marker sits", () => {
   it("gives a marker the numbered section it sits under, and its line and file", () => {
-    const { sites } = scan(["## 1. Rules", "", "### 1a. Colour", "", "<!-- rule:forge-colour --> Because tokens theme."].join("\n"));
+    const { sites } = scan(["## 1. Rules", "", "### 1a. Color", "", "<!-- rule:forge-color --> Because tokens theme."].join("\n"));
 
     expect(sites).toEqual([
       {
-        id: "forge-colour",
+        id: "forge-color",
         corpus: "project",
         path: "docs/RULES.md",
         file: "docs/RULES.md",
@@ -41,7 +41,7 @@ describe("collectMarkers() — where a marker sits", () => {
   });
 
   it("leaves the section undefined for a marker above the first numbered heading", () => {
-    expect(scan(["# Rules", "", "<!-- rule:forge-colour --> Prose."].join("\n")).sites[0]?.section).toBeUndefined();
+    expect(scan(["# Rules", "", "<!-- rule:forge-color --> Prose."].join("\n")).sites[0]?.section).toBeUndefined();
   });
 
   it("carries a canon document's tree and canon-relative path", () => {
@@ -74,8 +74,8 @@ describe("collectMarkers() — opensBlock", () => {
   });
 
   it("is true for a marker opening a table cell, and false for one after the cell's text", () => {
-    expect(opens("| Colour | <!-- rule:forge-a --> Tokens only |")).toEqual([true]);
-    expect(opens("| Colour | Tokens only. <!-- rule:forge-a --> |")).toEqual([false]);
+    expect(opens("| Color | <!-- rule:forge-a --> Tokens only |")).toEqual([true]);
+    expect(opens("| Color | Tokens only. <!-- rule:forge-a --> |")).toEqual([false]);
   });
 
   it("counts inline code as text, so a marker after a code span does not open its block", () => {
@@ -104,7 +104,7 @@ describe("collectMarkers() — block", () => {
     expect(blocks(["- <!-- rule:forge-a --> The first item", "  continued.", "- The second item."].join("\n"))).toEqual([
       "The first item continued.",
     ]);
-    expect(blocks("| Colour | <!-- rule:forge-a --> Tokens only | Next cell |")).toEqual(["Tokens only"]);
+    expect(blocks("| Color | <!-- rule:forge-a --> Tokens only | Next cell |")).toEqual(["Tokens only"]);
   });
 
   it("drops code-span backticks, keeping the code", () => {

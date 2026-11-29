@@ -128,7 +128,7 @@ describe("the border width a ui recipe reads", () => {
     ]);
   });
 
-  it("passes the shape's width, zero, one-sided dividers and border colours", () => {
+  it("passes the shape's width, zero, one-sided dividers and border colors", () => {
     expect(
       borderOffenders("fixture.tsx", `const r = "border-field border-0 border-b border-e-2 border-s border-input border-transparent";`),
     ).toEqual([]);

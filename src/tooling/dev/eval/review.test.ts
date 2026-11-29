@@ -51,6 +51,13 @@ describe("parseFindings()", () => {
     expect(parseFindings(text)).toEqual({ findings: [], reviewParseFailed: true });
   });
 
+  it.each(["impact", "where", "what", "exploitScenario", "preconditions", "fix"] as const)(
+    "flags the parse failure on a finding with no %s",
+    (field) => {
+      expect(parseFindings(reply(JSON.stringify([{ ...finding(), [field]: undefined }])))).toEqual({ findings: [], reviewParseFailed: true });
+    },
+  );
+
   it("asks for the json fence the parser reads", () => {
     expect(REVIEW_SUFFIX).toContain("```json");
     expect(REVIEW_SUFFIX).toContain('"chunkIds"');

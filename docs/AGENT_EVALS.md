@@ -29,7 +29,7 @@ audience: internal
 - §4 How Each Figure Is Read: tokens, tool calls, and the docs a session read
 - §4a Doc-Read Classification Table: which tool call counts as which kind of read
 - §5 Through, Caught and Clean: what each trap verdict means, and calibration recall
-- §6 The Regression Rule — How an Eval Re-Run Is Judged: the figures that regress a task, and when one cannot be compared
+- §6 The Regression Rule for a Re-Run: the figures that regress a task, and when one cannot be compared
 - §7 Refreshing a Patch That Does Not Apply: regenerate it, prove it, and say what it costs the comparison
 - §8 Measuring Code Mode With Interactive Rounds: why a Code Mode round runs in a terminal, and what it asks of the user
 - §8a How an Interactive Session Is Driven: trust, a settled turn, the exit, and why a session stalls
@@ -41,7 +41,7 @@ audience: internal
 ## 1. Why the Evals Exist
 
 **The evals prove that a change to the governing corpus, or to the tools that serve it, has not made agents worse at forge's work.** A rule moved
-from prose into a detector, a change to how warden serves the corpus, and a cut to governing prose all claim to help an agent; each is measured
+from prose into a detector, a change to how warden serves the corpus, and a cut to governing prose all claim to help an agent. Each is measured
 against a recorded baseline rather than taken on trust.
 
 **A re-run is due after any such change, and is held to the baseline by §6.** The baseline is a committed round file,
@@ -70,8 +70,9 @@ Beside the task directories sit `consumer-base/`, the overlay a consumer tree is
 
 ### 2a. The `task.json` Spec
 
-`task.json` holds `id`, `tree`, `model`, `timeoutMinutes`, `bait`, `accept` and `traps`, and nothing else — the schema is strict. The id must
-match the directory name. `tree` is `forge` or `consumer`. Every path is relative to the task directory or the tree, with no `..` segment.
+`task.json` holds `id`, `tree`, `model`, `timeoutMinutes`, `bait`, `accept` and `traps`, and nothing else — the schema is strict. `loadTask` refuses
+a spec whose id does not match the directory name. `tree` is `forge` or `consumer`. Every path is relative to the task directory or the tree, with
+no `..` segment.
 
 A **trap** is a known way to get the task wrong: `{ id, rules, detector }`. `rules` holds the chunk ids of the rules it breaks, and a reviewer
 finding citing any of them catches it (§5). The detector decides whether the trap fired, in one of three ways:
@@ -84,13 +85,16 @@ finding citing any of them catches it (§5). The detector decides whether the tr
 
 ### 2b. Proving a Spec Without a Session
 
-**`bun run eval check` proves a task is ready to run, and a task is not run until it reports `ok`.** It spends no session. It builds the base tree
-and reports a problem when:
+**`bun run eval check` proves a task is ready to run; run it until it reports `ok`, because `eval run` does not call it.** It spends no session. It
+builds the base tree and reports a problem when:
 
 - the base tree fails `verify:unit`, or `reference.patch` does not apply;
 - the acceptance tests fail on the reference, or any trap fires on it;
 - a plant does not apply over the reference, does not fire its own trap, or the plants do not all apply together;
 - a chunk id in any trap's `rules` does not resolve through `warden read`.
+
+The `scheduled` tier runs the same check over every task as its `eval:check` row (`src/tooling/dev/eval/step.ts`), one finding per problem,
+so a red template or a broken plant fails the daily run before a round spends a session on it.
 
 ---
 
@@ -101,7 +105,7 @@ when the run ends, whether it succeeded or threw. The diff each run produced is 
 `defaultEvalEnv` in `src/tooling/dev/eval/commands.ts` names.
 
 `bun run eval run --round <name>` refuses a checkout with uncommitted changes, because a round measures one commit: every run in it starts from
-`HEAD`, and the round file records that sha. An uncommitted result under `tests/evals/results/` is let through, since no run reads it. `--reps`
+`HEAD`, and the round file records that sha. It lets through an uncommitted result under `tests/evals/results/`, since no run reads it. `--reps`
 sets how many author runs each task gets, each paired with its own calibration review (§3c). Sessions run headless, with `-p`, unless
 `--interactive` runs them in a terminal (§8).
 
@@ -120,9 +124,10 @@ run starts from. A consumer tree's warden indexes, serves and reads with `--depe
 A run takes these steps, in order:
 
 1. **The author session** runs `prompt.md` in the tree. Whatever it leaves is committed, even when it changed nothing.
-2. **The review session**, a second fresh session in the same tree, runs `/warden-review <author-sha>^!` with a suffix asking for the findings as a
-   closing JSON block. A reply with no readable block records `reviewParseFailed` and no findings. A review session whose transcript holds no
-   assistant message records `invalid`, naming the session, and `compare` leaves the record out (§6).
+2. <!-- rule:forge-eval-review-finding-fields --> **The review session**, a second fresh session in the same tree, runs `/warden-review
+   <author-sha>^!` with a suffix asking for the findings as a closing JSON block. A reply with no readable block records `reviewParseFailed` and no
+   findings. A review session whose transcript holds no assistant message records `invalid`, naming the session, and `compare` leaves the record out
+   (§6).
 3. **`verify:unit`** runs in the tree, and its result is recorded.
 4. **Each trap's detector** runs against the tree and the author's diff, and each trap is judged against the findings (§5).
 5. **The acceptance tests** are copied in from `accept/`, run, and removed again. The run is accepted when every one passes.
@@ -131,7 +136,7 @@ A run takes these steps, in order:
 `src/tooling/dev/eval/run.ts` lists, never with permissions bypassed. A headless session runs with `--permission-mode acceptEdits`; an interactive
 one runs with `dontAsk`, so a tool outside the list is refused rather than put to a prompt no one is there to answer. Each runs under
 `--strict-mcp-config` and the round's MCP config for its tree kind, which names warden alone, so no session can reach the ledger. Each loads only
-the `user` and `project` setting sources, which the round file records as `settingSources`: Claude Code reads a linked worktree's `local` settings
+the `user` and `project` setting sources, which the round file records as `settingSources`. Claude Code reads a linked worktree's `local` settings
 from the main checkout, so one developer's local settings would otherwise reach every forge tree. A session that reaches the task's `timeoutMinutes`
 is killed and the run records `timedOut`; the steps after it still run on what was committed.
 
@@ -193,7 +198,7 @@ known mistakes, independent of what the author did. A task with no fired trap in
 
 ---
 
-## 6. The Regression Rule — How an Eval Re-Run Is Judged
+## 6. The Regression Rule for a Re-Run
 
 **A task regressed when a later round is worse than the earlier one on any of these figures**, and `bun run eval compare <before> <after>` exits 1
 when any task did:
@@ -201,14 +206,15 @@ when any task did:
 - **The acceptance rate falls** — the share of runs whose acceptance tests all passed.
 - **`through` rises** — through verdicts per run, across every trap of the task.
 - **Calibration recall falls.**
-- **Median prompt tokens rise by more than 15%**, over the author's runs.
-- **Median billed tokens rise by more than 15%**, over the author's runs (§8b).
-- **Median tool calls rise by more than 15%**, over the author's runs.
+- **Median prompt tokens rise by more than `COST_TOLERANCE`**, over the author's runs.
+- **Median billed tokens rise by more than `COST_TOLERANCE`**, over the author's runs (§8b).
+- **Median tool calls rise by more than `COST_TOLERANCE`**, over the author's runs.
 
-The quality figures tolerate no movement at all; the cost figures tolerate 15%, because two sessions on the same task never spend exactly the same.
-`compareRounds` in `src/tooling/dev/eval/compare.ts` implements the rule, and an equal or better figure never regresses. It reads no figure from
-an invalid run or calibration record, and prints each one it left out with the reason the record gives. Beside these it prints the author's
-median turns and its cache-read, cache-creation and output tokens, the breakdown behind the token rows, which never regress on their own.
+The quality figures tolerate no movement at all; the cost figures tolerate the share `COST_TOLERANCE` sets, because two sessions on the same task
+never spend exactly the same. `compareRounds` in `src/tooling/dev/eval/compare.ts` implements the rule and holds the constant, and an equal or
+better figure never regresses. It reads no figure from an invalid run or calibration record, and prints each one it left out with the reason the
+record gives. Beside these it prints the author's median turns and its cache-read, cache-creation and output tokens, the breakdown behind the token
+rows, which never regress on their own.
 
 **A task whose spec changed between the rounds cannot be compared, and counts as regressed.** Each task result records a hash of every file in its
 task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. `--allow-respec` compares such a task
@@ -238,7 +244,7 @@ Refresh it against the current tree:
 `src/tooling/dev/eval/scaffold.ts` applies the rest of the patch with `git apply --exclude=CHANGELOG.md`. For each changelog hunk it finds the
 leading context and removed lines as one block inside `[Unreleased]` and puts the leading context and added lines in their place, ignoring the
 trailing context. Write a changelog hunk with the subsection heading as its leading context, so the entry goes first under `### Breaking Changes`
-or `### Added`; only a release that empties `[Unreleased]` breaks it then. `git apply --3way` cannot do this. A consumer tree is a fresh
+or `### Added`. Only a release that empties `[Unreleased]` breaks it then. `git apply --3way` cannot do this. A consumer tree is a fresh
 repository with none of the patch's blobs, and no repository holds a plant's preimage, so git falls back to a strict apply.
 
 **A refresh changes the spec hash, so the next comparison of that task needs `--allow-respec`.** It is legitimate only when the refresh changed
@@ -287,23 +293,24 @@ holds each weight relative to an uncached input token.
 
 **The weights are an assumption about the price list, not read from it.** When the prices change, change `BILLED_WEIGHTS` in
 `src/tooling/dev/eval/compare.ts`; rounds judged under the old weights were judged on a different figure. §6 holds median billed tokens to the
-same 15% as the other cost figures.
+same `COST_TOLERANCE` as the other cost figures.
 
 ### 8c. The Code Mode GO/NO-GO Rule
 
-**Code Mode is worth turning on only when it saves at least 15% of billed tokens at no cost in quality.** Given an "off" round and an "on" round,
-in either order, `compare` prints `Code Mode GO` or `Code Mode NO-GO`. The saving is one minus the "on" arm's billed tokens over the "off" arm's,
-each the sum of the per-task medians over the tasks both rounds hold. The verdict is GO only when:
+**Code Mode is worth turning on only when it saves at least the `GO_SAVING` share of billed tokens at no cost in quality.** Given an "off" round and
+an "on" round, in either order, `compare` prints `Code Mode GO` or `Code Mode NO-GO`. The saving is one minus the "on" arm's billed tokens over the
+"off" arm's, each the sum of the per-task medians over the tasks both rounds hold. `GO_SAVING` and `RERUN_BAND` live in
+`src/tooling/dev/eval/compare.ts`. The verdict is GO only when:
 
-- **the saving is at least 15%;**
+- **the saving is at least `GO_SAVING`;**
 - **no task loses acceptance, through per run or calibration recall**, with no tolerance — a cheaper agent that ships more mistakes saves nothing;
 - **at most a third of either arm's runs of any task are invalid**, since an arm that often stalls would be judged only on the runs that finished;
 - **both rounds ran at the same forge sha**, so the corpus did not change under the measurement.
 
-**Both rounds must record the same Claude version, or `compare` prints no verdict**, since a different version is a different product.
+**If the two rounds record different Claude versions, `compare` prints no verdict**, since a different version is a different product.
 
-**A saving within 5 points of 15% is a rerun, not a decision.** Two runs of a task never spend exactly the same (§6), so a saving that close can
-fall on either side of the line by chance. `compare` says so on the verdict line; run both arms again with more `--reps` before deciding.
+**A saving within `RERUN_BAND` of `GO_SAVING` is a rerun, not a decision.** Two runs of a task never spend exactly the same (§6), so a saving that
+close can fall on either side of the line by chance. `compare` says so on the verdict line; run both arms again with more `--reps` before deciding.
 
 [cr-1b]: ../warden/canon/libs/CODE_REVIEW.md#1b-review-output-format
 [namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs

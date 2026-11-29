@@ -5,6 +5,8 @@ description: "How a user knows where they are and how they get elsewhere — the
 
 # Navigation
 
+This file says which navigation component a surface uses for which job, for an author who places navigation on a forge surface.
+
 Everything here is a **Default** — rebuttable only by an explicit written brief. The Floor rules cited below are not.
 
 Forge splits navigation into two configuration-driven chrome components and one in-page primitive, and the split is by _what the control does_, not
@@ -16,7 +18,7 @@ by where it sits.
 | Verbs — actions on the object currently open | `Toolbar` | `@y-core/forge/ui/chrome` |
 | Peer views of one object already loaded | `Tabs` | `@y-core/forge/ui/core` |
 
-Note that `Toolbar` is exported by both `@y-core/forge/ui/chrome` (the configuration-driven rail) and `@y-core/forge/ui/core` (the `role="toolbar"`
+`Toolbar` is exported by both `@y-core/forge/ui/chrome` (the configuration-driven rail) and `@y-core/forge/ui/core` (the `role="toolbar"`
 primitive the rail is built from). The one-barrel rule in `06-forms.md` applies to the pair — `forge-ui-form-one-barrel`.
 
 ---
@@ -57,7 +59,7 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 | `NavGroup` | A heading over destinations that stay **visible**. At section level, or as a `NavMegaMenu` column |
 
 `filters` is a visibility convenience and never a permission: every filtered item's label and `href` still reach every viewer, so the route needs
-its own guard. An empty list hides, since no token can match it.
+its own guard. An item with an empty `filters` list is hidden, since no token can match it.
 
 `resolveHref` takes a route-map **key** and returns a URL, and nothing requires that URL to be a route: an in-page navigation resolves each key to a
 fragment, which is what lets one `Navbar` serve as a table of contents for a single long page.
@@ -69,11 +71,12 @@ degrade at runtime.
 A group renders as a `<div role="group" aria-labelledby>` labelled by a `<p>` heading, never an `<h2>`, because `Navbar` cannot know which level it
 is nested under (`forge-ui-heading-order`). Its children render as bar links, since visible destinations are the reason to reach for a group.
 
-Never give the bar `role="menubar"`: forge ships no menubar controller, so the role would announce a keyboard interface that is not there.
+The bar never takes `role="menubar"` (`forge-navbar-no-menubar`): forge ships no menubar controller, so the role would announce a keyboard
+interface that is not there.
 
 ### 1b. One bar, built from a definition
 
-<!-- rule:forge-ui-nav-one-primary --> A second primary bar means the user must learn which one holds what before they can navigate at all. A
+<!-- rule:forge-ui-nav-one-primary --> A second primary bar means the user learns which bar holds what before they can navigate at all. A
 page-scoped table of contents is a different axis from the destinations bar rather than a rival to it. Anything narrower than a documented second
 axis is a `NavSlot` in the first bar more often than it is a second bar.
 
@@ -106,11 +109,11 @@ edge.
 
 <!-- rule:forge-ui-nav-rail-collapsible --> Under the default `"mobile"`, a side rail cannot be collapsed at all at the widths where it takes the
 most room — and a rail is the placement where reclaiming that room matters most. How `collapsible` resolves `placement`, and how `defaultOpen`
-behaves below `md`, is the props' TSDoc.
+behaves below `md`, is documented in the props' TSDoc.
 
 ### 1e. The rail's box in the layout
 
-<!-- rule:forge-ui-nav-rail-flex-item --> `Resumable` takes a `class` for exactly this: the scope root is the box the parent flex row lays out,
+<!-- rule:forge-ui-nav-rail-flex-item --> `Resumable` takes a `class` for this reason: the scope root is the box the parent flex row lays out,
 while `Navbar`'s own `class` lands on the `<details>` two boxes further in. A width set there only _looks_ right, because every box between happens
 to size to its content — and a `shrink-0` set there guards an element the flex algorithm was never going to shrink, leaving the item that can shrink
 unguarded.
@@ -125,10 +128,11 @@ mode — which leaves the consumer owning exactly one, the box the scope root is
 <!-- rule:forge-ui-nav-rail-collapsed-width --> 56px clears `forge-ui-hit-target` for the toggle, which is the only control a collapsed rail still
 shows, and the toggle moves to the trailing edge once open, beside the panel it closes. **At `md` and above** the rail stays in the flow at both
 widths — no floating, no absolute positioning, nothing escaping its column on overflow — so the content beside it reflows rather than being covered.
-The documented override is below `md`, where `collapsedAs="drawer"` takes the panel out of the flow deliberately (`forge-ui-nav-drawer-when`); the
-flex item then wants `max-md:w-auto`, so an open rail does not reserve a column for a panel that is not in it. State the narrow width as the
-**override over a wide base** (`has-[…]:w-14` on a `w-64` item), never a narrow base widened when open: a browser without `:has()` then degrades to
-the full column rather than pinning a strip that clips the open panel.
+The documented override is below `md`, where `collapsedAs="drawer"` takes the panel out of the flow deliberately (`forge-ui-nav-drawer-when`); with
+`max-md:w-auto` on the flex item, an open rail reserves no column for a panel that is not in it.
+
+<!-- rule:forge-ui-nav-rail-wide-base --> The base is what a browser without `:has()` keeps: a wide one degrades to the full column, and a
+narrow one pins a strip that clips the open panel.
 
 ```tsx
 import { Navbar } from "@y-core/forge/ui/chrome";
@@ -243,11 +247,11 @@ const config: NavDefinition = {
 };
 ```
 
-<!-- rule:forge-ui-nav-current-location --> Colour alone does not qualify — `forge-ui-not-color-alone` — so pair it with weight or a rule.
+<!-- rule:forge-ui-nav-current-location --> Color alone does not qualify — `forge-ui-not-color-alone` — so pair it with weight or a rule.
 
 An in-page navigation has no request to read either: the URL does not change as the reader scrolls, so the marker can only be a runtime one.
 `mountScrollSpy` from `@y-core/forge/ui/client` watches the sections the fragment links point at and stamps `aria-current="location"` on the link
-for the one being read. A bar-level link styles that state itself, shifting weight as well as colour, so the paired cue is already there and the app
+for the one being read. A bar-level link styles that state itself, shifting weight as well as color, so the paired cue is already there and the app
 adds nothing to get it.
 
 Which `aria-current` value a link takes is Floor: `forge-ui-nav-current-in-page`, in `floor.md`.
@@ -281,7 +285,7 @@ footer. Infinite scroll gives up all three, and it gives them up on exactly the 
 to a known row is the task.
 
 `Carousel.Dots` is `Pagination` by anchor — each dot is an `href="#slide-id"` — so the same addressability argument applies: a slide the reader can
-link to, and return to, is a slide worth paging; a strip with no stable slides is a feed and wants no dots.
+link to, and return to, is a slide worth paging; a strip with no stable slides is a feed, which has no position for a dot to mark.
 
 ## 5. `Tabs`, and when it is a router in disguise
 
@@ -293,7 +297,7 @@ render is correct with no JavaScript and find-in-page reaches every panel — on
 | Peer views of one object, all already rendered | `Tabs` |
 | Views the user should be able to link to or bookmark | links, not `Tabs` |
 | Views that each need a fetch | links, or `Tabs` with `activation="manual"` |
-| Steps in an order the user must follow | neither — a sequence, not a tab set |
+| Steps the user follows in a fixed order | neither — a sequence, not a tab set |
 
 `activation="manual"` waits for Enter, Space or a click rather than selecting on focus.
 
@@ -303,14 +307,7 @@ button in a way the roles then misdescribe. Route-addressable views are navigati
 <!-- rule:forge-ui-nav-tabs-empty --> The empty-state rule in `07-states.md` — `forge-ui-state-hide-empty-controls` — covers the general case; this
 is that case for `Tabs`.
 
-**Without script, the cue follows the panel on screen and the announced selection does not.** Following another tab's fragment, or a
-find-in-page match in a hidden panel, shows that panel, hides the selected one and takes the cue off the server's tab, so no tab looks selected.
-`aria-selected` still names the server's tab to assistive technology until `mountTabs` runs, and no stylesheet can change it.
-
-**Without script, a set reads only its own parts, by position: each `Tabs.Content` written directly inside `Tabs`, and each `Tabs.Tab` directly
-inside `Tabs.List`.** So a nested set's reveal leaves the outer panel that holds it on screen, and following an outer tab leaves the inner set's
-selected panel in place. A `Tabs.Content` you wrap in an element of your own switches once `mountTabs` runs, but without script a wrapped panel
-that is revealed shows beside the selected one instead of replacing it.
+How a set behaves before `mountTabs` runs is in [`../../README.md`][readme-tabs].
 
 ---
 
@@ -331,8 +328,8 @@ defect, not a build detail: it is visible and it is repeated.
 
 Reading the constants rather than restating them is Floor: `forge-ui-nav-theme-constants`, in `floor.md`.
 
-<!-- rule:forge-ui-nav-theme-toggle-placement --> One button cycling light → dark → system, whose accessible name tracks the active theme with no
-JavaScript because each glyph carries its own `sr-only` label.
+<!-- rule:forge-ui-nav-theme-toggle-placement --> `ThemeToggle` is one button that cycles light → dark → system. Its accessible name tracks
+the active theme with no JavaScript, because each glyph carries its own `sr-only` label.
 
 ```tsx
 import { Navbar, ThemeToggle } from "@y-core/forge/ui/chrome";
@@ -342,3 +339,5 @@ const AppIcon = createIcon("/assets/icons.svg");
 
 <Navbar config={config} resolveHref={hrefFor} icon={AppIcon} slots={{ theme: <ThemeToggle icon={AppIcon} /> }} />;
 ```
+
+[readme-tabs]: ../../README.md#open-overlays-and-tab-panels-without-javascript

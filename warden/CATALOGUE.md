@@ -13,7 +13,7 @@ Generated — run `warden catalogue --write` after adding, removing or re-descri
 - `BOUNDARIES.md` — Application Boundaries: SSR versus browser, middleware ordering and guard placement, validate-at-boundary, no-PII logging, the fail-closed posture, and what a shared cache may store.
 - `CODE_REVIEW.md` — Code Review Standards: How to review an application: the blocking invariants, tiered detection with a command per rule, severity calibration, verification, and known false positives.
 - `CONFIG_BASELINE.md` — Application Configuration Baseline: The tsconfig flags, oxlint base and overrides, gate wiring, script set, tool pins and config-module shape every Worker application in this fleet shares, and the rule for what may vary.
-- `ERROR_HANDLING.md` — Error Handling: The one Result primitive, how failures cross a layer boundary, the fragment-versus-page rendering decision, and the three-way error taxonomy.
+- `ERROR_HANDLING.md` — Error Handling: The one Result primitive, how failures cross a layer boundary, the fragment-versus-page rendering decision, and the error taxonomy.
 - `FORGE_CONSUMPTION.md` — Shared Library Consumption: Leverage the shared library before writing app code, never bypass its facade, and the test for working around a gap locally versus upstreaming a change.
 - `TESTING.md` — Testing Discipline: The app-request pattern, environment fixtures, exact-match assertions and entity encoding, fakes over mocks, fail-closed expectations, and the gate.
 - `WORKERS_PLATFORM.md` — Workers Platform: The V8 isolate model and what module scope may hold, post-response work, rate limiting, deploy safety and secret handling, and static asset serving.
@@ -30,6 +30,6 @@ Generated — run `warden catalogue --write` after adding, removing or re-descri
 ## Shared — every repository, whatever its kind
 
 - `AGENT_GUIDE.md` — Governing Document Guide: How docs/ documents are structured, numbered, sized, cross-referenced, split between governance and implementation, and kept free of duplication.
-- `AGENT_WORKFLOW.md` — Agent Workflow: How an agent works in any repository: the posture it holds to, the tools it reaches for, the exit-status spelling, when the gate is delegated, and the ledger rhythm.
-- `CODE_RULES.md` — Code Rules: The non-negotiable coding rules: zero global state, explicit errors, validation first, testability, the comment budget, declarative style, and name distinctiveness.
+- `AGENT_WORKFLOW.md` — Agent Workflow: How an agent works in any repository: posture, tools, the exit-status spelling, gate delegation, commits and the push, the ledger and review handoff, untrusted content, and secrets.
+- `CODE_RULES.md` — Code Rules: The coding rules: zero global state, explicit errors, validation first, testability, the comment budget, declarative style, and name distinctiveness.
 - `PLAIN_LANGUAGE.md` — Plain Language: Reader-centred prose for governing documents and for what an agent says to a person: relevant, findable, understandable, usable — plus length, narration, and scope.

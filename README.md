@@ -1,116 +1,119 @@
 # `@y-core/forge`
 
-A Web standards platform for server-rendered web applications, built on a foundation of Web APIs for seamless deployment on **Cloudflare Workers**.
-It covers the whole path a request takes — routing, middleware, validation, sessions, identity, storage — and the HTML that goes back: a JSX runtime
-that renders inside the Worker, a Tailwind component library, HTMX for fragment swaps, and an island runtime for the parts that genuinely need a
-script.
+forge is a Web standards platform for server-rendered web applications. It is built on Web APIs and deploys on **Cloudflare Workers**. This README
+is for a developer who is deciding whether to use forge, and who then wires up a first Worker with it.
 
-Around the application sits a command layer. `forge` builds assets, migrates D1, reconciles Cloudflare bindings, cuts releases and runs the
-verification gate; `warden` serves the governing corpus that gate holds the code to.
+forge covers the whole path that a request takes: routing, middleware, validation, sessions, identity and storage. It also covers the HTML that goes
+back: a JSX runtime that renders inside the Worker, a Tailwind component library, HTMX for fragment swaps, and an island runtime for the parts that
+need a script.
+
+A command layer sits around the application. `forge` builds assets, migrates D1, reconciles Cloudflare bindings, cuts releases and runs the
+verification gate. `warden` serves the governing corpus that the gate holds the code to.
 
 ```bash
 bun add @y-core/forge
 ```
 
-forge ships raw TypeScript and TSX. There is no build step, no `dist/`, and no emitted `.d.ts` — your bundler is the only compiler in the chain.
+forge ships raw TypeScript and TSX. It has no build step, no `dist/` and no emitted `.d.ts`. Your bundler is the only compiler in the chain.
 
 ---
 
 ## Why not reach for a framework
 
-The frameworks worth comparing forge to are solving a different problem. They abstract over many hosts, they render into a client runtime, and they
-leave the rest of an application — identity, migrations, bindings, the release — to you and a directory of scripts. forge trades away the host
-abstraction and the client runtime on purpose, and takes on the rest.
+The frameworks worth comparing forge to solve a different problem. They abstract over many hosts, and they render into a client runtime. They leave
+the rest of an application to you and a directory of scripts: identity, migrations, bindings and the release. forge trades away the host abstraction
+and the client runtime on purpose, and takes on the rest.
 
-### Web APIs are the foundation; Workers is the deployment target
+### Built on Web APIs, deployed on Workers
 
-forge's runtime source is written against the Web Platform and nothing else. `tsconfig.json` includes no `@types/*` at all — not Node's, and not
-Cloudflare's — so a Node or Bun global in runtime source is a **compile error** rather than a portability bug found at deploy time. Even the storage
-bindings are typed by forge's own structural interfaces (`D1DatabaseLike`, `KVNamespaceLike`, `R2BucketLike`), which is how `@y-core/forge/testing`
-satisfies them with in-memory fakes.
+forge's runtime source is written against the Web Platform and nothing else. `tsconfig.json` includes no `@types/*` at all, neither Node's nor
+Cloudflare's. A Node or Bun global in runtime source is therefore a **compile error**, not a portability bug found at deploy time. forge's own
+structural interfaces (`D1DatabaseLike`, `KVNamespaceLike`, `R2BucketLike`) type even the storage bindings. That is how
+`@y-core/forge/testing` satisfies them with in-memory fakes.
 
-So what ties forge to Cloudflare is not the language runtime — it is the platform contract forge is shaped for: the `export default { fetch }`
-module entry, `env` bindings and `executionCtx.waitUntil`, and the services reached through them (D1, KV, R2, the rate-limiter binding, the `ASSETS`
-fetcher, Turnstile). Workers is where that contract is native, and it is the host forge ships ready to deploy on.
+The language runtime does not tie forge to Cloudflare. The platform contract that forge is shaped for does: the `export default { fetch }` module
+entry, `env` bindings, `executionCtx.waitUntil`, and the services reached through them (D1, KV, R2, the rate-limiter binding, the `ASSETS`
+fetcher, Turnstile). That contract is native on Workers, and Workers is the host that forge ships ready to deploy on.
 
-Any runtime carrying the same Web globals — Node, Deno, Bun — will execute this code. What forge does not ship is the adapter: you would supply the
-entry shim, an implementation of each binding you use, and your own answer for the Cloudflare services behind them. Nothing in the source forbids
-it, and nothing in the package does it for you. The command layer is the deliberate exception, and runs the other way round — `tooling/*` targets
-Node and Bun, and is unreachable from a Worker by design.
+Any runtime that carries the same Web globals (Node, Deno, Bun) will execute this code. forge does not ship the adapter. You would supply the entry
+shim, an implementation of each binding you use, and your own answer for the Cloudflare services behind them. Nothing in the source forbids it, and
+nothing in the package does it for you. The command layer is the deliberate exception and runs the other way round: `tooling/*` targets Node and
+Bun, and a Worker cannot reach it, by design.
 
-### HTML is the output, not a hydration payload
+### HTML is output, not a hydration payload
 
-`@y-core/forge/render/jsx` renders a JSX tree to a string inside the Worker. No virtual DOM, no hydration, no reconciler, and **nothing from the
-renderer reaches the browser**. Escaping happens at render time; URL-bearing attributes are scheme-sanitized for you; a `style` attribute is
-dropped, because the shipped CSP carries no `style-src 'unsafe-inline'`.
+`@y-core/forge/render/jsx` renders a JSX tree to a string inside the Worker. It has no virtual DOM, no hydration and no reconciler, and **nothing
+from the renderer reaches the browser**. Escaping happens at render time. The renderer sanitizes the scheme of each URL-bearing attribute. It drops
+a `style` attribute, because the shipped CSP carries no `style-src 'unsafe-inline'`.
 
-Interactivity is then taken in the cheapest form that works. Native platform behaviour first — `<dialog>`, the Popover and Invoker Commands APIs,
-`<details>` — so a dialog, a menu and a tab panel open with no JavaScript at all. HTMX next, for swapping server-rendered fragments. Only what is
-left over reaches the island runtime: a scope resumes on the **first interaction inside it**, rebuilds its state into signals, and runs its setup
-once. A page nobody touches runs no controller.
+Interactivity then takes the cheapest form that works. Native platform behaviour comes first: `<dialog>`, the Popover and Invoker Commands APIs,
+and `<details>`. With them, a dialog, a menu and a tab panel open with no JavaScript at all. HTMX comes next, for swapping server-rendered
+fragments.
 
-The split is kept by import path, not by convention. `ui/core` may not reach `document`, `ui/client` may not be imported from a Worker-executed
-file, and `validate-ssr-boundary` fails the gate when either happens.
+Only what is left over reaches the island runtime. A scope resumes on the **first interaction inside it**, rebuilds its state into signals, and runs
+its setup once. A page that nobody touches runs no controller.
 
-### A small dependency surface, wrapped
+The split rests on import paths, not on convention. `ui/core` reaches neither `document` nor `window` ([`NAMESPACES.md`][ns-5b] §5b). No
+Worker-executed file imports `ui/client` (`docs/NAMESPACES.md` §5f), and `validate-ssr-boundary` fails the gate when one does.
 
-The runtime dependency list is `@remix-run/fetch-router`, `@remix-run/headers`, `@remix-run/route-pattern`, `@remix-run/session`, `htmx.org` and
-`valibot`. Each is reached through a forge namespace rather than directly, so a consumer imports `@y-core/forge/validation` and never `valibot` —
-which is what keeps one version in play and makes a replacement a change inside forge rather than across every call site.
+### A small, wrapped dependency surface
 
-### The parts a real application ships with are in the box
+A forge namespace wraps each runtime dependency that the `dependencies` field of `package.json` lists, so a consumer imports
+`@y-core/forge/validation` and never `valibot`. This keeps one version
+in play. It also makes a replacement a change inside forge, not a change across every call site.
 
-This is where most of forge's surface lives, and it is what separates it from a routing library with a template engine bolted on:
+### What an application ships with is included
 
-- **Identity** — sign-in and sign-up, email OTP, passkeys through WebAuthn, an authenticator app, step-up elevation, self-service passkey and email
-  management, and an administrative user console. Mountable pages over a domain you can also call directly.
-- **Submissions** — a byte-capped body read, stateless CSRF, Turnstile verification, and a schema contract the page and action builders run before
-  your handler sees anything.
-- **Transport hardening** — CSP with per-request nonces, origin guards, CORS, rate limiting, and a request id the error page quotes.
-- **Storage** — typed, injection-safe clients for D1, KV and R2, each answering with a `Result` instead of throwing.
-- **Operations** — structured logging over pluggable channels with a mountable log viewer; `robots.txt`, `sitemap.xml` and edge allow-rules derived
-  from the route map rather than maintained beside it.
-- **The build and the deploy** — a content-hashed asset pipeline with a generated typed manifest; forward-only D1 migrations composed from a
-  declared schema, with verified backups and idempotent seeds; and Cloudflare account and zone reconciliation that reports before it writes.
+Most of forge's surface lives here. This part separates forge from a routing library with a template engine added on:
+
+- **Identity**: sign-in and sign-up, email OTP, passkeys through WebAuthn, an authenticator app, step-up elevation, self-service passkey and email
+  management, and an administrative user console. These are mountable pages over a domain that you can also call directly.
+- **Submissions**: a byte-capped body read, stateless CSRF, Turnstile verification, and a schema contract that the page and action builders run
+  before your handler sees anything.
+- **Transport hardening**: CSP with per-request nonces, origin guards, CORS, rate limiting, and a request id that the error page quotes.
+- **Storage**: typed, injection-safe clients for D1, KV and R2. Each client answers with a `Result` and does not throw.
+- **Operations**: structured logging over pluggable channels, with a mountable log viewer. `robots.txt`, `sitemap.xml` and edge allow-rules come
+  from the route map, so nobody maintains them beside it.
+- **The build and the deploy**: a content-hashed asset pipeline with a generated typed manifest. Forward-only D1 migrations composed from a declared
+  schema, with verified backups and idempotent seeds. Cloudflare account and zone reconciliation that reports before it writes.
 
 ### The architecture is proved, not documented
 
-`bun run verify` is one command over a declared step table, and most of what it runs is not a linter. It proves that the export map resolves in both
-directions, that no namespace has an undeclared cross-namespace dependency, that the SSR, build-time and dev-only boundaries hold, that the package
-tarball contains what the export map promises, that every audited colour pair still meets its WCAG criterion, that every Tailwind class in the
-component library resolves against the stylesheet, and that the documentation corpus still cites what it claims to.
+`bun run verify` is one command over the step table that `config/steps.config.ts` declares, and most of what it runs is not a linter. Its
+steps prove properties of the architecture: for example, that the export map resolves in both directions, that no namespace has an undeclared
+cross-namespace dependency, and that the SSR boundary holds.
 
-`warden` is the other half. The fleet's governing corpus ships inside the package, is indexed for BM25 retrieval, and is served over MCP — so an
-agent working in a consuming repository asks the corpus a question and gets the section that answers it, rather than working from a remembered rule.
+`warden` is the other half. The fleet's governing corpus ships inside the package, indexed for BM25 retrieval and served over MCP. An agent in a
+consuming repository asks the corpus a question and gets the section that answers it. The agent does not work from a remembered rule.
 
 ### What forge is not
 
-It is not host-agnostic — there is one deployment target it arrives ready for, and every other one is yours to adapt to. It is not an SPA or a
-hydration-based islands framework. And it is not consumable from plain JavaScript, or by a `tsc`-style resolver expecting compiled `.js`.
+forge is not host-agnostic. It arrives ready for one deployment target, and you adapt it to every other target yourself. It is not an SPA or a
+hydration-based islands framework. Plain JavaScript cannot consume it, and neither can a `tsc`-style resolver that expects compiled `.js`.
 
-It is **pre-1.0**: breaking changes ship without deprecation shims, so read the **Breaking Changes** section of [CHANGELOG.md][changelog] before
-upgrading.
+forge is **pre-1.0**, so breaking changes ship without deprecation shims. Before you upgrade, read the **Breaking Changes** section of
+[CHANGELOG.md][changelog].
 
 ---
 
 ## Supported environments
 
-Consuming forge requires a **TypeScript-aware bundler** that resolves `.ts`/`.tsx` — esbuild, Bun, Vite or Wrangler — configured with the forge JSX
-runtime:
+Consuming forge requires a **TypeScript-aware bundler** that resolves `.ts`/`.tsx`: esbuild, Bun, Vite or Wrangler. Configure the bundler with
+the forge JSX runtime:
 
 ```json
 { "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@y-core/forge/render/jsx" } }
 ```
 
-`esbuild`, `sharp` and `tailwindcss` are **optional** peer dependencies, needed only by the asset pipeline; none is ever imported by runtime source.
-`wrangler` is the peer the database and Cloudflare commands shell out to.
+The `peerDependenciesMeta` field of `package.json` lists the **optional** peer dependencies. Worker-executed source imports none of them.
+`wrangler` is the peer that the database and Cloudflare commands shell out to.
 
 ---
 
 ## A worked entry point
 
-A Worker's default export has to be one object with a `fetch` method. `createApp` is that object, and its wiring hooks run in a fixed order, so the
-asset catch-all cannot shadow a route however you wrote the fields:
+Cloudflare requires the default export of a Worker to be one object with a `fetch` method. `createApp` is that object. Its wiring hooks run in a
+fixed order, so the asset catch-all cannot shadow a route, in whatever order you wrote the fields:
 
 ```ts
 import { applyMiddlewareChain, createApp, type AssetsFetcher } from "@y-core/forge/app";
@@ -139,9 +142,9 @@ export default createApp<Bindings>({
 });
 ```
 
-Routes are **data** — a map of names to `{ method, pattern }`, bound to handlers separately — so a path exists in exactly one place, and dispatch,
-URL generation and middleware wiring all read it. A page pairs a loader with a view; an action pairs a schema with a handler, and the body read, the
-bot guard and the parse are already written:
+Routes are **data**: a map of names to `{ method, pattern }`, bound to handlers separately. A path therefore exists in exactly one place, and
+dispatch, URL generation and middleware wiring all read it. A page pairs a loader with a view. An action pairs a schema with a handler, and forge
+already supplies the body read, the bot guard and the parse:
 
 ```tsx
 import { createHandlerFactory } from "@y-core/forge/app";
@@ -165,8 +168,8 @@ health check.
 
 ## The request context
 
-Handlers and middleware receive a `RequestContext` from `@remix-run/fetch-router`. forge extends it at runtime with the Workers `env` and
-`executionCtx`, exposed as the `AppContext<Bindings>` type:
+Handlers and middleware receive a `RequestContext` from `@remix-run/fetch-router`. At runtime, forge extends it with the Workers `env` and
+`executionCtx`, and the `AppContext<Bindings>` type exposes them:
 
 ```ts
 import { getAppContext, type AppContext } from "@y-core/forge/context";
@@ -180,7 +183,7 @@ c.request; // the standard Request
 c.url.pathname; // parsed URL
 ```
 
-Custom per-request values use typed accessors rather than stringly-keyed `get`/`set`:
+Custom per-request values use typed accessors, not stringly-keyed `get`/`set`:
 
 ```ts
 import { contextVar } from "@y-core/forge/context";
@@ -195,8 +198,8 @@ const maybe = userCtx.getOptional(context); // undefined if unset
 
 ## The command layer
 
-`forge` assembles its command tree from the first-party commands plus whatever your own `config/commands.config.ts` default-exports through
-`defineCommands`, so an application's scripts are subcommands rather than a directory of loose files:
+`forge` assembles its command tree from the first-party commands and from whatever your own `config/commands.config.ts` default-exports through
+`defineCommands`. An application's scripts are therefore subcommands, not a directory of loose files:
 
 ```bash
 forge verify                    # the gate, over config/steps.config.ts
@@ -209,15 +212,16 @@ forge release                   # resolve the version from git, promote the chan
 forge curate ../skeleton        # copy the working tree minus config/features.config.ts's directories and marked lines
 ```
 
-Every verb that could change something reports by default and writes only when told to. `warden sync`, `warden search` and `warden serve` are the
-governance side of the same idea — see [warden/README.md][warden-readme].
+`forge cf sync` and the Cloudflare zone and lifecycle verbs report by default, and write only when you pass `--commit`. `forge db migrate` and
+`forge release` write by default, and report without writing under `--dry-run` and `--dry`. `warden sync`, `warden search` and
+`warden serve` are the governance commands: see [warden/README.md][warden-readme].
 
 ---
 
 ## Testing
 
-Tests live alongside the source they test (`*.test.ts` / `*.test.tsx`) and run directly under Bun with no bundler. `app.request()` builds a
-`Request`, dispatches it through the full middleware chain, and awaits any `waitUntil` work before resolving:
+Tests live beside the source that they test (`*.test.ts` / `*.test.tsx`) and run directly under Bun with no bundler. `app.request()` builds a
+`Request` and dispatches it through the full middleware chain. It awaits any `waitUntil` work before it resolves:
 
 ```ts
 import { expect } from "bun:test";
@@ -234,28 +238,29 @@ expect(res.status).toBe(200);
 ```bash
 bun test                       # all tests
 bun test src/form              # one namespace
-bun run verify                 # the gate a task closes on — the `runtime` tier
+bun run verify                 # the default tier, `runtime`
 bun run verify --only lint     # one step, for the dev loop
 bun run verify --list          # print the steps of the selected tier, run none
 ```
 
-`@y-core/forge/testing` ships the fixtures a consuming suite would otherwise hand-roll: a loaded request context, in-memory D1 and KV fakes, real
-CSRF minting, and an SSR render helper. Type checking uses `bun check`, so no `typescript` package is installed.
+`@y-core/forge/testing` ships the fixtures that a consuming suite would otherwise write by hand: a loaded request context, in-memory D1 and KV
+fakes, real CSRF minting, and an SSR render helper. Type checking uses `bun check`, so no `typescript` package is installed.
 
 ---
 
 ## Namespaces
 
-Import from `@y-core/forge/{namespace}`, never from a package forge wraps. Each namespace teaches its own use in the `README.md` beside its barrel,
-or in the nearest parent directory's for a nested subpath; warden's is [warden/README.md][warden-readme]. The subpaths themselves are `package.json`
-`exports`.
+Import from `@y-core/forge/{namespace}`, never from a package that forge wraps (`LIBRARY_ARCHITECTURE.md` §1a). Each namespace teaches its own
+use in the `README.md` beside its barrel. For a nested subpath, that README is in the nearest parent directory. warden's README is
+[warden/README.md][warden-readme]. The `exports` field of `package.json` lists the subpaths.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE). This covers everything the package ships, including the design corpus in `src/ui/design/`.
+MIT: see [LICENSE](LICENSE). The license covers everything that the package ships, including the design corpus in `src/ui/design/`.
 
 [app-readme]: src/app/README.md
 [changelog]: CHANGELOG.md
+[ns-5b]: docs/NAMESPACES.md#5b-uicore--ssr-components-only
 [warden-readme]: warden/README.md

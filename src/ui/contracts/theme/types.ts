@@ -4,7 +4,7 @@ export type Mode = "light" | "dark";
 /** A twelve-position scale. @public */
 export type Scale<T> = readonly [T, T, T, T, T, T, T, T, T, T, T, T];
 
-/** A colour in OKLCh: lightness 0–1, chroma (0–0.4 in practice), hue in degrees. @public */
+/** A color in OKLCh: lightness 0–1, chroma (0–0.4 in practice), hue in degrees. @public */
 export interface Oklch {
   l: number;
   c: number;

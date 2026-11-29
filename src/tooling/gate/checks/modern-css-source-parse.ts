@@ -159,7 +159,7 @@ function findThemeDetection(out: Emitter): void {
     out,
     "forge-ui-platform-theme-detection",
     /matchMedia\(\s*[`"'][^`"']*prefers-color-scheme/g,
-    () => "`matchMedia` reads the colour scheme in script — resolve the per-mode value with `light-dark()`",
+    () => "`matchMedia` reads the color scheme in script — resolve the per-mode value with `light-dark()`",
   );
 }
 

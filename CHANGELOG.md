@@ -20,6 +20,23 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`forge release` no longer refuses a patch release when the export surface shrinks, and `--allow-semver` is removed.** **Migration:** drop
+  `--allow-semver` from any release invocation; a `minor:` or `major:` subject still asks for that bump.
+
+- **`createConfig` takes no third `overrides` argument, and `@y-core/forge/config` no longer exports `ConfigOverrides`.** Its `detect` ran
+  on every resolution in a deployed Worker and its `patch` output skipped validation (`NAMESPACES.md` §5i). **Migration:** move the patch to the
+  app's `#app/relax` pair, an identity `patchConfig` in `src/app/relax.strict.ts` with a `whenArmed` twin in `src/app/relax.dev.ts`, and
+  apply it as `createConfig(map, v.pipe(schema, v.transform(patchConfig)))`; see `src/config/README.md`.
+
+- **`@y-core/forge/context` no longer exports `EnvKey` or `ExecutionContextKey`.** Both were internal keys forge sets for each
+  request. **Migration:** read `env` and `executionCtx` off `getAppContext(context)`, and build a test context with `createTestContext`.
+
+- **forge spells "color" the US way everywhere, which renames public names in `render/pdf` and one rule id.** `PdfImage.colourSpace` is
+  now `colorSpace`; the `PdfConformanceRule` value `"colour-space"` is now `"color-space"`; the `PdfRenderError` kinds `"colour-name"` and
+  `"colour-notation"`, which `createPdfPalette` returns, are now `"color-name"` and `"color-notation"`; and the register rule
+  `forge-ui-no-colour-package` reports as `forge-ui-no-color-package`. **Migration:** rename the field, the three literals and any match on the
+  rule id.
+
 - **`validate-config-files` holds what `config/` holds** (`CONFIG_BASELINE.md` §6): the `*.config.ts` entry points, the `.ts` modules
   they import directly or through one another, and the state files a tool writes there — `stateFiles`, defaulting to `CONFIG_STATE_FILES`,
   the release's `config/changelog-sections.json` and the ratchet's `config/rules-baseline.json` — and the directories a tool writes there,
@@ -83,8 +100,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge verify --json`** prints nothing but the failures, as `{ step, rule, file, line, message }[]` (`GateFailure` in
   `@y-core/forge/tooling/gate`).
 
-- **The `handoff` and `merge` skills ship scripts** that squash, check, rebase with patch ids and prepare a push in one call each, printing the
-  `git push` rather than running it. Their logic is `handoff`, `mergeReviewed` and `preparePush` in `@y-core/forge/warden`.
+- **The `handoff` and `push` skills ship scripts.** `handoff` records each task's scope, `<base>..<tip>[ -- <paths>]`, under
+  `refs/review/<id>` and runs the task check once per tree. `push` holds every file the candidate changes to a reviewed tip by content,
+  pushes the candidate's tree as one commit with exactly `git push origin main`, and then cleans what the push leaves. Their logic is
+  `handoff`, `pushStatus`, `push` and `clean` in `@y-core/forge/warden`.
 
 - **A rule register, and the `validate-rules` step in the static tier that holds it to the prose.** Each rule's id, one-sentence statement
   and detectors are declared with `defineRules` from `@y-core/forge/warden`, and `checkRules` fails when a marker, an entry, a lint key, a
@@ -93,8 +112,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `forge-ui-` ones.
 
 - **The `warden:ratchet` step in the static tier, holding `config/rules-baseline.json`.** The review-only share of the rule register may not
-  rise, and no owned document may grow past its word budget. Its fixer lowers budgets and never raises one; raising a budget is a hand edit to
-  the JSON ([`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md) §5c).
+  rise. Its fixer writes the current counts and refuses to run where the share rose
+  ([`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md) §5c).
+
+- **The `guidance` detector kind and detector class, in `@y-core/forge/warden`.** A rebuttable `Default: … unless …` design rule registers
+  `{ kind: "guidance" }`, which review weighs and nothing enforces; `validate-rules` allows it only as the sole detector of a statement opening
+  `Default:`. The ratchet's review-only share and `warden rules --stats`'s `review share` count every rule but guidance, so the 250 Default design
+  rules no longer dilute it and forge's baseline reads 28 of 300.
 
 - **`Finding.rule`, in `@y-core/forge/tooling/gate`**: the id of the rule a finding breaks. `formatFinding` prints it as `[rule] ` before
   the message when it is set, and a finding without one prints as before.

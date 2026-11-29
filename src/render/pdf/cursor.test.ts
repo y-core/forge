@@ -63,7 +63,7 @@ describe("the letterhead", () => {
     expect((cursor.pages[0]?.nodes ?? []).filter((node) => node.kind === "ink")).toEqual([]);
   });
 
-  test("takes the channel's ink for its type, and keeps the mark's own colours for the mark", () => {
+  test("takes the channel's ink for its type, and keeps the mark's own colors for the mark", () => {
     const cursor = createCursor({ ...MARK, mark: ARTWORK }, { channel: { letterhead: [0.1, 0.2, 0.3] } });
     cursor.newPage();
     const inks = (cursor.pages[0]?.nodes ?? []).filter((node) => node.kind === "ink").map((node) => node.ink);

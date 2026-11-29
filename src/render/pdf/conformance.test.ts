@@ -105,21 +105,21 @@ describe("the one table the audit reports from and the renderer refuses on", () 
   });
 });
 
-describe("a colour space the sRGB output intent cannot explain", () => {
+describe("a color space the sRGB output intent cannot explain", () => {
   test("refuses a CMYK image and names re-saving it as the remedy", async () => {
     const cmyk = await createPdfImage(jpegBytes(8, 8, 4));
     expect(cmyk.ok).toBe(true);
     if (!cmyk.ok) return;
     const found = conformanceViolations(pagesFor(Image({ image: cmyk.data, width: 40 }), CONFORMANT), CONFORMANT, "a-2b");
-    expect(found.map((one) => one.rule)).toContain("colour-space");
-    expect(found.find((one) => one.rule === "colour-space")?.message).toContain("re-save");
+    expect(found.map((one) => one.rule)).toContain("color-space");
+    expect(found.find((one) => one.rule === "color-space")?.message).toContain("re-save");
   });
 
   test("admits the RGB image the same pipeline produces from three components", async () => {
     const rgb = await createPdfImage(jpegBytes(8, 8, 3));
     expect(rgb.ok).toBe(true);
     if (!rgb.ok) return;
-    expect(rules(Image({ image: rgb.data, width: 40 }))).not.toContain("colour-space");
+    expect(rules(Image({ image: rgb.data, width: 40 }))).not.toContain("color-space");
   });
 });
 

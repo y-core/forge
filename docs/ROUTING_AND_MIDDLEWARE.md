@@ -53,7 +53,6 @@ audience: consumer
 
 ---
 
-
 ## 1. Router Namespace Exports
 
 The export list and every signature belong to `src/router/mod.ts` and `src/router/README.md`.
@@ -74,21 +73,22 @@ only the request sit on a chain guard group covering the route, split per §3f. 
 
 ### 1c. Registering Routes with `app.map`
 
-**Call `app.map` after global middleware is registered** (§3) so `app.use` middleware wraps every matched route. **The HTTP method comes from the
-map entry — no method is inferred from the handler.**
+**`app.use` middleware wraps every matched route, whichever of `app.use` and `app.map` is called first** (§3): the app builds its router once, at
+the first `fetch`, and an `app.use` after that throws. **The HTTP method comes from the map entry — no method is inferred from the handler.**
 
 ### 1d. No `head` Verb Export
 
-**`router` exports no `head` verb.** `Forge.fetch` rewrites a `HEAD` request into a derived `GET` before dispatch, and `dispatchMatches` compares
-`route.method` strictly, so a route declared `head(...)` could never be reached through Forge. **A `HEAD` branch inside a middleware or a unit is
+**`router` exports no `head` verb.** `Forge.fetch` rewrites a `HEAD` request into a derived `GET` before dispatch. `dispatchMatches` compares
+`route.method` strictly, so Forge can never reach a route declared `head(...)`. **A `HEAD` branch inside a middleware or a unit is
 still correct**: it encodes HTTP method semantics, and the unit may be composed onto a bare `createRouter`, where no rewrite happens.
 
 ### 1e. The Unmatched URL
 
 **One hook answers a URL that matches no route: `createApp({ notFound })`**, given the resolved app config as its second argument. It is the
-router's `defaultHandler` and what the asset catch-all renders on a miss — an `ASSETS` `404`, an absent binding, or a non-`GET`/`HEAD` method — so
-configuring `assets` changes the code path to the hook, never what a client sees. **Omitted, forge answers a hardened plain-text `404 Not Found`**
-with `nosniff`, `default-src 'none'` and `no-referrer`, and **never echoes the request path**, which fetch-router's own default does.
+router's `defaultHandler`. The asset catch-all renders it on a miss: an `ASSETS` `404`, an absent binding, or a non-`GET`/`HEAD` method.
+Configuring `assets` therefore changes the code path to the hook, never what a client sees. **If the hook is omitted, forge answers a hardened
+plain-text `404 Not Found`** with `nosniff`, `default-src 'none'` and `no-referrer`, and **never echoes the request path**, which fetch-router's own
+default does.
 
 **A matched URL with no route for the method reaches the same hook by default; `createApp({ methodMismatch })` decides.** Forge's innermost
 middleware replaces fetch-router's `405` — a body echoing the method, `Allow` naming every method registered at the URL — because disclosure is the
@@ -100,7 +100,7 @@ app's decision:
 | `"advertise"` | hardened plain-text `405` with `Allow` | the URL exists, and which methods it serves |
 
 **The default closes an enumeration oracle.** Under `"advertise"`, `GET /internal/webhook` answering `405` beside `GET /internal/no-such-hook`
-answering `404` tells an unauthenticated caller which route is real, and `Allow` names the method to forge a body for. **Choose `"advertise"` where
+answering `404` tells an unauthenticated caller which route is real. `Allow` then names the method to forge a body for. **Choose `"advertise"` where
 the routes are not a secret**, as for most JSON APIs: RFC 9110, section 15.5.6 asks for it, and clients and proxies expect it. Either way the
 disclosure stops at the guard line: an `app.use` guard that answers without calling `next()` means no `405` is built.
 
@@ -112,7 +112,7 @@ method has answered.
 
 **A mutation without a valid token answers the CSRF `403` before routing, on real and unreal paths alike.** The router's final verify runs ahead of
 the mismatch answer and `defaultHandler`, so under the default `paths: ["*"]` and in either mode a tokenless `POST` answers the same `403 Forbidden`
-whether its path has no route, serves only `GET`, or is mounted only in development — a `404` or `405` beside a `403` would tell a prober which
+whether its path has no route, serves only `GET`, or is mounted only in development. A `404` or `405` beside a `403` would tell a prober which
 paths exist. **`methodMismatch` decides only a safe-method mismatch and a mutation carrying a valid token**; a path outside the policy's `paths`, or
 inside its `exclude`, reaches the answers above unverified (§3e).
 
@@ -147,15 +147,14 @@ short-circuit. **The view returns a `Response`, not a bare JSX element**, and **
 
 **`action` is skipped on a `GET`**, leaving `state.actionData` undefined and `state.method` `"GET"`; a `HEAD` arrives as that `GET`. **Any other
 safe method — `OPTIONS`, `TRACE` — answers `405` and runs neither `action` nor `loader`**: the app's method-mismatch answer, given before the page
-runs, so plain text with the baseline hardening headers and none of the page's `cache` or `headers`. The guards in
-front of a page admit every safe method unchecked — `originProtection` and `requireFreshStepUp` read the shared set in `http/method`, and the CSRF
-policy, deliberately stricter, exempts only `GET` and `HEAD` — so a page treating `OPTIONS` as a mutation would run its action past the origin and
-step-up checks.
+runs, so it is plain text with the baseline hardening headers and none of the page's `cache` or `headers`. The guards in front of a page admit
+every safe method unchecked: `originProtection` and `requireFreshStepUp` read the shared set in `http/method`. The CSRF policy, deliberately
+stricter, exempts only `GET` and `HEAD`. A page treating `OPTIONS` as a mutation would therefore run its action past the origin and step-up checks.
 
 **Declaring a `schema` puts `action` behind the shared submission pipeline (§2d), with no way around it.** Only a passing body reaches `action`, as
 its **third** argument — `(c, config, data)`, matching `view(c, config, state)`. A refused body becomes a `422` fragment carrying the page's `cache`
 and `headers`, with `action`, `loader` and `view` unrun, and a `schema` without an `action` guards nothing. **A page with no `schema` runs no
-pipeline**: `action` gets the unparsed context and `data` is `undefined`, so validating at its own boundary is the action's obligation
+pipeline**: `action` gets the unparsed context and `data` is `undefined`, so nothing validates the body unless the action does
 ([`BOUNDARIES.md`][boundaries-3a] §3a).
 
 **`cache` is a default; `headers` is an override.** `cache` is set only on a response with no `cache-control` of its own, so a redirect, or a
@@ -173,7 +172,7 @@ is no `middleware` field**: a route's guards go in a covering guard group or the
 route's guards supply the names they were given, and the CSRF policy publishes its token field on `csrfFieldCtx` (§4a). No option names a field to
 drop, and a schema-bearing page derives the names the same way; a second declaration of a guard's name is an unenforced invariant that fails
 silently, only in production — the form stops submitting under a status that reads as success. **Deriving makes ordering load-bearing**: the guard
-must run before the handler. The controller action's array is ordered (§3c) and every `app.use` registration, the CSRF mint stage included,
+shall run before the handler. The controller action's array is ordered (§3c) and every `app.use` registration, the CSRF mint stage included,
 completes before the handler (§3a), so ordinary composition holds it; a hand-built chain that defers the guard does not.
 
 **Absent `csrfFieldCtx` means the CSRF policy did not cover the request, so nothing is dropped.** A `_csrf` field there is an ordinary undeclared
@@ -189,12 +188,17 @@ response it answers.
 ### 2d. The Shared Submission Pipeline
 
 **There is one submission sequence, and both builders are terminal steps over it** — `handle` for `defineAction`, `action` for `definePage`. Its
-steps are [`INPUT_VALIDATION.md`][iv-1d] §1d's; this section owns that neither builder has a copy and no path to either goes around it, which makes
-validate-before-side-effect structural (§5b). **The sequence is internal to `app`, not exported**; declaring a `schema` composes it.
+steps are [`INPUT_VALIDATION.md`][iv-1d] §1d's. This section owns two facts: neither builder has a copy, and no path to either goes around it.
+Those two facts make validate-before-side-effect structural (§5b). **The sequence is internal to `app`, not exported**; declaring a `schema`
+composes it.
 
 **Its options are shared too.** `PageDefinition` inherits `rateLimit`, `turnstile`, `onBotDetected`, `onValidationError` and `maxBytes` from the
 projection of `ActionDefinition` the pipeline consumes, so the builders cannot drift, and a route picks its builder by what it answers with — a
 fragment or a page — never by the guards it needs. **`schema` is the one member a page states for itself**, being optional there.
+
+<!-- rule:forge-action-builder-steps --> **CSRF is the one guard the builders do not run.** The app's one policy is verified once, by the chain,
+before any route handler (§3f), so a builder that verified again would be a second verify site with a body parse and a `maxBytes` of its own,
+the shape that retired `csrfProtection`. The sequence only reads what the policy published on `csrfFieldCtx`, to drop the token field (§2b).
 
 **A pipeline option without a `schema` is refused, by `PageDefinition`'s type and by a throw at registration**, because it would configure
 nothing — a bot guard that never ran. Both read one key list, `PIPELINE_ONLY_KEYS` in `pipeline.ts`, so a new option is refused by both.
@@ -227,8 +231,8 @@ argument would never be inferred; the factory gives the explicit arguments a cal
 - **No route at all** leaves `c.params` loose: apps write `c.params.x ?? ""`, and a param renamed in `routes.ts` still compiles in every handler.
 
 **A handler mapped to several routes takes a route whose params are identical on all of them**, and one built on a route with no params fits any of
-them. A helper shared across routes whose params differ types its context on the params they share, for example
-`AppContext<AppEnv, RouteParams<typeof routes.task>>`, with `RouteParams` imported from `@y-core/forge/router`.
+them. A helper shared across routes whose params differ types its context on the params they share
+([`src/router/README.md`][router-readme] teaches the typing).
 
 ---
 
@@ -238,20 +242,21 @@ them. A helper shared across routes whose params differ types its context on the
 
 Global middleware registers with `app.use(path, ...middleware)` and runs for every request whose URL matches `path` — `"*"` for all, `"/api/*"` for
 a subtree. Route-level middleware is declared in a controller action and runs only for that route, **after every matching `app.use` middleware has
-completed.** The global order is stated once, in §3e; `applyMiddlewareChain` produces it, and a hand-written chain must reproduce it.
+completed.** The global order is stated once, in §3e; `applyMiddlewareChain` produces it, and a hand-written chain shall reproduce it.
 
-**The route is resolved before the first `app.use` middleware runs**, so global middleware reads `matchedRoutePattern` before `next()`, unset when
-no route matches URL and method. An `app.use` method override runs after resolution, so the pattern reflects the request's original method.
+**The route is resolved before the first `app.use` middleware runs**, so global middleware reads `matchedRoutePattern` before `next()`. It is unset
+when no route matches the URL and method. An `app.use` method override runs after resolution, so the pattern reflects the request's original method.
 
-**`context.url` is read-only once forge has the request.** Once a middleware changes its `href` in place, the fragment included, or assigns it a
-new `URL`, the next `app.use` middleware, route middleware or handler is not run: forge throws an error naming both paths, and the error boundary
-answers `500`. A handler's rewrite is refused only when the handler then returns a `405`: it answers `500`, never `405` or `404`, under either
-`methodMismatch` mode, because the method-mismatch answer (§1e) refuses the rewrite before re-matching the URL, and the error boundary logs it. A
-prefix strip or a subpath mount belongs in the Worker's `fetch` export, which passes `app.fetch` a `Request` rebuilt on the rewritten URL.
+**`context.url` is read-only once forge has the request.** If a middleware changes its `href` in place, the fragment included, or assigns it a new
+`URL`, forge runs no further `app.use` middleware, route middleware or handler: it throws an error naming both paths, and the error boundary
+answers `500`. A handler's rewrite is refused only when the handler then returns a `405`. That request answers `500`, never `405` or `404`, under
+either `methodMismatch` mode: the method-mismatch answer (§1e) refuses the rewrite before it re-matches the URL, and the error boundary logs it. A
+prefix strip or a subpath mount therefore belongs in the Worker's `fetch` export ([`src/app/README.md`][app-subpath]).
 
 ### 3b. Middleware Handler Type
 
-**A middleware must either call `next()` to continue or return a `Response` to short-circuit.** Doing neither hangs the request.
+**A middleware either calls `next()` to continue or returns a `Response` to short-circuit.** fetch-router throws on a middleware that does neither,
+and the error boundary answers `500` ([`FORGE_ERRORS.md`][eh-5b] §5b).
 
 ### 3c. Route Middleware Array Ordering
 
@@ -260,8 +265,8 @@ an origin check, an address-keyed rate limit and CSRF verification belong to a c
 
 ### 3d. Security Middleware Placement
 
-**`createSecurityHeaders` sets the per-request CSP nonce, so it must be registered before any middleware or handler that reads the nonce or security
-headers.** Pure tracing middleware (`requestId`, `requestLogger`) may precede it — they neither read nor render with the nonce.
+<!-- rule:forge-security-headers-first --> `createSecurityHeaders` sets the per-request CSP nonce, and `getNonce` reads `""` before it has run. Pure
+tracing middleware (`requestId`, `requestLogger`) may precede it — they neither read nor render with the nonce.
 
 **Middleware adds response headers through the pending-header channel** (or by returning a `Response`), never by mutating an already-sent response.
 The app's outermost header pass flushes them once.
@@ -298,19 +303,19 @@ normative statement of that order; every other page defers here**:
   policy, outside its `paths` or inside its `exclude`; a `maxAgeMs` that is not a whole number of at least one millisecond; a group's binding
   missing from `bindings` or `rateLimits`; and a group's limit with no `key` under a chain that does not set `trustCfHeaders`
   ([`SECURITY_HARDENING.md`][sh-4d] §4d).
-- **The guard order** is the chain's above, continued after the router's final verify by the route's `middleware`, then a submission's `rateLimit`
-  stage, Turnstile and schema. A group's limit therefore spends before the token and every guard are checked, so its `key` must not read what a
-  guard sets. Identity for a key
-  comes from `globals[]` middleware such as `resolveAuth`; a limit keyed by what a guard establishes, or by a route param, goes on the route (§3f).
+- <!-- rule:forge-action-validation-order --> **The guard order** is the chain's above, continued after the router's final verify by the route's
+  `middleware`, then a submission's `rateLimit` stage, Turnstile and schema. A group's limit therefore spends before the token and every guard are
+  checked, so its `key` runs before anything a guard sets. Identity for a key comes from `globals[]` middleware such as `resolveAuth`; a limit keyed
+  by what a guard establishes, or by a route param, goes on the route (§3f).
 - **Where the policy arms.** Under the default `paths: ["*"]` every request but a `GET`, a `HEAD` or a CORS preflight is armed, a URL no route
   matches included (§1e), and verified as §3f gives. A group's `exclude` does not reach the router's final stage, and `unboundPaths` still demands a
   token, so an endpoint taking a tokenless mutation — one a server or tool calls, such as an MCP or JSON API endpoint, or a state-free `POST` such
-  as a preview — goes on the policy's `exclude`, where nothing is minted or armed, or it answers `403`. On a page that narrowed `paths` or `exclude`
-  leave uncovered, `authNav` gives a signed-in viewer a link to the sign-out confirm page in place of the form.
+  as a preview — goes on the policy's `exclude`, where nothing is minted or armed, or it answers `403`. On a page that a narrowed `paths` or an
+  `exclude` leaves uncovered, `authNav` gives a signed-in viewer a link to the sign-out confirm page in place of the form.
 - **`cors` has one placement: `app.use("/api/*", cors(...))`, after `applyMiddlewareChain`.** It answers a preflight — an `OPTIONS` carrying both
   `Origin` and `Access-Control-Request-Method` — without calling `next`. The CSRF policy never arms a preflight and a group's `origin` check passes
-  it, but a group's rate limit counts it and its `guards` run on it, so a guard refusing uncredentialed requests must pass one: a browser sends a
-  preflight without cookies.
+  it, but a group's rate limit counts it and its `guards` run on it, so a guard that refuses uncredentialed requests blocks every preflighted
+  cross-origin request unless it passes the preflight: a browser sends a preflight without cookies.
 
 **`contributions[]` fills the same slots and has no position of its own.** Each contribution's `globals` and `guards` join their slot after the
 options' own, in array order, and its `bindings` are validated right after the options' `bindings`. **`validateBindings` sits after
@@ -325,8 +330,8 @@ URL they match**, even where the `paths` beside them match. Each takes `app.use`
 
 **Every slot except `securityHeaders` is optional**, and omitting one leaves the order of the rest alone. `before[]`, `globals[]` and a group's
 `shape[]` and `guards[]` take prebuilt `Middleware`, keeping `app` free of route-specific dependencies. **A consumer's own global middleware goes in
-`before[]` or `globals[]`**, so the chain stays the builder's to register: `before[]` for tracing that must wrap everything, `requestId` included
-(§3d permits it), `globals[]` for whatever must see the session. Only `trustCfHeaders`, `onRefuse` and `rateLimits` are published ahead of
+`before[]` or `globals[]`**, so the chain stays the builder's to register: `before[]` for tracing that wraps everything, `requestId` included
+(§3d permits it), `globals[]` for whatever needs the session. Only `trustCfHeaders`, `onRefuse` and `rateLimits` are published ahead of
 `before[]`, so a rate limit there behaves as one anywhere else.
 
 **A group's `shape[]` holds its request-shape guards**, such as method and content-type checks, ahead of `origin`. **A group's `origin` and
@@ -344,8 +349,8 @@ verify stage after the request's origin check and rate limit, or at the router's
 
 **Exactly once is held by the armed slot, not by where the verify stages sit.** The mint stage arms a mutation with its own verification and each
 verify stage clears that slot before it checks, so later stages find nothing armed. One policy means one mint stage and a request armed at most
-once, which lets every group with an origin check, a rate limit or `guards[]` carry a verify stage. **Where it lands
-is [`BOUNDARIES.md`][boundaries-apps-2c] §2c's order**, origin and rate limit before CSRF: a group with neither, and no `guards[]`, has nothing to
+once, which lets every group with an origin check, a rate limit or `guards[]` carry a verify stage. **Where it lands is
+[`BOUNDARIES.md`][boundaries-apps-2c] §2c's order**, origin and rate limit before CSRF: a group with neither, and no `guards[]`, has nothing to
 verify after and could run ahead of a group registered later, so it carries none and the router's final stage covers it. An app wiring `app.use` by
 hand mounts `csrfMintStage` after its session, and the final stage is its verify.
 
@@ -407,15 +412,15 @@ context lookup per request, and the reason `app` imports `session` at all, throu
 §3b).
 
 <!-- rule:forge-form-no-session-import --> **`subject: "session"` binds every token to the chain session's id, and a chain given it with no session
-slot throws at registration.** `subject` stays required, and its other choices are [`INPUT_VALIDATION.md`][iv-3a] §3a's. A
-path the policy leaves unbound stays path-only beside `"session"`, so one page can carry a bound sign-out token and an unbound contact token. **The
-app root owns the policy**: it is an option of `applyMiddlewareChain`, never a contribution's, so a slice independent of the auth slice never
+slot throws at registration.** `subject` stays required, and its other choices are [`INPUT_VALIDATION.md`][iv-3a] §3a's.
+A path the policy leaves unbound stays path-only beside `"session"`, so one page can carry a bound sign-out token and an unbound contact token.
+**The app root owns the policy**: it is an option of `applyMiddlewareChain`, never a contribution's, so a slice independent of the auth slice never
 inherits a policy from it, and the one policy has one author.
 
 **Auth's session rules — cookie storage, one store per request, a cookie outliving the auth session, sign-out destroying the session — follow from
-the slot, and [`AUTH_MOUNTING.md`][am-1] §1 holds them.** **With the
-database down, a request with no sign-in token serves public pages, and one with a token answers `503`, never treated as anonymous.** The session,
-CSRF, auth and app key rings rotate independently, and the slot derives none of them from another.
+the slot, and [`AUTH_MOUNTING.md`][am-1] §1 holds them.**
+**With the database down, a request with no sign-in token serves public pages, and one with a token answers `503`, never treated as anonymous.**
+The session, CSRF, auth and app key rings rotate independently, and the slot derives none of them from another.
 
 **Cookie primitives live in `http`, which owns headers:** `createUnsignedCookie` and the shared attribute defaults, which `createSignedCookie`,
 `d1Sessions` and the flash cookie build on. `createSignedCookie` stays in `session`, because it needs `crypto/keyring`.
@@ -455,13 +460,15 @@ arms anything, so it is present on every request the policy covers, refused or n
 
 ### 5a. Loader — `definePage` GET Data Source
 
-A loader returns a plain object, exposed to the view through render state, or a `Response` directly for a redirect or a stream. **A loader must not
-mutate an already-built response's headers**; per-page headers belong in its `headers` and `cache`, security headers in `app.use` middleware.
+A loader returns a plain object, exposed to the view through render state, or a `Response` directly for a redirect or a stream.
+
+<!-- rule:forge-loader-no-header-mutation --> Per-page headers belong in the definition's `headers` and `cache`, and security headers in `app.use`
+middleware, so each header is set in one place rather than in every loader that remembers it.
 
 ### 5b. Action — the Mutation Terminal Step
 
 `src/app/types.ts` owns both terminal steps' shapes; a `definePage` `action`'s return reaches the view as `state.actionData` unless it is a
-`Response`. **Input validation must occur before any side effect** — structural with a `schema` (§2d), the action's own duty without one (§2a).
+`Response`. **Input validation shall occur before any side effect** — structural with a `schema` (§2d), the action's own duty without one (§2a).
 
 ### 5c. View — `definePage` Render Function
 
@@ -489,8 +496,8 @@ document shell is the same kind of fact: one app-wide decision, needed per reque
 ### 6a. Registering a Shell
 
 `createApp({ shell })` registers it, or `app.setShell(shell)` after construction; **`setShell` is the single writer of that slot**, and a later call
-replaces an earlier one. The shell is provisioned onto the request context beside `ConfigKey`, so no route, controller or mount passes it. A
-closure, it keeps **the app's per-request context and layout inside it**; forge sees only `JSXNode` in and `JSXNode` out. Writing one
+replaces an earlier one. The shell is provisioned onto the request context beside `ConfigKey`, so no route, controller or mount passes it. The
+shell is a closure, so it keeps **the app's per-request context and layout inside it**; forge sees only `JSXNode` in and `JSXNode` out. Writing one
 is [`src/app/README.md`][app-readme]'s.
 
 **`pageShell({ stylesheet, script, lang })` is the form for a deployment whose whole chrome is a stylesheet**, so reaching for the shell does not
@@ -508,7 +515,8 @@ is held to it. **That is also why none of them carries a `Ctx` type parameter**:
 context types through every signature that might reach a render, where a closure holds both and forge's option types stay one-parameter.
 
 **`slot.mount` is an open string.** A closed union of mount names would make every mountable forge adds later a breaking change for every shell a
-consumer has already written — so a shell that branches on `mount` needs a default arm.
+consumer has already written — so a shell that branches on `mount` gets no type error for a name it does not handle, and only its default arm
+answers one.
 
 ### 6c. Fragments Never Reach the Shell
 
@@ -536,7 +544,8 @@ What the descriptor deliberately does not do:
 
 - **`extra` is appended verbatim and never deduplicated** against the typed tags. It is the escape hatch for a tag `PageMeta` has no field for, in
   the same `{ name, content }` / `{ property, content }` / `{ tagName: "link", rel, href }` vocabulary React Router uses — not a second one.
-- **`canonical` and `og.image` must be absolute, and forge derives neither.** A Worker behind a proxy sees a `c.url` that is not the public URL, so
+- **forge derives neither `canonical` nor `og.image`, and renders each as given**, so a relative value reaches the crawler unresolved. A Worker
+  behind a proxy sees a `c.url` that is not the public URL, so
   a derived canonical would be wrong in exactly the deployments where it matters. The shell's closure knows the site's origin; forge does not.
 - **`canonical` is not rendered beside `noindex`.** `metaTags` drops it when `robots` is or includes `noindex`, so a site canonical merged under a
   `noindex` page sends crawlers no conflicting signal; `mergeMeta` stays a plain merge. A robots tag in `extra` does not count.
@@ -546,6 +555,7 @@ What the descriptor deliberately does not do:
 
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [app-readme]: ../src/app/README.md#wrapping-pages-in-a-document-shell
+[app-subpath]: ../src/app/README.md#serving-the-app-under-a-subpath
 [boundaries-3a]: ../warden/canon/libs/BOUNDARIES.md#3a-the-boundary-rule
 [boundaries-apps-2b]: ../warden/canon/apps/BOUNDARIES.md#2b-guards-are-declared-never-inline
 [boundaries-apps-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
@@ -557,6 +567,7 @@ What the descriptor deliberately does not do:
 [iv-1d]: ./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-2c]: ./INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
 [iv-3a]: ./INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
+[router-readme]: ../src/router/README.md#typing-a-helper-from-a-routes-params
 [sh]: ./SECURITY_HARDENING.md
 [sh-2d]: ./SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy

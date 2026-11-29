@@ -4,7 +4,7 @@ import type { PdfRendererOptions } from "./types";
 export const DEFAULT_PDF_MAX_PAGES = 64;
 
 // The ceiling bounds what a decode allocates, not what a viewer can draw: splitting an alpha channel
-// out holds the samples, the colour and the alpha in memory at once, and a Worker's is not elastic.
+// out holds the samples, the color and the alpha in memory at once, and a Worker's is not elastic.
 /** The most pixels a PNG may declare before it is refused unread. */
 export const MAX_PDF_IMAGE_PIXELS = 4_000_000;
 

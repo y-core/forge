@@ -5,8 +5,8 @@ description: "The design invariants. Nothing here is overridable by a brief, a p
 
 # Floor
 
-The invariants. Nothing here is overridable — not by a brief, not by a preference, not by the surrounding code. Read **Verify** (§1) as a pass
-before you call the work done; hold **Refuse** (§2) the whole time you are generating.
+This file holds the design invariants, for anyone who builds a forge UI surface. Nothing here is overridable — not by a brief, not by a preference,
+not by the surrounding code. Read **Verify** (§1) as a pass before you call the work done; hold **Refuse** (§2) the whole time you are generating.
 
 ---
 
@@ -15,7 +15,7 @@ before you call the work done; hold **Refuse** (§2) the whole time you are gene
 - §1 Verify — the Obligations: walk this list before reporting a UI surface finished
 - §1a The Design Read: one line naming the audience, the primary action, and what failure looks like
 - §1b Measure and Contrast: cap body copy at 45–75 characters, and clear the ratio in both modes
-- §1c Status Is Never Colour Alone: the token plus an icon plus text, and the two attributes a field needs
+- §1c Status Is Never Color Alone: the token plus an icon plus text, and the two attributes a field needs
 - §1d Focus Stays Visible: the ring against `--ring`, and why `outline-none` alone is a deleted affordance
 - §1e Every Suppressed Affordance Is Replaced: what each suppression utility deletes, and what forge puts back
 - §1f Hit Target and Reduced Motion: an absolute 28px floor on both axes, and motion that honours the preference
@@ -25,12 +25,12 @@ before you call the work done; hold **Refuse** (§2) the whole time you are gene
 - §1j A Field's Error, at the Field: the message beside its control, and an invalid field marked three ways
 - §1k The Current Location, and the Way Out of a Drawer: `aria-current` by request, and every way to dismiss
 - §2 Refuse — the Prohibitions: these never appear in output, whatever was asked for
-- §2a Colour Tokens, Never Literals: no hex, no `rgb()`, and the one case a palette utility survives
+- §2a Color Tokens, Never Literals: no hex, no `rgb()`, and the one case a palette utility survives
 - §2b No Inline Style, and No Restated Base Classes: the silently dropped attribute, and the copied class list
 - §2c The Spacing Scale, and Viewport Units: no arbitrary value where a step exists, and never `h-screen`
 - §2d No Nested Card: two borders and two elevations that encode nothing
 - §2e Foreground Pairing: every background token with its partner, never an opacity guess, and the destructive fill's two partners
-- §2f A Text-Colour Budget and One Radius: the colour budget, and the single radius everything derives from
+- §2f A Text-Color Budget and One Radius: the color budget, and the single radius everything derives from
 - §2g Icons from the Sprite: `Icon` and `createIcon`, never an emoji and never an inline `<svg>`
 - §2h Never Invent Data: no fabricated metrics, testimonials, or placeholder identities
 - §2i Forge's Control, Never the Raw Element: the `ui/core` control, its bound variant, and one field for a code
@@ -38,7 +38,7 @@ before you call the work done; hold **Refuse** (§2) the whole time you are gene
 - §2k Filter Chips Stay in Their Group: clipped rather than hidden, and never loose in the root
 - §2l Theme Values Are Read, Never Restated: the published constants, not their string values
 - §2m Boxes, Centring and Clipping, in the Platform's Spelling: `aspect-ratio`, `place-items`, `scrollbar-color`, `line-clamp`
-- §2n Colour, Density and Stacking, in the Platform's Spelling: `light-dark()`, `image-set()`, `isolation: isolate`
+- §2n Color, Density and Stacking, in the Platform's Spelling: `light-dark()`, `image-set()`, `isolation: isolate`
 - §2o Logical Spacing: the inline-axis spellings, and the two positions that stay physical
 - §2p Marketing Dials Only by a Written Brief: a route name or a hero-shaped draft is not a brief
 
@@ -48,33 +48,33 @@ before you call the work done; hold **Refuse** (§2) the whole time you are gene
 
 ### 1a. The Design Read
 
-<!-- rule:forge-ui-design-read --> One line, no template, no ceremony: **who** the surface is for, **the one** primary action, and **what failure
-looks like**. It is what decides which `tone` and `appearance` the primary control takes and which `tone` the failure path's `Alert` or `Toast`
-renders.
+<!-- rule:forge-ui-design-read --> The Design Read is one line, with no template and no ceremony: **who** the surface is for, **the one** primary
+action, and **what failure looks like**. It decides which `tone` and `appearance` the primary control takes and which `tone` the failure path's
+`Alert` or `Toast` renders.
 
 > Design Read: returning admin scanning failed jobs; primary action is retry; failure is a job that retries and fails again — `tone='destructive'`
 > `Alert` in place, row stays.
 
 ### 1b. Measure and Contrast
 
-<!-- rule:forge-ui-measure-cap --> `max-w-prose`, or an explicit `max-w-*` when the container is not prose. Never full-bleed text — a paragraph in
-an unbounded `Card.Content` is the common breach.
+<!-- rule:forge-ui-measure-cap --> Use `max-w-prose`, or an explicit `max-w-*` when the container is not prose. Text set full-bleed breaks the cap,
+and a paragraph in an unbounded `Card.Content` is the common breach.
 
-<!-- rule:forge-ui-contrast-floor --> Both themes, every time — a pairing that clears the floor on `--background` can fail on the dark value of the
-same token. Verify the pair you actually shipped, not the token's light value.
+<!-- rule:forge-ui-contrast-floor --> Check both themes, every time — a pairing that clears the floor on `--background` can fail on the dark value
+of the same token. Verify the pair you shipped, not the token's light value.
 
-### 1c. Status Is Never Colour Alone
+### 1c. Status Is Never Color Alone
 
 <!-- rule:forge-ui-not-color-alone --> Pair the token with an `Icon` and with text. On a field, carry it with both `data-invalid` and
-`aria-invalid`, and note that **two mechanisms emit them**: `FormField`'s `invalid` prop puts `data-invalid` on the `<fieldset>` (through
+`aria-invalid`. **Each comes from its own mechanism**: `FormField`'s `invalid` prop puts `data-invalid` on the `<fieldset>` (through
 `stateAttrs`), while `aria-invalid` reaches the control only through its own `field` descriptor (`field={{ name, error }}`), which
 `fieldControlProps` merges when the message is not blank. Setting the root's `invalid` alone styles the field and announces nothing. A red `Alert`
 with no icon and no `Alert.Title` naming the failure is a color-only status.
 
 ### 1d. Focus Stays Visible
 
-<!-- rule:forge-ui-focus-ring --> `focus-visible:ring-2 focus-visible:ring-ring` against the `--ring` token. `outline-none` without a replacement
-ring is a removed affordance, not a style choice.
+<!-- rule:forge-ui-focus-ring --> Draw the ring with `focus-visible:ring-2 focus-visible:ring-ring`, against the `--ring` token. `outline-none`
+without a replacement ring is a removed affordance, not a style choice.
 
 This is §1e applied to `outline-none`, and it keeps its own id.
 
@@ -106,18 +106,19 @@ control does not shrink below it to make a layout fit; the layout gives way. The
 `<label>` that activates it, whichever is larger. A link inside a sentence is the one exception, as WCAG 2.5.8 grants it: its box is the line of
 text it sits in.
 
-<!-- rule:forge-ui-reduced-motion --> Applies to `motion-safe:` / `motion-reduce:` classes and to every declarative state transition — `starting:`,
-`open:`, `not-open:`, `transition-discrete` — alike.
+<!-- rule:forge-ui-reduced-motion --> The rule applies to `motion-safe:` / `motion-reduce:` classes and to every declarative state transition —
+`starting:`, `open:`, `not-open:`, `transition-discrete` — alike.
 
 ### 1g. The Designed Empty State
 
 <!-- rule:forge-ui-empty-state --> An empty list is a state, not an absence: a line of text saying what would be here, and the action that fills it.
-`Card.Content` holding a `<p class="text-muted-foreground">` plus a `tone='neutral' appearance='outline'` `Button` is the whole pattern.
+An `EmptyState` whose `EmptyState.Description` says what would be here, with one `Button` in `EmptyState.Actions`, is the whole pattern
+(`forge-ui-state-empty-composed`).
 
 ### 1h. Accessible Names and Label Association
 
-<!-- rule:forge-ui-accessible-name --> Via `Label`, via `FormField.Label`, via `Field`'s caption, or via visually-hidden text. An icon-only control
-(`shape="icon"`) has no name until you give it one — `Icon` is `aria-hidden` by default.
+<!-- rule:forge-ui-accessible-name --> Give the name through `Label`, `FormField.Label`, `Field`'s caption, or visually-hidden text. An icon-only
+control (`shape="icon"`) has no name until you give it one — `Icon` is `aria-hidden` by default.
 
 - Wrong: `<Button shape="icon"><AppIcon name="close" /></Button>`
 - Right: `<Button shape="icon" aria-label="Dismiss"><AppIcon name="close" /></Button>`
@@ -130,6 +131,9 @@ neither is styled text: clicking it moves no focus, and a screen reader reaching
 
 <!-- rule:forge-ui-media-alt-required --> With no `alt` a screen reader reads the file name out instead; an empty one tells it to skip the image,
 which is right only when the image says nothing the text has not.
+
+<!-- rule:forge-ui-form-scope-consistent --> No compound member reads `scope` from its root: each derives its own id from the prop it is handed,
+so one member left without it points at an id that nothing else carries, and its label or message detaches from the control.
 
 ### 1i. Heading Order
 
@@ -154,18 +158,18 @@ place, and it is what satisfies `forge-ui-not-color-alone`.
 markup, but each is an anchor to a slide in the document already on screen, so they mark `location` as scroll-spy does while `Pagination` proper
 keeps `page`. **A dots row is also not a landmark by default** — a landmark promises the reader that jumping there reaches the site's navigation,
 and a picker belonging to one widget does not; it renders `role="group"` with its label, so two carousels on a page add two groups and no navigation
-regions. `Carousel.Dots` takes `landmark` for a consumer whose row genuinely is the page's navigation.
+regions. `Carousel.Dots` takes `landmark` for a consumer whose row is the page's navigation.
 
 <!-- rule:forge-ui-nav-drawer-dismiss --> The backdrop serves a pointer, Escape a keyboard, the toggle a page with JavaScript off, and a link the
 reader leaving for a destination, so a drawer missing one traps whoever reached for it.
 
-<!-- rule:forge-ui-nav-drawer-glyphs --> The props select the glyph, so a rail drawer's `icon` must supply `panel-open` and `panel-close`.
+<!-- rule:forge-ui-nav-drawer-glyphs --> The props select the glyph, so a rail drawer's `icon` shall supply `panel-open` and `panel-close`.
 
 ---
 
 ## 2. Refuse — the Prohibitions
 
-### 2a. Colour Tokens, Never Literals
+### 2a. Color Tokens, Never Literals
 
 <!-- rule:forge-ui-color-token-only --> No `#hex`, no `rgb()`, no `hsl()`, no `oklch()`. Use the semantic tokens `theme-base.css` declares —
 `--background`, `--card`, `--primary`, `--muted`, `--border`, `--ring` and the rest, each surface with its `*-foreground` partner — plus the
@@ -174,13 +178,24 @@ fixed value.
 
 Each of them resolves through a numbered step of the scale — `--gray-1` … `--gray-12`, their alpha siblings, and the fixed status hues — and each
 step holds one literal value covering both modes, declared by `theme-neutral.css` (or whichever scheme file is imported after it) and, for the hues,
-`theme-colors.css`. `theme-base.css` holds the mapping, the `color-scheme` that picks each step's mode, and no colour values at all. That is what
+`theme-colors.css`. `theme-base.css` holds the mapping, the `color-scheme` that picks each step's mode, and no color values at all. That is what
 makes a theme swap a one-file change, and what makes a _per-mode_ change an edit to the step rather than to the token.
 
-A Tailwind palette utility is permitted **only paired with its own `dark:` counterpart**, and only for a hue no forge token covers. A bare
+<!-- rule:forge-ui-color-scale-gray-complete --> A scale is a complete artifact, even where forge reads only some of it: a consuming theme has to
+know what the contract is, and a gap in the middle of one is an anomaly rather than a saving.
+
+<!-- rule:forge-ui-color-alpha-swap-step --> A translucent value that changes with the mode is a step like any other. The `--cast-*` and `--rim-*`
+families are such steps, and a component rule that built its own would put a mode swap outside the theme files, where no reader of the theme looks
+for one.
+
+A Tailwind palette utility survives only on the terms of `forge-ui-color-theme-no-raw-utility` in `reference/04-color.md`. A bare
 `bg-red-50` is not a literal, but it fails for the same reason one is banned: it survives the theme switch, and becomes a near-white rectangle on a
 dark page. For the status intents there is nothing left to reach for it with — that case is `--status-*`, per
 `forge-ui-color-semantic-variant-fixed` in `reference/04-color.md`.
+
+<!-- rule:forge-ui-color-no-dark-utility --> Those terms are for an app's hue outside the token set, and forge has no such hue: every surface it
+renders resolves through a step that answers both modes, so a `dark:` twin in its own source would be a second, hand-kept copy of what the step
+already says.
 
 - Wrong: `class="bg-[#0f172a] text-[#e2e8f0]"`
 - Wrong: `class="bg-red-50 text-red-900"` — no dark half, so it inverts under `.dark`
@@ -190,8 +205,8 @@ dark page. For the status intents there is nothing left to reach for it with —
 
 ### 2b. No Inline Style, and No Restated Base Classes
 
-<!-- rule:forge-ui-no-inline-style --> Forge's SSR renderer drops it. Nothing errors, nothing warns, and the styling is simply gone from the emitted
-HTML — the most expensive failure mode there is.
+<!-- rule:forge-ui-no-inline-style --> Forge's SSR renderer drops a `style` attribute. Nothing errors, nothing warns, and the styling is gone from
+the emitted HTML, so the loss shows only to someone who looks at the rendered page.
 
 <!-- rule:forge-ui-class-no-restate --> Pass only the difference through `class`. A forge component composes its classes through `cn`, which keeps
 the last utility to claim a concern, and the caller's `class` is always the last argument — so one utility is enough to win, and the copied ones are
@@ -213,8 +228,8 @@ URL bar. Use `min-h-dvh`.
 
 ### 2d. No Nested Card
 
-<!-- rule:forge-ui-no-nested-card --> Two borders and two elevations that encode nothing. Separate the inner regions with `Separator`, or promote
-them to siblings of the outer `Card`.
+<!-- rule:forge-ui-no-nested-card --> A nested card draws two borders and two elevations that encode nothing. Separate the inner regions with
+`Separator`, or promote them to siblings of the outer `Card`.
 
 ### 2e. Foreground Pairing
 
@@ -229,24 +244,19 @@ each tone, so passing a `tone` is the shorter route.
 <!-- rule:forge-ui-color-semantic-destructive-pair --> `--destructive` is held across modes so that its own foreground clears it in both, which no
 hand-picked one was measured to do; and a held dark red set as text is unreadable on a dark page, so text has a token of its own.
 
-### 2f. A Text-Colour Budget and One Radius
+### 2f. A Text-Color Budget and One Radius
 
-<!-- rule:forge-ui-text-color-budget --> `text-foreground` for the primary line, `text-muted-foreground` for everything supporting. A third is a
-hierarchy you are asserting with color that weight, size, or spacing should carry instead.
+<!-- rule:forge-ui-text-color-budget --> Use `text-foreground` for the primary line and `text-muted-foreground` for everything supporting. A third
+is a hierarchy you are asserting with color that weight, size, or spacing should carry instead.
 
-<!-- rule:forge-ui-one-radius --> `--radius`, with `--radius-sm` / `--radius-md` / `--radius-lg` / `--radius-xl` computed from it. No per-component
-radius override, and never square corners next to round ones on one surface.
+<!-- rule:forge-ui-one-radius --> The radius is `--radius`, with `--radius-sm` / `--radius-md` / `--radius-lg` / `--radius-xl` computed from it. A
+per-component override is a second radius, and square corners beside round ones on one surface are where a second radius shows.
 
 ### 2g. Icons from the Sprite
 
-<!-- rule:forge-ui-real-icons --> `Icon` or a `createIcon` binding from `@y-core/forge/ui/core`, typed `ForgeIcon<Name>`. Never an emoji, never a
-hand-rolled inline `<svg>`. Forge's own glyphs are enumerated by `FORGE_UI_ICON_NAMES` in `@y-core/forge/ui/assets/glyphs`; an app sprite extends
-that set through the same factory.
-
-```tsx
-import { createIcon } from "@y-core/forge/ui/core";
-const AppIcon = createIcon("/assets/icons.svg");
-```
+<!-- rule:forge-ui-real-icons --> Use `Icon` or a `createIcon` binding from `@y-core/forge/ui/core`, typed `ForgeIcon<Name>`. Never an emoji, never
+a hand-rolled inline `<svg>`. Forge's own glyphs are enumerated by `FORGE_UI_ICON_NAMES` in `@y-core/forge/ui/assets/glyphs`; an app sprite extends
+that set through the same factory, bound once as [the `ui` README][sprite] shows; §1h's `AppIcon` is such a binding.
 
 ### 2h. Never Invent Data
 
@@ -269,8 +279,8 @@ no-script render loses.
 the reader presses, and it is announced as a checkbox. Reaching for the wrong one does not lose the value — both carry a `name` and both submit — it
 tells the reader the wrong thing about what they are changing. The distinction is what the elements announce.
 
-<!-- rule:forge-ui-state-progress-determinate --> Give it a `label`, which becomes its `aria-label`. An indeterminate progress bar is a spinner
-drawn as a lie about measurability.
+<!-- rule:forge-ui-state-progress-determinate --> Give `Progress` a `label`, which becomes its `aria-label`. An indeterminate progress bar is a
+spinner drawn as a lie about measurability.
 
 ### 2k. Filter Chips Stay in Their Group
 
@@ -279,7 +289,10 @@ the checked chip is always the one left standing beside the clear. A reader on i
 and a focused chip is never clipped. A pointer user reaches a second facet through `×`, which empties the group and puts focus on its first chip.
 **The role is on `Filter.Group` and never on the `Filter` root**, which stays the `<form>` or `<fieldset>` that owns the reset: a `radiogroup` may
 own no child but a `radio`, so a reset inside it is an `aria-required-children` violation in a consumer's axe run. Give both components a name — the
-type requires `label` or `labelledby` on a `Filter.Group` — and keep the clear reachable, never hidden from the keyboard while a facet is chosen.
+type requires `label` or `labelledby` on a `Filter.Group`.
+
+<!-- rule:forge-ui-interaction-filter-reset-reachable --> A radio group cannot return to no choice from the keyboard, so the clear is a keyboard
+reader's only way back to every chip. A reset that leaves the tab order once a chip is checked keeps that facet chosen for good.
 
 <!-- rule:forge-ui-interaction-filter-group-required --> The root carries no role, so chips it holds itself are loose radios named by nothing —
 strictly worse for a reader than a named group, and silent: the type cannot require a child, and deleting the `label` the root does not take is the
@@ -304,19 +317,19 @@ being centred against something else, and changes box when the declaration moves
 `flex items-center justify-center` enclosure in `forge-ui-media-icon-enclosure` is.
 
 <!-- rule:forge-ui-platform-scrollbar --> `ScrollArea.Viewport` is the reference: it carries `[scrollbar-width:thin]` and a `scrollbar-color`
-resolved from `--color-border`, which is a token, so the scrollbar moves with the theme. The two standard properties colour and thin the bar; they
+resolved from `--color-border`, which is a token, so the scrollbar moves with the theme. The two standard properties color and thin the bar; they
 cannot resize or reshape its parts the way the pseudo-elements could, so a design that redrew the thumb is a design to drop rather than to port.
 
 <!-- rule:forge-ui-platform-line-clamp --> The prefixed pair only works under `display: -webkit-box`, which is a different box type from the one the
 surrounding layout assumed — that is what changes when the standard property replaces it, and it is usually a `flex` or `block` box coming back. A
 clamped `Card.Description` is the common site.
 
-### 2n. Colour, Density and Stacking, in the Platform's Spelling
+### 2n. Color, Density and Stacking, in the Platform's Spelling
 
 <!-- rule:forge-ui-platform-light-dark --> A second declaration of one selector is two places to edit, and the second one is the one that gets
 missed. Forge's own scheme files already hold both modes in one place: each `--gray-*` step carries one value covering both, and `theme-base.css`
 holds the `color-scheme` that picks between them. That is the constraint to verify — `light-dark()` reads `color-scheme` rather than the media
-query, so the element must sit under a declared scheme for the function to resolve at all.
+query, so the function resolves only for an element under a declared scheme.
 
 <!-- rule:forge-ui-platform-image-set --> Read the query before rewriting it: a density query is sometimes carrying **art direction** — a different
 crop, not a denser one — and `image-set()` has no way to say that. If the two sources differ in what they show rather than in how many pixels they
@@ -324,7 +337,7 @@ show it with, the query was doing a second job and the rewrite loses it.
 
 <!-- rule:forge-ui-platform-isolation --> A negative `z-index` does not put an element behind its sibling; it puts it behind its parent's
 background, and it escapes the parent's paint order entirely to do it. Forge's overlay layers all sit at `z-50` — `Popover.Content`, `Menu`,
-`Tooltip`, `Toast` — precisely so that the ordering is positive and local. The one case to look at before rewriting is a decorative layer that was
+`Tooltip`, `Toast` — so that the ordering is positive and local. The one case to look at before rewriting is a decorative layer that was
 _deliberately_ painting behind an ancestor's background; isolating it brings it forward.
 
 ### 2o. Logical Spacing
@@ -346,3 +359,4 @@ gets that case without one: a route named `/launch` or a draft with a hero in it
 reader came to finish a task.
 
 [media]: ./reference/15-media.md
+[sprite]: ../README.md#bind-the-icon-sprite-once

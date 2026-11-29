@@ -43,7 +43,7 @@ describe("isValidRuleId()", () => {
 
 describe("findRuleMarkers()", () => {
   it("reads a marker with its 1-indexed line", () => {
-    const source = ["# Floor", "", "<!-- rule:forge-ui-color-token-only -->", "", "Colours resolve through tokens."].join("\n");
+    const source = ["# Floor", "", "<!-- rule:forge-ui-color-token-only -->", "", "Colors resolve through tokens."].join("\n");
 
     expect(findRuleMarkers(source)).toEqual([{ line: 3, id: "forge-ui-color-token-only" }]);
   });
@@ -107,7 +107,7 @@ describe("findSplitRuleMarkers()", () => {
 
 describe("findRuleCitations()", () => {
   it("reads a backticked bare id", () => {
-    const source = ["| Check | Rule |", "| Colours | `forge-ui-color-token-only` |"].join("\n");
+    const source = ["| Check | Rule |", "| Colors | `forge-ui-color-token-only` |"].join("\n");
 
     expect(findRuleCitations(source)).toEqual([{ line: 2, id: "forge-ui-color-token-only" }]);
   });

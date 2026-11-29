@@ -23,7 +23,7 @@ const ATTRIBUTE_BY_NAME = new Map(
 );
 const FRAGMENT_REFERENCE = /^#([A-Za-z_][\w.-]*)$/;
 const URL_REFERENCE = /^url\(\s*(["']?)#([A-Za-z_][\w.-]*)\1\s*\)$/i;
-const PAINT_COLOUR = /^(?:[^()\\]*|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()\\]*\))$/i;
+const PAINT_COLOR = /^(?:[^()\\]*|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()\\]*\))$/i;
 const NONE = /^none$/i;
 const PAINT_ATTRIBUTES = ["fill", "stroke"];
 const RESOURCE_ATTRIBUTES = ["clip-path", "mask", "marker-start", "marker-mid", "marker-end"];
@@ -217,7 +217,7 @@ function secureReferences(tag: string, attributes: Map<string, string>): void {
     if (name !== undefined) attributes.set(key, `url(#gv-${name})`);
     else if (!allowed.test(trimmed)) attributes.delete(key);
   };
-  PAINT_ATTRIBUTES.forEach((key) => keep(key, PAINT_COLOUR));
+  PAINT_ATTRIBUTES.forEach((key) => keep(key, PAINT_COLOR));
   RESOURCE_ATTRIBUTES.forEach((key) => keep(key, NONE));
 }
 

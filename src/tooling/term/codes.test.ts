@@ -69,7 +69,7 @@ describe("ansi256To16", () => {
 });
 
 describe("COLOR_NAMES and STYLE_NAMES", () => {
-  it("names thirty-six colours and eight styles", () => {
+  it("names thirty-six colors and eight styles", () => {
     expect([COLOR_NAMES.length, STYLE_NAMES.length]).toEqual([36, 8]);
   });
 
@@ -83,7 +83,7 @@ describe("COLOR_NAMES and STYLE_NAMES", () => {
 describe("createAnsiCodes(0)", () => {
   const codes = createAnsiCodes(0);
 
-  it("gives every colour the empty pair", () => {
+  it("gives every color the empty pair", () => {
     expect(COLOR_NAMES.filter((n) => codes.colors[n].open !== "" || codes.colors[n].close !== "")).toEqual([]);
   });
 
@@ -172,7 +172,7 @@ describe("createAnsiCodes(2)", () => {
     expect(codes.methods.hex("#ff0000")).toEqual(code("38;5;196", 39));
   });
 
-  it("leaves the named colours at their basic codes", () => {
+  it("leaves the named colors at their basic codes", () => {
     expect(codes.colors.red).toEqual(code(31, 39));
   });
 });
@@ -193,6 +193,6 @@ describe("createAnsiCodes(1)", () => {
   });
 
   it("degrades an unparseable hex to the code black maps to", () => {
-    expect(codes.methods.hex("not-a-colour")).toEqual(code(30, 39));
+    expect(codes.methods.hex("not-a-color")).toEqual(code(30, 39));
   });
 });

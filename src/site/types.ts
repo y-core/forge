@@ -86,7 +86,7 @@ export type ResolvedZoneConfig = Omit<ZoneConfig, "apex"> & { apex: string };
 /** What a consumer writes in `config/site.config.ts`. @public */
 export type SiteConfig = v.InferInput<typeof SiteConfigSchema>;
 
-/** A site config with every optional block defaulted, as the renderers consume it. @public */
+/** A site config as the renderers consume it: `robots.sitemap` and `sitemap` defaulted, `zone` resolved or `null` when the config has none. @public */
 export interface ResolvedSiteConfig {
   origin: string;
   pages: readonly string[];

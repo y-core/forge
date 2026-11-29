@@ -135,7 +135,7 @@ price $5 and $6
 
 ## SVG
 
-An svg fence draws in the text colour, and keeps the blank line inside it:
+An svg fence draws in the text color, and keeps the blank line inside it:
 
 ${FENCE}svg
 <svg viewBox="0 0 120 40" role="img" aria-label="A box, a dot and a label">

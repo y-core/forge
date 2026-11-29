@@ -11,7 +11,7 @@ const PALETTE_TOKEN = /^(?:black|white)$|-\d+$/;
 
 const BARE_TOKENS = new Set(COLOR_TOKENS.filter((token) => !PALETTE_TOKEN.test(token)));
 
-// A bare `shadow-(--x)` sets `--tw-shadow`, not a colour: a shadow family is a colour position only
+// A bare `shadow-(--x)` sets `--tw-shadow`, not a color: a shadow family is a color position only
 // in its explicit `shadow-(color:--x)` form, which `CUSTOM_PROPERTY` does not match.
 const SHADOW_ROOTS = new Set(["shadow", "inset-shadow", "drop-shadow", "text-shadow"]);
 
@@ -24,18 +24,18 @@ const DECLARED_PROPERTIES = new Set(["--tone", "--tone-fg", "--tone-text", "--to
 // Both spellings Tailwind accepts for a custom property: `bg-[--x]` and the newer `bg-(--x)`.
 const CUSTOM_PROPERTY = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-[[(](--[a-z0-9-]+)[\])]/g;
 
-/** A raw colour literal in a class string, or a colour utility resolving a property the theme does not declare. */
+/** A raw color literal in a class string, or a color utility resolving a property the theme does not declare. */
 export const colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
   meta: {
     type: "problem",
-    docs: { description: "A colour is resolved through a semantic token, so the theme — and every mode it has — decides what is painted." },
+    docs: { description: "A color is resolved through a semantic token, so the theme — and every mode it has — decides what is painted." },
   },
   create(_context, report) {
     return classLiteralVisitor((found) => {
       const literals = new Set<string>();
       for (const match of found.text.matchAll(COLOR_LITERAL)) literals.add(match[0]);
       for (const literal of literals) {
-        report(`raw colour literal \`${literal}\` in a class string — resolve the colour through a semantic token`, found.loc);
+        report(`raw color literal \`${literal}\` in a class string — resolve the color through a semantic token`, found.loc);
       }
 
       const undeclared = new Set<string>();
@@ -49,7 +49,7 @@ export const colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
       }
       for (const hit of undeclared) {
         const [root = "", property = ""] = hit.split("|");
-        report(`\`${root}-(${property})\` names a property the theme declares no colour token for`, found.loc);
+        report(`\`${root}-(${property})\` names a property the theme declares no color token for`, found.loc);
       }
     });
   },

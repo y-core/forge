@@ -41,7 +41,7 @@ function setup(): { dir: string; config: CursorsConfig } {
 }
 
 describe("buildCursors()", () => {
-  it("bakes each cursor per theme with viewBox, markup, colours, and hotspot", () => {
+  it("bakes each cursor per theme with viewBox, markup, colors, and hotspot", () => {
     const { dir, config } = setup();
     try {
       const result = buildCursors(config, CSS);
@@ -287,7 +287,7 @@ describe("buildCursors()", () => {
     }
   });
 
-  it("bakes a short-hex token as its expanded colour, not black", () => {
+  it("bakes a short-hex token as its expanded color, not black", () => {
     const { dir, config } = setup();
     try {
       const result = buildCursors(config, `:root { --foreground: #fff; --background: #000; }`);
@@ -300,11 +300,11 @@ describe("buildCursors()", () => {
     }
   });
 
-  it("throws when a token resolves to an unparseable colour", () => {
+  it("throws when a token resolves to an unparseable color", () => {
     const { dir, config } = setup();
     try {
-      expect(() => buildCursors(config, `:root { --foreground: not-a-colour; --background: #ffffff; }`)).toThrow(
-        /token "--foreground" resolved to an unparseable colour: not-a-colour/,
+      expect(() => buildCursors(config, `:root { --foreground: not-a-color; --background: #ffffff; }`)).toThrow(
+        /token "--foreground" resolved to an unparseable color: not-a-color/,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -374,7 +374,7 @@ describe("buildCursors()", () => {
     });
 
     it("throws on a light-dark() carrying a single argument", () => {
-      expect(() => bake(`:root { --foreground: light-dark(#fff); --background: #808080; }`)).toThrow(/unparseable colour: light-dark\(#fff\)/);
+      expect(() => bake(`:root { --foreground: light-dark(#fff); --background: #808080; }`)).toThrow(/unparseable color: light-dark\(#fff\)/);
     });
   });
 

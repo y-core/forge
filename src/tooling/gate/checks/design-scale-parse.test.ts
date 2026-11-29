@@ -49,7 +49,7 @@ describe("deriveDesignScale()", () => {
     expect(deriveDesignScale(ds).spacingSteps).toEqual(["4"]);
   });
 
-  it("reads a colour root off the compiled CSS", () => {
+  it("reads a color root off the compiled CSS", () => {
     const ds = fakeDesignSystem({ "bg-primary": ".bg-primary { background: var(--color-primary) }", "p-4": ".p-4 { padding: 1rem }" }, {});
 
     expect(deriveDesignScale(ds).colorRoots).toEqual(["bg"]);

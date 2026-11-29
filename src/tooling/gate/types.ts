@@ -430,7 +430,7 @@ export type Selection =
     }
   | { ok: false; error: string };
 
-/** What an application states to audit its own colours against forge's token layer and contrast pairs. @public */
+/** What an application states to audit its own colors against forge's token layer and contrast pairs. @public */
 export interface AppContrastOptions {
   root: string;
   /** The application's stylesheet directory, relative to `root`. */

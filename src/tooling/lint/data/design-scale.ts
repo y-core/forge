@@ -200,7 +200,7 @@ export const COLOR_ROOTS: readonly string[] = [
   "via",
 ];
 
-/** Every colour token the theme declares, `--color-` stripped. */
+/** Every color token the theme declares, `--color-` stripped. */
 export const COLOR_TOKENS: readonly string[] = [
   "accent",
   "accent-foreground",

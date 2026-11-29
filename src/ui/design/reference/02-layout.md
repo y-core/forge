@@ -5,8 +5,9 @@ description: "Why most wrong-looking layouts are wrong in their distances rather
 
 # Layout and Spacing
 
-Most layouts that look wrong are not wrong in structure. They are wrong in the distances between things — gaps picked one at a time, each defensible
-alone, none of them related to any other.
+This file sets the spacing, stacking and width of a forge surface, for an author who lays one out or a reviewer who checks it. Most layouts
+that look wrong are not wrong in structure. They are wrong in the distances between things — gaps picked one at a time, each defensible alone,
+none of them related to any other.
 
 ---
 
@@ -36,7 +37,7 @@ legality. `forge-ui-spacing-scale-only` is the Floor — no arbitrary values, no
 ## 2. Ambiguous spacing
 
 <!-- rule:forge-ui-layout-group-gap-ratio --> A group of elements reads as a group when there is more space _around_ it than _within_ it. When the
-two are equal — or worse, inverted — the reader has to parse the content to find the boundaries, which is work the layout was supposed to do.
+two are equal — or worse, inverted — the reader has to parse the content to find the boundaries. That is work the layout was supposed to do.
 
 ### 2a. Worked example — a form
 
@@ -47,7 +48,8 @@ Forge's field primitives already encode the ratio, so the rule mostly reduces to
 | Between fields | `FormField.Group`, `FormField.Set` | `gap-6` — 24px |
 | Between the label, control, and description of one field | `FormField.Content` | `gap-1.5` — 6px |
 
-24px around, 6px within: a 4× ratio, and the fields separate at a glance.
+[`field-layout.tsx`][field-layout] owns these gaps; the values here are current. 24px around, 6px within: a 4× ratio, and the fields separate at a
+glance.
 
 ```tsx
 import { FormField, Input } from "@y-core/forge/ui/core";
@@ -96,7 +98,8 @@ import { FormField, Input } from "@y-core/forge/ui/core";
 
 ### 2b. Worked example — a card
 
-`Card`'s own sections encode the same relationship at a larger scale:
+`Card`'s own sections encode the same relationship at a larger scale. `PANEL_HEADER` and `PANEL_FOOTER` in [`recipes.ts`][recipes] and
+`Card.Content` in [`card.tsx`][card] own these values; the table shows them as they are now:
 
 | Region | Padding | Internal gap |
 | --- | --- | --- |
@@ -105,7 +108,7 @@ import { FormField, Input } from "@y-core/forge/ui/core";
 | `Card.Footer` | `px-6 py-4` | `gap-2` between actions |
 
 <!-- rule:forge-ui-layout-card-section-rhythm --> The title and its description sit 6px apart; the header and the content sit 40px apart, because
-each contributes its own 20px of vertical padding. The header's bottom border makes the boundary explicit besides.
+each contributes its own 20px of vertical padding. The header's bottom border also makes the boundary explicit.
 
 <!-- rule:forge-ui-layout-gap-over-margin -->
 
@@ -117,8 +120,8 @@ behind it, fanned towards `placement`. It is for a pile the reader will open —
 
 ## 4. Width and the measure
 
-<!-- rule:forge-ui-layout-measure-container --> A container that spans the viewport is not a layout decision; it is the absence of one. Every text
-region needs a ceiling, and `forge-ui-measure-cap` is the Floor that sets it.
+<!-- rule:forge-ui-layout-measure-container --> A container that spans the viewport is not a layout decision; it is the absence of one.
+`forge-ui-measure-cap` is the Floor that gives every text region a ceiling.
 
 | Region | Reach for |
 | --- | --- |
@@ -130,8 +133,8 @@ region needs a ceiling, and `forge-ui-measure-cap` is the Floor that sets it.
 ## 5. Tables and lists
 
 <!-- rule:forge-ui-table-not-list --> A table earns its markup when a reader compares rows on the same attributes — three columns of like values,
-scanned down rather than across. One value per record is a list, and a `<table>` around it hands assistive technology a grid to navigate for no
-gain, while costing the responsive collapse a list gets free.
+scanned down rather than across. One value per record is a list. A `<table>` around it hands assistive technology a grid to navigate for no gain,
+and it costs the responsive collapse that a list gets free.
 
 ## 6. Grouping without borders
 
@@ -149,7 +152,7 @@ Ways to group, in ascending order of force:
 <!-- rule:forge-ui-layout-separator-over-border -->
 
 <!-- rule:forge-ui-layout-muted-panel --> `forge-ui-no-nested-card` is the Floor here. When a card's content needs internal grouping, that is
-exactly the case the `--muted` panel above exists for.
+the case the `--muted` panel above exists for.
 
 ### 6a. Before / after — the bordered list
 
@@ -198,4 +201,7 @@ import { ScrollArea } from "@y-core/forge/ui/core";
 like every other distance — `forge-ui-spacing-scale-only` applies to `h-*` as much as to `gap-*`, and [`../floor.md`][floor] states when a
 viewport-relative height is legitimate instead.
 
+[card]: ../../core/card.tsx
+[field-layout]: ../../core/field-layout.tsx
 [floor]: ../floor.md
+[recipes]: ../../core/utils/recipes.ts

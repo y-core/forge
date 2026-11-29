@@ -22,7 +22,7 @@ description: "Barrel discipline and the export-star ban, the no-sibling-barrel r
 - §2 No-Sibling-Barrel Import Rule: the guard against circular dependencies
 - §2a The Import Guard: a lint rule, with named exemptions
 - §2b Why Sibling Barrels Are Forbidden: the cycle it prevents
-- §2c Granting an Exemption: what a barrel must be to earn one
+- §2c Granting an Exemption: the conditions a barrel meets to earn one
 - §3 Namespace Classification: the leaf/integration split
 - §3a Leaf Namespace Rules: zero cross-namespace imports
 - §3b Integration Namespace Rules: every edge declared, and what the graph gate proves
@@ -34,7 +34,7 @@ description: "Barrel discipline and the export-star ban, the no-sibling-barrel r
 - §4b Option and Shape Type Suffixes: `*Config`, `*Options`, `*Definition`, `*Descriptor`
 - §5 When to Add a New Namespace: criteria and checklist
 - §5a Criteria for a New Namespace: the tests a new namespace passes
-- §5b Checklist Before Merge: what must be true
+- §5b Checklist Before Merge: what holds before a new namespace merges
 - §5c Extraction Triggers: when an existing namespace has outgrown its concern
 
 ---
@@ -47,17 +47,17 @@ Every namespace has exactly one barrel — a single `mod.ts` at the namespace ro
 that subpath. All public API flows through it.
 
 - <!-- rule:namespace-design-named-exports --> A star re-export hides what the barrel publishes (§1b).
-- **Every new public symbol in the namespace is added to the barrel.**
+- **A symbol is public only once the barrel exports it.**
 - **A barrel imports from concrete files, never from another barrel** (§2).
 
 The barrel is the namespace's published surface, not a convenience index for shorter import paths — that is what a barrel means inside an
-_application_, and the inversion is the most common mistake carried in from app work.
+_application_, and the inversion is the most common mistake carried in from application work.
 
 ### 1b. Export Star Ban
 
 **`export * from "./foo"` is banned**: it leaks internal symbols, risks circular dependencies, and makes the public API ungreppable.
 
-**Every spelling is banned**, not just the bare one:
+**Every spelling is banned**, not only the bare one:
 
 | Form | Banned | Why |
 | --- | --- | --- |
@@ -80,8 +80,8 @@ never merely by existing.
 
 ### 2a. The Import Guard
 
-**Importing another namespace's barrel from inside the source tree is banned by a lint rule**, with a small set of named exemptions (§2c). Import
-the concrete file instead.
+<!-- rule:namespace-design-no-sibling-barrel --> A lint rule holds the guard, so it cannot erode one reviewed diff at a time, and its exemptions are
+named in a list rather than inferred from a pattern (§2c): a barrel that slips past it costs a cycle neither file names (§2b).
 
 ### 2b. Why Sibling Barrels Are Forbidden
 
@@ -97,7 +97,7 @@ An exemption is warranted only where the barrel _is_ the abstraction — a facad
 symbol from it, or a sealed-internal utility module several namespaces need.
 
 **Every exemption is a §3c foundational primitive**, because the closure property that makes a namespace a primitive is what makes its barrel safe
-to import everywhere. The repository's `docs/` docs name the current exemptions.
+to import everywhere. The repository's `docs/` documents name the current exemptions.
 
 ---
 
@@ -117,15 +117,15 @@ A namespace is **integration** when it composes across namespaces. **Every edge 
 cross-namespace import is a defect, and so is a declared edge no source file makes. Imports of §3c primitives are not edges and are not declared.
 
 A gate step diffs the observed import graph against the declaration, so an undeclared import, a stale declaration and a leaf that gained an edge
-each fail. These properties of that walk are load-bearing:
+each fail. These properties of that gate step are load-bearing:
 
 - **Test files are excluded.** Counting them would reclassify most leaves as integration and invent edges into test-fixture namespaces; a fixture
   import is not a layering claim.
 - **The §3c exemption is target-only.** An edge _into_ a primitive is exempt; an edge _out of_ one is a violation — §3c's closure, enforced.
 - **An edge's kind is the AND across its import sites.** One value import anywhere makes the whole edge a value edge.
 
-<!-- rule:namespace-design-type-edge --> It cannot create a runtime cycle (§2), but a rename breaks it, and a namespace whose every edge is
-type-only is integration all the same.
+<!-- rule:namespace-design-type-edge --> A type-only edge cannot create a runtime cycle (§2), but a rename breaks it, and a namespace whose
+every edge is type-only is integration all the same.
 
 **A type-only edge is what lets two namespaces name each other**: the pair is legal exactly while one direction stays type-only, since a value
 import closes a real cycle.
@@ -138,8 +138,8 @@ layering violation.
 **The test for membership is arithmetic, not taste: how many namespaces reach for it independently.** Declaring a dozen edges instead would imply a
 choice each consumer made, and none of them did.
 
-<!-- rule:namespace-design-closed-primitives --> That is the property to re-check before admitting a member: a primitive that imported a leaf would
-put every consumer of the primitive behind that leaf.
+<!-- rule:namespace-design-closed-primitives --> Closure is the property to re-check before admitting a member: a primitive that imported a leaf
+would put every consumer of the primitive behind that leaf.
 
 ### 3d. A Directory Is a Namespace Only With a Subpath
 
@@ -151,8 +151,8 @@ _parent's_ edges. Classifying by directory reports namespaces the package does n
 **Duplicated markup or constants across a leaf boundary are an accepted cost, not an oversight**, where sharing a literal would add an edge the
 graph rejects.
 
-The test is what the copies couple to: two class strings resolving through one design token drift only in appearance, but copies that encode a
-_behaviour_ get a declared edge instead.
+The test is what the copies couple to: two class strings resolving through one design token drift only in appearance, while copies that encode a
+_behaviour_ drift in what the code does, so the accepted cost does not cover them and a behaviour crosses the boundary as a declared edge.
 
 ---
 
@@ -164,8 +164,8 @@ _behaviour_ get a declared edge instead.
 configuration object. This section adds only the exception class a layered namespace tree needs.
 
 Value constructors are the one documented class of exception — a pair like `ok` / `err` builds values rather than configured objects, and prefixing
-them would make every call site worse. An exception is documented in [`ERROR_HANDLING.md`][eh-1a] §1a or in the owning `docs/` doc; an undocumented
-one is a defect.
+them would make every call site worse. An exception is recorded in [`ERROR_HANDLING.md`][eh-1a] §1a or in the owning `docs/` doc; a name with no
+record breaks the `create*` rule of `CODE_RULES.md` §1d.
 
 ### 4b. Option and Shape Type Suffixes
 
@@ -187,7 +187,7 @@ system cannot catch.
 
 ### 5a. Criteria for a New Namespace
 
-Add one when **all** hold:
+Add a namespace when **all** of these hold:
 
 - The feature crosses runtime concerns and is reusable across applications.
 - It is large enough — more than about three files — to warrant its own barrel.
@@ -209,8 +209,7 @@ The third test decides most cases: a feature that would turn a leaf into an inte
 
 ### 5c. Extraction Triggers
 
-A namespace has outgrown its concern when a **countable** threshold is crossed, and the threshold is written down before it is reached. These shapes
-recur:
+A namespace has outgrown its concern when it crosses a **countable** threshold, one stated before the namespace reaches it. These shapes recur:
 
 - **A third variant of a builder or client family** — two is a pair, three is a category, and a category deserves its own namespace.
 - **A component or symbol count** past which the barrel stops being scannable; introduce sub-barrels while keeping the export path stable.

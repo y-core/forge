@@ -144,7 +144,7 @@ function walk(root: string): string[] {
   const out: string[] = [];
   const visit = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
       const full = resolve(dir, entry.name);
       if (entry.isDirectory()) visit(full);
       else if (entry.isFile()) out.push(relative(root, full).split(sep).join(posix.sep));
@@ -154,12 +154,11 @@ function walk(root: string): string[] {
   return out;
 }
 
-/** The files `rg` would search under `root`: git's tracked and untracked-but-not-ignored files where `root` is a work tree, else a walk skipping hidden entries and `node_modules`. @internal */
+/** The files `rg` could search under `root`, hidden ones included: git's tracked and untracked-but-not-ignored files where `root` is a work tree, else a walk skipping `.git` and `node_modules`. `detectorReaches` drops the hidden ones a detector's paths do not name. @internal */
 export function searchableFiles(root: string): string[] {
   const listed = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   if (listed === undefined) return walk(root).sort();
-  const hidden = (path: string): boolean => path.split("/").some((segment) => segment.startsWith("."));
-  return [...new Set(listed.split("\0"))].filter((path) => path !== "" && !hidden(path) && existsSync(resolve(root, path))).sort();
+  return [...new Set(listed.split("\0"))].filter((path) => path !== "" && existsSync(resolve(root, path))).sort();
 }
 
 function changedFiles(root: string, ref: string): Result<string[], string> {
@@ -170,9 +169,12 @@ function changedFiles(root: string, ref: string): Result<string[], string> {
   return ok([...new Set([...changed.split("\0"), ...untracked.split("\0")])].filter((path) => path !== "").sort());
 }
 
+// Like rg, a hidden entry is searched when the path names it and skipped when only a walk below the path reaches it.
 function underPath(file: string, path: string): boolean {
   const base = posix.normalize(path.split(sep).join(posix.sep)).replace(/\/$/, "");
-  return base === "." || file === base || file.startsWith(`${base}/`);
+  if (file === base) return true;
+  const below = base === "." ? file : file.startsWith(`${base}/`) ? file.slice(base.length + 1) : undefined;
+  return below !== undefined && !below.split("/").some((segment) => segment.startsWith("."));
 }
 
 /** Whether a detector's paths and globs reach `file`. @internal */

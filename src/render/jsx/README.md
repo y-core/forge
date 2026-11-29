@@ -9,7 +9,7 @@ audience: consumer
 Forge's server-side JSX runtime. It is **not** React: a JSX tree is rendered to an HTML string inside the Worker, with no virtual DOM, no hydration
 and nothing shipped to the browser.
 
-Reach for it whenever a handler has to produce HTML — a whole page, a fragment for an htmx swap, or markup that another component embeds.
+Reach for it whenever a handler produces HTML — a whole page, a fragment for an htmx swap, or markup that another component embeds.
 
 ```ts
 import { renderPage, renderToString } from "@y-core/forge/render/jsx";
@@ -72,7 +72,7 @@ The optional second argument sets the response status and adds headers — where
 ```tsx
 import { renderPage } from "@y-core/forge/render/jsx";
 
-const response = renderPage(<NotFoundPage />, { status: 404, headers: { "cache-control": "no-store" } });
+const response = await renderPage(<NotFoundPage />, { status: 404, headers: { "cache-control": "no-store" } });
 ```
 
 Do not pass a `content-type`: the HTML one is fixed, and `@y-core/forge/http` throws when a caller supplies its own.
@@ -92,7 +92,7 @@ const rows = await renderToString(<ResultRows items={items} />);
 const response = fragmentResponse(rows, 200);
 ```
 
-The result is a `SafeHtml` value — already escaped, and passed through untouched by the renderer and the response builders rather than escaped a
+The result is a `SafeHtml` value that is already escaped. The renderer and the response builders pass it through untouched rather than escaping it a
 second time.
 
 ---
@@ -108,8 +108,8 @@ async function User({ id }: { id: string }) {
 }
 ```
 
-Anything thenable is awaited, not only an `async function`, so a deferred value of your own works the same way. A subtree with nothing asynchronous
-in it costs nothing.
+The renderer awaits any thenable that a component returns, not only the promise of an `async function`, so a component may return a deferred value
+of your own. A subtree with nothing asynchronous in it renders without creating a promise.
 
 ---
 
@@ -169,8 +169,8 @@ function Icon({ markup }: { markup: SafeHtml }) {
 const icon = rawHtml(await loadVettedIconSprite());
 ```
 
-**Only call `rawHtml` on markup you control.** Request data, database text and anything a user could influence must reach the renderer as a plain
-string, which is escaped for you. Wrapping untrusted input in `rawHtml` is an XSS hole, and no later step will catch it.
+**Only call `rawHtml` on markup you control.** Request data, database text and anything a user could influence shall reach the renderer as a plain
+string, which is escaped for you. Wrapping untrusted input in `rawHtml` is an XSS hole, and no later step will catch it (`forge-rawhtml-escaped`).
 
 ---
 
@@ -200,10 +200,15 @@ render time ([`SECURITY_HARDENING.md`][sh-2d] §2d); why no htmx attribute is in
 **Spreading a props bag cannot inject an attribute.** A key that is not a well-formed attribute name is dropped rather than emitted, so an untrusted
 key like `" onmouseover"` never reaches the output. The values under trusted keys are still yours to vet.
 
+**An `on*` attribute never renders.** Any attribute whose name starts with `on`, in any case, is dropped, so `onclick` cannot carry script.
+`hx-on:*` is outside that test and renders verbatim ([`HTMX.md`][htmx-7b] §7b).
+
 **A computed tag name is validated.** Rendering an element whose tag is not a legal HTML tag name throws rather than emitting broken markup.
 
 **`aria-*` booleans are serialized, ordinary booleans are not.** `aria-expanded={false}` emits `aria-expanded="false"`, because an absent one means
 "not expandable at all"; `disabled={false}` emits nothing.
+An attribute listed in `ENUMERATED_ATTRS` (`src/render/jsx/render-to-string.ts`) spells a boolean as its keyword pair instead:
+`spellcheck={false}` emits `spellcheck="false"`.
 
 ---
 
@@ -219,6 +224,7 @@ key like `" onmouseover"` never reaches the output. The values under trusted key
 [eh-3]: ../../../docs/FORGE_ERRORS.md#3-htmlresponse-html-tag-and-escapehtml
 [html-readme]: ../../html/README.md
 [htmx-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[htmx-7b]: ../../../docs/HTMX.md#7b-what-htmx-evaluates-hx-on-and-a-js-prefixed-hx-vals-or-hx-headers
 [http-readme]: ../../http/README.md
 [sh-2d]: ../../../docs/SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [ui-readme]: ../../ui/README.md

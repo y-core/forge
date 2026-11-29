@@ -61,7 +61,7 @@ function alphaRefusal(side: ContrastSideInput, role: "foreground" | "background"
     return {
       token: side.token,
       at: side.token,
-      reason: "carries an alpha — a translucent background has no single colour without the surface beneath it",
+      reason: "carries an alpha — a translucent background has no single color without the surface beneath it",
     };
   }
   if (Number.isFinite(alpha) && alpha >= 0 && alpha <= 1) return undefined;

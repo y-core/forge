@@ -11,8 +11,8 @@ function buildSprite(icons: Record<string, string>): string {
   return `<svg xmlns="${SVG_NS}" style="display:none">\n${symbols.join("\n")}\n</svg>`;
 }
 
-function gradientIcon(colour: string): string {
-  return `<svg xmlns="${SVG_NS}" viewBox="0 0 2 2"><linearGradient id="g"><stop offset="0" stop-color="${colour}"/><stop offset="1" stop-color="${colour}"/></linearGradient><rect width="2" height="2" fill="url(#g)"/></svg>`;
+function gradientIcon(color: string): string {
+  return `<svg xmlns="${SVG_NS}" viewBox="0 0 2 2"><linearGradient id="g"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}"/></linearGradient><rect width="2" height="2" fill="url(#g)"/></svg>`;
 }
 
 test("a sprite built from awkward icons parses as XML", { tag: "@cross-engine" }, async ({ page }) => {
@@ -30,7 +30,7 @@ test("a sprite built from awkward icons parses as XML", { tag: "@cross-engine" }
   expect(failure).toBeNull();
 });
 
-test("two icons sharing a gradient id each paint their own colour", { tag: "@cross-engine" }, async ({ page }) => {
+test("two icons sharing a gradient id each paint their own color", { tag: "@cross-engine" }, async ({ page }) => {
   const symbols = buildSprite({ red: gradientIcon("red"), lime: gradientIcon("lime") }).replace(' style="display:none"', "");
   const scene = symbols.replace(
     "\n</svg>",

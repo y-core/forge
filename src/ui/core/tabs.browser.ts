@@ -508,7 +508,7 @@ test.describe("Tabs — a nested set is left alone", () => {
   });
 });
 
-test.describe("Tabs — the selected tab's cue is not colour alone", { tag: "@cross-engine" }, () => {
+test.describe("Tabs — the selected tab's cue is not color alone", { tag: "@cross-engine" }, () => {
   for (const [dark, vertical] of [
     [false, false],
     [true, false],

@@ -66,13 +66,13 @@ const IconOutputSchema = v.union([
   v.object({ kind: v.literal("manifest"), file: v.string(), root: v.optional(v.boolean()) }),
 ]);
 
-// An icon colour is interpolated into a `<style>` block and into the manifest, so a value carrying
+// An icon color is interpolated into a `<style>` block and into the manifest, so a value carrying
 // `}` or `<` would close the element and continue as markup the browser executes.
 const CssColorSchema = v.pipe(
   v.string(),
   v.regex(
     /^(#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]+|(?:rgb|rgba|hsl|hsla)\([0-9.,%/\s+-]*\))$/,
-    "not a CSS colour — a hex value, a colour keyword, or an rgb()/hsl() function",
+    "not a CSS color — a hex value, a color keyword, or an rgb()/hsl() function",
   ),
 );
 

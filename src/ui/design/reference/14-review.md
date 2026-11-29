@@ -5,27 +5,27 @@ description: "The audit pass run against someone else's markup, or your own an h
 
 # Reviewing a UI
 
-This file _audits_ a surface rather than building one. It is the pass you run against someone else's markup — or your own, an hour later — and its
-output is a list of findings, each one attributable to a rule that already exists in this corpus.
+This file defines the audit pass for a UI surface. Use it when the task is to review markup, someone else's or your own an hour later, rather than
+to build it. The output is a list of findings, and each finding cites a rule that already exists in this corpus.
 
-The parts below run in order: the persona pass finds what the dimension pass cannot, and the report shape makes both arguable.
+Run the parts below in order. The persona pass finds what the dimension pass cannot, and the report shape makes the findings of both arguable.
 
 ## 0. Quick Reference
 
-- §1 Part 1 — the heuristic pass: the dimensions in order, each scored against the file that owns it
+- §1 Part 1 — the dimension pass: the dimensions in order, each scored against the file that owns it
 - §2 Part 2 — severity: a scale drawn where it is checkable, and why a Floor violation is always P0
 - §3 Part 3 — personas: the passes that read use rather than markup
 - §4 Part 4 — the report: one finding per line, ordered by severity
-- §4a The rule that keeps the review honest: a finding with no rule id is promoted or dropped
+- §4a A finding with no rule id: it is promoted to a rule or dropped
 
 ---
 
-## 1. Part 1 — the heuristic pass
+## 1. Part 1 — the dimension pass
 
-<!-- rule:forge-ui-review-dimension-pass --> Walk the dimensions below in order. Each one is scored against the `reference/` file that owns it; a
-finding is only a finding if it can name the rule id it violates.
+<!-- rule:forge-ui-review-dimension-pass --> Walk the dimensions in the table below, in order. Score each one against the `reference/` file that
+owns it. A finding counts only if it can name the rule id it violates.
 
-| Dimension | What you are looking for | Owned by |
+| Dimension | What to check | Owned by |
 | --- | --- | --- |
 | Hierarchy | Count of primary buttons per surface; whether `Alert` / `Toast` / `Badge` tones match the severity they claim | `01-hierarchy.md` |
 | Layout | Whether groups are separated by the spacing scale or by borders; whether `Card` nesting appears | `02-layout.md`, plus `forge-ui-no-nested-card` |
@@ -43,19 +43,19 @@ finding is only a finding if it can name the rule id it violates.
 
 ## 2. Part 2 — severity
 
-<!-- rule:forge-ui-review-severity-scale --> Any reviewer should assign the same severity to the same finding as any other. That is the only test
-this scale has to pass, so the boundaries are drawn where they are checkable rather than where they feel right.
+<!-- rule:forge-ui-review-severity-scale --> Two reviewers should give the same finding the same severity. That is the only test this scale
+answers to, so its boundaries sit where they are checkable rather than where they feel right.
 
 | Severity | Definition | Examples |
 | --- | --- | --- |
-| **P0** | A Floor violation, **or** a surface that cannot be used | Any rule in `floor.md`; a control unreachable by keyboard; an invisible focus ring; text under 4.5:1; a hit target below 28px; a fabricated metric |
+| **P0** | A Floor violation, **or** a surface that cannot be used | Any rule in `floor.md`; a control unreachable by keyboard; an invisible focus ring; a pair that fails `forge-ui-contrast-floor`; a target that fails `forge-ui-hit-target`; a fabricated metric |
 | **P1** | A state that does not exist, or a hierarchy inversion | No empty state on a collection that starts empty; no error rendering on a form that can fail; three `primary` buttons; a `destructive` `Alert` on a routine confirmation |
 | **P2** | A Default violation with a real, nameable cost | An arbitrary spacing value; a `Card` per row in a dense list; a `Badge default` on every row; an FAQ built from stacked cards |
 | **P3** | A taste note, correct but costless | A `gap-3` that would read better at `gap-4`; a heading that could be one step larger |
 
-<!-- rule:forge-ui-review-floor-is-p0 --> Not because the surface looks fine, not because the brief asked for it, not because the violation is small
-or in an unimportant corner. The Floor admits no override at all — that is what makes it the Floor rather than a strong default — so a review that
-downgrades one has changed the rule rather than applied it.
+<!-- rule:forge-ui-review-floor-is-p0 --> A Floor finding stays at P0 when the surface looks fine, when the brief asked for the violation, and when
+the violation is small or in an unimportant corner. The Floor admits no override; that is what makes it the Floor rather than a strong default. A
+review that downgrades a Floor finding has changed the rule rather than applied it.
 
 <!-- rule:forge-ui-review-p3-budget -->
 
@@ -76,7 +76,8 @@ downgrades one has changed the rule rather than applied it.
 
 ## 4. Part 4 — the report
 
-<!-- rule:forge-ui-review-report-line --> One finding per line, in this order, with no prose paragraph around it:
+<!-- rule:forge-ui-review-report-line --> Write one finding per line, with its fields in the order of the sample below and no prose paragraph
+around it:
 
 ```text
 P0  forge-ui-focus-ring        src/routes/settings.tsx:84   Close button sets `outline-none` with no replacement ring — focus is invisible when tabbing.   Add `focus-visible:ring-2 focus-visible:ring-ring`.
@@ -89,15 +90,15 @@ P3  <rule-id>                  src/routes/jobs.tsx:12        …   …
 
 <!-- rule:forge-ui-review-no-rewrite -->
 
-### 4a. The rule that keeps the review honest
+### 4a. A finding with no rule id
 
-**A finding with no rule id is not a finding.** When you cannot name one, exactly two things are true and you must pick between them:
+**A finding with no rule id is not a finding.** If you cannot name a rule id, the finding is one of exactly two cases, and you shall decide which:
 
-1. **The corpus is missing a rule.** The problem is real, it terminates in a forge primitive, and nobody has written it down. Write the rule — as a
-   Tier 2 Default in the `reference/` file that owns the dimension, opening with `Default:` and ending with its override condition, carrying a newly
-   minted id — and then cite it.
-2. **It is a preference.** It does not terminate in a forge component, token, utility, or class, so it fails the admission test and it is not
-   something this corpus has standing to require. Drop it.
+1. **The corpus is missing a rule.** The problem is real and terminates in a forge primitive, but no rule records it. Promote it to a new Default,
+   in the form `UI_DESIGN_GUIDANCE.md` §2b sets, with an id of its own, and cite that id. Where the new rule lands is
+   `forge-ui-review-new-rule-lands-in-corpus`.
+2. **It is a preference.** It does not terminate in a forge component, token, utility or class. It therefore fails the admission test
+   (`UI_DESIGN_GUIDANCE.md` §3c), and this corpus has no standing to require it. Drop it.
 
 <!-- rule:forge-ui-review-unattributed-finding --> There is no third option, and that is what stops a review from becoming a list of things the
 reviewer would have done differently.

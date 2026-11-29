@@ -475,7 +475,7 @@ describe("--check and --json", () => {
       { resourceType: "vars", binding: "BASE_URL", remoteName: "BASE_URL", action: "deploy-pushes", local: true, remote: false },
     ];
 
-    it("resolves a real colour level, so the guard below is doing the work", () => {
+    it("resolves a real color level, so the guard below is doing the work", () => {
       expect(resolveColorLevel({ env: { FORCE_COLOR: "3", NO_COLOR: "1", CI: "1" }, isTTY: false })).toBe(3);
     });
 
@@ -510,7 +510,7 @@ describe("--check and --json", () => {
   });
 });
 
-describe("printResults() — colour and width", () => {
+describe("printResults() — color and width", () => {
   function capture(results: SyncResult[], options: Parameters<typeof printResults>[4]): string {
     const written: string[] = [];
     const original = console.log;
@@ -551,7 +551,7 @@ describe("printResults() — colour and width", () => {
     expect(out).toBe(style.strip(out));
   });
 
-  it("pads a coloured cell by its visible width, so the closing verticals still line up", () => {
+  it("pads a colored cell by its visible width, so the closing verticals still line up", () => {
     const lines = capture([row("in-sync"), row("would-create")], { style })
       .split("\n")
       .filter(isGridLine);

@@ -329,7 +329,7 @@ describe("db seed apply --target remote", () => {
   });
 
   const BARE_FINDING = (root: string) =>
-    `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_bare.sql")}:2 seed-insert-not-idempotent — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`;
+    `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_bare.sql")}:2 seed-insert-not-idempotent [forge-db-seed-insert-idempotent] — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`;
 
   it("refuses a non-idempotent INSERT on a deployed database, before the bookmark", async () => {
     const root = appRoot();
@@ -361,7 +361,7 @@ describe("db seed apply --target remote", () => {
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
-      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_wipe.sql")}:2 unbounded-delete — DELETE with no WHERE empties the table`,
+      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_wipe.sql")}:2 unbounded-delete [forge-db-delete-bounded] — DELETE with no WHERE empties the table`,
     );
     expect(sent(io, "--file")).toEqual([]);
   });
@@ -375,7 +375,7 @@ describe("db seed apply --target remote", () => {
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
-      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_scope.sql")}:2 unbounded-update — UPDATE with no WHERE rewrites every row in the table`,
+      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_scope.sql")}:2 unbounded-update [forge-db-update-bounded] — UPDATE with no WHERE rewrites every row in the table`,
     );
     expect(sent(io, "--file")).toEqual([]);
     expect(timeTravelCalls(io)).toEqual([]);
@@ -556,7 +556,7 @@ describe("db seed apply linting", () => {
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
-      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_bare.sql")}:1 seed-insert-not-idempotent — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`,
+      `1 lint finding(s) in the seeds, so nothing was seeded:\n${join(root, "seeds", "001_bare.sql")}:1 seed-insert-not-idempotent [forge-db-seed-insert-idempotent] — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`,
     );
     expect(sent(io, "--file")).toEqual([]);
     expect(cli.out).toEqual([]);

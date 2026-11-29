@@ -537,7 +537,9 @@ describe("forge db lint", () => {
 
     const result = await drive(io, ["lint", "--root", root]);
 
-    expect(result.out).toEqual([`${migration(root, "0001_init")}:3 unbounded-delete — DELETE with no WHERE empties the table`]);
+    expect(result.out).toEqual([
+      `${migration(root, "0001_init")}:3 unbounded-delete [forge-db-delete-bounded] — DELETE with no WHERE empties the table`,
+    ]);
     expect(result.code).toBe(1);
     expect(result.err).toEqual(["Error: lint found 1 finding(s) in the migrations app-db (local) does not hold yet."]);
   });
@@ -569,7 +571,7 @@ describe("forge db lint", () => {
       expect(result.code).toBe(1);
       expect(result.out).toHaveLength(1);
       expect(result.out[0]).toStartWith(`${path}:`);
-      expect(result.out[0]).toContain(" generated-edited — ");
+      expect(result.out[0]).toContain(" generated-edited [forge-db-migration-composed] — ");
       expect(result.out[0]).toContain("compose");
     });
   }
@@ -696,7 +698,7 @@ describe("forge db lint", () => {
     const result = await drive(io, ["lint", "--root", root, "--seeds"]);
 
     expect(result.out).toEqual([
-      `${join(root, "seeds", "0001_users.sql")}:1 seed-insert-not-idempotent — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`,
+      `${join(root, "seeds", "0001_users.sql")}:1 seed-insert-not-idempotent [forge-db-seed-insert-idempotent] — INSERT without OR IGNORE, OR REPLACE or ON CONFLICT is not safe to run twice — a re-run duplicates the row or fails on its key`,
     ]);
     expect(result.err).toEqual(["Error: lint found 1 finding(s) in the seeds."]);
     expect(result.code).toBe(1);
@@ -708,7 +710,9 @@ describe("forge db lint", () => {
     wire(io);
 
     const result = await drive(io, ["lint", "--root", root, "--seeds"]);
-    expect(result.out).toEqual([`${join(root, "seeds", "0001_wipe.sql")}:1 unbounded-delete — DELETE with no WHERE empties the table`]);
+    expect(result.out).toEqual([
+      `${join(root, "seeds", "0001_wipe.sql")}:1 unbounded-delete [forge-db-delete-bounded] — DELETE with no WHERE empties the table`,
+    ]);
     expect(result.code).toBe(1);
 
     const json = await drive(io, ["lint", "--root", root, "--seeds", "--json"]);

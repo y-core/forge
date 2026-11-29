@@ -1,13 +1,14 @@
 ---
 title: UI Class Composition
-description: "The cn and cva class utilities, the conflict table and its derivation, the @utility recipe layer, and the contract a colour scheme file is declared against."
+description: "The cn and cva class utilities, the conflict table and its derivation, the @utility recipe layer, and the contract a color scheme file is declared against."
 audience: consumer
 ---
 
 # UI Class Composition
 
 > Owns how a class list is composed and how it resolves: the `cn` / `cva` utilities, the conflict table they read and the design system it is
-> derived from, the `@utility` recipe layer, and the contract a colour scheme file is declared against.
+> derived from, the `@utility` recipe layer, and the contract a color scheme file is declared against. Reader: a developer who composes classes on
+> forge components or writes a color scheme file.
 >
 > Defers to: [`UI_SSR_COMPONENTS.md`][usc] for the `ui/core` component contract these classes land on, and for the caller-wins guarantee this
 > document's precedence rules deliver; [`THEME_GENERATION.md`][tg] for the dials a scheme file is generated from and the contrast audit it reports
@@ -22,16 +23,16 @@ audience: consumer
 - §1b Class Order Is Not Load-Bearing Within a Literal: the fixed-point invariant the gate enforces, and what a sorter cannot reach
 - §1c The Table Is Derived From the Compiled Design System: the generator, the signature rule and its selector context, the integer slot, the
   arbitrary background kinds, the drift gate, the scale probe and its agreement condition, the equal-reach throw
-- §1d A Narrower Later Utility Layers Rather Than Displaces: why `text-size-hero` and `text-size-[20px]` both survive
+- §1d A Narrower Later Utility Layers, Not Displaces: why `text-size-hero` and `text-size-[20px]` both survive
 - §1e The `@utility` Recipe Layer: one name per state or chrome recipe, why it is a utility and not a class, the subset-group argument rule, the
   admission test that rules out a paint recipe, and the `--tone` mechanism
-- §1f Which Utility Composes a Class, and In What Order: the rule over `const`, `cva` and `cn`, and why the caller's class is last
-- §2 Colour Scheme Declaration Contract: one declaration site per step, and what selects between the modes
+- §1f Choosing `const`, `cva` or `cn`, and Argument Order: the rule over `const`, `cva` and `cn`, and why the caller's class is last
+- §2 Color Scheme Declaration Contract: one declaration site per step, and what selects between the modes
 - §2a OKLCh Solids: why a scheme's steps are written in the space the ramps are authored in
 - §2b The Rejected Wide-Gamut Branch: why a second set of values would outrun the contrast audit
-- §2c Status Hues Are Forge's: which colour roles an app may re-point, and which carry meaning
-- §2d The dark: Variant Is Class-Driven: the takeover a consumer stylesheet inherits
-- §2e A Consumer Rule Loses by Layer: why the remedy is a layer and never specificity
+- §2c Status Hues Are Forge's; Brand Fills Are the App's: which color roles an app may re-point, and which carry meaning
+- §2d The dark: Variant Is Class-Driven, and That Is a Takeover: the takeover a consumer stylesheet inherits
+- §2e A Consumer Rule Loses by Layer, Not by Selector: why the remedy is a layer and never specificity
 - §2f A Reserved Root, Where a Utility Root Carries Two Concerns: the reserved `--text-size-*` and `--font-face-*` spellings, and what they fix
 
 ---
@@ -54,10 +55,11 @@ uncovered family are _both_ emitted and stylesheet order decides. An uncovered f
 wrong about an app's own theme, §2f being the other.
 
 **Fail-open, and the inversion is deliberate.** An unrecognised utility is always kept, inverting the fail-closed posture of
-[`BOUNDARIES.md`][boundaries-5a] §5a. The reasoning is specific to this seam and does not generalise: the "failure" is forge's incomplete knowledge
-of a third-party utility vocabulary rather than untrusted input, and there is no security boundary, since `cn` produces a `class` attribute the
+[`BOUNDARIES.md`][boundaries-5a] §5a. The reasoning is specific to this seam and does not generalise. The "failure" is forge's incomplete knowledge
+of a third-party utility vocabulary rather than untrusted input. There is no security boundary either, since `cn` produces a `class` attribute the
 renderer escapes anyway ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Failing closed would silently delete a consumer's own class or a utility from a
-newer Tailwind, with no fix available from outside forge; failing open's worst case is the status quo ante.
+newer Tailwind, with no fix available from outside forge; failing open's worst case is what an uncovered family already gets: both utilities
+emitted, and stylesheet order deciding.
 
 **Importance is kept, diverging from the design reference.** A later _normal_ utility cannot displace an earlier _important_ one, so
 `cn("h-full!", "h-5")` keeps both, where tailwind-merge strips importance and drops the first. That is wrong at the cascade — `!important` wins
@@ -69,10 +71,10 @@ be enumerated is enumerated.
 
 **The ratified decision is an in-house resolver, with tailwind-merge as a design reference only.** A Workers library pays a runtime dependency's
 cost into every consumer bundle and again per render on the SSR path, against a general-purpose Tailwind parser almost none of which forge needs.
-The in-house table is tractable precisely because forge is a fixed set of primitives.
+The in-house table is tractable because forge is a fixed set of primitives.
 
 **`cn` memoises, and the cache is cleared whole rather than evicted by age.** `cn` joins its arguments, looks the joined string up in a module
-`Map`, and resolves only on a miss; a full map is **cleared entirely** (`src/ui/core/utils/cn.ts` owns the limit). A hit costs a small fraction of a
+`Map`, and resolves only on a miss. A full map is **cleared entirely** (`src/ui/core/utils/cn.ts` owns the limit). A hit costs a small fraction of a
 resolution and a miss costs exactly what an unmemoised call costs, while a page recomputes identical class strings on every request. Isolate
 eviction does not cancel the gain: an isolate serves many requests before it is evicted.
 
@@ -102,8 +104,8 @@ rules (`class-tokens.ts`) as a derived check does.
 which positions those are, and skips a span whose brackets do not balance rather than fabricate a literal to fail.
 
 **What that buys: the formatter may sort classes.** A sorter reorders tokens within one literal and never moves one between literals, so under the
-invariant sorting is output-preserving. Point it at `src/ui/assets/css/tailwind.css`, the stylesheet an app compiles, or it hoists every forge token
-utility to the head of its literal.
+invariant sorting is output-preserving. The sorter reads `src/ui/assets/css/tailwind.css`, the stylesheet an app compiles; pointed at any other, it
+hoists every forge token utility to the head of its literal.
 
 **The agreement rests on the lists naming the same callees**, and they do: `sortTailwindcss.functions` in `.oxfmtrc.json`, `CLASS_CALLEES` in
 `src/tooling/lint/ast.ts`, and the call spans `design-parse.ts` reads are each exactly `cn` and `cva`. A callee one list judges and another does not
@@ -115,13 +117,13 @@ app formatting its own tree with forge's `.oxfmtrc.json` keeps both.
 
 **Only literals in a class position are sorted.** A bare `const FOO = "…"` sits in no such position, so forge's own class consts are wrapped —
 `const INPUT_BASE = cn("…")` — which reaches them with a call the invariant proves is the identity. Some files cannot be wrapped, because reaching
-`cn` would close a namespace cycle; their literals are unsorted and unreachable by any sorter, which is exactly why they are also unbreakable by
+`cn` would close a namespace cycle; their literals are unsorted and unreachable by any sorter, which is why they are also unbreakable by
 one.
 
 ### 1c. The Table Is Derived From the Compiled Design System
 
 **The table is generated, not authored.** `gen:class-groups` compiles `src/ui/assets/css/tailwind.css` to a Tailwind design system, asks it what
-each utility actually writes, and renders `class-groups.ts` from the answers — so the table states what Tailwind states rather than a hand-written
+each utility writes, and renders `class-groups.ts` from the answers — so the table states what Tailwind states rather than a hand-written
 approximation of it. `src/tooling/gate/checks/class-groups-parse.ts` is the derivation, and is authoritative over what it authors rather than
 derives — the signature rule and the shorthand closure immediately below.
 
@@ -145,8 +147,8 @@ named group, every bare integer on that root resolves to it.
 
 **An arbitrary background value is grouped by the kind of value it holds.** `bg-[image:…]`, `bg-[size:…]` and `bg-[position:…]` each reach their own
 property, and an untyped gradient (`linear-`, `radial-` or `conic-gradient`, repeating or not) is read as an image. None of them displaces the
-background colour that `bg-background` sets. `class-groups-parse.ts` holds the probe values, and `src/ui/core/utils/cn.test.ts` pins each pair that
-must survive a merge.
+background color that `bg-background` sets. `class-groups-parse.ts` holds the probe values, and `src/ui/core/utils/cn.test.ts` pins each pair that
+a merge keeps.
 
 **`GROUP_OVERRIDES` names which of those signatures a CSS shorthand swallows**, property identity being unable to see that `padding` hides
 `padding-left`. That closure is CSS-standard fact rather than a Tailwind one, so — unlike everything else in the table — it does not move when
@@ -169,19 +171,19 @@ group only when both probes agree.**
 
 **The agreement condition is what keeps the probe honest, and it is not optional.** Deriving a named group from the statics instead would hand
 `cursor` one, breaking the pinned ruling that `classGroup("cursor-brand")` stays `undefined` so a consumer's bespoke class survives (§1a). A root
-that genuinely takes a scale value answers both probes the same way; a root whose names are keywords compiles nothing for either and is left alone.
+that takes a scale value answers both probes the same way; a root whose names are keywords compiles nothing for either and is left alone.
 
-**Groups reaching exactly the same properties are a derivation-time throw, not a silent no-edge.** Equal reach is never a legitimate table state,
-and a proper-subset check would emit no edge and leave the ambiguity invisible — surfacing later as `cn` dropping both classes at runtime depending
-on argument order. Throwing surfaces it as a named `validate-class-groups` failure instead, which is how the derivation already treats its other
-ambiguity conditions.
+**Groups reaching exactly the same properties are a derivation-time throw, not an edge silently left out.** Equal reach is never a legitimate table
+state, and a proper-subset check would emit no edge and leave the ambiguity invisible — surfacing later as `cn` dropping both classes at runtime
+depending on argument order. Throwing surfaces it as a named `validate-class-groups` failure instead, which is how the derivation already treats its
+other ambiguity conditions.
 
-### 1d. A Narrower Later Utility Layers Rather Than Displaces
+### 1d. A Narrower Later Utility Layers, Not Displaces
 
 **`cn("text-size-hero", "text-size-[20px]")` keeps both, by design.** The named form writes `font-size` and `line-height`; the arbitrary form writes
 only `font-size`. The later utility is therefore strictly narrower than the earlier one, and an override edge runs from the wider group to the
-narrower and not back (§1c), so it layers over it — exactly as `cn("p-4", "px-2")` does. The reverse order does collapse, the wider group covering
-the narrower.
+narrower and not back (§1c), so it layers over it — exactly as `cn("p-4", "px-2")` does. In the reverse order the pair does
+collapse, because the wider group covers the narrower.
 
 This is the resolver working, not a gap in it. Reading it as a defect leads to an edge that would make `cn("p-4", "px-2")` drop the padding a caller
 asked for.
@@ -214,8 +216,8 @@ override edge is derived into or out of one either.
 
 <!-- rule:forge-state-recipe-slot-keyed --> `state-invalid` sets `border-color` and `--tw-ring-color` only under `&[aria-invalid="true"]` and its
 siblings. A caller's `class` is always last under last-wins `cn`, so if `<Input class="ring-primary">` displaced the recipe, the control would
-announce `aria-invalid` while looking valid. Equally, `state-busy` must not displace a caller's `cursor-wait`. The slot key guarantees both, and the
-selector tag on a compiled signature (§1c) separates the same pairs.
+announce `aria-invalid` while looking valid. Equally, `state-busy` shall not displace a caller's `cursor-wait`. The slot key guarantees both, and
+the selector tag on a compiled signature (§1c) separates the same pairs.
 
 <!-- rule:forge-state-recipe-in-base-literal --> Slot-keyed, a state recipe contends with nothing, so an argument of its own buys no separation.
 What earns one is a base-scope token that does contend — `cursor-pointer` takes its own argument because `state-busy` paints `cursor: progress`.
@@ -233,10 +235,10 @@ caller re-tone a component by passing `[--tone:…]` after it. Every cell is mea
 tone's text property deliberately reads its step-11 rather than its fill because the fill does not clear it — [`THEME_GENERATION.md`][tg-3a] §3a
 owns the audited pairs behind each property.
 
-**A toned surface the pointer cannot act on takes the paint without the hover fill**, because a panel that recolours on hover reads as a button;
+**A toned surface the pointer cannot act on takes the paint without the hover fill**, because a panel that recolors on hover reads as a button;
 `tone.ts` keeps the paint and hover tables separate so both resolvers derive from one source.
 
-### 1f. Which Utility Composes a Class, and In What Order
+### 1f. Choosing `const`, `cva` or `cn`, and Argument Order
 
 **The ratified points deciding which of `const`, `cva` and `cn` a class expression uses**; `src/ui/README.md` owns the worked call-site examples.
 
@@ -258,7 +260,7 @@ component's own defaults, silently and only for the utilities that happen to col
 
 ---
 
-## 2. Colour Scheme Declaration Contract
+## 2. Color Scheme Declaration Contract
 
 <!-- rule:forge-theme-dark-one-site --> A step whose value differs by mode is written with `light-dark()`, and the branch is selected by
 `color-scheme`, which `theme-base.css` sets on the light and dark roots.
@@ -272,7 +274,7 @@ document element, so source order decides, and a consumer's scheme is imported a
 forge's dark half and leaks light values into dark mode with no error: light mode looks correct, and the defect is visible only to a reader already
 on the dark theme. **A documented requirement that fails silently is a design defect rather than a documentation gap.**
 
-`color-scheme` is declared in `theme-base.css` rather than in the scheme files, so a scheme carries colour and nothing structural: the scheme is the
+`color-scheme` is declared in `theme-base.css` rather than in the scheme files, so a scheme carries color and nothing structural: the scheme is the
 file a consumer replaces, and the mode wiring is the file they do not. Declaring it also hands the mode to the user agent, so the UA-rendered
 controls forge cannot paint follow the theme rather than contradicting it.
 
@@ -281,7 +283,7 @@ generated scheme is standalone-complete**: `schemeCss` emits every property a sc
 forge's default is the same silent half-supply in a different shape.
 
 **The degradation is accepted rather than mitigated.** A browser without `light-dark()` holds the declaration as an uninterpretable token stream, so
-the page loses its colours rather than falling back to one mode. `light-dark()` is Baseline, and forge owes no compatibility shim before its first
+the page loses its colors rather than falling back to one mode. `light-dark()` is Baseline, and forge owes no compatibility shim before its first
 stable release.
 
 ### 2a. OKLCh Solids
@@ -292,15 +294,15 @@ The ramps in `src/ui/contracts/theme/color.ts` are authored in OKLCh, so it is t
 space into the file makes a scheme legible and hand-editable: shifting the hue of every step becomes a substitution rather than a regeneration. It
 costs the contrast gate nothing, because the resolver already reads `oklch()`.
 
-**The emitted OKLCh is gamut-mapped, never the raw ramp coordinate.** Chroma is reduced at constant lightness and hue until the colour is
+**The emitted OKLCh is gamut-mapped, never the raw ramp coordinate.** Chroma is reduced at constant lightness and hue until the color is
 representable in sRGB, and the reduced coordinates are what the file carries. A raw coordinate outside sRGB renders wider on a display that can show
-it, and the audited ratio would then describe a colour that reader never sees.
+it, and the audited ratio would then describe a color that reader never sees.
 
 ### 2b. The Rejected Wide-Gamut Branch
 
-**No scheme ships a `display-p3` branch**, because the wide-gamut values a feature query would carry are not the values forge audits. WCAG relative
+<!-- rule:forge-scheme-no-p3 --> The wide-gamut values a feature query would carry are not the values forge audits. WCAG relative
 luminance is defined over sRGB, so a second set of values behind a feature query is a second theme the gate does not walk and cannot measure,
-leaving every pinned ratio describing the fallback alone. The gain is a slightly more saturated accent on a wide-gamut display; the cost is that
+leaving every pinned ratio describing the fallback alone. The gain is a slightly more saturated accent on a wide-gamut display. The cost is that
 forge's accessibility claims would hold only for a branch that reader does not receive.
 
 The same test rejects the per-scale surface, indicator, and track properties a wider palette library declares: forge resolves those through its
@@ -319,24 +321,24 @@ utility follows the _operating system_ while every forge token follows the _user
 that is not `system`.
 
 **It reconfigures a consumer's own `dark:` utilities too, and nothing catches that**: no gate checks a consumer's `dark:` utilities against the
-redefined variant. Stating the takeover is the obligation this section carries — the escape hatch is the cascade, since `@custom-variant` is
+redefined variant. Stating the takeover is the obligation this section carries. The escape hatch is the cascade, since `@custom-variant` is
 last-declaration-wins.
 
 ### 2e. A Consumer Rule Loses by Layer, Not by Selector
 
 **A component default in `forge-ui.css` sits in `@layer components`, so a utility passed at a call site wins over it** — which is what makes `class`
 on a forge component behave as it reads. A state rule and the forced-colors restorations sit in `@layer utilities`, because a component's own
-utility must not outrank them. The consequence runs the other way too: a rule an app puts in `@layer components` is outranked by every forge utility
-in `@layer utilities`, whatever its specificity. **The remedy is a layer, not a selector** — one declared after `utilities`. Reaching for higher
-specificity instead appears to work until the next utility is added.
+utility shall not outrank them. The consequence runs the other way too: a rule an app puts in `@layer components` is outranked by every forge
+utility in `@layer utilities`, whatever its specificity. **The remedy is a layer, not a selector** — one declared after `utilities`. Reaching for
+higher specificity instead appears to work until the next utility is added.
 
 ### 2f. A Reserved Root, Where a Utility Root Carries Two Concerns
 
 <!-- rule:forge-css-token-reserved-root --> **A theme token is declared in a namespace no other concern under the same root reads**, so the concern
 is legible from the name, to a reader and to a table alike.
 
-Tailwind's `--text-*` namespace carries font size while the `text-*` utility also carries colour, so `--text-hero` and `--color-hero` produce the
-same class name. A conflict table cannot tell them apart, guesses colour — what nearly every unenumerated name under `text-` is — and drops the
+Tailwind's `--text-*` namespace carries font size while the `text-*` utility also carries color, so `--text-hero` and `--color-hero` produce the
+same class name. A conflict table cannot tell them apart, guesses color — what nearly every unenumerated name under `text-` is — and drops the
 other: `cn("text-hero text-red-500")` returns `text-red-500` alone, in a consuming app's markup, silently.
 
 **`font-*` is the same shape, and the trap is worse for being unenumerated.** Tailwind compiles far more weight utilities than families, so the
@@ -355,7 +357,7 @@ unchanged and still silent.
 overloaded namespace, deriving _overloaded_ from the compiled design system rather than a hand-kept list that would age: a root whose enumerated
 values mean one concern and whose other names mean another. The row is not forge-only — `cloudflareWorkerSteps({ design: { cssDir } })` runs it
 against the app's own CSS directory, so a consumer naming `design.cssDir` has its non-conforming `--text-*` or `--font-*` token flagged. It is
-opt-in on that key, so an app that names no `cssDir` runs no such row; for that app the convention is published where it reads it — the `forge.css`
+opt-in on that key, so an app that names no `cssDir` runs no such row. For that app, the convention is published where it reads it: the `forge.css`
 header and `src/ui/README.md`.
 
 [boundaries]: ../warden/canon/libs/BOUNDARIES.md

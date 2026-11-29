@@ -10,7 +10,7 @@ import type { ContrastPairInput, FadedTextCheckConfig } from "./types";
 
 const SCANNED = (name: string): boolean => (/\.tsx?$/.test(name) || name.endsWith(".css")) && !isTestSource(name);
 
-const TEXT_COLOUR = /^text-(?:\((--[a-z0-9-]+)\)|([a-z][a-z0-9-]*))$/;
+const TEXT_COLOR = /^text-(?:\((--[a-z0-9-]+)\)|([a-z][a-z0-9-]*))$/;
 
 function splitTopLevel(text: string, separator: string): string[] {
   const parts: string[] = [];
@@ -62,8 +62,8 @@ function exemptChain(variants: readonly string[]): boolean {
   return variants.some((segment) => DISABLED_STATE.test(segment.replace(GROUP_NAME, "$1")));
 }
 
-function colourOf(utility: string): string | undefined {
-  const match = TEXT_COLOUR.exec(utility);
+function colorOf(utility: string): string | undefined {
+  const match = TEXT_COLOR.exec(utility);
   if (!match || classGroup(utility) !== "color") return undefined;
   return match[1] ?? `--${match[2]}`;
 }
@@ -71,9 +71,9 @@ function colourOf(utility: string): string | undefined {
 function heldBy(tokens: readonly string[], chain: string, strength: number, pairs: readonly ContrastPairInput[]): boolean {
   return tokens.some((token) => {
     const utility = utilityOf(token);
-    const colour = colourOf(utility);
-    if (colour === undefined || variantsOf(token, utility).join(":") !== chain) return false;
-    return pairs.some((pair) => pair.foreground.token === colour && pair.foreground.alpha === strength);
+    const color = colorOf(utility);
+    if (color === undefined || variantsOf(token, utility).join(":") !== chain) return false;
+    return pairs.some((pair) => pair.foreground.token === color && pair.foreground.alpha === strength);
   });
 }
 
@@ -112,18 +112,18 @@ function judgeToken(
     seen.add(key);
     return [
       fail(
-        `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the colour beside it and audit a pair whose foreground carries \`alpha: ${strength}\``,
+        `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the color beside it and audit a pair whose foreground carries \`alpha: ${strength}\``,
         { file, line },
       ),
     ];
   }
 
-  const colour = colourOf(utility);
-  if (pairs.some((pair) => pair.foreground.token === colour && pair.foreground.alpha === strength)) return [];
+  const color = colorOf(utility);
+  if (pairs.some((pair) => pair.foreground.token === color && pair.foreground.alpha === strength)) return [];
   seen.add(key);
   return [
     fail(
-      `\`${token}\` paints its colour at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this colour at \`alpha: ${strength}\``,
+      `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${strength}\``,
       { file, line },
     ),
   ];

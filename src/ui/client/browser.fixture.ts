@@ -82,8 +82,8 @@ export function renderedClasses(html: string): string[] {
 }
 
 // Painted through a canvas because `light-dark()` resolves at used-value time and a non-legacy
-// colour serializes in its own space, so a computed `oklch()` is comparable to nothing.
-/** The `#rrggbb` a CSS colour value paints as — `"var(--gray-11)"`, an `oklch()`, a hex. */
+// color serializes in its own space, so a computed `oklch()` is comparable to nothing.
+/** The `#rrggbb` a CSS color value paints as — `"var(--gray-11)"`, an `oklch()`, a hex. */
 export function paintedHex(page: Page, value: string): Promise<string> {
   return page.evaluate((color) => {
     const root = getComputedStyle(document.documentElement);

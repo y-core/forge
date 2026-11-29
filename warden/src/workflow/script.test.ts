@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { dirname } from "node:path";
 
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
-import { handoffScript, mergeScript } from "./script";
+import { handoffScript, pushScript } from "./script";
 
 const repos: FixtureRepo[] = [];
 afterAll(() => {
@@ -30,47 +31,70 @@ function repo(): FixtureRepo {
 }
 
 describe("handoffScript()", () => {
-  it("prints each resolution and the brief, and exits 0", () => {
+  it("reads <id>=<scope> with paths after the first =, prints each resolution and the brief, and exits 0", () => {
     const fixture = repo();
-    expect(handoffScript(["feat-1", "--message", "Add a"], { cwd: fixture.cwd, logDir: fixture.logDir, check: ["true"], log: () => {} })).toBe(0);
+    const base = fixture.git("rev-parse", "--short=8", "main");
+    const tip = fixture.git("rev-parse", "--short=8", "task/feat-1");
+    expect(handoffScript(["feat-1", "feat-2=main..task/feat-1 -- lib"], { cwd: fixture.cwd, check: ["true"], log: () => {} })).toBe(0);
     expect(printed.at(-1)).toBe(
-      `\ncc-reviewer brief:\nhandoff: 1 task(s) in review\nids: feat-1\nsha: feat-1 ${fixture.git("rev-parse", "--short=8", "task/feat-1")}`,
+      `\ncc-reviewer brief:\nhandoff: 2 task(s) in review\nids: feat-1, feat-2\nscope: feat-1 ${base}..${tip}\nscope: feat-2 ${base}..${tip} -- lib`,
     );
+    expect(printed[1]).toEndWith(", reused)");
   });
 
-  it("exits 2 with the usage on no ids, or one message for several tasks", () => {
+  it("exits 2 with the usage on no ids or a flag, and 1 when a handoff stops", () => {
     expect(handoffScript([], { cwd: "/" })).toBe(2);
-    expect(handoffScript(["a", "b", "--message=x"], { cwd: "/" })).toBe(2);
+    expect(handoffScript(["a", "--message=x"], { cwd: "/" })).toBe(2);
+    const fixture = repo();
+    expect(handoffScript(["feat-9"], { cwd: fixture.cwd, check: ["true"], log: () => {} })).toBe(1);
+    expect(printed.at(-1)).toBe("handoff stopped: feat-9: the scope's tip `task/feat-9` names no commit");
   });
 });
 
-describe("mergeScript()", () => {
-  it("merges <id>=<sha> pairs, then prepares the push it prints", () => {
+describe("pushScript()", () => {
+  it("reads --reviewed pairs, prints the status, pushes with the tree proof, and cleans", () => {
     const fixture = repo();
-    const sha = fixture.git("rev-parse", "task/feat-1");
-    expect(mergeScript(["merge", `feat-1=${sha}`], { cwd: fixture.cwd, logDir: fixture.logDir })).toBe(0);
-    expect(mergeScript(["push", "--ids=feat-1"], { cwd: fixture.cwd, logDir: fixture.logDir, check: ["true"] })).toBe(0);
-    expect(printed.at(-1)).toEndWith("Run:\ngit push origin main\ngit branch -D task/feat-1");
+    const tip = fixture.git("rev-parse", "task/feat-1");
+    const env = { cwd: fixture.cwd, check: ["true"], log: () => {} };
+    expect(handoffScript(["feat-1"], env)).toBe(0);
+    fixture.git("merge", "--quiet", "--ff-only", "task/feat-1");
+
+    expect(pushScript(["status", tip, "--reviewed", `feat-1=${tip}`], env)).toBe(0);
+    expect(printed.slice(-3)).toEqual([
+      "coverage: 1 of 1 file(s) covered by feat-1",
+      "structure: nothing new",
+      `check: green on tree ${fixture.git("rev-parse", "--short=8", `${tip}^{tree}`)}`,
+    ]);
+
+    const sweep = { tmp: dirname(fixture.cwd) };
+    expect(pushScript(["push", tip, "--subject", "Add a", `--reviewed=feat-1=${tip}`], env, sweep)).toBe(0);
+    const pushed = printed.find((line) => line.startsWith("pushed "));
+    expect(pushed).toBe(`pushed ${fixture.git("rev-parse", "main")} for ${tip}: tree equal (${fixture.git("rev-parse", `${tip}^{tree}`)})`);
+    expect(pushScript(["clean", "--ids", "feat-1"], env, sweep)).toBe(0);
+    expect(printed.at(-1)).toBe("clean: green");
   });
 
-  it("stops a push adding a root file and a new directory, naming both, and prepares it under --structure-approved", () => {
+  it("prints one stale line naming every task that shares a reopen scope and its drifted files, with one handoff command", () => {
     const fixture = repo();
-    fixture.git("switch", "--quiet", "task/feat-1");
-    fixture.commit("TODO.md", "t\n");
-    fixture.commit("lib/new/b.txt", "b\n");
-    fixture.git("switch", "--quiet", "main");
-    const env = { cwd: fixture.cwd, logDir: fixture.logDir, check: ["true"] };
-    expect(mergeScript(["merge", `feat-1=${fixture.git("rev-parse", "task/feat-1")}`], env)).toBe(0);
+    const tip = fixture.git("rev-parse", "task/feat-1");
+    const base = fixture.git("rev-parse", "main");
+    const env = { cwd: fixture.cwd, check: ["true"], log: () => {} };
+    expect(handoffScript(["feat-1", "feat-2=main..task/feat-1"], env)).toBe(0);
+    fixture.git("merge", "--quiet", "--ff-only", "task/feat-1");
+    const x = fixture.commit("lib/a.txt", "drifted\n", "Drift a");
 
-    expect(mergeScript(["push", "--message=m", "--ids=feat-1"], env)).toBe(1);
-    expect(printed.at(-1)).toContain("new root file(s): TODO.md; new director(ies): lib/new");
-    expect(fixture.git("rev-list", "--count", "origin/main..main")).toBe("3");
-    expect(mergeScript(["push", "--message=m", "--ids=feat-1", "--structure-approved"], env)).toBe(0);
-    expect(printed.at(-1)).toEndWith("Run:\ngit push origin main\ngit branch -D task/feat-1");
+    expect(pushScript(["status", x, "--reviewed", `feat-1=${tip},feat-2=${tip}`], env)).toBe(0);
+    expect(printed.filter((line) => line.startsWith("stale:"))).toEqual([
+      `stale: feat-1, feat-2 on lib/a.txt — reopen with handoff.ts 'feat-1=${base}..${x}' 'feat-2=${base}..${x}' --since feat-1=${tip} --since feat-2=${tip}`,
+    ]);
   });
 
-  it("exits 2 on an unknown step or a malformed pair", () => {
-    expect(mergeScript(["rebase"], { cwd: "/" })).toBe(2);
-    expect(mergeScript(["merge", "feat-1"], { cwd: "/" })).toBe(2);
+  it("exits 2 on an unknown step, a missing candidate or a malformed pair, and 1 when a push stops", () => {
+    expect(pushScript(["merge"], { cwd: "/" })).toBe(2);
+    expect(pushScript(["status", "--reviewed", "a=b"], { cwd: "/" })).toBe(2);
+    expect(pushScript(["push", "abc", "--subject", "s", "--reviewed", "feat-1"], { cwd: "/" })).toBe(2);
+    const fixture = repo();
+    expect(pushScript(["push", "abc", "--subject", "s", "--reviewed", "feat-1=abc"], { cwd: fixture.cwd })).toBe(1);
+    expect(printed.at(-1)).toBe("push stopped: abc is not a full 40-hex sha — name the candidate status reported");
   });
 });

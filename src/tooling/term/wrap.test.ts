@@ -76,7 +76,7 @@ describe("wrapLines()", () => {
 describe("wrapLines() across a style", () => {
   it("closes and reopens a style the wrap itself broke", () => {
     // Without this the open sits on one line and the close on the next, so anything drawn between
-    // them — a grid's border, most visibly — is painted in the cell's colour.
+    // them — a grid's border, most visibly — is painted in the cell's color.
     expect(wrapLines(`${RED}create on --commit${DEFAULT_FG}`, 10)).toEqual([`${RED}create on${RESET}`, `${RED}--commit${DEFAULT_FG}`]);
   });
 

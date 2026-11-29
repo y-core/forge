@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { diffSchemaModels, parseSchemaRename } from "./diff";
 import { emitMigrationSql, orderTablesByForeignKeys, rebuildClosure } from "./emit";
 import { assembleSchemaModel } from "./introspect";
-import { twoTableRows } from "./introspect.test";
+import { twoTableRows } from "./introspect.fixture";
 import type { SchemaModel, SchemaTable } from "./types";
 
 const baseline = assembleSchemaModel(twoTableRows());

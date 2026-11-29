@@ -237,7 +237,7 @@ test.describe("Toolbar.Input", () => {
 
 const PRESSED_BAR = /(\S+\([^)]*\)|#[0-9a-f]+|[a-z]+) 0px -2px 0px 0px inset/i;
 
-test.describe("Toolbar — a pressed item's cue is not colour alone", { tag: "@cross-engine" }, () => {
+test.describe("Toolbar — a pressed item's cue is not color alone", { tag: "@cross-engine" }, () => {
   test.use({ reducedMotion: "reduce" });
 
   for (const dark of [false, true]) {

@@ -18,7 +18,7 @@ description: "The recurring boundary rulings: SSR versus browser, transport vers
 - §1 SSR Versus Browser — the Hard Runtime Boundary: kept by import path, not a runtime check
 - §1a What May Be Imported Where: the subpath tiers
 - §1b Splitting a Component Across the Boundary: markup here, behaviour there
-- §1c Why It Is a Path Convention and Not a Guard: the failure mode each catches
+- §1c Why a Path Convention, Not a Guard: the failure mode each catches
 - §2 Transport Versus Application Security Layer: what a security namespace may know
 - §2a What Belongs at the Transport Layer: the closed list
 - §2b What Does Not: identity, sessions, permissions
@@ -59,19 +59,21 @@ Each namespace's README says which tier it is on; this section owns only the rul
 ### 1b. Splitting a Component Across the Boundary
 
 **When a component needs both SSR markup and client behaviour, render the markup from the SSR namespace and wire the behaviour from the bundled
-client entry.** The two halves share a declared DOM contract — attribute names, scope names, selectors — published as pure data that both tiers
-import, so neither hand-writes a string the other has to match.
+client entry.**
 
-<!-- rule:libs-boundaries-client-import --> Such an import typechecks, passes a unit test that never renders in a Worker, and fails in production on
-the first request.
+<!-- rule:libs-boundaries-split-contract --> Published as pure data, the contract turns a renamed attribute into a type error in both halves
+at once. A string spelled on each side keeps compiling when one side changes, and fails silently in the browser.
 
-### 1c. Why It Is a Path Convention and Not a Guard
+<!-- rule:libs-boundaries-client-import --> A browser-only import outside a client entry typechecks, passes a unit test that never renders in a
+Worker, and fails in production on the first request.
+
+### 1c. Why a Path Convention, Not a Guard
 
 A runtime guard would report the violation at the moment it is least recoverable — inside a live request, after the route matched. The path
 convention reports it at review time, to a reader who can see both the import and the file it sits in.
 
-The convention also survives bundling. A guard has to run to fire; an import that should never have crossed the tier is visible in the module graph
-whether or not the code path executes.
+The convention also survives bundling. A guard fires only when it runs; an import that should never have crossed the tier is visible in the
+module graph whether or not the code path executes.
 
 ---
 
@@ -82,10 +84,14 @@ whether or not the code path executes.
 
 ### 2a. What Belongs at the Transport Layer
 
-A closed list. Everything here reads or writes the HTTP envelope and nothing else:
+The list is closed. Each item reads or writes the HTTP envelope and nothing else:
 
-HTTP security headers and CSP nonce injection · CORS policy · origin and cross-origin verification · request rate limiting · request identity ·
-content-type enforcement on incoming requests.
+- HTTP security headers and CSP nonce injection
+- CORS policy
+- origin and cross-origin verification
+- request rate limiting
+- request identity
+- content-type enforcement on incoming requests
 
 ### 2b. What Does Not
 
@@ -105,14 +111,14 @@ layering violation even when the code is short and the import resolves.
 
 ### 2c. Why Identity Is Application-Layer
 
-These consequences follow from the split, and both are the reason it is held:
+The split is held for the consequences that follow from it:
 
 - **Composability.** A transport guard is a pure function of the request. It can be unit-tested against a hand-built `Request` with no storage
   binding, no session, and no user fixture. The moment it reads identity, every test of it needs an authenticated world.
 - **Auditability.** A reviewer auditing "what can reject this request before the handler runs" reads one namespace. Identity checks scattered into
   transport code make that list unknowable.
 
-CSRF is the boundary case worth naming: it is a _transport_ guard by placement in the middleware chain — it rejects before the body's contents
+CSRF is the boundary case: it is a _transport_ guard by placement in the middleware chain — it rejects before the body's contents
 matter — but it lives with the form namespace because it reads a body field. Placement in the chain and ownership of the code are different
 questions.
 
@@ -122,21 +128,21 @@ questions.
 
 ### 3a. The Boundary Rule
 
-**All untrusted input is validated at the boundary — the handler — before it reaches services, domain logic, or storage.** Raw `FormData`, query
-strings, headers, and unvalidated strings never reach a service function: **services receive typed domain objects.**
+<!-- rule:libs-boundaries-typed-service-input --> The handler is the last point at which raw input has one locatable owner. Past it, a value
+travels through services, domain logic and storage, and a check placed anywhere along that path covers only the callers that pass through it.
 
 The corollary makes the rule enforceable: a service signature that accepts `FormData` or `Record<string, string>` is a defect on its face, because
 it makes the boundary unlocatable.
 
 ### 3b. Ordered Validation Steps
 
-The canonical sequence for a mutating handler. **The order is the rule** — each step is cheaper than the one after it, and each rejects a class of
-request the next would otherwise have to parse:
+This is the canonical sequence for a mutating handler. **The order is the rule** — each step is cheaper than the one after it, and each rejects a
+class of request the next would otherwise have to parse:
 
 1. **Read the body with a size limit.** An unbounded read is a denial-of-service surface.
-2. **CSRF verification** — applied as route-level middleware, so it rejects before the handler is entered at all.
-3. **CAPTCHA or challenge verification**, where configured.
-4. **Schema parse** of the whole body, producing typed output or an issue list.
+2. **Verify CSRF** as route-level middleware, so it rejects before the handler is entered at all.
+3. **Where configured, verify the CAPTCHA or challenge.**
+4. **Parse the whole body against the schema**, producing typed output or an issue list.
 5. **Pass the typed output to the service.**
 
 Steps 1–3 reject invalid requests before schema validation runs; steps 4–5 produce the typed domain object services consume.
@@ -161,14 +167,15 @@ trust is a silent spoofing surface in every deployment that has not thought abou
 
 <!-- rule:libs-boundaries-log-pii --> Console output is retained and searchable exactly as a persisted channel is, so no channel is exempt.
 
-Never present in a log record:
+These classes are never present in a log record:
 
 - Email addresses, display names, or any user identifier beyond an opaque request id
 - Passwords, API keys, tokens, or secrets
 - Request body content — it may carry passwords, national identifiers, or free-text PII
 - Headers that carry credentials: `Authorization`, `Cookie`, `Set-Cookie`
 
-Where a handler must reference a user for debugging, use an **opaque internal id** that cannot be reverse-mapped without database access.
+Where a handler references a user for debugging, `libs-boundaries-log-pii` leaves it one identifier: an **opaque internal id** that cannot be
+reverse-mapped without database access.
 
 A persisting channel additionally strips stack traces by default — a stack embeds argument values and file paths, and a persisted log is a
 longer-lived artifact than a console line.
@@ -191,7 +198,8 @@ opaque string that no redaction pass can reach into.
 
 ### 5a. Fail Closed on Missing Critical Context
 
-**When a security-critical dependency is absent, return an error response immediately**, never a silent degraded continuation.
+<!-- rule:libs-boundaries-fail-closed --> A guard skipped for want of its key looks, from outside, exactly like a guard that passed: the request
+proceeds, the response is ordinary, and nothing records that the check never ran.
 
 ```ts
 // BAD — the guard is skipped entirely when the signing key is absent
@@ -202,7 +210,7 @@ if (!signingKey) return new Response("Service Unavailable", { status: 503 });
 await verifyRequest(c, signingKey);
 ```
 
-This covers authentication tokens, signing keys, and origin validation secrets: absent binding → `503`.
+This covers authentication tokens, signing keys, and origin validation secrets: an absent binding returns `503`.
 
 The same posture governs startup: a missing or malformed binding is a **deployment defect**, not a runtime condition to degrade around, so a binding
 resolver throws rather than returning a `Result` ([`ERROR_HANDLING.md`][eh-5d] §5d).
@@ -212,18 +220,21 @@ resolver throws rather than returning a `Result` ([`ERROR_HANDLING.md`][eh-5d] �
 A storage resolver accepts a `required: false` option for graceful degradation. **It is scoped to non-security features only** — a log store, say,
 whose absence drops one log channel rather than any check.
 
-<!-- rule:libs-boundaries-required-false --> The asymmetry is deliberate: a dropped log channel is an observability gap, bypassed CSRF is an
-integrity breach. A single option name spanning both would make the difference invisible at the call site, which is exactly where it needs to be
+<!-- rule:libs-boundaries-required-false --> The asymmetry is deliberate: a dropped log channel is an observability gap; a bypassed CSRF check is
+an integrity breach. A single option name spanning both would make the difference invisible at the call site, which is exactly where it needs to be
 visible.
 
 ### 5c. Recording a Fail-Open Exception
 
-A fail-open behaviour is ratifiable, and occasionally correct — a class-name conflict resolver that meets an unrecognised utility has no safe way to
-refuse, and refusing would break every consumer for a token it merely did not know about.
+A fail-open behaviour is ratifiable, and occasionally correct. For example, a class-name conflict resolver that meets an unrecognised utility has no
+safe way to refuse: refusing would break every consumer for a token the resolver merely did not know about.
 
-**All of the following are required:** the surface is provably outside the security boundary; the open failure degrades presentation and never
-authorisation; and the exception is written into the owning `docs/` document and listed in [`CODE_REVIEW.md`][cr-6] §6 so a reviewer meets it as a
-known pattern rather than as a finding.
+**A fail-open exception holds only when all three of these are true:**
+
+- The surface is provably outside the security boundary.
+- The open failure degrades presentation and never authorisation.
+- The exception is written into the owning `docs/` document and listed in [`CODE_REVIEW.md`][cr-6] §6, so a reviewer meets it as a known
+  pattern rather than as a finding.
 
 **An exception that is not written down does not exist**: the next reviewer is right to flag it.
 

@@ -6,10 +6,10 @@ audience: consumer
 
 # `@y-core/forge/app`
 
-A Worker's default export has to be one object with a `fetch` method, and everything a request needs — bindings, config, middleware, routing, a
-document to render into, and an answer for anything that throws — has to be reachable from inside it. This namespace is that object.
+Workers takes a Worker's default export as one object with a `fetch` method. Everything a request needs is reached from inside that object:
+bindings, config, middleware, routing, a document to render into, and an answer for anything that throws. This namespace is that object.
 
-Reach for it when you are writing the entry point, a route handler, or the document every page renders into.
+This README is for a developer who writes a Worker's entry point, a route handler, or the document every page renders into.
 
 ```ts
 import { applyMiddlewareChain, createApp, createHandlerFactory, healthCheck } from "@y-core/forge/app";
@@ -55,14 +55,14 @@ export default createApp<Bindings>({
 What that expression settles:
 
 - **The wiring hooks run in a fixed order** — `middleware`, `routes`, `finalize`, then `assets` — so the asset catch-all cannot shadow a route,
-  whatever order you wrote the fields in. `finalize` is for late registrations that must still precede it, such as a route only a development build
-  registers.
+  whatever order you wrote the fields in. `finalize` is for late registrations that still go before the catch-all, such as a route only a
+  development build registers.
 - **`Bindings` types `c.env` everywhere downstream**, in middleware, loaders, views and handlers alike.
 - **`config` is resolved once per request** and reaches handlers as their `config` argument, and the context as `c.config`. Pass a store built with
   `createConfig` from [`@y-core/forge/config`][config-readme].
 
-Everything is optional: `createApp()` with no arguments is a valid app. Wiring by hand — `createApp()`, then `app.use`, `app.map` and `applyAssets`
-in that order — stays supported for a layout the hooks cannot express, and is what the rest of this document shows piecemeal.
+Everything is optional: `createApp()` with no arguments is a valid app. Wiring by hand stays supported for a layout the hooks cannot express:
+`createApp()`, then `app.use`, `app.map` and `applyAssets`, in that order. The rest of this document shows that form piecemeal.
 
 ---
 
@@ -96,16 +96,16 @@ applyMiddlewareChain<Bindings>(app, {
 });
 ```
 
-**A group's `rateLimit` names a binding declared in two places**: in `bindings`, required or optional, or in a contribution's binding
-specs, and as a key of `rateLimits`. Pass an array to stack limits, which run in order, and `methods` to count only some methods. What
-throws at registration and how a limit refuses are the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
+**A group's `rateLimit` names a binding that is declared in two places.** The first is `bindings`, as required or optional, or a contribution's
+binding specs. The second is a key of `rateLimits`. Pass an array to stack limits, which run in order, and `methods` to count only some methods.
+What throws at registration and how a limit refuses are the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 **`session` takes only the `SessionMiddleware` that `createAnonymousSession` or `sessionMiddleware` returns**, and a request it leaves without a
 session throws. `subject: "session"` binds every CSRF token to that session's id, and a chain given it with no session slot throws at
 registration ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
 
 The encoded chain, the guard-major grouping that keeps one rate limiter per group, and the global-before-route-level rule are
-[`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e's and [§3a][ram-3a]'s; why the nonce provider must lead is [§3d][ram-3d]'s.
+[`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e's and [§3a][ram-3a]'s; why the nonce provider leads the chain is [§3d][ram-3d]'s.
 
 **`app.use` is the direct form**, for middleware the chain has no field for. `"*"` matches every request, `"/admin/*"` matches `/admin` and
 everything beneath it, and an array of paths registers each handler **once**, matching any of them.
@@ -133,9 +133,9 @@ applyMiddlewareChain(app, {
 
 Which groups verify the CSRF token, and in what order, is the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
-**`onRefuse` answers every guard's refusal in one place.** Declared on the chain, it receives the request and a `Refusal` narrowed by `guard` —
-`csrf`, `origin`, `rate-limit` or `admin` — with its `status` and, for the operator, a `reason`. A group's own `onRefuse` answers that group's
-origin check, rate limit and CSRF verify instead. Which hook answers where none is declared is the same table's.
+**`onRefuse` answers every guard's refusal in one place.** Declared on the chain, it receives the request and a `Refusal`. The `Refusal` is narrowed
+by `guard` (`csrf`, `origin`, `rate-limit` or `admin`) and carries a `status` and, for the operator, a `reason`. A group's own `onRefuse` answers
+that group's origin check, rate limit and CSRF verify instead. Which hook answers where none is declared is the same table's.
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
@@ -155,12 +155,12 @@ applyMiddlewareChain(app, {
 });
 ```
 
-The hook picks the representation, never the outcome: it has no `next`, and it never writes `refusal.reason` into the response
-([`FORGE_ERRORS.md`][eh-3e] §3e).
+The hook picks the representation, never the outcome: it has no `next`. Read `refusal.reason` to choose the answer and to log it;
+[`FORGE_ERRORS.md`][eh-3e] §3e says why it stays out of the response.
 
-**forge ships one hook per medium**: `refuseAsProblem()` answers problem+json for a JSON client, and `refuseAsFragment({ target, swap, render })`
-answers an announced panel, retargeted under htmx because the request's own target is the form it submitted ([`FORGE_ERRORS.md`][eh-3e] §3e). A hook
-may branch on `isHxRequest` to pick between a fragment and a page, never to decide whether to refuse:
+**forge ships one hook per medium.** `refuseAsProblem()` answers problem+json for a JSON client. `refuseAsFragment({ target, swap, render })`
+answers an announced panel, and under htmx it retargets that panel, because the request's own target is the form it submitted
+([`FORGE_ERRORS.md`][eh-3e] §3e). A hook may branch on `isHxRequest` to pick between a fragment and a page, and the request is refused either way:
 
 ```tsx
 import { applyMiddlewareChain, refuseAsFragment, refuseAsProblem, type RefusalPanel } from "@y-core/forge/app";
@@ -214,13 +214,13 @@ own `bindings`, shown in the chain above, is one schema for an app that has no s
 the session slot's `maxAge`, and names both where the cookie is shorter or sets none. `createAuthGuards` contributes the auth session's absolute
 lifetime this way ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
 
-**A CSRF policy that leaves a contribution's or a guard group's `csrfCovers` uncovered throws at registration**: no `csrf` at all, `paths`
-that miss a URL, or an `exclude` entry that matches one, named with the URL and the contribution or group listing it. Every group
-`createAuthGuards` returns carries every auth route this way, and `defineApproval`'s contribution the approval prompt.
+**A CSRF policy that leaves a contribution's or a guard group's `csrfCovers` uncovered throws at registration.** A URL is uncovered when the
+chain has no `csrf`, when the policy's `paths` miss the URL, or when an `exclude` entry matches it. The error names the URL and the
+contribution or group that lists it. Every group `createAuthGuards` returns carries every auth route this way, and `defineApproval`'s
+contribution carries the approval prompt.
 
-The chain takes one session, so a second throws at registration, the options' own included. A binding name contributed
-twice throws too. That check cannot see inside `bindings`, which is an opaque schema, so a binding named in both is validated by both. A throw
-registers nothing.
+The chain takes one session, so a second one throws at registration, the options' own `session` included. A binding name contributed twice throws
+too. That check cannot see inside `bindings`, which is an opaque schema, so a binding named in both is validated by both. A throw registers nothing.
 
 ---
 
@@ -266,8 +266,8 @@ middleware goes in the controller entry and nowhere else — neither `definePage
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-1b] §1b). It holds only the checks that need the route matched; a content-type check, an origin check or an
 address-keyed rate limit goes on a guard group covering the route ([§3f][ram-3f]).
 
-**A route pattern has a size ceiling, and `app.map` throws `MatcherResourceError` at registration when one exceeds it** — the same ceiling applies
-to an `app.use` path. Nothing a hand-written pattern reaches; a generated one can, and it fails at startup rather than on a request
+**A route pattern has a size ceiling, and `app.map` throws `MatcherResourceError` at registration when one exceeds it.** The same ceiling
+applies to an `app.use` path. No hand-written pattern reaches it. A generated one can, and then it fails at startup rather than on a request
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-1f] §1f).
 
 ---
@@ -326,15 +326,15 @@ export const tasksPage = definePage(routes.tasks, {
 A refused query answers `400` naming the field, and neither the loader nor the view runs. `onQueryError` receives the issues and renders your own
 refusal instead ([`ROUTING_AND_MIDDLEWARE.md`][ram-2d] §2d).
 
-Either the loader or the view may return a `Response` to short-circuit — a redirect from a loader is the common case — and the configured headers
-still apply to it.
+Either the loader or the view may return a `Response` to short-circuit, and the configured headers still apply to it. A redirect from a loader is
+the common case.
 
 **`cache` and `headers` answer different questions.** `cache` is the page's _default_ policy, set only on a response that states none of its own, so
-a redirect or a `no-store` refusal keeps what it said. `headers` is applied last and overrides everything, including `cache` — except
-that a `public` on a response carrying a `Set-Cookie` is rewritten to `private`.
+a redirect or a `no-store` refusal keeps what it said. `headers` is applied last and overrides everything, including `cache`. One
+exception holds: a `public` on a response that carries a `Set-Cookie` is rewritten to `private`.
 
-**`scope` defaults to `"private"`** — the browser may store the page, a shared cache may not. Write `scope: "public"` when the page is the same for
-every reader and you want an edge or proxy to serve it. The full lifecycle, including what a `schema` on a page changes, is
+**`scope` defaults to `"private"`**: the browser may store the page, and a shared cache may not. Write `scope: "public"` when the page is the same
+for every reader and you want an edge or proxy to serve it. The full lifecycle, including what a `schema` on a page changes, is
 [`ROUTING_AND_MIDDLEWARE.md`][ram-2a] §2a's.
 
 A page that also accepts a submission declares a `schema` and an `action`; the options that come with it are the next section's, and they mean the
@@ -371,8 +371,8 @@ export const contactAction = defineAction(routes.contact, {
 });
 ```
 
-`handle` receives the schema's **output**, so a transform reaches it as the type it actually is. Reach for `v.strictObject` and the `formText`
-family from [`@y-core/forge/validation`][validation-readme]: the body read passes values through exactly as submitted, so a bare
+`handle` receives the schema's **output**, so a transform reaches it as the type the transform produces. Reach for `v.strictObject` and the
+`formText` family from [`@y-core/forge/validation`][validation-readme]: the body read passes values through exactly as submitted, so a bare
 `v.pipe(v.string(), v.minLength(1))` accepts `" "`. The schema contract itself is [`INPUT_VALIDATION.md`][iv-1d] §1d's.
 
 **The refusals are already written.** An oversized body, an unparseable one, a body the schema refused, and a throw all answer with a fragment
@@ -400,8 +400,8 @@ defineAction(routes.contact, {
 ```
 
 **`rateLimit` limits a submission by who sent it or what it targets.** It runs first in the guard step: after the chain's CSRF verify and the
-route's own identity check, ahead of Turnstile and the schema, with `c.params` resolved. It takes the options `rateLimit` from
-[`@y-core/forge/security`][security-readme] takes, or an array of them, spent in order until one refuses, and refuses as every rate limit
+route's own identity check, ahead of Turnstile and the schema, with `c.params` resolved. It takes the same options as `rateLimit` from
+[`@y-core/forge/security`][security-readme], or an array of them that is spent in order until one refuses. It refuses as every rate limit
 does ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). A limit keyed by address belongs on a guard group, ahead of CSRF, so a route that needs
 both splits them ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f):
 
@@ -488,7 +488,7 @@ reaches the shell ([§6c][ram-6c]).
 
 ---
 
-## Serving static files and answering an unmatched URL
+## Serving static files and unmatched URLs
 
 `assets: true` on `createApp` registers the catch-all over the `ASSETS` binding as the last route. Registering it by hand is the same thing, and the
 same rule applies — **after every `app.map` call**, or it shadows them.
@@ -506,8 +506,8 @@ applyAssets(app); // or applyAssets(app, "/static/*") for a narrower pattern
 hardened plain-text `404` that does not echo the request path ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e).
 
 **A method mismatch reaches that same hook by default**, so a `GET` to a `POST`-only route is answered exactly as an unknown URL is. Pass
-`methodMismatch: "advertise"` for the RFC answer instead — a hardened `405` with `Allow` naming the route's methods — which is usually what a JSON
-API wants and rarely what a page surface does:
+`methodMismatch: "advertise"` for the RFC answer instead: a hardened `405` with `Allow` naming the route's methods. A JSON API usually wants
+that answer, and a page surface rarely does:
 
 ```tsx
 import { createApp } from "@y-core/forge/app";
@@ -525,11 +525,36 @@ The trade, the guard line that bounds it, and why an `ANY` asset catch-all overr
 
 ---
 
+## Serving the app under a subpath
+
+When the Worker serves the app under a path prefix such as `/app`, strip the prefix in the Worker's `fetch` export. Rebuild the `Request`
+on the stripped URL and pass it to `app.fetch`:
+
+```ts
+const PREFIX = "/app";
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const url = new URL(request.url);
+    if (url.pathname === PREFIX || url.pathname.startsWith(`${PREFIX}/`)) url.pathname = url.pathname.slice(PREFIX.length) || "/";
+    return app.fetch(new Request(url, request), env, ctx);
+  },
+};
+```
+
+The routes then match the stripped path, so declare them without the prefix. A `href()` built from them carries no prefix either.
+
+**Do not strip the prefix in middleware.** Once forge has the request, `context.url` is read-only, and a middleware that changes it gets a `500`
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3a] §3a).
+
+---
+
 ## Reporting whether the app is healthy
 
 `healthCheck` takes named predicates, runs them concurrently, and answers `{ ok, checks }` as JSON — `200` when all pass, `503` otherwise, always
-`no-store`. A predicate that throws or rejects counts as `false`, so a probe needs no error handling of its own. One still pending after
-`timeoutMs` — 5 s unless `healthCheck(checks, { timeoutMs })` sets it — counts as `false` too, so a hung binding cannot hang the probe.
+`no-store`. A predicate that throws or rejects counts as `false`, so a probe needs no error handling of its own. A predicate still pending
+after `timeoutMs` counts as `false` too, so a hung binding cannot hang the probe. `healthCheck(checks, { timeoutMs })` sets it, and
+[`health.ts`][health-source] holds the default.
 
 ```ts
 import { healthCheck } from "@y-core/forge/app";
@@ -606,8 +631,8 @@ const env = validateEnv(rawEnv, EnvSchema); // or throws `Invalid environment: <
 ```
 
 **Generate the schema rather than writing it.** `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc` plus `.dev.vars`, so it cannot drift
-from the real binding surface — see [`src/tooling/cf/README.md`][cf-readme], and [`src/config/README.md`][config-readme] for how the generated layer
-sits under your app config. Hand-writing one stays fine for a small surface.
+from the real binding surface. [`src/tooling/cf/README.md`][cf-readme] covers the command, and [`src/config/README.md`][config-readme] shows how
+the generated layer sits under your app config. Hand-writing one stays fine for a small surface.
 
 ---
 
@@ -625,23 +650,22 @@ export default createApp<Bindings>({
 });
 ```
 
-`createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees: everything interpolated is escaped, and the
+`createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees. Everything interpolated is escaped. The
 thrown message appears **only** under [`forge cf dev`][cf-dev], so you see what broke locally and a deployed Worker never says. It takes no
-option for this. A `stylesheetHref` resolver
-that throws yields the page without the link rather than no page.
+option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page.
 
 A `Reference: <id>` line appears when the `requestId` middleware ran, matching the `x-request-id` header for a user to quote. Neither page mints an
 id, so without that middleware the line is absent.
 
-The page is Tailwind-classed markup that `forge.css` does not scan, so import its `@source` lines with
-`@import "@y-core/forge/app/sources.css";` in your own stylesheet, or it renders unstyled ([`FORGE_STRUCTURE.md`][la-3d] §3d).
+The page is Tailwind-classed markup that `forge.css` does not scan. If your stylesheet does not import the page's `@source` lines, the page
+renders unstyled. Add `@import "@y-core/forge/app/sources.css";` to your own stylesheet ([`FORGE_STRUCTURE.md`][la-3d] §3d).
 
 ---
 
 ## Testing a request through the whole chain
 
-`app.request(path, init?, env?)` builds a `Request`, dispatches it through every middleware, and **awaits any `waitUntil` work** before resolving —
-so fire-and-forget work has finished by the time you assert.
+`app.request(path, init?, env?)` builds a `Request`, dispatches it through every middleware, and **awaits any `waitUntil` work** before resolving.
+Fire-and-forget work has therefore finished by the time you assert.
 
 ```ts
 const res = await app.request(
@@ -659,7 +683,7 @@ expect(res.status).toBe(200);
 
 A bare path is resolved against `http://localhost`; a full URL is used as given. `env` defaults to `{}`, and `executionCtx` is supplied for you.
 
-`app.fetch` supplies nothing: it takes all three Workers arguments, and the entry point you export must pass them all on.
+`app.fetch` supplies nothing: it takes all three Workers arguments, so the entry point you export passes all three on.
 
 ```ts
 export default { fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, env, ctx) };
@@ -707,6 +731,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [eh-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
 [eh-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [form-readme]: ../form/README.md
+[health-source]: ./health.ts
 [iv]: ../../docs/INPUT_VALIDATION.md
 [iv-1b]: ../../docs/INPUT_VALIDATION.md#1b-vsafeparse-with-abortearly
 [iv-1d]: ../../docs/INPUT_VALIDATION.md#1d-defineaction--the-schema-contract

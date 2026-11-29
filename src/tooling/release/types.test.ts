@@ -13,7 +13,6 @@ const KINDS: readonly ReleaseErrorKind[] = [
   "changelog-empty",
   "changelog-malformed",
   "manifest-malformed",
-  "surface-shrink",
 ];
 
 describe("ReleaseError", () => {

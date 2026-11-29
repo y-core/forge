@@ -587,7 +587,7 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
   it("ignores tests when testSets is given, so one option cannot silently shadow the other's paths", () => {
     const steps = workerRows({ tests: ["tests/"], testSets: [{ label: "test:unit", sources: ["tests/unit/"] }] });
 
-    expect(steps.find((step) => step.label === "test:unit")?.cmd).toEqual(["bun", "test", "tests/unit/"]);
+    expect(steps.find((step) => step.label === "test:unit")?.cmd).toEqual(["bun", "test", "--randomize", "tests/unit/"]);
     expect(labelsOf(steps)).not.toContain("test");
   });
 
@@ -1213,7 +1213,7 @@ describe("cloudflareWorkerSteps() — options", () => {
 
     expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "tests/"]);
     expect(steps.find((step) => step.label === "format")?.cmd).toEqual(["bun", "fmt", "--no-script", "--check", "src/", "tests/"]);
-    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "tests/"]);
+    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize", "tests/"]);
   });
 
   it("threads sources through both the lint command and its fixer", () => {
@@ -1233,7 +1233,7 @@ describe("cloudflareWorkerSteps() — options", () => {
   it("passes every test path to one bun test invocation", () => {
     const test = workerRows({ tests: ["tests/unit/", "tests/seam/"] }).find((step) => step.label === "test");
 
-    expect(test?.cmd).toEqual(["bun", "test", "tests/unit/", "tests/seam/"]);
+    expect(test?.cmd).toEqual(["bun", "test", "--randomize", "tests/unit/", "tests/seam/"]);
   });
 });
 
@@ -1713,14 +1713,14 @@ describe("forgeChecks() — options", () => {
 
     expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/"]);
     expect(steps.find((step) => step.label === "format")?.cmd).toEqual(["bun", "fmt", "--no-script", "--check", "src/"]);
-    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test"]);
+    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize"]);
   });
 
   it("threads sources and tests to the two steps that take them", () => {
     const steps = libraryRows({ root: "/nowhere", pkg: PKG, sources: ["src/", "scripts/"], tests: ["tests/"] });
 
     expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "scripts/"]);
-    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "tests/"]);
+    expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize", "tests/"]);
   });
 
   it("emits no documentation or changelog row — warden owns both, and `src` may not import it", () => {

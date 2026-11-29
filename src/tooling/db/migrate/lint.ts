@@ -426,7 +426,27 @@ export function lintMigrations(migrations: readonly Migration[]): LintFinding[] 
   return migrations.flatMap((migration) => lintMigration(migration.path, migration.sql));
 }
 
-/** Renders one finding as the single line the CLI prints for it. @internal */
+/** Each migration and seed lint rule, to the register id its finding prints. @internal */
+export const MIGRATION_LINT_RULES: Readonly<Record<LintRule, string>> = {
+  "drop-no-if-exists": "forge-db-drop-if-exists",
+  "unbounded-update": "forge-db-update-bounded",
+  "unbounded-delete": "forge-db-delete-bounded",
+  "virtual-table": "forge-db-no-virtual-table",
+  autoincrement: "forge-db-no-autoincrement",
+  "explicit-transaction": "forge-db-migration-no-transaction",
+  "attach-database": "forge-db-no-attach",
+  "add-column-not-null-no-default": "forge-db-add-column-null-or-default",
+  "add-column-non-constant-default": "forge-db-add-column-constant-default",
+  "add-column-constrained": "forge-db-add-column-unconstrained",
+  "alter-column-unsupported": "forge-db-no-alter-column",
+  "pragma-unsupported": "forge-db-pragma-supported",
+  "table-too-wide": "forge-db-table-column-limit",
+  "auth-key-blocks-delete": "forge-db-auth-key-cascades",
+  "generated-edited": "forge-db-migration-composed",
+  "seed-insert-not-idempotent": "forge-db-seed-insert-idempotent",
+};
+
+/** Renders one finding as the single line the CLI prints for it, its register id in brackets. @internal */
 export function formatLintFinding(finding: LintFinding): string {
-  return `${finding.file}:${finding.line} ${finding.rule} — ${finding.message}`;
+  return `${finding.file}:${finding.line} ${finding.rule} [${MIGRATION_LINT_RULES[finding.rule]}] — ${finding.message}`;
 }

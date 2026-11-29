@@ -13,15 +13,12 @@ a public content-hashed URL out — at request time, in a Worker.
 import { createManifest, createSpriteRegistry } from "@y-core/forge/assets";
 ```
 
-The mapping is **baked into the generated module at build time**: both functions close over a plain record handed to them at construction, and
-neither reads the filesystem or the environment.
-
 ---
 
 ## Getting started
 
 You will rarely call `createManifest` yourself. The generated `.forge/assets.ts` does it for you, with the mapping the build emitted and the
-configured `publicPrefix`. Import that module — aliased `@assets` — and ask it for a path:
+configured `publicPrefix`. Import that module through its `@assets` alias and ask it for a path:
 
 ```tsx
 import { assets } from "@assets";
@@ -31,9 +28,9 @@ import { assets } from "@assets";
 
 ---
 
-## Calling it over your own mapping
+## Building a lookup over your own mapping
 
-In a test, or anywhere the generated module is not what you want:
+Call the two functions yourself in a test, or wherever the generated module does not fit:
 
 ```ts
 import { createManifest, createSpriteRegistry } from "@y-core/forge/assets";
@@ -46,22 +43,22 @@ const sprites = createSpriteRegistry({ ui: "sprites/ui.svg" }, assets);
 sprites.get("ui"); // "/assets/sprites/ui.svg"
 ```
 
-The prefix is a public URL prefix, and a trailing slash on it is trimmed. A leading `/` on the key is stripped before lookup, so `path("/x.css")`
-and `path("x.css")` agree.
+The prefix is a public URL prefix, and `createManifest` trims a trailing slash from it. `path` strips a leading `/` from the key before lookup,
+so `path("/x.css")` and `path("x.css")` agree.
 
 ---
 
 ## Precaching the build in a service worker
 
-A service worker declared as `js.serviceWorker` reads the URLs to precache, and the version to name its cache by, from its own subpath, which the
-build fills for that bundle alone:
+A service worker declared as `js.serviceWorker` imports two values from its own subpath: the URLs to precache and the version to name its cache
+by. The build fills them for that bundle alone:
 
 ```ts
 import { PRECACHE_URLS, PRECACHE_VERSION } from "@y-core/forge/assets/precache";
 ```
 
-Anywhere else, a test that imports the worker included, `PRECACHE_URLS` is empty and `PRECACHE_VERSION` is `""`. What goes into them, and a
-worker that uses both, is [`@y-core/forge/tooling/assets`][tooling-assets-readme]'s to say.
+[Building a service-worker bundle][tooling-assets-sw] documents what goes into them, what they hold in any other bundle or test, and a worker
+that uses both.
 
 ---
 
@@ -80,3 +77,4 @@ worker that uses both, is [`@y-core/forge/tooling/assets`][tooling-assets-readme
 
 [ap-3]: ../../docs/ASSET_PIPELINE.md#3-assets--the-runtime-namespace
 [tooling-assets-readme]: ../tooling/assets/README.md
+[tooling-assets-sw]: ../tooling/assets/README.md#building-a-service-worker-bundle

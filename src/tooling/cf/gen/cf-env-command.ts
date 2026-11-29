@@ -7,7 +7,16 @@ import { scopeLogger } from "../../cli/log";
 import { captureStreams, shellQuote } from "../../cli/proc";
 import type { CommandBase, SpawnSync } from "../../cli/types";
 import { loadWranglerConfig } from "../config/parse";
-import { collectBindings, collectNamedEnvVars, collectPolicyVars, collectRateLimits, collectSecretNames, collectVars, emit } from "./cf-env-gen";
+import {
+  collectBindings,
+  collectNamedEnvVars,
+  collectPolicyVars,
+  collectRateLimits,
+  collectSecretNames,
+  collectVars,
+  emit,
+  refuseOptionalVars,
+} from "./cf-env-gen";
 import { DEFAULT_OPTIONS } from "./cf-env-registry";
 import type { Entry, GenOptions } from "./types";
 
@@ -68,6 +77,7 @@ export async function renderEnvSchema(
   const configured = existsSync(configPath);
   const options = await loadOptions(root, configured ? configPath : undefined);
 
+  refuseOptionalVars(cfg.vars ?? {}, options);
   const declared = [...collectBindings(cfg, options), ...collectVars(collectSecretNames(cfg, devVars), cfg.vars ?? {}, options)];
   const named = [...declared, ...collectNamedEnvVars(cfg, new Set(declared.map((entry) => entry.name)), options)];
   const entries = [...named, ...collectPolicyVars(new Set(named.map((entry) => entry.name)), options)];

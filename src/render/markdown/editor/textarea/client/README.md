@@ -45,15 +45,20 @@ does not bind the keys twice.
 
 Enter at the end of a list item starts the next one, and Enter on an empty item ends the list; anywhere else it is a plain line break. The rules
 are `continueList`'s, in [Editing markdown as it is typed][editing]. Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick or link brackets
-around the selection, or remove them where they already surround it; Mod-K selects `url` to type over. Mod is Cmd on Apple platforms and Ctrl
-elsewhere, as in the viewport, so the other key keeps its native editing.
+around the selection, or remove them where they already surround it. Mod-K selects `url` so that you can type over it. Mod is Cmd on Apple
+platforms and Ctrl elsewhere, as in the viewport, so the other key keeps its native editing.
 
-Mod-Enter calls `onSubmit` with the textarea and inserts nothing. Without `onSubmit` the key is left to the browser.
+Mod-Enter calls `onSubmit` with the textarea and inserts nothing. If `onSubmit` is not set, the browser handles the key.
 
-Every edit goes through the browser's own editing, so undo takes it back like typing, and the textarea fires `input` as it does for typing.
+Each edit goes through the browser's own editing, so undo takes it back like typing, and the textarea fires `input` as it does for typing. If the
+browser refuses that editing command, the edit is written with `setRangeText` and one `input` event instead, and undo does not take it back.
 
-A key is left alone while Shift or Alt is held, while an input method is composing, in a `readonly` textarea, and when another listener has
-already called `preventDefault()`, so a handler on the textarea itself wins.
+The textarea keeps the browser's behaviour for a key in these cases:
+
+- Shift or Alt is held.
+- An input method is composing.
+- The textarea is `readonly`.
+- Another listener has already called `preventDefault()`, so a handler on the textarea itself wins.
 
 ## Tearing it down
 

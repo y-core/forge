@@ -56,7 +56,7 @@ describe("Timeline.Item", () => {
     ]);
   });
 
-  it("renders one marker for every state, its tone keyed on the item's `data-state` so a state the client sets recolours it", async () => {
+  it("renders one marker for every state, its tone keyed on the item's `data-state` so a state the client sets recolors it", async () => {
     const complete = await render(<Timeline.Item state='complete' />);
     const current = await render(<Timeline.Item state='current' />);
     const upcoming = await render(<Timeline.Item />);

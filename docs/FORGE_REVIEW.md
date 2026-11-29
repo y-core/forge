@@ -7,10 +7,10 @@ audience: internal
 # Code Review Standards
 
 > Owns the review process: what blocks a merge, how to _detect_ each violation rather than hand-inspect for it, how to calibrate severity, and which
-> suspicious-looking patterns are correct.
+> suspicious-looking patterns are correct. Read by whoever reviews a forge change: a person, or the `cc-reviewer` agent.
 >
-> **This document restates no rule.** Every item below is either a `detect:` command or a link to the document that owns the rule — follow the link
-> for the _why_.
+> **This document restates no rule.** Every detection item in §2–§3 is a `detect` command, a `warden check` pattern or a link to the document that
+> owns the rule — follow the link for the _why_. §6 and §7 record why correct-looking code and the oxlint configuration are as they are.
 >
 > Defers to: [`CODE_REVIEW.md`][cr] for the fleet's review standard — this document adds forge's own invariants and detection commands to it, and
 > replaces none of them.
@@ -21,7 +21,7 @@ audience: internal
 
 - §1 Review Workflow: deferred whole to `CODE_REVIEW.md` §1
 - §2 Blocking Invariants: the violations that always block a merge
-- §3 Detection by Tier: how each rule is actually checked
+- §3 Detection by Tier: how each rule is checked
 - §3a Tier 1 — Gated: rules a gate step already proves
 - §3b Tier 2 — Pattern Sweep with Triage: `warden check`, and the rules its patterns hold
 - §3c Tier 3 — Judgement: what to read when no command can decide
@@ -31,7 +31,7 @@ audience: internal
 - §7 The oxlint Rule Set: why `suspicious` is off and which of its rules are named individually
 - §7a Why `categories.suspicious` is off: the default-deny, and the rules that dominate its volume
 - §7b The two rules taken from it: what `preserve-caught-error` and `no-shadow` caught
-- §7c Why `jsx-a11y` is on, and what it does not see: the one rule off, the written site suppressions, the named blind spots, and the
+- §7c Why `jsx-a11y` is on, and its limits: the one rule off, the written site suppressions, the named blind spots, and the
   vocabulary-versus-composition split
 
 ---
@@ -93,12 +93,15 @@ pattern already holds in the gate's `warden:check` step; a `warn` hit is a candi
   each to its source.
 - <!-- rule:forge-sibling-barrel-import --> The exemptions are [`NAMESPACE_DESIGN.md`][nd-2c] §2c's; a published-surface assertion importing a
   sibling barrel on purpose carries an `oxlint-disable-next-line` and its reason.
+- <!-- rule:forge-no-own-specifier --> The package specifier resolves through the export map to a namespace's `mod.ts` barrel, so inside forge it is
+  the sibling-barrel import under another spelling, with the same cycle risk. A string that emits the specifier into a generated module is not an
+  import, and the lint reads only import declarations.
 - <!-- rule:forge-runtime-web-apis-only --> `src/tooling/` is the build-time container, so membership is the exemption
   ([`NAMESPACES.md`][namespaces-4a] §4a); the node-only `testing` modules are reached only through subpaths of their own
   ([`TEST_RUNNERS.md`][testing-7f] §7f, [`LIBRARY_ARCHITECTURE.md`][la-1e] §1e). `validate-import-boundary` holds the import direction; this
   pattern holds a Node API used inside a runtime namespace with no import crossing any boundary.
-- <!-- rule:forge-client-timer-cleared --> A timer paired with a poll is also cleared when the poll succeeds ([`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d).
-- <!-- rule:forge-substring-markup --> Exact match ([`TEST_RUNNERS.md`][testing-3b] §3b).
+- <!-- rule:forge-client-timer-cleared --> The disposer contract is [`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d's.
+- <!-- rule:forge-substring-markup --> The fix is an exact match ([`TEST_RUNNERS.md`][testing-3b] §3b).
 - <!-- rule:forge-icon-prop-narrow --> `ForgeIcon<Name>`'s `name` prop is contravariant under `strictFunctionTypes`, so the narrow declaration is
   the permissive one: it accepts a narrow sheet and a wide one, while `ForgeIcon<string>` rejects an app sheet enumerating its own symbols and costs
   the consumer a cast or an empty `<use>`. A bare `ForgeIcon` does not compile, since `Name` has no default.
@@ -128,7 +131,7 @@ check or address-keyed limit on the route runs after the final CSRF verify; a ro
 under a covering group is not ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f).
 
 **Async lifetime.** Read every function whose returned promise reaches `executionCtx.waitUntil()` or `Logger.flush()`. _Does the returned promise
-cover every piece of work the function started, or only the headline one?_ A `void work().catch(…)` branch is untracked, so the isolate may suspend
+cover every piece of work the function started, or only the headline one?_ A `void work().catch(…)` branch is untracked, so the isolate can suspend
 before it settles — the shape to look for is a probabilistic or opportunistic side task detached from the promise the caller awaits
 ([`FORGE_STRUCTURE.md`][la-6] §6).
 
@@ -165,13 +168,13 @@ See [`CODE_REVIEW.md`][cr-4] §4 for severity calibration, and for the deliberat
 
 ## 5. Verification Protocol
 
-See [`CODE_REVIEW.md`][cr-5] §5 for the verification protocol every finding must survive before it is reported.
+See [`CODE_REVIEW.md`][cr-5] §5 for the verification protocol every finding shall survive before it is reported.
 
 ---
 
 ## 6. Valid Patterns — Do Not Flag
 
-These look wrong and are correct. Each has been mistaken for a defect before.
+These look wrong and are correct.
 
 | Pattern | Why it is correct |
 | --- | --- |
@@ -185,7 +188,7 @@ These look wrong and are correct. Each has been mistaken for a defect before.
 | `node:fs` / `node:path` in `src/ui/client/browser.fixture.ts` | Test infrastructure a `*.browser.ts` spec imports, never a Worker; a `*.fixture.ts` is off every barrel and out of the tarball by convention |
 | `node:fs` / `node:path` in `src/testing/snapshot.ts`, `src/testing/harness.ts` or `src/testing/d1/*.ts` | A node-only module of a mixed namespace: a fixture comparison reads the disk, a harness starts workerd and a local D1 runs under node, and each module is off the `./testing` barrel so no Worker-typed program can reach it — [`NAMESPACES.md`][namespaces-4a] §4a, [`TEST_RUNNERS.md`][testing-7f] §7f |
 | `export const X = "…"` at module scope | A constant is not mutable state — [`CODE_RULES.md`][cr-1c] §1c |
-| A mutable module-scope `WeakMap` / `Map` cache in `ui/client` | Browser-only modules are exempt from the zero-global-state rule — [`CODE_RULES.md`][cr-1e] §1e. Keying on `Document` keeps it test-isolated without a reset export; live instance `announcers` in `src/ui/client/announce.ts` |
+| A mutable module-scope `WeakMap` / `Map` cache in `ui/client` | Browser-only modules are exempt from the zero-global-state rule — [`CODE_RULES.md`][cr-1e] §1e. Keying on `Document` keeps it test-isolated without a reset export; the live instance is `announcers` in `src/ui/client/announce.ts` |
 | `contextVar` used inside forge source | It is the intended mechanism for a namespace's own accessors — [`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a |
 | `sideEffects` entries in `package.json` | A deliberate bundler hint — [`UI_CLIENT_RUNTIME.md`][ucr-4] §4 |
 | A non-null assertion in a test file | Permitted by the `**/*.test.ts` oxlint override; the rule is `error` in production source |
@@ -200,7 +203,7 @@ These look wrong and are correct. Each has been mistaken for a defect before.
 | `state-invalid` or `cursor-pointer` passed as a separate `cn` argument, outside the base literal | Not an untidy call: the narrower recipe's group is a subset of an earlier one's, so folding it into the literal deletes it — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `data-size` on `Avatar`, `Turnstile`, or a field control | A presentational attribute carrying a chosen value, not a state hook — it is declared beside the state table rather than in it — [`STATE_ATTRIBUTES.md`][sa-2] §2 |
 | `hx-on:*` emitted verbatim while every bare `on*` attribute is dropped, and a `js:`-prefixed `hx-vals`/`hx-headers` left as a raw string | A ratified fail-open exception: the renderer's `on*` filter does not reach `hx-on:click`, and a `js:` value is one htmx evaluates, so the control is that the value be developer-authored — [`HTMX.md`][htmx-7b] §7b, [`BOUNDARIES.md`][boundaries-5c] §5c |
-| A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. Written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][boundaries-5c] §5c |
+| A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][boundaries-5c] §5c |
 | A URL-valued `hx-*` attribute left unsanitized beside an `href` that is not | Deliberate: `safeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request — [`HTMX.md`][htmx-7a] §7a |
 
 ---
@@ -211,9 +214,10 @@ These look wrong and are correct. Each has been mistaken for a defect before.
 
 `.oxlintrc.json` enables `correctness` as a category and names every other rule individually — a deliberate default-deny.
 
-**A category is a standing subscription to oxc's editorial judgement.** `lintStep` is published through `src/tooling/gate/mod.ts`, so a rule oxc
-moves into `suspicious` would fail the gate of every consumer app that builds its table from forge's preset, on the next install and with no
-changelog entry of forge's own. Naming rules individually makes an oxlint upgrade inert until someone reads its changelog and chooses.
+**A category is a standing subscription to oxc's editorial judgement.** `lintStep` is published through `src/tooling/gate/mod.ts`. A rule that oxc
+moves into `suspicious` would therefore fail the gate of every consumer app that builds its table from forge's preset. It would fail on the next
+install, with no changelog entry of forge's own. Naming rules individually makes an oxlint upgrade inert until someone reads its changelog and
+chooses.
 
 **It buys no Biome parity, and its volume says nothing about this codebase.** Most of it comes from rules that collide with forge's own design:
 
@@ -224,7 +228,7 @@ changelog entry of forge's own. Naming rules individually makes an oxlint upgrad
 | `eslint/no-underscore-dangle` | Flags the `__env` / `__flag` config _wire-format_ keys and valibot's `null_`; "fixing" them breaks consumer config files |
 | `import/no-unassigned-import` | Flags exactly the paths listed in `package.json` `sideEffects` (§6) |
 
-The rest of the tail is false-positive-dominated.
+The rest of the category's hits are mostly false positives.
 
 ### 7b. The two rules taken from it
 
@@ -238,7 +242,7 @@ The rest of the tail is false-positive-dominated.
 **Type-aware rules are configured in the same file but only run under `lint:types`** — see [`TEST_RUNNERS.md`][testing-6] §6 for which tier that
 step runs from.
 
-### 7c. Why `jsx-a11y` is on, and what it does not see
+### 7c. Why `jsx-a11y` is on, and its limits
 
 The plugin is enabled and every rule it ships runs under `correctness`. Measured over `src/` and `config/` before adoption, it found **no real
 defect**: its findings were correct ARIA the rules mis-advise and adversarial markup in test fixtures.
@@ -246,7 +250,7 @@ defect**: its findings were correct ARIA the rules mis-advise and adversarial ma
 **Unlike §7a's default-deny, a category is the right unit here** — and the reach is narrower than §7a's argument implies. `.oxlintrc.json` is not in
 `package.json`'s `files` array, so it does not ship. A consumer inherits the _invocation_ (`lintStep` → `oxlint --deny-warnings`) and writes its own
 rule table, so an oxc editorial change to `jsx-a11y` reaches forge's tree only, not every consumer's. Against that, the plugin's rules are a fixed
-W3C vocabulary rather than a style opinion, and they cost nothing today.
+W3C vocabulary rather than a style opinion, and their only cost is the written suppressions below.
 
 **One rule is off.** `prefer-tag-over-role` proposes `<output>` for `role="status"` and `address, details, fieldset, hgroup, optgroup` for
 `role="group"` — substitutions that change the element's meaning. It is off rather than suppressed per-site because it is the one rule that
@@ -254,14 +258,11 @@ _recurs_: every future correct `role="status"` would owe a fresh suppression. A 
 `control-has-associated-label`, `tabindex-no-positive`, `aria-proptypes` — because feeding a linter's own bad input is what those tests are for
 ([`TESTING.md`][testing]).
 
-**Every written suppression is load-bearing**, and proven so by `report-unused-disable-directives-severity error` on
-`typeAwareLintStep`: `switch.tsx` (`role-has-required-aria-props` — a native checkbox supplies `aria-checked` itself) and `scroll-area.tsx`
-(`no-noninteractive-tabindex` — WCAG 2.1.1 requires the tab stop). Directives are honoured both in JSX
-attribute position and inside a `{/* … */}`
-container.
+**Every written suppression is load-bearing**, and proven so by `report-unused-disable-directives-severity error` on `typeAwareLintStep`.
+`rg "oxlint-disable-next-line jsx-a11y/" src/` lists them, and each directive states its reason after `--`. Directives are honoured both in JSX
+attribute position and inside a `{/* … */}` container.
 
-**What it is blind to, so this section does not overclaim.** jsx-a11y is a React-ecosystem checker reading React prop spellings and lowercase
-intrinsics:
+**What it is blind to.** jsx-a11y is a React-ecosystem checker reading React prop spellings and lowercase intrinsics:
 
 | Blind spot | Why |
 | --- | --- |
@@ -275,7 +276,7 @@ including on a deliberately broken label. An inert setting reads as coverage tha
 
 **The division of labour that follows.** jsx-a11y owns ARIA _vocabulary validity_ on forge's own intrinsic markup — a typo'd `aria-labeledby`, an
 invalid role string, a malformed value. Forge's own published a11y rules are the design gate's, over the composition jsx-a11y cannot read (§3a);
-`contrastStep` continues to own `forge-ui-contrast-floor`. Neither tool substitutes for the other, and no imported rule set closes the gap between
+`contrastStep` owns `forge-ui-contrast-floor`. Neither tool substitutes for the other, and no imported rule set closes the gap between
 forge's published a11y ids and its checked ones — the ids that gap still contains are owned as review items in §3c.
 
 [accessibility]: ../src/ui/design/reference/10-accessibility.md

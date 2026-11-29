@@ -33,10 +33,10 @@ description: "The tsconfig flags, oxlint base and overrides, gate wiring, script
 
 ## 1. The tsconfig Base
 
-**`tsconfig.json` extends `@y-core/forge/tooling/tsconfig.app.json` by its path under `node_modules`**; `TSCONFIG_BASE`, from
-`@y-core/forge/tooling/gate`, is that path, and its TSDoc owns why it is one. The base holds the module settings, the JSX source and every
-strictness flag beyond `strict` as one set, not a menu: each removes a class of defect the type checker would otherwise hand to review. A local
-`compilerOptions` entry only adds an option the base does not set, such as `resolveJsonModule`.
+<!-- rule:config-baseline-tsconfig-extends-base --> `TSCONFIG_BASE`, from `@y-core/forge/tooling/gate`, is the path of
+`@y-core/forge/tooling/tsconfig.app.json` under `node_modules`, and its TSDoc owns why `extends` names a path. The base holds the module
+settings, the JSX source and every strictness flag beyond `strict` as one set, not a menu: each removes a class of defect the type checker would
+otherwise hand to review. What a repository adds is an option the base leaves unset, such as `resolveJsonModule`.
 
 **`paths` declares the generated asset module, locally**, so markup names `@assets` rather than a path into a build artifact; it cannot live in the
 base, because `paths` resolves against the file that declares it.
@@ -45,8 +45,9 @@ base, because `paths` resolves against the file that declares it.
 { "paths": { "@assets": ["./.forge/assets.ts"] } }
 ```
 
-**`include` covers all of `src/` and `tests/`, and there is no `exclude` key at all**, because the two drift apart. `config/` and `scripts/` stay
-out deliberately: they run with globals that `"types": []` does not declare, and including them would force a second program or a weakened one.
+<!-- rule:config-baseline-tsconfig-no-exclude --> `include` covers all of `src/` and `tests/`, because an `include` and an `exclude` drift apart.
+`config/` and `scripts/` stay out deliberately: they run with globals that `"types": []` does not declare, and including them would force a second
+program or a weakened one.
 
 **`allowImportingTsExtensions` is forge-specific and not baseline**: forge needs it only because oxlint loads its lint plugin through Node's ESM
 resolver.
@@ -57,68 +58,76 @@ resolver.
 
 ### 2a. The Base
 
-**`.oxlintrc.json` extends `@y-core/forge/tooling/oxlint.base.json` by its path under `node_modules`**; `OXLINT_BASE`'s TSDoc owns that path and why
-it is one.
+<!-- rule:config-baseline-oxlint-extends-base --> `OXLINT_BASE` is the path of `@y-core/forge/tooling/oxlint.base.json` under `node_modules`,
+and its TSDoc owns why it is one. The base holds the plugins, the `forge/*` plugin bundle, the categories, every rule and the shared overrides,
+and a local value of any of them replaces the base's instead of adding to it. A change to a base rule is a fleet change, made in forge.
 
-The base holds the plugins, the `forge/*` plugin bundle, the categories, every rule and the shared overrides, and a repository restates none of
-them: a local `plugins`, `jsPlugins` or `categories` replaces the base's value, and a local rule naming a base rule is a fleet change made in forge.
-The only local rule is one the base does not carry.
+<!-- rule:config-baseline-oxlint-ignore-patterns --> `ignorePatterns` is the one list each repository states, because oxlint does not inherit it
+through `extends`; the generated trees are its floor, and any vendored tree of the repository's own joins them.
 
-**`ignorePatterns` is the one list each repository states**, because oxlint does not inherit it through `extends`; it names at least the generated
-trees, `.forge/**` and `.types/**`, plus any vendored tree of its own.
-
-**The base's type-aware rules run only under `oxlint --type-aware`**, a gate row (§3), and their `off` entries are as load-bearing as the `error`
-ones: without them the run is noise, and a noisy row is a row someone turns off.
+**The base's type-aware rules run only under `oxlint --type-aware`**, a gate row (§3). Their `off` entries are as load-bearing as the `error` ones:
+without them the run is noise, and a noisy row is a row someone turns off.
 
 ### 2b. Overrides Are Scoped and Reasoned
 
-**Every local override is an addition, appended after the base's, with a comment above it stating why it exists**: an unexplained override is
-indistinguishable from a rule someone could not make pass.
+<!-- rule:config-baseline-oxlint-override-reasoned --> A local override is an addition, which oxlint appends after the base's: an unexplained one
+is indistinguishable from a rule someone could not make pass.
 
-**The base carries the overrides every repository shares.** The spec override, over `*.test.ts`, `*.test.tsx`, `*.browser.ts` and `*.workerd.ts`,
-turns the design and accessibility rules off, since a test feeds the adversarial markup a rule exists to catch, and turns
-`forge/exact-markup-assertion` on. The build-time override, over `config/**`, `scripts/**` and `playwright.config.ts`, restates the valibot ban and
-drops the tooling one, since those trees sit outside `include` precisely so they may import a build-time subpath.
+**The base carries the overrides every repository shares.** The spec override covers `*.test.ts`, `*.test.tsx`, `*.browser.ts` and
+`*.workerd.ts`. It turns the design and accessibility rules off, because a test feeds in the adversarial markup that a rule exists to catch, and it
+turns `forge/exact-markup-assertion` on. The build-time override covers `config/**`, `scripts/**` and `playwright.config.ts`. It restates the
+valibot ban and drops the tooling one, because those trees sit outside `include` so that they may import a build-time subpath.
 
 **A repository-specific override is legitimate when it is narrow and the narrowing is the argument**, such as a block scoped to the one view
-directory that owns a page's live region; a block scoped to `src/**` is a disagreement with the base, and belongs in the base or nowhere.
+directory that owns a page's live region. A block scoped to `src/**` is a disagreement with the base, and it belongs in the base or nowhere.
 
 ### 2c. The Formatter Copy
 
-**`bun fmt` ignores `extends`, so `.oxfmtrc.json` is the one tool config a repository copies**: every key of `@y-core/forge/tooling/oxfmt.base.json`
-with the base's value, and an `ignorePatterns` holding every base entry plus its own, such as `**/*.md` under the `markdown` opt-in (§3). A changed
-option is a fleet change made in the base.
+<!-- rule:config-baseline-oxfmt-copy --> `bun fmt` ignores `extends`, so `.oxfmtrc.json` is the one tool config a repository copies from
+`@y-core/forge/tooling/oxfmt.base.json`. The repository's own ignores, such as `**/*.md` under the `markdown` opt-in (§3), join the base's, and a
+changed option is a fleet change, made in the base.
 
 ---
 
 ## 3. Gate Wiring
 
 **`cloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` default-exports `defineSteps({ tiers })` with the preset's
-tiers, and rows genuinely its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][testing-6a] §6a puts it in.
+tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][testing-6a] §6a puts it in.
 
 **The setup a table needs comes from the library too**: `appContrast()` builds the `contrast` option and `wardenAppSteps()` addresses the installed
 canon, and their option types own what each takes. Resolving forge's stylesheet directory or the canon's path by hand restates what the library
 knows.
 
-**`wardenAppSteps()` is the table's second half, merged onto the preset rather than hand-assembled.** Its rows cannot come from the preset, whose
-source may not import warden, and writing them out again gives each row's tier and `dependency` flag a place to drift; its TSDoc and source own the
-rows.
+**`wardenAppSteps()` is the table's second half, merged onto the preset rather than hand-assembled.** Its rows cannot come from the preset, because
+the preset's source may not import warden. Writing them out again gives each row's tier and `dependency` flag a place to drift. Its TSDoc and source
+own the rows.
 
 **The preset emits `lint:types` in its `static` tier.**
 
 <!-- rule:config-baseline-no-local-type-aware-lint --> The gate refuses a label one tier holds twice, so a local row is a failure rather than an
 addition, and is deleted when the repository takes the preset.
 
-**`oxlint-tsgolint` is therefore a required devDependency**, pinned exactly like `oxlint`; without it the type-aware rules in §2a are a config
-nothing executes.
+<!-- rule:config-baseline-type-aware-linter-pinned --> The preset's `lint:types` row runs that package: without it the type-aware rules in §2a
+are a config nothing executes, and at a version `oxlint` was not released against the two run as a pair nobody tested.
 
-**Ordering is never a reason to decline an opt-in**, because each preset tier above `static` leads with `tier()` naming the tier below, so a merged
-`unit` row runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][testing-6a] §6a).
+**Ordering is never a reason to decline an opt-in.** Each preset tier above `static` leads with `tier()` naming the tier below. A merged `unit` row
+therefore runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][testing-6a] §6a).
 
-**An opt-in is a statement about the application, not about its gate's shape:** `db` for a D1 binding, `browser` for a browser set, `workerd` for a
-workerd set, `design` for `ui/*`, `warden` for a cloned governing corpus, and `markdown` for normalized prose, which also requires ignoring markdown
-in `.oxfmtrc.json` so the formatter and the check do not own the same bytes. Firefox and WebKit are not a preset option; an application that runs
-them merges `crossEngineStep()` into its `scheduled` tier ([`TESTING.md`][testing-6e] §6e).
+**An opt-in is a statement about the application, not about the shape of its gate:**
+
+| Opt-in | Set when the application has |
+| --- | --- |
+| `db` | A D1 binding |
+| `browser` | A browser set |
+| `workerd` | A workerd set |
+| `design` | `ui/*` |
+| `warden` | A cloned governing corpus |
+| `markdown` | Normalized prose |
+
+The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so that the formatter and the check do not own the same bytes.
+
+**Firefox and WebKit are not a preset option.** An application that runs them merges `crossEngineStep()` into its `scheduled` tier
+([`TESTING.md`][testing-6e] §6e).
 
 ---
 
@@ -142,7 +151,7 @@ them merges `crossEngineStep()` into its `scheduled` tier ([`TESTING.md`][testin
 | `types:assets` | `forge verify --only types:assets` |
 
 **`lint` and `fix` are two verbs, not two spellings of one**: `lint` reports and writes nothing, `fix` writes and reports nothing, so a `lint` never
-quietly rewrites your tree.
+quietly rewrites the tree.
 
 **These sets are conditional on a fact about the repository:**
 
@@ -150,7 +159,7 @@ quietly rewrites your tree.
   `db:schema:check`, `db:status`.
 - **`cf:*`** — present when the application is deployed to a remote account, **and absent where it is not**. **`cf:status` is the dry run and
   `cf:sync` is the `--commit`**, so the safe command is never named after the dangerous one. Where every resource id in the worker config is a local
-  placeholder, a provisioning verb would create real resources and write their ids over the placeholders, so the absence is a control, not an
+  placeholder, a provisioning verb would create real resources and write their ids over the placeholders. The absence is therefore a control, not an
   omission.
 - **`release`** — present only where the repository publishes.
 
@@ -158,14 +167,16 @@ quietly rewrites your tree.
 
 ## 5. Version Pins
 
-**One fleet version per tool, and forge's pin is the fleet's pin**: a bump lands first in forge, where the gate, the lint plugin and the design
-corpus live, and then reaches every application in one sweep; an application never leads a bump.
+**One fleet version per tool, and forge's pin is the fleet's pin.**
 
-**The toolchain is pinned exactly, with no range.** Bun is the type checker and the formatter as well as the runtime, so `packageManager` names one
-exact Bun and `engines.bun` names that version as its floor; `oxlint` re-classifies between patch releases, so a caret would make a green gate a
-property of when `bun install` last ran; and `oxlint-tsgolint` is pinned at whatever version that `oxlint` peer-requires.
+<!-- rule:config-baseline-fleet-toolchain-pin --> A bump lands first in forge, where the gate, the lint plugin and the design corpus live, and
+then reaches every application in one sweep, so an application neither leads a bump nor stays behind one.
 
-**Everything else takes a caret**, because the range is the point: `wrangler`, `@playwright/test`, `tailwindcss`, `esbuild`.
+<!-- rule:config-baseline-toolchain-exact-pin --> Bun is the type checker and the formatter as well as the runtime, so `engines.bun` names the
+pinned Bun as its floor. `oxlint` re-classifies between patch releases, so a caret would make a green gate a
+property of when `bun install` last ran.
+
+<!-- rule:config-baseline-caret-outside-toolchain --> Outside the toolchain the range is the point.
 
 **A pin nothing uses is deleted.**
 
@@ -173,12 +184,13 @@ property of when `bun install` last ran; and `oxlint-tsgolint` is pinned at what
 
 ## 6. Config Modules
 
-**Every module a tool loads by convention is `config/<concern>.config.ts`, and its one export is `export default define<Concern>({...})`**, the
-helper imported from the subpath owning the concern, whose TSDoc owns what it types. A named export beside the default is a second thing no loader
-reads; what a tool loads, and from where, is its README.
+**Every module a tool loads by convention is `config/<concern>.config.ts`.** The tool's README owns what the tool loads, and from where.
 
-**A config module declares, and does nothing else at the top level**: imports, `const` declarations and the default export, because a call, an `if`
-or an `import.meta.main` block runs whenever any tool loads the module.
+<!-- rule:config-baseline-config-module-default-define --> A named export beside the default is a second thing no loader reads. The helper comes
+from the subpath that owns the concern, and its TSDoc owns what it types.
+
+<!-- rule:config-baseline-config-module-declares-only --> A call, an `if` or an `import.meta.main` block runs whenever any tool loads the
+module, so a config module declares and does nothing else.
 
 **A module holding only data the config modules import keeps a plain `.ts` name**, since the `.config.ts` suffix marks the entry points.
 
@@ -187,12 +199,12 @@ belongs beside what it serves.
 
 **A third-party tool's config keeps the name and place its tool reads**: `playwright.config.ts`, `wrangler.jsonc`, `.oxlintrc.json`.
 
-**`validate-config-files` holds the convention**, and `cloudflareWorkerSteps()` emits it in `static`. It fails a named export, a top-level statement
-but an import or a `const`, a default not calling an imported `define*` helper, any other `config/` entry but an imported module or declared state,
-by default the directory `DB_LAYOUT` names, and a `config/` with no `*.config.ts`, leaving nothing read.
+**`validate-config-files` holds the convention**, and `cloudflareWorkerSteps()` emits it in `static`. `checkConfigFiles`'s TSDoc owns what it
+fails, and `CONFIG_STATE_FILES` and `CONFIG_STATE_DIRS` own the default state that `config/` may hold. A `config/` with no `*.config.ts` fails too,
+because it leaves nothing for a tool to read.
 
-**The same row holds the tool configs to §1 and §2**: it fails each departure those sections name, an `exclude` key, and any of the three spelled
-`.jsonc`.
+**The preset's row also holds the tool configs to their bases (§1, §2a, §2c)**, and `checkConfigBaseline`'s TSDoc owns what it fails. It fails a
+`tsconfig`, `.oxlintrc` or `.oxfmtrc` spelled `.jsonc` as well.
 
 [fc]: ./FORGE_CONSUMPTION.md
 [testing-6]: ./TESTING.md#6-the-verification-gate

@@ -6,10 +6,10 @@ description: "How to review an application: the blocking invariants, tiered dete
 # Code Review Standards
 
 > Owns the review process: what blocks a merge, how to _detect_ each violation rather than hand-inspect for it, how to calibrate severity, and which
-> suspicious-looking patterns are correct.
+> suspicious-looking patterns are correct. The reader is the reviewer of an application change, a person or an agent.
 >
-> **This document restates no rule.** Every item below is either a `detect:` command or a link to the document that owns the rule. To know _why_ a
-> rule exists, follow the link.
+> **This document restates no rule that another document owns.** Such a rule appears here as its gate step (§3a), its register pattern (§3b), or a
+> link to the document that owns it. To know _why_ a rule exists, follow the link.
 
 ---
 
@@ -34,8 +34,8 @@ description: "How to review an application: the blocking invariants, tiered dete
 ### 1a. Pre-Review Preparation
 
 1. **Establish a green baseline** — run the `unit` tier with `--reuse` before reviewing, so pre-existing failures are not attributed to the
-   change (`AGENT_WORKFLOW.md` §4). The author's task-check receipt for these exact bytes answers it at once; the full gate is not the reviewer's
-   to run.
+   change (`AGENT_WORKFLOW.md` §4). The author's task-check receipt for these exact bytes settles the baseline at once. The full gate is not the
+   reviewer's to run.
 2. **Read the route map, then the controller binding.** Together they answer "which routes exist and what guards each one" — the single question
    most review findings turn on.
 3. **Read each changed handler end to end** before judging any line in it.
@@ -50,7 +50,7 @@ middleware list.
 **Name the consequence, not the rule.** A finding that only cites a rule number gives the author nothing to weigh, and a reader who has to look the
 rule up before they can judge the finding will not look it up.
 
-Every finding carries six fields, in this order. The order is the point: a busy engineer decides in about ninety seconds whether to act, and impact
+Every finding carries six fields, in this order. The order matters: a busy engineer decides in about ninety seconds whether to act, and impact
 is what decides it.
 
 - **Impact** — what an attacker gets, or what breaks, in one sentence. First, because it sets priority.
@@ -81,13 +81,13 @@ This:
     Fix: parameterise the query in `searchUsers`. Every caller reaches the sink through this one
       function, so fixing it there closes the class rather than this instance.
 
-Group by file, then severity, critical first. **Never write a secret's value into a finding** (`AGENT_WORKFLOW.md` §7).
+A report groups its findings by file, then by severity, critical first. **Never write a secret's value into a finding** (`AGENT_WORKFLOW.md` §7).
 
 ---
 
 ## 2. Blocking Invariants
 
-**Any one of these blocks a merge regardless of severity argument.**
+**Any one of these blocks a merge, whatever the argument about its severity.**
 
 | Invariant | Owner |
 | --- | --- |
@@ -107,7 +107,7 @@ Group by file, then severity, critical first. **Never write a secret's value int
 | No interface field carries a gloss that spells its own name back | [`CODE_RULES.md`][cr-5f] §5f |
 
 **The pre-1.0 shim ban is the one most often argued away.** A shim shipped to production is unrecoverable once anything depends on it, which is
-precisely what a pre-1.0 version exists to avoid.
+what a pre-1.0 version exists to avoid.
 
 ---
 
@@ -130,8 +130,8 @@ precisely what a pre-1.0 version exists to avoid.
 ### 3b. Tier 2 — Pattern Sweep With Triage
 
 **Run `warden check` — `warden_check` over MCP — and read each hit against the triage it carries.** Each pattern is a register entry with its
-false-positive class beside it, so the sweep is one call and the commands live once, in the register; `rg` reproduces any of them, and `warden
-check` prints the command. A `warn` hit is a candidate, not a verdict; a `fail` pattern already holds in the gate.
+false-positive class beside it. The sweep is therefore one call, and each command lives once, in the register. `rg` reproduces any pattern, and
+`warden check` prints its command. A `warn` hit is a candidate, not a verdict. A `fail` pattern already holds in the gate.
 
 - <!-- rule:apps-code-review-raw-env --> Configured values are validated once ([`APP_ARCHITECTURE.md`][aa-3a] §3a).
 - <!-- rule:apps-code-review-controller-fetch --> Layer skipping ([`APP_ARCHITECTURE.md`][aa-2c] §2c).
@@ -195,7 +195,8 @@ answers — and conversely, does the name carry a word that earns nothing?_ ([`C
 **Prose that earns nothing.** Read every comment and every README paragraph in the diff. _Does this sentence say something the name, the type, the
 signature, or a test does not?_ A per-field gloss, a per-symbol restatement, and a paragraph narrating how the code works are the same defect at
 different scales ([`CODE_RULES.md`][cr-5b] §5b, [`AGENT_GUIDE.md`][ag-6c] §6c). Where the sentence asserts behaviour, the question is sharper:
-_which test pins this?_ — and where none does, the finding is the missing assertion ([`CODE_RULES.md`][cr-5e] §5e).
+_which test pins this?_ — and where none does, the finding is the missing assertion ([`CODE_RULES.md`][cr-5e] §5e). For document prose, the
+`doc-standard` rules are the test, and a finding cites the one it breaks by `DOC-` id (`PLAIN_LANGUAGE.md` §1).
 
 **Net entropy.** Read the change as a whole, after the items above. _Is the repository more ordered for it, or less?_ A second way to do a thing
 that had one, a rule nothing checks, a claim no test holds, or a pattern added beside the one it should have retired is entropy added, and a green
@@ -217,7 +218,7 @@ gate does not clear it. The reverse holds too: disorder fixed outside the change
   observations with no security impact; a missing second layer where another layer already blocks the attack.
 
 **Excess prose is Major, absence is Minor — the asymmetry is deliberate.** A missing summary line costs one read; an unbudgeted one is re-read on
-every pass, reachable by no gate, and stale silently. **Never report "expand this comment" as a finding.**
+every pass, reachable by no gate, and stale silently. **"Expand this comment" is not a finding.**
 
 **The asymmetry reaches README prose on the same terms.** A section restating a signature, narrating how the code works, or re-housing prose the
 comment budget evicted is Major; a task a README does not yet teach is Minor. "Document this more fully" is not a finding.
@@ -244,8 +245,8 @@ Before reporting any finding:
 **A security finding shows the whole path or it is not reported.** It names who acts — a caller trusted less than the code assumes — what they send,
 which control that input gets past, and what it then reaches; one that cannot fill in all four has found a pattern, not an attack.
 
-**A finding you could not verify is a question, not a finding.** Report it as one, naming the one fact you could not establish and the check — a
-file to read, a command to run — that would settle it.
+**A finding you could not verify is a question, not a finding.** Report it as a question. Name the one fact you could not establish and the check
+that would settle it: a file to read or a command to run.
 
 ---
 
@@ -258,12 +259,12 @@ These look wrong and are correct.
 | A 503 from a rate-limited route when the limiter binding is absent outside `forge cf dev` | The guard fails closed by design — [`WORKERS_PLATFORM.md`][wp-3b] §3b |
 | A minimum test environment missing optional bindings | Deliberate — it is what proves degradation — [`TESTING.md`][testing-2d] §2d |
 | A `*.dev.ts` target behind an `imports` alias, layering a weaker policy | The dev/production split is structural, not accidental — [`APP_ARCHITECTURE.md`][aa-1c] §1c |
-| An intentionally trusted raw HTML value for an inline script | Required where the script must run before paint; it carries a nonce and no interpolation |
+| An intentionally trusted raw HTML value for an inline script | Needed for a script that runs before paint; it carries a nonce and no interpolation |
 | `export const X = …` at module scope | A constant is not mutable state — [`CODE_RULES.md`][cr-1c] §1c |
 | A mutable module-scope cache in a browser-only module | Browser-only modules are exempt — [`CODE_RULES.md`][cr-1e] §1e |
 | A value constructor not following `create*` | The documented naming exception — [`ERROR_HANDLING.md`][eh-1a] §1a |
 | A page view composing its own layout | Presentation belongs to the view — [`APP_ARCHITECTURE.md`][aa-2d] §2d |
-| A raw binding read for a binding _object_ | Only configured scalars must go through config — [`APP_ARCHITECTURE.md`][aa-3a] §3a |
+| A raw binding read for a binding _object_ | The config rule covers configured scalars only — [`APP_ARCHITECTURE.md`][aa-3a] §3a |
 | No ambient type packages in the compiler config | Deliberate: platform types come from generated declarations |
 | A non-null assertion in a test file | Permitted where the lint config relaxes it for tests; it stays an error in production source |
 | `@public` / `@internal` on a TSDoc line | Machine-readable markers, explicitly budgeted — [`CODE_RULES.md`][cr-5a] §5a |

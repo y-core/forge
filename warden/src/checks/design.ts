@@ -9,6 +9,7 @@ import {
   findRuleMarkers,
   parseDeclaredCustomProperties,
 } from "../../../src/tooling/gate/checks/design-parse";
+import { parseMarkdown } from "../../../src/tooling/gate/checks/markdown-parse";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
 import { checkResult, fail, scannedNothing } from "../../../src/tooling/gate/finding";
@@ -49,7 +50,8 @@ export interface DesignCheckConfig {
 }
 
 /** What a fence check needs to know about the project. */
-type FenceCheckConfig = Pick<DesignCheckConfig, "root" | "packageName" | "exports" | "fencedDocs" | "tsconfig">;
+type FenceCheckConfig = Pick<DesignCheckConfig, "root" | "packageName" | "exports" | "fencedDocs" | "tsconfig"> &
+  Pick<DocFencesCheckConfig, "runtimeGlobals">;
 
 /** Which fences a fence check compiles. */
 interface FenceSelection {
@@ -69,6 +71,7 @@ function checkFences(
   const { root, packageName } = config;
   const tsconfig = config.tsconfig ?? "tsconfig.json";
   const findings: Finding[] = [];
+  const runtimeGlobals = new Set(config.runtimeGlobals ?? []);
 
   const documents = new Map(sources);
   for (const file of config.fencedDocs ?? []) {
@@ -142,7 +145,7 @@ function checkFences(
     const specifier = docs ? unresolvedModule(diagnostic) : undefined;
     if (specifier !== undefined && specifier !== packageName && !specifier.startsWith(`${packageName}/`)) modules.add(specifier);
     const name = unresolvedName(diagnostic) ?? (docs ? missingRuntimeGlobal(diagnostic) : undefined);
-    if (name === undefined || owners.has(name)) continue;
+    if (name === undefined || (owners.has(name) && !(docs && runtimeGlobals.has(name)))) continue;
     const names = ambient.get(diagnostic.fence) ?? [];
     if (!names.includes(name)) ambient.set(diagnostic.fence, [...names, name]);
   }
@@ -169,6 +172,8 @@ export interface DocFencesCheckConfig {
   langs?: readonly FenceLang[];
   /** Subpaths, as `exports` keys, that are never Worker-reachable, so a fence imports them as `any` rather than compiling their sources. */
   untypedSubpaths?: readonly string[];
+  /** Names the runtime declares globally, such as Workers' `KVNamespace`, that a fence may use bare though the package exports the same name. */
+  runtimeGlobals?: readonly string[];
 }
 
 /** Compiles every documentation fence against the exports, skipping one marked `nocheck` and passing app modules and runtime globals as app context. @public */
@@ -180,6 +185,23 @@ export function checkDocFences(config: DocFencesCheckConfig): CheckResult {
     findings,
     `${clean} ${langs.join("/")} fences in ${config.fencedDocs.length} documents compile; ${skipped} marked \`nocheck\` were skipped.`,
   );
+}
+
+/** The first block after the H1 when it is not a paragraph; a line opened by a rule marker opens a paragraph. */
+function openingFinding(file: string, source: string): Finding | undefined {
+  const { lines, kinds, headings } = parseMarkdown(source);
+  const title = headings.find(({ level, setext }) => level === 1 && !setext);
+  if (title === undefined) return undefined;
+  for (let i = title.line; i < lines.length; i++) {
+    const kind = kinds[i] ?? "blank";
+    if (kind === "blank") continue;
+    if (kind === "paragraph" || (kind === "html" && (lines[i] ?? "").startsWith("<!-- rule:"))) return undefined;
+    return fail(
+      `opens with a ${kind === "fence-marker" ? "fence" : kind.replace("-", " ")} after its H1 — a corpus file opens with its purpose paragraph`,
+      { file, line: i + 1 },
+    );
+  }
+  return undefined;
 }
 
 /** Every marker outside the Floor document whose register statement does not open `Default:`. */
@@ -262,6 +284,9 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   }
 
   for (const [file, source] of sources) {
+    const opening = openingFinding(file, source);
+    if (opening !== undefined) findings.push(opening);
+
     for (const { line, raw, subpath } of findSubpathCitations(source, packageName, { strict: true })) {
       if (!isExportSubpath(subpath)) {
         findings.push(fail(`\`${packageName}${raw}\` is not reachable through package.json exports`, { file, line }));

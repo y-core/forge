@@ -21,6 +21,8 @@ interface StoredEntry {
   expiration?: number;
 }
 
+type KVReadType = "text" | "json" | "arrayBuffer" | "stream";
+
 /** Resolves the absolute unix-seconds expiry a real KV binding would record for a write. */
 function resolveExpiration(now: number, options?: KVPutOptions): number | undefined {
   if (options?.expiration !== undefined) return options.expiration;
@@ -46,19 +48,23 @@ export function fakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {
     return entry;
   }
 
-  function read(key: string, type: "text" | "arrayBuffer"): string | ArrayBuffer | null {
+  function read(key: string, options?: KVReadType | { type?: KVReadType }): unknown {
     const entry = live(key);
     if (!entry) return null;
-    return type === "text" ? TEXT_DECODER.decode(entry.bytes) : (entry.bytes.slice().buffer as ArrayBuffer);
+    const type = (typeof options === "string" ? options : options?.type) ?? "text";
+    if (type === "arrayBuffer") return entry.bytes.slice().buffer as ArrayBuffer;
+    if (type === "stream") return new Response(entry.bytes.slice()).body;
+    const text = TEXT_DECODER.decode(entry.bytes);
+    return type === "json" ? JSON.parse(text) : text;
   }
 
   const impl = {
     delete: async (key: string): Promise<void> => {
       data.delete(key);
     },
-    get: async (key: string, options: { type: "text" | "arrayBuffer" }) => read(key, options.type),
-    getWithMetadata: async (key: string, options: { type: "text" | "arrayBuffer" }) => ({
-      value: read(key, options.type),
+    get: async (key: string, options?: KVReadType | { type?: KVReadType }) => read(key, options),
+    getWithMetadata: async (key: string, options?: KVReadType | { type?: KVReadType }) => ({
+      value: read(key, options),
       metadata: live(key)?.metadata ?? null,
     }),
     put: async (key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream, options?: KVPutOptions): Promise<void> => {

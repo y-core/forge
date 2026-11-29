@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
 import { gateFixtureRoot } from "./gate.fixture";
-import { deployTarget, importsCondition, importTargets, readPackageImports } from "./package-imports";
+import { conditionTarget, deployTarget, importsCondition, importTargets, readPackageImports } from "./package-imports";
 import type { PackageImports } from "./types";
 
 const roots: string[] = [];
@@ -207,5 +207,24 @@ describe("importsCondition() — whether an entry names a condition", () => {
 
   it("finds none for a key the map does not hold", () => {
     expect(importsCondition(imports, "#app/absent", "forge-dev")).toBe(false);
+  });
+});
+
+describe("conditionTarget() — the target one condition selects", () => {
+  it("reads the condition's target, nested under another condition or not", () => {
+    const imports = {
+      "#app/relax": { "forge-dev": "./src/app/relax.dev.ts", default: "./src/app/relax.strict.ts" },
+      "#app/x": { node: { "forge-dev": "./x.dev.ts" } },
+    };
+
+    expect(conditionTarget(imports, "#app/relax", "forge-dev")).toBe("src/app/relax.dev.ts");
+    expect(conditionTarget(imports, "#app/x", "forge-dev")).toBe("x.dev.ts");
+  });
+
+  it("returns null for an absent key, or one that does not name the condition", () => {
+    const imports = { "#app/db": { default: "./src/db.ts" } };
+
+    expect(conditionTarget(imports, "#app/relax", "forge-dev")).toBeNull();
+    expect(conditionTarget(imports, "#app/db", "forge-dev")).toBeNull();
   });
 });

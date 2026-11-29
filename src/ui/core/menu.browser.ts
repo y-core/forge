@@ -1088,7 +1088,7 @@ async function ratioFailures(page: Page, label: string, color: string, behind: R
 
 const INSET_RING = /(\S+\([^)]*\)|#[0-9a-f]+|[a-z]+) 0px 0px 0px 2px inset/i;
 
-test.describe("Menu — a row's focus and state cues are not colour alone", { tag: "@cross-engine" }, () => {
+test.describe("Menu — a row's focus and state cues are not color alone", { tag: "@cross-engine" }, () => {
   for (const dark of [false, true]) {
     const scheme = dark ? "dark" : "light";
 

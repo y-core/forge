@@ -170,14 +170,13 @@ function edgeKey(from: string, to: string): string {
   return `${from}\u0000${to}`;
 }
 
-/** Every module specifier `source` depends on, including re-exports and dynamic imports, in source order. */
-export function parseImports(source: string): ImportRef[] {
+function importSites(source: string, dynamic: boolean): ImportRef[] {
   const { masked, literals } = maskSource(source);
   const byIndex = new Map<number, ImportRef>();
 
   for (let p = 0; p < SITE_PATTERNS.length; p++) {
     const site = SITE_PATTERNS[p];
-    if (site === undefined) continue;
+    if (site === undefined || (!dynamic && p === DYNAMIC_PATTERN)) continue;
     const pattern = new RegExp(site.source, site.flags);
     for (const match of masked.matchAll(pattern)) {
       const quoteAt = match.indices?.[2]?.[0];
@@ -193,6 +192,16 @@ export function parseImports(source: string): ImportRef[] {
   }
 
   return [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, ref]) => ref);
+}
+
+/** Every module specifier `source` depends on, including re-exports and dynamic imports, in source order. */
+export function parseImports(source: string): ImportRef[] {
+  return importSites(source, true);
+}
+
+/** Every specifier a static import or re-export in `source` names, in source order: what loading the module loads. @internal */
+export function parseStaticImports(source: string): ImportRef[] {
+  return importSites(source, false);
 }
 
 /** The namespace owning a repo-relative file by longest prefix, or `null` when it sits outside every namespace. */

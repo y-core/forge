@@ -52,7 +52,7 @@ export const COLOR_NAMES: readonly AnsiColor[] = [
   "bgWhiteBright",
 ];
 
-/** Every non-colour attribute `Colorize` exposes. @public */
+/** Every non-color attribute `Colorize` exposes. @public */
 export const STYLE_NAMES: readonly AnsiStyle[] = ["reset", "bold", "dim", "italic", "underline", "inverse", "hidden", "strikethrough"];
 
 /** The 3- or 6-digit hex string as RGB, falling back to black on anything unparseable. @public */
@@ -100,7 +100,7 @@ export function ansi256To16(code: number): number {
 
 const NONE: ColorCode = { open: "", close: "" };
 
-/** The SGR table for one colour level, degrading each request to what that level can carry. @public */
+/** The SGR table for one color level, degrading each request to what that level can carry. @public */
 export function createAnsiCodes(level: ColorLevel): AnsiCodes {
   const esc: (open: number | string, close: number) => ColorCode =
     level > 0 ? (open, close) => ({ open: `${ESC}[${open}m`, close: `${ESC}[${close}m` }) : () => NONE;
@@ -116,7 +116,7 @@ export function createAnsiCodes(level: ColorLevel): AnsiCodes {
     colors[`bg${name[0]?.toUpperCase()}${name.slice(1)}` as AnsiColor] = bg(30 + i);
     colors[`bg${name[0]?.toUpperCase()}${name.slice(1)}Bright` as AnsiColor] = bg(90 + i);
   });
-  // `gray` and `grey` alias bright black; neither is a colour of its own.
+  // `gray` and `grey` alias bright black; neither is a color of its own.
   colors.gray = colors.blackBright;
   colors.grey = colors.blackBright;
   colors.bgGray = colors.bgBlackBright;

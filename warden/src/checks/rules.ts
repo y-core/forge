@@ -61,6 +61,8 @@ export interface RulesCheckConfig {
   findingSources?: readonly string[];
   /** Ids a check reports under outside the plugin, each of which must be registered. */
   reportedIds?: readonly string[];
+  /** The migration and seed lint rules by name, each to the register id its finding prints; a `db-lint` detector names one under that id. */
+  dbLintRules?: Readonly<Record<string, string>>;
   /** A source tree every in-scope rg rule must reach, as `warden check` would search it, unless `exempt` says why it binds nothing there. */
   sourceReach?: { readonly dir: string; readonly exempt: Readonly<Record<string, string>> };
 }
@@ -129,10 +131,25 @@ function statementFault(statement: string): string | undefined {
   return undefined;
 }
 
+const RETIRED_WORDS = /\b(?:must|needs? to|has to|have to|(?:is|are) required)\b/i;
+
+function vocabularyFault(statement: string): string | undefined {
+  const prose = statement.replace(/`[^`]*`/g, "``");
+  const retired = RETIRED_WORDS.exec(prose);
+  if (retired !== null) return `uses \`${retired[0]}\` — write \`shall\`, or \`should\` in a Default rule`;
+  if (statement.startsWith("Default:")) {
+    if (/\bshall\b/.test(prose)) return "is a Default rule but says `shall` — a Default rule states its goal with `should`";
+    if (!/\bshould\b/.test(prose)) return "is a Default rule with no `should` — a Default rule states its goal with `should`";
+  } else if (!/\bshall\b/.test(prose)) return "has no `shall` — a Floor rule states its requirement with `shall` or `shall not`";
+  return undefined;
+}
+
 function detectorName(detector: RuleDetector): string {
   switch (detector.kind) {
     case "lint":
       return `lint \`${detector.key}\``;
+    case "db-lint":
+      return `db-lint \`${detector.rule}\``;
     case "step":
       return `step \`${detector.label}\``;
     case "test":
@@ -188,6 +205,8 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
   const fault = statementFault(entry.statement);
   if (fault !== undefined)
     findings.push(fail(`rule \`${id}\`'s statement ${fault} — a statement is one sentence on one line, ending in \`.\``, at));
+  const vocabulary = fault === undefined ? vocabularyFault(entry.statement) : undefined;
+  if (vocabulary !== undefined) findings.push(fail(`rule \`${id}\`'s statement ${vocabulary}`, at));
   if (entry.statement.startsWith("Default:") && !OVERRIDE_CONDITION.test(entry.statement))
     findings.push(
       fail(
@@ -195,6 +214,17 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
         at,
       ),
     );
+
+  if (entry.detectors.some((detector) => detector.kind === "guidance")) {
+    if (!entry.statement.startsWith("Default:"))
+      findings.push(
+        fail(`rule \`${id}\` is guidance, but its statement does not open \`Default:\` — a Floor rule is enforced or reviewed, never guidance`, at),
+      );
+    if (entry.detectors.length > 1)
+      findings.push(
+        fail(`rule \`${id}\` lists guidance beside another detector — guidance is a rule's only detector, so drop it or the others`, at),
+      );
+  }
 
   const seen = new Set<string>();
   for (const detector of entry.detectors) {
@@ -208,6 +238,8 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
       if (plugin !== undefined && detector.key.startsWith(plugin.prefix) && !(detector.key.slice(plugin.prefix.length) in plugin.rules)) {
         findings.push(fail(`rule \`${id}\` names lint key \`${detector.key}\`, which the plugin does not register`, at));
       }
+    } else if (detector.kind === "db-lint") {
+      findings.push(...dbLintFindings(id, detector.rule, config.dbLintRules, at));
     } else if (detector.kind === "step") {
       if (!config.stepLabels.includes(detector.label))
         findings.push(fail(`rule \`${id}\` names step \`${detector.label}\`, which the gate does not declare`, at));
@@ -230,6 +262,15 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
     }
   }
   return findings;
+}
+
+function dbLintFindings(id: string, rule: string, rules: RulesCheckConfig["dbLintRules"], at: { file: string }): Finding[] {
+  if (rules === undefined) return [];
+  const printed = rules[rule];
+  if (printed === undefined) return [fail(`rule \`${id}\` names db-lint rule \`${rule}\`, which the migration lint does not declare`, at)];
+  if (printed !== id)
+    return [fail(`rule \`${id}\` names db-lint rule \`${rule}\`, whose findings print \`[${printed}]\` — register it under that id`, at)];
+  return [];
 }
 
 /** A finding for each example the detector reports against its kind: a hit it passes, or a pass it reports. */
@@ -388,6 +429,82 @@ function sourceReachFindings(
   return findings;
 }
 
+const RESTRICTED_KEYS: ReadonlySet<string> = new Set([
+  "eslint/no-restricted-imports",
+  "eslint/no-restricted-globals",
+  "eslint/no-restricted-properties",
+]);
+
+const TAGGED_MESSAGE = /^\[([^\]\s]+)\] \S/;
+
+/** One thing a restricted rule refuses, as its option spells it, and the message it prints. */
+interface Restriction {
+  readonly key: string;
+  readonly label: string;
+  readonly message: string | undefined;
+}
+
+/** Each restriction an option lists: a bare string, an object with a message, or a `paths`, `patterns` or `globals` list of them. */
+function restrictionsOf(key: string, option: unknown): Restriction[] {
+  if (typeof option === "string") return [{ key, label: option, message: undefined }];
+  if (option === null || typeof option !== "object") return [];
+  const record = option as Record<string, unknown>;
+  const lists = ["paths", "patterns", "globals"].filter((name) => Array.isArray(record[name]));
+  if (lists.length > 0) return lists.flatMap((name) => (record[name] as unknown[]).flatMap((entry) => restrictionsOf(key, entry)));
+  const named = record["name"] ?? record["property"] ?? record["group"] ?? record["object"];
+  const label = Array.isArray(named) ? named.join(", ") : String(named ?? "?");
+  return [{ key, label, message: typeof record["message"] === "string" ? record["message"] : undefined }];
+}
+
+/** Every restriction an oxlint config's `no-restricted-*` entries list, top level and overrides alike. */
+function restrictionsIn(text: string): Restriction[] {
+  type Block = { rules?: Record<string, unknown> };
+  const parsed = JSON.parse(stripJsonc(text)) as Block & { overrides?: readonly Block[] };
+  return [parsed, ...(parsed.overrides ?? [])].flatMap((block) =>
+    Object.entries(block.rules ?? {})
+      .filter(([key, level]) => RESTRICTED_KEYS.has(key) && Array.isArray(level))
+      .flatMap(([key, level]) => (level as unknown[]).slice(1).flatMap((option) => restrictionsOf(key, option))),
+  );
+}
+
+/** A finding for each restricted message that opens with no register id, an id no rule file declares, or the id of a rule the key does not detect. */
+function restrictedMessageFindings(root: string, configs: readonly string[], declared: Declared): Finding[] {
+  const findings: Finding[] = [];
+  for (const file of configs) {
+    let text: string;
+    let restrictions: Restriction[];
+    try {
+      text = readFileSync(resolve(root, file), "utf-8");
+      restrictions = restrictionsIn(text);
+    } catch {
+      continue;
+    }
+    for (const { key, label, message } of restrictions) {
+      const offset = message === undefined ? -1 : text.indexOf(JSON.stringify(message).slice(1, -1));
+      const at = { file, ...(offset === -1 ? {} : { line: lineAt(text, offset) }) };
+      const id = message === undefined ? undefined : TAGGED_MESSAGE.exec(message)?.[1];
+      if (id === undefined) {
+        findings.push(
+          fail(
+            `\`${key}\` refuses \`${label}\` with a message that opens with no \`[id]\` — prefix it with the register id of the rule it enforces`,
+            at,
+          ),
+        );
+        continue;
+      }
+      const owner = declared.get(id);
+      if (owner === undefined) findings.push(fail(`\`${key}\` refuses \`${label}\` under \`${id}\`, which no rule file declares`, at));
+      else if (!owner.entry.detectors.some((detector) => detector.kind === "lint" && detector.key === key))
+        findings.push(
+          fail(`rule \`${id}\` has no lint detector naming \`${key}\`, whose message for \`${label}\` is tagged with it`, {
+            file: owner.source.file,
+          }),
+        );
+    }
+  }
+  return findings;
+}
+
 function enabledLintKeys(root: string, configs: readonly string[]): { enabled: Set<string>; findings: Finding[] } {
   const enabled = new Set<string>();
   const findings: Finding[] = [];
@@ -421,9 +538,13 @@ export function checkRules(config: RulesCheckConfig): CheckResult {
   }
   findings.push(...restatementFindings(markers.wellFormed, declared));
   if (config.plugin !== undefined) findings.push(...pluginFindings(config.plugin, declared));
+  findings.push(...restrictedMessageFindings(root, config.oxlintConfigs, declared));
   findings.push(...findingSourceFindings(root, config.findingSources ?? [], declared));
   for (const id of config.reportedIds ?? []) {
     if (!declared.has(id)) findings.push(fail(`\`${id}\` is reported under, but no rule file declares it`));
+  }
+  for (const [rule, id] of Object.entries(config.dbLintRules ?? {})) {
+    if (!declared.has(id)) findings.push(fail(`db-lint rule \`${rule}\` prints \`[${id}]\`, but no rule file declares it`));
   }
 
   if (config.sourceReach !== undefined) findings.push(...sourceReachFindings(root, kind, register.rules, config.sourceReach));

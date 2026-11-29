@@ -25,7 +25,7 @@ const RULES = `export default [
 const FILES = {
   "docs/RULES.md": ["## 1. Rules", "", "<!-- rule:forge-no-todo --> Because.", "", "<!-- rule:forge-env-read --> Because too.", ""].join("\n"),
   "config/rules.config.ts": RULES,
-  "src/a.ts": "// TODO later\nconst db = c.env.DB;\nconst k = c.env.KEY;\n",
+  "src/a.ts": "// TODO later\n  const db = c.env.DB;\n  const k = c.env.KEY;\n",
   "src/b.ts": "fine\n",
 };
 

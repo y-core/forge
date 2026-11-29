@@ -300,7 +300,7 @@ var TOAST_CONTAINER_SCOPE = "toast-container";
 var TONES = ["neutral", "primary", "secondary", "destructive", "info", "success", "warning"];
 var APPEARANCES = ["solid", "soft", "outline", "ghost", "link"];
 var PRESENTATION_ATTRS = {
-  /** The colour intent the surface carries — one of {@link TONES}. */
+  /** The color intent the surface carries — one of {@link TONES}. */
   tone: "data-tone",
   /** How that tone is painted — one of {@link APPEARANCES}. */
   appearance: "data-appearance",

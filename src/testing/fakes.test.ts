@@ -9,6 +9,14 @@ import { nullLogger } from "./context";
 import { fakeAssetsFetcher, fakeCacheStorage, fakeD1, fakeKV, fakeR2 } from "./fakes";
 
 describe("fakeKV", () => {
+  it("reads a value as json and as a stream, in the string form and the options form", async () => {
+    const kv = fakeKV({ user: '{"id":1}' });
+    expect(await kv.get<{ id: number }>("user", "json")).toEqual({ id: 1 });
+    expect(await kv.get("user", { type: "json" })).toEqual({ id: 1 });
+    expect(await new Response(await kv.get("user", "stream")).text()).toBe('{"id":1}');
+    expect((await kv.getWithMetadata<{ id: number }>("user", "json")).value).toEqual({ id: 1 });
+  });
+
   it("round-trips put/get in text mode", async () => {
     const kv = fakeKV();
     await kv.put("k1", "hello");

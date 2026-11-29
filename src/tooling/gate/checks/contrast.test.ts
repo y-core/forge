@@ -119,7 +119,7 @@ describe("checkContrast() — the missing-token-file refusal", () => {
   });
 });
 
-describe("checkContrast() — the unresolved-colour finding", () => {
+describe("checkContrast() — the unresolved-color finding", () => {
   const ghost = [{ token: "ghost text", criterion: "aa-text", foreground: { token: "--ghost" }, background: { token: "--surface" } }];
 
   it("reports a pair whose token no stylesheet declares, in both modes", () => {
@@ -150,7 +150,7 @@ describe("resolveColor", () => {
     });
   });
 
-  it("refuses a value that is no colour a browser could paint", () => {
+  it("refuses a value that is no color a browser could paint", () => {
     expect(resolveColor("--ink", "light", theme({ "--ink": "inherit" }), new Map())).toEqual({
       token: "--ink",
       at: "--ink",
@@ -251,7 +251,7 @@ describe("checkContrast() — a translucent foreground", () => {
     { token: "body text", criterion: "aa-text", foreground, background },
   ];
 
-  it("measures the colour the foreground paints once composited, failing the mode it drops below the floor in", () => {
+  it("measures the color the foreground paints once composited, failing the mode it drops below the floor in", () => {
     const result = checkContrast(fixture("#000000", { pairs: atAlpha({ token: "--ink", alpha: 0.5 }) }));
 
     expect(result.findings.map((finding) => finding.message)).toEqual([
@@ -263,16 +263,16 @@ describe("checkContrast() — a translucent foreground", () => {
     expect(checkContrast(fixture("#000000")).findings).toEqual([]);
   });
 
-  it("measures a foreground at alpha 1 as the opaque colour, so a pair exactly on the floor still passes", () => {
+  it("measures a foreground at alpha 1 as the opaque color, so a pair exactly on the floor still passes", () => {
     expect(checkContrast(fixture("#767676", { pairs: atAlpha({ token: "--ink", alpha: 1 }) })).findings).toEqual([]);
   });
 
-  it("refuses a translucent background in both modes, which has no single colour without the surface beneath it", () => {
+  it("refuses a translucent background in both modes, which has no single color without the surface beneath it", () => {
     const result = checkContrast(fixture("#000000", { pairs: atAlpha({ token: "--ink" }, { token: "--surface", alpha: 0.5 }) }));
 
     expect(result.findings.map((finding) => finding.message)).toEqual([
-      "body text (light): background `--surface` carries an alpha — a translucent background has no single colour without the surface beneath it",
-      "body text (dark): background `--surface` carries an alpha — a translucent background has no single colour without the surface beneath it",
+      "body text (light): background `--surface` carries an alpha — a translucent background has no single color without the surface beneath it",
+      "body text (dark): background `--surface` carries an alpha — a translucent background has no single color without the surface beneath it",
     ]);
   });
 

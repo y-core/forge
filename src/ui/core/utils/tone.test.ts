@@ -34,7 +34,7 @@ describe("toneVariants", () => {
 
   // The reason the ring is not simply `--ring`: it is drawn inside the element, and a gray step
   // measures 1.03 against `--primary` in light. Only a solid fill has an audited foreground to use.
-  it("names the ring colour the appearance is read against, and never inherits a solid ancestor's", () => {
+  it("names the ring color the appearance is read against, and never inherits a solid ancestor's", () => {
     for (const tone of TONES) {
       const cells = APPEARANCES.map((appearance) => {
         const token = toneVariants({ tone, appearance })

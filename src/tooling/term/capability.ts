@@ -27,7 +27,7 @@ function forced(raw: string | undefined): ColorLevel | undefined {
   return Number.isNaN(parsed) ? undefined : clamp(parsed);
 }
 
-/** The colour level a stream supports, decided from `input` and nothing else. @public */
+/** The color level a stream supports, decided from `input` and nothing else. @public */
 export function resolveColorLevel(input: CapabilityInput): ColorLevel {
   const env = input.env;
   const argv = input.argv ?? [];
@@ -51,7 +51,7 @@ export function resolveColorLevel(input: CapabilityInput): ColorLevel {
     return 0;
   }
 
-  // After CI, because a CI runner is never a TTY and an earlier gate would strip colour from every
+  // After CI, because a CI runner is never a TTY and an earlier gate would strip color from every
   // build log; before the advertisements, because a redirected stream gets none of them.
   if (input.isTTY === false) return 0;
 

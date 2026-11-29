@@ -285,7 +285,7 @@ describe("the shipped reviewers", () => {
     const tools = /^tools: (.*)$/m.exec(source)?.[1]?.split(", ") ?? [];
     expect(/^disallowedTools: (.*)$/m.exec(source)?.[1]?.split(", ")).toEqual(["Edit", "Write"]);
     expect([tools.includes("Agent"), tools.includes("Edit"), tools.includes("Write")]).toEqual([false, false, false]);
-    expect(/^skills: (.*)$/m.exec(source)?.[1]).toBe("warden-review");
+    expect(/^skills: (.*)$/m.exec(source)?.[1]).toBe("warden-review, doc-standard");
   });
 });
 
@@ -309,10 +309,20 @@ describe("the shipped session skills", () => {
     expect([text.includes("`cc-reviewer`"), text.includes("SendMessage"), text.includes("ListAgents")]).toEqual([true, false, false]);
   });
 
-  // A closed task reaches main only through `merge`; a handoff whose reply names no such skill strands it in `done`.
-  it("hand a closed task from handoff to merge, which writes git and so restricts no tool", () => {
-    expect(readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8")).toContain("invoke the `merge` skill");
-    expect(readFileSync(join(SKILLS, "merge/SKILL.md"), "utf-8")).not.toMatch(/^disallowed-tools:/m);
+  // A closed task reaches the server only through `push`; a handoff whose reply names no such skill strands it in `done`.
+  it("hand a closed task from handoff to push, which writes git and so restricts no tool", () => {
+    expect(readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8")).toContain("invoke the `push` skill");
+    expect(readFileSync(join(SKILLS, "push/SKILL.md"), "utf-8")).not.toMatch(/^disallowed-tools:/m);
+  });
+
+  // The merge skill was renamed push; a consumer synced before the rename keeps no stale merge skill to invoke.
+  it("take a consumer's old merge skill away and give it push", () => {
+    const repo = tree({ ".claude/skills/merge/SKILL.md": "name: merge", ".claude/skills/merge/scripts/merge.ts": "" }, "warden-sync-merge-");
+    const skills = syncTrees(join(WARDEN_ROOT, "claude"), "apps").filter((synced) => synced.tree === ".claude/skills");
+
+    sync(repo, plan(skills));
+
+    expect([existsSync(join(repo, ".claude/skills/merge")), existsSync(join(repo, ".claude/skills/push/scripts/push.ts"))]).toEqual([false, true]);
   });
 });
 

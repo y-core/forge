@@ -234,7 +234,7 @@ describe("runMigrate()", () => {
       wire(io);
 
       await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
-        "1 lint finding(s) in the pending migrations, so nothing was applied:\n/app/config/db/migrations/0001_init.sql:3 drop-no-if-exists — DROP without IF EXISTS fails the whole migration when the object is already gone — write DROP … IF EXISTS",
+        "1 lint finding(s) in the pending migrations, so nothing was applied:\n/app/config/db/migrations/0001_init.sql:3 drop-no-if-exists [forge-db-drop-if-exists] — DROP without IF EXISTS fails the whole migration when the object is already gone — write DROP … IF EXISTS",
       );
       expect(trace(io)).toEqual(["read-recorded", "read-inventory"]);
     });
@@ -258,7 +258,9 @@ describe("runMigrate()", () => {
 
       const refusal = runMigrate(run, OPTIONS);
       await expect(refusal).rejects.toThrow("app-db (local) has 1 pending migration(s) compose did not write");
-      await expect(refusal).rejects.toThrow(/\/app\/config\/db\/migrations\/0001_init\.sql:\d generated-edited — .*compose/);
+      await expect(refusal).rejects.toThrow(
+        /\/app\/config\/db\/migrations\/0001_init\.sql:\d generated-edited \[forge-db-migration-composed\] — .*compose/,
+      );
       expect(trace(io).filter((step) => step.startsWith("stage:"))).toEqual([]);
     });
   }
@@ -596,7 +598,7 @@ describe("runMigrate()", () => {
     wire(io);
 
     await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
-      "app-db (local) has 1 pending migration(s) compose did not write, or that were edited after it wrote them, so nothing was applied:\n/app/config/db/migrations/0001_schema.sql:2 generated-edited — a generated migration was edited after compose wrote it — edit schema.sql and compose again",
+      "app-db (local) has 1 pending migration(s) compose did not write, or that were edited after it wrote them, so nothing was applied:\n/app/config/db/migrations/0001_schema.sql:2 generated-edited [forge-db-migration-composed] — a generated migration was edited after compose wrote it — edit schema.sql and compose again",
     );
     expect(trace(io)).not.toContain("stage:0001_schema.sql");
   });

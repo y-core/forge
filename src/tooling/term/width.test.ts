@@ -141,7 +141,7 @@ describe("truncate()", () => {
     expect(truncate("古池や", 3, { ellipsis: "" })).toEqual({ text: "古", width: 2, truncated: true, index: 1 });
   });
 
-  it("closes the style it cut into, so the colour does not run on", () => {
+  it("closes the style it cut into, so the color does not run on", () => {
     expect(truncate(`${RED}hello world${DEFAULT_FG}`, 8)).toEqual({
       text: `${RED}hello w${RESET}…`,
       width: 8,

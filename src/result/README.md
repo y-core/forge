@@ -6,21 +6,20 @@ audience: consumer
 
 # `@y-core/forge/result`
 
-An operation that can fail predictably returns its failure here instead of throwing it. This namespace is the type that shape is written in, plus
-the constructors that build it. It touches no platform API, so it behaves the same in a Worker, a test, or a build script.
+An operation that can fail predictably returns its failure as a value instead of throwing it. This namespace gives application developers the
+type for that value and the functions that build it. It uses no platform API, so it behaves the same in a Worker, a test or a build script.
 
 ```ts
 import { err, ok, result, toError, type GuardResult, type Result, type ValidationResult } from "@y-core/forge/result";
 ```
 
-The contract — one failure field, never `null | T`, never a throw for an expected failure — is [`FORGE_ERRORS.md`][fe-1a] §1a's, and the aliases are
-§1c's.
+[`FORGE_ERRORS.md`][fe-1a] §1a owns the contract, and §1c owns the aliases.
 
 ---
 
 ## Getting started
 
-`result()` runs your function and hands back the outcome as a value. One `if (!r.ok)` guard narrows the union, and no cast is needed afterwards.
+`result()` runs your function and returns the outcome as a value. One `if (!r.ok)` guard narrows the union, so no cast is needed after it.
 
 ```ts
 import { result } from "@y-core/forge/result";
@@ -34,7 +33,7 @@ function readUrl(input: string) {
 }
 ```
 
-Hand it an async function or a bare promise and you get a promise back, so `await` moves to the front and nothing else changes.
+If you pass an async function or a promise, `result()` returns a promise. Put `await` in front of the call; nothing else changes.
 
 ```ts
 import { result } from "@y-core/forge/result";
@@ -47,8 +46,8 @@ async function load(id: string) {
 }
 ```
 
-Anything thrown or rejected arrives on `error` as a real `Error`. Outside a `result()` wrapper — in a hand-written `catch`, where the caught value
-is typed `unknown` — `toError()` performs the same coercion on its own.
+`result()` converts any thrown or rejected value to an `Error` on `error`. In a hand-written `catch`, the caught value has the type `unknown`;
+`toError()` applies the same conversion there.
 
 ```ts
 import { toError } from "@y-core/forge/result";
@@ -64,8 +63,8 @@ try {
 
 ## Returning a failure from your own function
 
-When your code decides the failure rather than catching one, build the value with `ok()` and `err()`. `err(error)` carries whatever describes the
-failure — an `Error`, a reason code, a message list.
+When your code detects the failure itself, build the result with `ok()` and `err()`. `err()` accepts any value that describes the failure: an
+`Error`, a reason code or a list of messages.
 
 ```ts
 import { err, ok, type Result } from "@y-core/forge/result";
@@ -76,10 +75,11 @@ function parsePort(raw: string): Result<number, string> {
 }
 ```
 
-Choosing `E` is the real decision. Leave it at the default `Error` when the caller will log or surface the message; make it a string-literal union
-when the caller will branch on it, because that is the only version a `switch` can be exhaustive over.
+Choose the error type `E` for the caller. If the caller logs or shows the message, keep the default `Error`. A union of string literals suits a
+caller that branches on the failure, because the compiler can check a `switch` over that union for exhaustiveness.
 
-A caller that cannot handle a failure returns it unchanged. Doing that at each step keeps the success path at the left margin instead of nesting.
+If a caller cannot handle a failure, return the failure unchanged. When every step does this, the success path stays at the left margin and
+does not nest.
 
 ```ts
 import { ok, result } from "@y-core/forge/result";
@@ -97,12 +97,12 @@ function readContact(raw: string) {
 
 ---
 
-## Reading the aliases a forge signature hands you
+## Reading the aliases in forge signatures
 
-These aliases appear across forge's own signatures. They narrow `Result` rather than extending it, so the guard you already write is the whole API.
+Forge's own signatures use these aliases. Each alias narrows `Result` and adds nothing to it, so the `if (!r.ok)` guard is the whole API.
 
-**`GuardResult<R>` comes back from a check that either passes or gives a reason** — origin, CSRF, Turnstile. There is no success value, so a passing
-check is `ok()` and the reason lives on `.error`, typically as a string-literal union.
+**A check that passes or fails with a reason returns `GuardResult<R>`**, for example an origin, CSRF or Turnstile check. It has no success value.
+A passing check returns `ok()`. A failing check puts the reason on `.error`, usually as a union of string literals.
 
 ```ts
 import { err, ok, type GuardResult } from "@y-core/forge/result";
@@ -118,9 +118,9 @@ function guard(request: Request, allowed: string[]) {
 }
 ```
 
-**`ValidationResult<T>` is the alias you give your own input-parsing function.** Forge exports the type, not a helper that returns one: its `error`
-is a `readonly string[]` of already-formatted field messages, so a UI can surface every failing field in one pass rather than one at a time.
-`renderValidationErrors` from `@y-core/forge/render/htmx` takes that list directly.
+**Use `ValidationResult<T>` as the return type of your own input-parsing function.** Forge exports the type only, not a function that returns
+one. Its `error` is a `readonly string[]` of formatted field messages, so a UI can show every failing field at once, not one at a time.
+`renderValidationErrors()` from `@y-core/forge/render/htmx` accepts that list directly.
 
 ```ts
 import { fragmentResponse } from "@y-core/forge/http";
@@ -136,20 +136,21 @@ function submit(form: FormData) {
 
 ## Gotchas
 
-**Only a throw produces the failure branch.** `0`, `""`, `false`, `null` and `undefined` are all successes carried on `data` — `result()` has no
-opinion about truthiness.
+**Only a throw or a rejection produces a failure.** `result()` returns `0`, `""`, `false`, `null` and `undefined` as successes on `data`. It
+does not test truthiness.
 
-**A sync function stays sync.** `result(() => …)` returns the `Result` itself, not a promise, so `await`-ing it out of habit is harmless but
-`if (!r.ok)` without the `await` on an async call silently tests a promise. The return type says which you have.
+**A sync function gives a sync result.** For a function that returns a plain value, `result(() => …)` returns the `Result` itself, not a
+promise. An `await` on it is harmless. If you leave out the `await` on an async call, `r` is a promise and `r.ok` is a type error. The
+return type shows which one you have.
 
-**`toError()` stringifies whatever it is given.** An `Error` passes through untouched; everything else becomes `new Error(String(thrown))`, which
-turns a thrown plain object into the message `[object Object]`. Throw an `Error` when the message has to survive.
+**`toError()` converts any value that is not an `Error` with `String()`.** An `Error` passes through unchanged. Any other value becomes
+`new Error(String(thrown))`, so a thrown plain object gives the message `[object Object]`. To keep the message, throw an `Error`.
 
 ---
 
 ## See also
 
-- [`docs/FORGE_ERRORS.md`][fe] — the governing doctrine: the primitive, its aliases, and which failures are expected, unexpected, or
+- [`docs/FORGE_ERRORS.md`][fe] — the governing rules: the primitive, its aliases, and which failures are expected, unexpected or
   infrastructural
 - [`src/render/htmx/README.md`][htmx-readme] — turning a failure into a response fragment
 - [`src/validation/README.md`][validation-readme] — the schemas and issue formatting a `ValidationResult` of your own is usually built from

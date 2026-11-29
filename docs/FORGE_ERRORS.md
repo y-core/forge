@@ -1,13 +1,13 @@
 ---
 title: Error Handling
-description: "The published Result signatures, the http fragment renderers, and the router error boundary's header guarantees across its error paths."
+description: "The published Result signatures, the render/htmx fragment renderers, and the router error boundary's header guarantees."
 audience: consumer
 ---
 
 # Error Handling
 
-> Owns forge's published `Result` signatures and domain aliases, the `http` fragment renderers, and the router error boundary's header guarantees.
-> The primitive's _rules_ — narrowing, the single failure channel, the taxonomy — are governance; this document owns the surface.
+> Owns forge's published `Result` signatures and domain aliases, the `render/htmx` fragment renderers, and the router error boundary's header
+> guarantees. The primitive's _rules_ — narrowing, the single failure channel, the taxonomy — are governance; this document owns the surface.
 >
 > Defers to: [`INPUT_VALIDATION.md`][iv] for the validation pipeline that produces a `ValidationResult`; [`ROUTING_AND_MIDDLEWARE.md`][ram] for
 > where handlers sit in the chain; [`STORAGE_BINDINGS.md`][sb] for the resolver pattern §5e references.
@@ -21,25 +21,24 @@ audience: consumer
 - §1b Narrowing a Result: the `if (!r.ok)` guard and early return
 - §1c `GuardResult` and `ValidationResult` Domain Aliases: domain shapes that narrow only `E`
 - §2 Fragment Renderers: `SafeHtml` in, status on the response
-- §2a renderError: single-message failure fragment
-- §2b renderSuccess: success banner fragment
-- §2c renderValidationErrors: per-field message list fragment
+- §2a `renderError` — Error Fragment: a single-message failure
+- §2b `renderSuccess` — Success Fragment: the success banner and its status
+- §2c `renderValidationErrors` — Validation Error Fragment: the per-field message list
 - §2d Fragment Options and Escaping: presentation only; option values are escaped
 - §3 htmlResponse, html Tag, and escapeHtml: full-page and raw-string render paths
-- §3a htmlResponse: full-page render with a fixed content-type
-- §3b html Tagged Template: `SafeHtml` from a raw string fragment
-- §3c escapeHtml: manual escaping outside the auto-escaping render paths
-- §3d Who Answers in What: guards in plain text, handlers in fragments or pages
-- §3e One Refusal Contract for Every Guard: the hook, where it is declared, the media, `Retry-After`, the log line, the fixed statuses, and the
-  alternatives rejected
+- §3a `htmlResponse` for a Full Page: full-page render with a fixed content-type
+- §3b `html` Tagged Template: `SafeHtml` from a raw string fragment
+- §3c `escapeHtml`: manual escaping outside the auto-escaping render paths
+- §3d Guards in Plain Text, Handlers in Markup: who answers in what medium
+- §3e One Refusal Contract for Every Guard: the `onRefuse` hook, its media, its log line and statuses, and the alternatives rejected
 - §4 Fail-Closed Posture: missing security dependency means 503
 - §5 Error Taxonomy: expected, unexpected, and infrastructure failures
-- §5a Expected Errors: return a Result or a fragment, never throw
-- §5b Unexpected Errors and the Router Error Boundary: in-chain vs out-of-chain headers, and cancellation
-- §5c Infrastructure Errors: log with context, then fail closed
-- §5d defineAction and definePage Error Recovery: the intentional divergence
-- §5e Startup Invariants: resolvers throw, operations return Result
-- §5f Configuration Knobs: asserted where accepted, by authLimit
+- §5a Expected Errors — Return `Result` or Fragment: never throw
+- §5b Unexpected Errors — The Router Error Boundary: in-chain vs out-of-chain headers, and cancellation
+- §5c Infrastructure Errors — Log and Fail Closed: `createLogger`, and retry left to the consumer
+- §5d `defineAction` and `definePage` Error Recovery: the intentional divergence
+- §5e Startup Invariants — Env Validation and Binding Resolvers Throw: operations return `Result`
+- §5f Configuration Knobs — Asserted Where They Are Accepted: the message shapes and the `operation` label
 
 ---
 
@@ -53,8 +52,8 @@ and `src/result/README.md` shows them in use.
 **Return `Result` from any function that can fail predictably** ([`ERROR_HANDLING.md`][eh-5a] §5a). **Its one failure field is `error`**, which
 every domain alias reuses.
 
-<!-- rule:forge-result-by-helpers --> `ok()` and `err()` are the one documented exception to the `create*` factory-naming rule
-([`NAMESPACES.md`][namespaces-5e] §5e): they construct values, not configured objects.
+**Build a `Result` with `ok()` and `err()`, never as an object literal** ([`ERROR_HANDLING.md`][eh-1a] §1a). They are the one documented
+exception to the `create*` factory-naming rule ([`NAMESPACES.md`][namespaces-5e] §5e): they construct values, not configured objects.
 
 ### 1b. Narrowing a Result
 
@@ -64,7 +63,7 @@ See [`ERROR_HANDLING.md`][eh-1b] §1b for the guard shape, the early-return rule
 
 Both are aliases of §1a, declared in `src/result/mod.ts`.
 
-**Keep `ValidationResult`'s `error` a list of formatted per-field messages, never one collapsed `Error`**: the list feeds
+**`ValidationResult`'s `error` is a list of formatted per-field messages, never one collapsed `Error`**: the list feeds
 `renderValidationErrors` (§2c), so every failing field surfaces at once.
 
 **`GuardResult` is for a predicate check with no success value** (origin, CSRF, Turnstile), and **its reason code is a server diagnostic, never
@@ -79,13 +78,13 @@ Each renders HTMX-compatible partial HTML — never a full `<html>` document —
 
 **Set the status on `fragmentResponse`, not on the renderer.** It owns the `content-type`, and throws on one passed in rather than ignore it.
 
-**`serveObject` is the one ratified exception to "return `SafeHtml`, not `Response`."** As an HTTP-boundary method it owns its full response — see
-§5e.
+**The free `serveObject` is the one ratified exception to "return `SafeHtml`, not `Response`."** As an HTTP-boundary function it owns its full
+response — see §5e.
 
 ### 2a. `renderError` — Error Fragment
 
-Use for single-message failures with no field attribution, such as a service-unavailable or a generic handler error. **It is not the rate-limit
-answer:** `rateLimit` refuses with a plain-text `429` unless the refusal hook answers otherwise, as every guard does (§3d, §3e).
+Use `renderError` for a single-message failure with no field attribution, such as a service-unavailable or a generic handler error. **It is not
+the rate-limit answer:** `rateLimit` refuses with a plain-text `429` unless the refusal hook answers otherwise, as every guard does (§3d, §3e).
 
 **The banner carries `ANNOUNCE_FAILURE_ATTR` holding the message**, as `refuseAsFragment`'s panel does (§3e), so forge's client runtime speaks it
 once, assertively, on the `failure` channel when it arrives. `defineAction`'s `413`, `400` and `500` fragments are this banner, so an app announces
@@ -110,7 +109,8 @@ announced in one sentence rather than message by message. `defineAction`'s `422`
 
 **Every option _class_ value is HTML-escaped before interpolation**, so a hostile class string cannot break out of the attribute.
 
-**Never pass user input to `successAttr`**: it is interpolated verbatim, as a developer-supplied attribute fragment.
+<!-- rule:forge-htmx-success-attr-literal --> **`successAttr` is inserted verbatim as an attribute name**, which `renderSuccess` checks only against
+the HTML identifier form, so it bounds the name's shape and nothing about where the name came from.
 
 ---
 
@@ -118,34 +118,35 @@ announced in one sentence rather than message by message. `defineAction`'s `422`
 
 `htmlResponse` is `@y-core/forge/http`'s; the `html` tag, `rawHtml`, `isSafeHtml` and `escapeHtml` are `@y-core/forge/html`'s.
 
-### 3a. `htmlResponse` Pattern
+### 3a. `htmlResponse` for a Full Page
 
-`htmlResponse` is the full-page return: it adds the `<!DOCTYPE html>` and, like `fragmentResponse`, owns the `content-type`. **A partial that
-must carry no DOCTYPE uses `fragmentResponse` (§2).**
+`htmlResponse` is the full-page return: it adds the `<!DOCTYPE html>` and, like `fragmentResponse`, owns the `content-type`. **A partial uses
+`fragmentResponse` (§2), which adds no DOCTYPE.**
 
 ### 3b. `html` Tagged Template
 
 `html` escapes interpolated strings; `rawHtml(...)` opts a pre-trusted fragment out.
 
-**Prefer JSX components over `html`.** Use the tag only when building raw string fragments for injection into pre-existing HTML strings.
+<!-- rule:forge-jsx-over-html-tag --> **A component's props and children are type-checked, and a template's markup is not.** The tag checks only
+what it escapes, so a misspelt attribute or an unclosed element in its literal text ships as written.
 
 ### 3c. `escapeHtml`
 
-**Required for any dynamic string injected via `rawHtml` or raw concatenation.** The JSX runtime and the `html` tag auto-escape, so `escapeHtml` is
-only needed outside those paths.
+<!-- rule:forge-rawhtml-escaped --> The JSX runtime and the `html` tag auto-escape, so a string on those paths needs no `escapeHtml`; `rawHtml` and
+raw concatenation skip that pass, so the escape is the caller's.
 
 **For URL attribute values use `safeUrl`, not `escapeHtml`** — see [`SECURITY_HARDENING.md`][sh-2d] §2d.
 
-Test assertions against rendered HTML must match the encoded form — [`TEST_RUNNERS.md`][testing-3a] §3a owns the encoding map.
+Rendered HTML holds the encoded form, so a test assertion against it matches that form — [`TEST_RUNNERS.md`][testing-3a] §3a owns the encoding map.
 
-### 3d. Who Answers in What — Guards in Plain Text, Handlers in Markup
+### 3d. Guards in Plain Text, Handlers in Markup
 
 **A guard refuses in plain text; a handler refuses in a fragment or a page.** Every transport guard under `src/security/` answers with a bare
 string body — `Forbidden` for a 403, and the status's own phrase or a short sentence for the rest. The handler tiers answer in markup: a fragment
 renderer (§2) for `defineAction`, a full page for `definePage` and the boundary (§5b).
 
-**Why: a guard has no page context.** It runs before any handler, so it knows neither the shell nor the route's render mode, and it must be equally
-correct in front of an API route and an HTML one. Rendering a document there would be a guess.
+**Why: a guard has no page context.** It runs before any handler, so it knows neither the shell nor the route's render mode, and it stands in front
+of API routes and HTML ones alike. Rendering a document there would be a guess.
 
 **The consequence to design for: a guard's plain text is not markup for a swap target.** forge's client runtime speaks it on the failure channel
 rather than swapping it ([`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a), and without that runtime htmx discards it. Where an app wants a fragment or a JSON
@@ -173,8 +174,8 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
 | `rate-limit` | `503` | `reason`: `binding-absent`, `key-failed` or `binding-failed` | `Service Unavailable` |
 | `admin` | `403` | nothing more | `Forbidden` |
 
-**The reason is for the hook and the log, never the client.** No default writes it into a body or a header, and a hook that echoes it breaks
-[`ERROR_HANDLING.md`][eh-3b] §3b.
+<!-- rule:forge-refusal-reason-not-sent --> **A reason names the check that failed, which is what a client probing the guard wants to learn.** No
+default writes it into a body or a header, and a hook that echoes it breaks [`ERROR_HANDLING.md`][eh-3b] §3b.
 
 **Where the hook is declared.** `applyMiddlewareChain` takes `onRefuse` once, and a guard group may take its own, which answers for the stages that
 group expands: its origin check, its rate limit and its CSRF verify. A CSRF refusal at a group's verify stage is answered by the last-registered
@@ -199,7 +200,7 @@ applyMiddlewareChain(app, {
 });
 ```
 
-**A path whose CSRF refusal must be answered its own way needs a group that verifies it** — one with an origin check, a rate limit or `guards[]`
+**A path that answers its CSRF refusal its own way needs a group that verifies it** — one with an origin check, a rate limit or `guards[]`
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f); an override on any other group never runs. A staff-only sign-out redirect is such an override on the
 staff paths.
 
@@ -271,7 +272,7 @@ These alternatives were rejected:
 ## 4. Fail-Closed Posture
 
 See [`BOUNDARIES.md`][boundaries-5] §5 for the fail-closed posture, the `required: false` asymmetry, and the conditions a ratified fail-open
-exception must meet. forge's one such exception is `cn`'s conflict resolver ([`UI_CLASS_COMPOSITION.md`][ucc-1a] §1a).
+exception shall meet. forge's one such exception is `cn`'s conflict resolver ([`UI_CLASS_COMPOSITION.md`][ucc-1a] §1a).
 
 ---
 
@@ -284,17 +285,17 @@ fragment renderer (§2) returned through `fragmentResponse`, and never as a thro
 
 ### 5b. Unexpected Errors — The Router Error Boundary
 
-Programming mistakes that cannot be recovered at the call site. **The app needs no per-route `try/catch`**: the router installs an error boundary
-as a global middleware, at two depths: one innermost, one wrapped around the path-scoped guard stack.
+This tier holds the programming mistakes that the call site cannot recover from. **The app needs no per-route `try/catch`**: the router installs
+an error boundary as a global middleware, at two depths: one innermost, one wrapped around the path-scoped guard stack.
 
-The paths carry different header guarantees, and one entry below is not an error at all:
+<!-- rule:forge-error-response-hardened --> The paths carry different header guarantees, and one entry below is not an error at all:
 
 - **In-chain errors** (thrown by a route handler or route-level middleware) — the innermost `errorBoundary` catches the throw; the response flows
   back out through the path-scoped guards and the outermost `applyHeaders` flush, so error pages carry the consumer's full CSP.
 - **Guard errors** (thrown by an `app.use` middleware) — the outer boundary catches them, so the response still reaches `applyHeaders` and carries
   whatever headers were already queued. The guards downstream of the throw never ran, so their headers are not among them. `createSecurityHeaders`
-  queues **before** `next()` (`SECURITY_HARDENING.md` §2a), so a guard throwing after it still yields a fully hardened error page; a guard that
-  queues on the way out — `session`, `flash` — does not, which is what the innermost boundary depth still protects.
+  queues **before** `next()` ([`SECURITY_HARDENING.md`][sh-2a] §2a), so a guard throwing after it still yields a fully hardened error page; a
+  guard that queues on the way out — `session`, `flash` — does not, which is what the innermost boundary depth still protects.
 
 **Queued-header precedence** is _last writer wins per name_, and inner middleware queues after outer, so an overlapping name resolves
 **inner-wins**. That is distinct from the pending-vs-Response rule below: pending always beats a header the handler baked into its own `Response`.
@@ -334,7 +335,7 @@ and no other switch, so every other build prints the fixed sentence. **The clien
 with `onError` on `createApp`, `definePage`, or `defineAction`.
 
 **The boundary records; a `createApp` `onError` override renders.** The boundary writes its `Unhandled error` record, carrying
-`serializeError(err)`, before it calls the override, so the override owns only the `Response` and must not log the error again.
+`serializeError(err)`, before it calls the override, so the override owns only the `Response`, and a log call in it records the error a second time.
 `onError: createErrorPage(...)` therefore yields exactly one error record.
 
 ### 5c. Infrastructure Errors — Log and Fail Closed
@@ -344,8 +345,9 @@ through `createLogger` rather than `console`, so a Worker's structured output ca
 
 **`Network connection lost` is one of these**, not a special case. Cloudflare lists it among the runtime errors a `fetch` or a binding call can
 throw ([Workers runtime errors](https://developers.cloudflare.com/workers/observability/errors/)); forge's answer is the same catch-log-`503`.
-**Retry is the consumer's decision, so no retry loop belongs inside a storage client** — the client cannot know whether the call was idempotent or
-how long the caller is willing to wait (`src/storage/README.md`).
+**Retry is the consumer's decision, never the storage client's.** The D1 client retries only a `transient` failure of a call the consumer marked
+`{ idempotent: true }`, with the backoff `D1ClientOptions.retry` tunes; it cannot know on its own whether a call is safe to run twice. The policy is
+[`STORAGE_BINDINGS.md`][sb-1g] §1g's.
 
 ### 5d. `defineAction` and `definePage` Error Recovery
 
@@ -355,7 +357,7 @@ how long the caller is willing to wait (`src/storage/README.md`).
 
 `definePage` accepts `onError(error, c)`; with no hook the error **re-throws** so the boundary (§5b) handles it.
 
-**The divergence is intentional.** A full-page `definePage` GET is part of a navigable document, so an unhandled failure must bubble to the
+**The divergence is intentional.** A full-page `definePage` GET is part of a navigable document, so an unhandled failure shall bubble to the
 full-page boundary. A `defineAction` HTMX call swaps a fragment into an existing page, so it stays self-contained. The difference is only in what
 the client receives, never in whether the error is recorded.
 
@@ -370,7 +372,7 @@ the error record does not.
 logs its own failure with the original error alongside it, then falls through as if no hook had been supplied. For `createApp`'s that is a second
 record beside the boundary's `Unhandled error`, which was written before the hook ran.
 
-**Use these hooks for per-route recovery instead of ad-hoc `try/catch`.**
+**These hooks are the per-route recovery**, so a route needs no `try/catch` of its own (§5b).
 
 ### 5e. Startup Invariants — Env Validation and Binding Resolvers Throw
 
@@ -386,8 +388,8 @@ of returning `Result`:
 runtime renders its own error page rather than the app's — deliberate: the two-argument export form discards every `waitUntil`, and a handled
 response would hide a defect that costs the deployment its request logs, its D1 schema observation and its audit writes.
 
-**Env and config failures throw the normalized shape `Invalid environment: <field>: <reason>; …`** produced by `formatEnvIssues`
-(`src/validation/format-issues.ts`, `@internal`) — never hand-roll the formatting ([`INPUT_VALIDATION.md`][iv-1b] §1b).
+<!-- rule:forge-env-error-format --> The normalized shape is `Invalid environment: <field>: <reason>; …`, and `formatEnvIssues`
+(`src/validation/format-issues.ts`, `@internal`) is its one producer, so every failing field reads alike ([`INPUT_VALIDATION.md`][iv-1b] §1b).
 
 **The dividing line: resolving a binding throws ([`BOUNDARIES.md`][boundaries-5a] §5a); operating on a resolved store returns `Result` (§5a).** See
 [`STORAGE_BINDINGS.md`][sb-4a] §4a.
@@ -416,11 +418,12 @@ the same stack frame as the mistake, and a function typed `Promise<Result<…>>`
 **`operation` is the function the consumer called** — `createEmailOtpFactor`, not `auth/passkey`. Helpers wrapping `authLimit` take the label as a
 parameter and never supply their own (`passkeyTtlSeconds(operation, requested)`), because the wrapper's name is not one a consumer has ever typed.
 
-[a11y-5a]: ../src/ui/design/reference/10-accessibility.md#5a-one-live-region-and-why-toast-is-not-one
+[a11y-5a]: ../src/ui/design/reference/10-accessibility.md#5a-one-live-region-toast-is-not-one
 [af-2b]: ./AUTH_FLOWS.md#2b-what-the-visitor-is-told
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [boundaries-5]: ../warden/canon/libs/BOUNDARIES.md#5-fail-closed
 [boundaries-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
+[eh-1a]: ../warden/canon/libs/ERROR_HANDLING.md#1a-the-unified-result-primitive
 [eh-1b]: ../warden/canon/libs/ERROR_HANDLING.md#1b-narrowing-a-result
 [eh-3a]: ../warden/canon/libs/ERROR_HANDLING.md#3a-fragment-versus-full-page
 [eh-3b]: ../warden/canon/libs/ERROR_HANDLING.md#3b-what-a-client-never-receives
@@ -436,8 +439,10 @@ parameter and never supply their own (`passkeyTtlSeconds(operation, requested)`)
 [ram-3a]: ./ROUTING_AND_MIDDLEWARE.md#3a-global-vs-route-level-middleware
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [sb]: ./STORAGE_BINDINGS.md
+[sb-1g]: ./STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
 [sb-3b]: ./STORAGE_BINDINGS.md#3b-serveobject--direct-response-from-a-backend
 [sb-4a]: ./STORAGE_BINDINGS.md#4a-two-function-pattern
+[sh-2a]: ./SECURITY_HARDENING.md#2a-createsecurityheaders-factory-pattern
 [sh-2d]: ./SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [sh-3e]: ./SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

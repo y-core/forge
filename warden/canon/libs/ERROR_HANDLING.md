@@ -6,7 +6,7 @@ description: "The one Result primitive and its narrowing rule, how failures cros
 # Error Handling
 
 > Owns the `Result` primitive, its domain aliases, and the error taxonomy every namespace classifies against. Other documents link here rather than
-> restating the primitive.
+> restating the primitive. Read it before writing a function that can fail or a response that reports a failure.
 >
 > Defers to: [`CODE_RULES.md`][cr-2b] §2b for per-route recovery hooks; [`BOUNDARIES.md`][boundaries-5] §5 for the fail-closed posture;
 > [`BOUNDARIES.md`][boundaries-3] §3 for the validation pipeline that produces a validation failure; [`TESTING.md`][testing-5] §5 for the tests an
@@ -42,22 +42,24 @@ description: "The one Result primitive and its narrowing rule, how failures cros
 ### 1a. The Unified `Result` Primitive
 
 There is exactly **one** result primitive, published from a single namespace, discriminated on an `ok` boolean. The repository's own
-`docs/FORGE_ERRORS.md` §1a publishes its exact signatures and the subpath they are imported from; this section carries only the rules they obey.
+error-handling document in `docs/` names where its signatures live and the subpath they are imported from; this section carries only the rules
+they obey.
 
 **Return `Result` from any function that can fail predictably.**
 
-`Result`'s type owns the shape; **every domain shape reuses its one failure field, `error`**, because a second one is how a codebase ends up with
-half-honoured conventions.
+<!-- rule:libs-error-handling-alias-reuses-result --> `Result`'s type owns the shape; **every domain alias reuses its one failure field, `error`**,
+because a second one is how a codebase ends up with half-honoured conventions.
 
-<!-- rule:libs-error-handling-result-literal --> They are the one documented exception to the `create*` naming rule ([`NAMESPACE_DESIGN.md`][nd-4a]
-§4a): they construct values, not configured objects.
+<!-- rule:libs-error-handling-result-literal --> `ok()` and `err()` are the one documented exception to the `create*` naming rule
+([`NAMESPACE_DESIGN.md`][nd-4a] §4a): they construct values, not configured objects.
 
 ### 1b. Narrowing a Result
 
 **Narrow with a single `if (!r.ok)` guard and return early.** Chaining by early return keeps the happy path at the left margin; nesting does not.
 After the guard, the success branch is narrowed by the discriminant alone.
 
-**A cast after a `Result` check is a defect**: it means the guard was written in a shape the compiler cannot follow, and the fix is the guard.
+**A cast after a `Result` check is a defect**: it means the guard was written in a shape the compiler cannot follow, and the fix is to rewrite the
+guard.
 
 ### 1c. Domain Aliases
 
@@ -68,7 +70,7 @@ every failing field at once.
 
 **A guard result is for predicate checks that produce no success value** — origin, CSRF, challenge verification.
 
-**Never echo a guard's reason code to a client**: it names which check failed, exactly what an attacker is probing for.
+**Never echo a guard's reason code to a client**: it names which check failed, which is exactly what an attacker probes for.
 
 ---
 
@@ -87,8 +89,7 @@ binding was missing", and it invites `??`, which turns a failure into a default.
 in production. Within a single module a throw caught two lines later is a control-flow choice; across a published boundary it is a missing part of
 the contract.
 
-The exceptions are enumerated and small: programming errors (§5a), and startup invariants (§5d). Both are conditions no caller could have handled
-anyway.
+The exceptions are programming errors (§5a) and startup invariants (§5d). Both are conditions no caller could have handled.
 
 ---
 
@@ -107,11 +108,11 @@ splitting them means one renderer serves every status instead of one renderer pe
 
 ### 3b. What a Client Never Receives
 
-**A stack trace, ever.** Not in production, not behind a header, not "just this once" — a stack names internal paths, module structure, and often
-argument values.
+**A client never receives a stack trace**, in production, behind a header, or as a one-off: a stack names internal paths, module structure, and
+often argument values.
 
-**A guard reason code, ever** (§1c). **An internal identifier**, unless it is opaque and deliberately safe to expose, such as a request id a user
-can quote in a support ticket.
+**A client never receives a guard reason code** (§1c). **A client receives an internal identifier only when it is opaque and deliberately safe to
+expose**, such as a request id a user can quote in a support ticket.
 
 An error message derived from an exception is permitted **only under an explicit debug predicate**, and it is HTML-escaped on the way out like any
 other untrusted string — the message may embed input the client itself supplied.
@@ -131,15 +132,14 @@ may be ratified; this section owns only what is specific to the _error path_.
 
 The distinction is depth. An error thrown _inside_ the middleware chain unwinds through the chain, so the response still reaches whatever queues
 security headers. An error thrown _outside_ it — in router internals, or during config resolution before routing — never reaches the application's
-middleware at all, and so the handler emits its own **baseline-hardened** response: no sniffing, a maximally restrictive content policy, no
-referrer.
+middleware. So the handler emits its own **baseline-hardened** response: no sniffing, a maximally restrictive content policy, no referrer.
 
 **A pending queued header always beats one the handler baked into its own `Response`** — otherwise a handler could silently downgrade the
-application's policy. The repository's own `docs/FORGE_ERRORS.md` §5b states the precedence rule among queued headers and the exact baseline
-header set.
+application's policy. The repository's own error-handling document in `docs/` states the precedence rule among queued headers and the exact
+baseline header set.
 
-The consequence worth holding on to: **an error page is the response most likely to be rendered with attacker-influenced content**, so it is the
-last place a header policy should be missing.
+**An error page is the response most likely to be rendered with attacker-influenced content**, so it is the response where a missing header
+policy costs the most.
 
 ---
 
@@ -147,7 +147,8 @@ last place a header policy should be missing.
 
 ### 5a. Expected Errors — Return `Result`
 
-Predictable outcomes of valid interactions: validation errors, not-found resources, business rule violations. They are not exceptional.
+Expected errors are predictable outcomes of valid interactions: validation errors, not-found resources, business rule violations. They are not
+exceptional.
 
 **Return `Result<T, E>` from service and utility functions**, and a rendered failure from handlers, **never a `throw`**, which hides the error path
 from the type system.
@@ -160,20 +161,21 @@ than throwing ([`BOUNDARIES.md`][boundaries-5b] §5b).
 
 ### 5b. Unexpected Errors and the Error Boundary
 
-Mistakes that cannot be recovered at the call site. **The application needs no per-route `try/catch`**: the router installs an error boundary as
-middleware at more than one depth, because a route-handler throw and an application-guard throw unwind through different amounts of the chain and so
-carry different headers. The repository's own `docs/FORGE_ERRORS.md` §5b names the depths and the guarantee each one gives.
+Unexpected errors are mistakes that cannot be recovered at the call site. **The application needs no per-route `try/catch`**: the router installs an
+error boundary as middleware at more than one depth. A route-handler throw and an application-guard throw unwind through different amounts of the
+chain, and so carry different headers. The repository's own error-handling document in `docs/` names the depths and the guarantee each one
+gives.
 
 The portable consequence: **middleware that queues headers before calling next still protects an error page; middleware that queues on the way out
 does not**, because the guards downstream of a throw never ran.
 
-The boundary **logs** every error it catches, with a structured context and no PII ([`BOUNDARIES.md`][boundaries-4] §4). What it _sends_ is governed
-by §3b.
+The boundary **logs** every error it catches, with a structured context and no PII ([`BOUNDARIES.md`][boundaries-4] §4). §3b governs what it
+_sends_.
 
 ### 5c. Infrastructure Errors — Log and Fail Closed
 
-External service failures sit between expected and unexpected: the call is expected to fail sometimes, but the specific error is not actionable by
-the user.
+External service failures sit between expected and unexpected: the call is expected to fail sometimes, but the user cannot act on the specific
+error.
 
 **Catch, log with context, return `503`.**
 
@@ -187,8 +189,8 @@ than returning `Result`: environment validation, config access, and request-time
 **The dividing line: resolving a binding throws; operating on a resolved store returns `Result`.** Resolution failure is unrecoverable and identical
 for every request; an operation failure is per-request and often handleable.
 
-**Env and config failures throw one normalized shape**, produced by a shared formatter rather than hand-rolled per call site — otherwise the one
-error a developer sees most often during deployment is the one with the least consistent text.
+**Environment and config failures throw one normalized shape**, produced by a shared formatter rather than hand-rolled per call site — otherwise
+the one error a developer sees most often during deployment is the one with the least consistent text.
 
 **An HTTP-boundary method may return a `Response` instead**, where its entire job is to produce one and the caller hands its return value straight
 back. That is a ratified exception, recorded in the owning `docs/` doc, not a licence to widen the rule.

@@ -40,7 +40,6 @@ interface MockDeps {
   writeChangelog: Mock<(cwd: string, file: string, source: string) => void>;
   writeChangelogSections: Mock<(cwd: string, file: string, source: string) => void>;
   readRepositoryUrl: Mock<(cwd: string) => string | null>;
-  removedSurfaceSince: Mock<(cwd: string, ref: string) => string[]>;
   tagIsAncestorOfHead: Mock<(cwd: string, tag: string) => boolean>;
   remoteTags: Mock<(cwd: string) => string[] | null>;
   currentBranch: Mock<(cwd: string) => string | null>;
@@ -76,7 +75,6 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     writeChangelog: mock((_cwd: string, _file: string, _source: string): void => {}),
     writeChangelogSections: mock((_cwd: string, _file: string, _source: string): void => {}),
     readRepositoryUrl: mock((_cwd: string): string | null => "https://x/repo"),
-    removedSurfaceSince: mock((_cwd: string, _ref: string): string[] => []),
     tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => true),
     remoteTags: mock((_cwd: string): string[] | null => ["v1.0.0"]),
     currentBranch: mock((_cwd: string): string | null => "main"),
@@ -122,42 +120,21 @@ describe("createReleaseCommand()", () => {
   it("respects tagPrefix config", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project", tagPrefix: "pkg-v" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.resolveVersion.mock.calls[0]![0]).toMatchObject({ tagPrefix: "pkg-v" });
   });
 
   it("passes cwd to resolveVersion", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/my/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.resolveVersion.mock.calls[0]![0]).toMatchObject({ cwd: "/my/project" });
   });
 
   it("dry-run mode does not call updatePackageVersion, commit, or createTag", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: true,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(0);
     expect(deps.commit.mock.calls).toHaveLength(0);
     expect(deps.createTag.mock.calls).toHaveLength(0);
@@ -166,14 +143,7 @@ describe("createReleaseCommand()", () => {
   it("non-dry-run calls updatePackageVersion, commit, and createTag", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(1);
     expect(deps.commit.mock.calls).toHaveLength(1);
     expect(deps.createTag.mock.calls).toHaveLength(1);
@@ -191,14 +161,7 @@ describe("createReleaseCommand()", () => {
       }),
     });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(callOrder).toEqual(["commit", "createTag"]);
   });
 
@@ -220,28 +183,14 @@ describe("createReleaseCommand()", () => {
       }),
     });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(callOrder).toEqual(["updatePackageVersion", "writeChangelog", "commit", "createTag"]);
   });
 
   it("commit receives the correct message and stageFiles", () => {
     const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["bun.lock"]) });
     const cmd = createReleaseCommand({ cwd: "/project", stageFiles: ["package.json", "bun.lock"] }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     const [cwd, message, files] = deps.commit.mock.calls[0]!;
     expect(cwd).toBe("/project");
     expect(message).toBe("chore: release 1.1.0");
@@ -251,14 +200,7 @@ describe("createReleaseCommand()", () => {
   it("in-sync returns early without tagging", () => {
     const deps = makeDeps({ resolveVersion: mock(() => ({ version: "1.0.0", reason: "in-sync" as const, previous: "v1.0.0" })) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(0);
     expect(deps.createTag.mock.calls).toHaveLength(0);
   });
@@ -270,14 +212,7 @@ describe("createReleaseCommand()", () => {
     console.log = (msg: string) => logs.push(msg);
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-      void cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      });
+      void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     } finally {
       console.log = origLog;
     }
@@ -288,42 +223,21 @@ describe("createReleaseCommand()", () => {
   it("checks dirty tree when allow-dirty is false", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": false,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(1);
   });
 
   it("skips dirty tree check when allow-dirty is true", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(0);
   });
 
   it("skips dirty tree check in dry-run mode", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: true,
-      "allow-dirty": false,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: true, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.isWorkingTreeClean.mock.calls).toHaveLength(0);
   });
 
@@ -334,14 +248,7 @@ describe("createReleaseCommand()", () => {
     const deps = makeDeps({ tagExists: mock((_cwd: string, _tag: string): boolean => true) });
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-      void cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      });
+      void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     } finally {
       console.log = origLog;
     }
@@ -358,14 +265,7 @@ describe("createReleaseCommand()", () => {
     const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => false) });
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-      void cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      });
+      void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     } finally {
       console.log = origLog;
     }
@@ -382,14 +282,7 @@ describe("createReleaseCommand()", () => {
     const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => true) });
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-      void cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      });
+      void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     } finally {
       console.log = origLog;
     }
@@ -399,14 +292,7 @@ describe("createReleaseCommand()", () => {
 });
 
 describe("createReleaseCommand() — the bump's evidence", () => {
-  const FLAGS = {
-    dry: true,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
+  const FLAGS = { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
   it("names the commit that won the bump", () => {
     const deps = makeDeps({
@@ -454,14 +340,7 @@ describe("createReleaseCommand() — the bump's evidence", () => {
 });
 
 describe("createReleaseCommand() — a tag that fails after the commit", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
   it("names the commit that landed", () => {
     const deps = makeDeps({
@@ -488,14 +367,7 @@ describe("createReleaseCommand() — a tag that fails after the commit", () => {
 });
 
 describe("createReleaseCommand() — the commit it is about to tag", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
   it("tags a commit that changed only what it staged", () => {
     const deps = makeDeps({ committedPaths: mock((_cwd: string): string[] => ["CHANGELOG.md", "package.json"]) });
@@ -540,104 +412,8 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
   });
 });
 
-describe("createReleaseCommand() — the shrinking-surface guard", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
-
-  function shrinking(overrides: Partial<MockDeps> = {}): MockDeps {
-    return makeDeps({
-      removedSurfaceSince: mock((_cwd: string, _ref: string): string[] => ["./http#serveObject"]),
-      resolveVersion: mock((): VersionResult => ({ version: "1.0.1", reason: "auto-patch", previous: "v1.0.0", evidence: { commitCount: 3 } })),
-      ...overrides,
-    });
-  }
-
-  it("registers the --allow-semver flag", () => {
-    const cmd = createReleaseCommand({ cwd: "/project" }, makeDeps());
-    expect(cmd.flags).toHaveProperty("allow-semver");
-  });
-
-  it("refuses an auto-patch whose surface shrank, naming the lost entries and the prefix that answers it", () => {
-    const deps = shrinking({
-      removedSurfaceSince: mock((_cwd: string, _ref: string): string[] => ["./http#serveObject", "./storage/r2#r2Client"]),
-    });
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    expect(() => cmd.run?.([], FLAGS)).toThrow(
-      "Public export surface shrank since v1.0.0, but the resolved bump is auto-patch:\n" +
-        "  ./http#serveObject\n" +
-        "  ./storage/r2#r2Client\n" +
-        "Give the commit that removed them a `minor:` subject prefix (`major:` from 1.0) — that prefix is the only signal a consumer pinning by tag gets.\n" +
-        "--allow-semver overrides this deliberately, for a shrink where a patch bump is genuinely correct.",
-    );
-  });
-
-  it("the refusal precedes every mutation", () => {
-    const deps = shrinking();
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    expect(() => cmd.run?.([], FLAGS)).toThrow(ReleaseError);
-    expect(deps.updatePackageVersion.mock.calls).toHaveLength(0);
-    expect(deps.writeChangelog.mock.calls).toHaveLength(0);
-    expect(deps.commit.mock.calls).toHaveLength(0);
-    expect(deps.createTag.mock.calls).toHaveLength(0);
-  });
-
-  it("refuses under --dry too, so the preview shows the refusal it would hit", () => {
-    const deps = shrinking();
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    expect(() => cmd.run?.([], { ...FLAGS, dry: true })).toThrow(ReleaseError);
-  });
-
-  it("--allow-semver releases anyway", () => {
-    const deps = shrinking();
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], { ...FLAGS, "allow-semver": true });
-    expect(deps.createTag.mock.calls).toHaveLength(1);
-  });
-
-  it("does not refuse an auto-minor, the bar this check holds to", () => {
-    const deps = shrinking({
-      resolveVersion: mock((): VersionResult => ({
-        version: "1.1.0",
-        reason: "auto-minor",
-        previous: "v1.0.0",
-        evidence: { commit: { sha: "a1b2c3d", subject: "minor: drop it" }, commitCount: 3 },
-      })),
-    });
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], FLAGS);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
-  });
-
-  it("does not refuse an explicit version, which states the impact deliberately", () => {
-    const deps = shrinking({ resolveVersion: mock((): VersionResult => ({ version: "2.0.0", reason: "explicit", previous: "v1.0.0" })) });
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.(["2.0.0"], FLAGS);
-    expect(deps.createTag.mock.calls).toHaveLength(1);
-  });
-
-  it("does not read the surface at all when there is no previous tag", () => {
-    const deps = shrinking({ resolveVersion: mock((): VersionResult => ({ version: "0.0.1", reason: "first-release", previous: null })) });
-    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], FLAGS);
-    expect(deps.removedSurfaceSince.mock.calls).toHaveLength(0);
-  });
-});
-
 describe("createReleaseCommand() — amend floor preflight", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
   it("releases when the previous tag is an ancestor of HEAD and the remote carries it", () => {
     const deps = makeDeps();
@@ -716,14 +492,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
   it("promotes [Unreleased] into a dated section using the injected clock", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     const [cwd, file, source] = deps.writeChangelog.mock.calls[0] as [string, string, string];
     expect(cwd).toBe("/project");
     expect(file).toBe("CHANGELOG.md");
@@ -755,28 +524,14 @@ describe("createReleaseCommand() — changelog promotion", () => {
   it("reads the clock exactly once", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.now.mock.calls).toHaveLength(1);
   });
 
   it("omits the link definition when the repository URL is unknown", () => {
     const deps = makeDeps({ readRepositoryUrl: mock((_cwd: string): string | null => null) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     const [, , source] = deps.writeChangelog.mock.calls[0] as [string, string, string];
     expect(source.includes("[1.1.0]: ")).toBe(false);
   });
@@ -784,14 +539,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
   it("honours a configured changelogFile", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project", changelogFile: "docs/CHANGES.md" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.readChangelog.mock.calls[0]?.[1]).toBe("docs/CHANGES.md");
     expect(deps.writeChangelog.mock.calls[0]?.[1]).toBe("docs/CHANGES.md");
   });
@@ -800,14 +548,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => EMPTY) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     ).toThrow(
       "CHANGELOG.md has an empty [Unreleased] section, but commits exist since v1.0.0. " +
         "Write the entry, or use --allow-empty-changelog for a genuinely entry-free release.",
@@ -818,14 +559,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => EMPTY) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     ).toThrow(ReleaseError);
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(0);
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
@@ -837,28 +571,14 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => EMPTY) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: true,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     ).toThrow(ReleaseError);
   });
 
   it("--allow-empty-changelog proceeds and still promotes, carrying the placeholder through", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => EMPTY) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": true,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": true, "allow-branch": false, "allow-unverified": true });
     expect(deps.writeChangelog.mock.calls).toHaveLength(1);
     const [, , source] = deps.writeChangelog.mock.calls[0] as [string, string, string];
     expect(source.split("\n")[8]).toBe("## [1.1.0] — 2026-02-03");
@@ -869,14 +589,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => MALFORMED) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     ).toThrow(ReleaseError);
   });
 
@@ -884,14 +597,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ readChangelog: mock((_cwd: string, _file: string): string | null => MALFORMED) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: false,
-        "allow-dirty": true,
-        "allow-empty-changelog": true,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": true, "allow-branch": false, "allow-unverified": true }),
     ).toThrow(ReleaseError);
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
   });
@@ -901,14 +607,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(
       () =>
-        void cmd.run?.([], {
-          dry: false,
-          "allow-dirty": true,
-          "allow-empty-changelog": false,
-          "allow-semver": false,
-          "allow-branch": false,
-          "allow-unverified": true,
-        }),
+        void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     );
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
     expect(deps.createTag.mock.calls).toHaveLength(1);
@@ -919,15 +618,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps();
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(
-      () =>
-        void cmd.run?.([], {
-          dry: true,
-          "allow-dirty": true,
-          "allow-empty-changelog": false,
-          "allow-semver": false,
-          "allow-branch": false,
-          "allow-unverified": true,
-        }),
+      () => void cmd.run?.([], { dry: true, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     );
     expect(deps.readChangelog.mock.calls).toHaveLength(1);
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
@@ -937,14 +628,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
   it("in-sync returns before the changelog is read", () => {
     const deps = makeDeps({ resolveVersion: mock(() => ({ version: "1.0.0", reason: "in-sync" as const, previous: "v1.0.0" })) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
-    void cmd.run?.([], {
-      dry: false,
-      "allow-dirty": true,
-      "allow-empty-changelog": false,
-      "allow-semver": false,
-      "allow-branch": false,
-      "allow-unverified": true,
-    });
+    void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.readChangelog.mock.calls).toHaveLength(0);
   });
 
@@ -952,28 +636,14 @@ describe("createReleaseCommand() — changelog promotion", () => {
     const deps = makeDeps({ isWorkingTreeClean: mock((_cwd: string): boolean => false) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     expect(() =>
-      cmd.run?.([], {
-        dry: false,
-        "allow-dirty": false,
-        "allow-empty-changelog": false,
-        "allow-semver": false,
-        "allow-branch": false,
-        "allow-unverified": true,
-      }),
+      cmd.run?.([], { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     ).toThrow("Working tree is not clean. Commit or stash changes first, or use --allow-dirty.");
     expect(deps.readChangelog.mock.calls).toHaveLength(0);
   });
 });
 
 describe("createReleaseCommand — the derived stageFiles default", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": true,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true };
 
   // The digest manifest rides the same commit as the promotion it records: a commit carrying the
   // new section without its digest is one the changelog check then refuses.
@@ -1088,14 +758,7 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
 });
 
 describe("createReleaseCommand() — the branch and gate preflight", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": false,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": false };
 
   it("runs the gate before the version write, and tags once it passes", () => {
     const order: string[] = [];
@@ -1202,14 +865,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 });
 
 describe("createReleaseCommand() — an unanswerable branch question and a gate that cannot run", () => {
-  const FLAGS = {
-    dry: false,
-    "allow-dirty": true,
-    "allow-empty-changelog": false,
-    "allow-semver": false,
-    "allow-branch": false,
-    "allow-unverified": false,
-  };
+  const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": false };
 
   // `refs/remotes/origin/HEAD` is written by `git clone` alone, so a repository created locally and
   // pushed has none — releasing there must not be refused against a branch nobody named.
@@ -1277,14 +933,7 @@ const FIRST_PARENT = "0".repeat(40);
 const MANIFEST_1_0_0 = '{\n  "name": "fixture",\n  "version": "1.0.0"\n}\n';
 const MANIFEST_1_1_0 = '{\n  "name": "fixture",\n  "version": "1.1.0"\n}\n';
 
-const RESUME_FLAGS = {
-  dry: false,
-  "allow-dirty": false,
-  "allow-empty-changelog": false,
-  "allow-semver": false,
-  "allow-branch": false,
-  "allow-unverified": false,
-};
+const RESUME_FLAGS = { dry: false, "allow-dirty": false, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": false };
 
 interface Repo {
   head: Record<string, string>;
@@ -1402,7 +1051,6 @@ function fakeRepo(seed: Partial<Repo> = {}) {
       repo.work[file] = changelogSectionsSource(source);
     }),
     readRepositoryUrl: mock((_cwd: string): string | null => "https://x/repo"),
-    removedSurfaceSince: mock((_cwd: string, _ref: string): string[] => []),
     tagIsAncestorOfHead: mock((_cwd: string, _tag: string): boolean => true),
     remoteTags: mock((_cwd: string): string[] | null => (repo.remote === null ? null : [...repo.remote])),
     currentBranch: mock((_cwd: string): string | null => "main"),
@@ -1442,7 +1090,7 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     for (const fn of Object.values(deps)) fn.mockClear();
   };
 
-  /** The merge skill's squash: a new sha over the same trees and subject. */
+  /** The push skill's squash: a new sha over the same trees and subject. */
   const squash = (parentSha = repo.parentSha): void => {
     sequence += 1;
     repo.headSha = String(sequence).repeat(40);
@@ -2212,7 +1860,7 @@ const CHMOD_DENIES = chmodDeniesWrites();
 describe("createReleaseCommand() — tagging the pushed release commit from the clone", () => {
   const SKIPPED = "\n`bun run verify` already passed on these v1.1.0 files — not running it again.";
   const PUSH_IT =
-    "Push it to main through the repository's push flow (in an agent clone, the `merge` skill), keeping its subject, then run `bun run release` here again.";
+    "Push it to main through the repository's push flow (in an agent clone, the `push` skill), keeping its subject, then run `bun run release` here again.";
   const COMMITTED_AWAITING = ['\nCommitted "chore: release 1.1.0" here; v1.1.0 is cut once it reaches main.', PUSH_IT];
   const NOT_REACHED = ["\nThe release commit has not reached main yet, so v1.1.0 was not cut.", PUSH_IT];
   const OTHER_TREE = "9".repeat(40);
@@ -2770,7 +2418,7 @@ describe("forge release end to end in a real repository", () => {
       const done = await release(root);
 
       const pushLine =
-        "Push it to main through the repository's push flow (in an agent clone, the `merge` skill), keeping its subject, then run `bun run release` here again.";
+        "Push it to main through the repository's push flow (in an agent clone, the `push` skill), keeping its subject, then run `bun run release` here again.";
       expect({ committed, afterCommit, unpushed, tagged, afterTag, done }).toEqual({
         committed: ['\nCommitted "chore: release 1.0.1" here; v1.0.1 is cut once it reaches main.', pushLine],
         afterCommit: { bareTag: "", subject: "chore: release 1.0.1" },

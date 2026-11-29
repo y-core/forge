@@ -9,7 +9,7 @@ const ANNOT_FLAGS = 4;
 
 // PDF/A does not forbid transparency, it forbids *undeclared* transparency — so a page naming a
 // blend space it does not need is legal, and one omitting a space it does need is not.
-/** Whether a page draws anything an archival file has to name a blending colour space for. @internal */
+/** Whether a page draws anything an archival file has to name a blending color space for. @internal */
 export function pageIsTransparent(page: PdfPage): boolean {
   return page.nodes.some(
     (node) =>

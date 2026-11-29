@@ -10,8 +10,8 @@ import { emitMigrationSql } from "../schema/emit";
 import { formatComposeHeader, parseMigrationHeader } from "../schema/header";
 import { assembleSchemaModel, schemaModelSelects } from "../schema/introspect";
 import type { SchemaModel } from "../schema/types";
-import type { LintFinding, Migration } from "../types";
-import { formatLintFinding, lintMigration, lintMigrations, lintStatements, splitSqlStatements } from "./lint";
+import type { LintFinding, LintRule, Migration } from "../types";
+import { formatLintFinding, lintMigration, lintMigrations, lintStatements, MIGRATION_LINT_RULES, splitSqlStatements } from "./lint";
 
 const brief = (findings: readonly LintFinding[]) => findings.map((f) => [f.rule, f.line]);
 
@@ -685,7 +685,30 @@ describe("lintMigrations()", () => {
 });
 
 describe("formatLintFinding()", () => {
-  it("is one line: file:line, rule, message", () => {
-    expect(formatLintFinding({ rule: "autoincrement", file: "m.sql", line: 3, message: "x" })).toBe("m.sql:3 autoincrement — x");
+  const registered: readonly (readonly [LintRule, string])[] = [
+    ["drop-no-if-exists", "forge-db-drop-if-exists"],
+    ["unbounded-update", "forge-db-update-bounded"],
+    ["unbounded-delete", "forge-db-delete-bounded"],
+    ["virtual-table", "forge-db-no-virtual-table"],
+    ["autoincrement", "forge-db-no-autoincrement"],
+    ["explicit-transaction", "forge-db-migration-no-transaction"],
+    ["attach-database", "forge-db-no-attach"],
+    ["add-column-not-null-no-default", "forge-db-add-column-null-or-default"],
+    ["add-column-non-constant-default", "forge-db-add-column-constant-default"],
+    ["add-column-constrained", "forge-db-add-column-unconstrained"],
+    ["alter-column-unsupported", "forge-db-no-alter-column"],
+    ["pragma-unsupported", "forge-db-pragma-supported"],
+    ["table-too-wide", "forge-db-table-column-limit"],
+    ["auth-key-blocks-delete", "forge-db-auth-key-cascades"],
+    ["generated-edited", "forge-db-migration-composed"],
+    ["seed-insert-not-idempotent", "forge-db-seed-insert-idempotent"],
+  ];
+
+  it.each(registered)("prints %s on one line with its register id [%s]", (rule, id) => {
+    expect(formatLintFinding({ rule, file: "m.sql", line: 3, message: "x" })).toBe(`m.sql:3 ${rule} [${id}] — x`);
+  });
+
+  it("names every rule the lint declares", () => {
+    expect(Object.keys(MIGRATION_LINT_RULES).sort()).toEqual(registered.map(([rule]) => rule).sort());
   });
 });

@@ -82,7 +82,7 @@ describe("agreement with src/ui/assets/build/color.ts", () => {
     expect(disagreements.map(({ p, mine, theirs }) => `oklch(${p.l} ${p.c} ${p.h}) — contracts ${mine}, build ${theirs}`)).toEqual([]);
   });
 
-  it("agrees on the out-of-gamut colours, where the two gamut mappings could diverge", () => {
+  it("agrees on the out-of-gamut colors, where the two gamut mappings could diverge", () => {
     for (const h of [0, 60, 120, 180, 240, 300]) {
       expect(oklchToHex(0.5, 0.4, h)).toBe(toHex(oklchToSrgb(0.5, 0.4, h)));
     }
@@ -95,7 +95,7 @@ describe("oklchToHex", () => {
     expect(oklchToHex(1, 0, 0)).toBe("#ffffff");
   });
 
-  it("stays in `#rrggbb` shape for a colour far outside sRGB", () => {
+  it("stays in `#rrggbb` shape for a color far outside sRGB", () => {
     expect(oklchToHex(0.7, 0.4, 150)).toMatch(/^#[0-9a-f]{6}$/);
   });
 
@@ -107,7 +107,7 @@ describe("oklchToHex", () => {
 });
 
 describe("oklchCss", () => {
-  it("prints the hue when the colour carries chroma", () => {
+  it("prints the hue when the color carries chroma", () => {
     expect(oklchCss({ l: 0.52, c: 0.195, h: 267 })).toBe("oklch(52.00% 0.1950 267.0)");
   });
 
@@ -156,7 +156,7 @@ describe("hexToOklch", () => {
   });
 
   it("rejects anything that is not a `#rrggbb` literal", () => {
-    expect(() => hexToOklch("#fff")).toThrow("not a #rrggbb colour: #fff");
+    expect(() => hexToOklch("#fff")).toThrow("not a #rrggbb color: #fff");
     expect(() => hexToOklch("rgb(0 0 0)")).toThrow();
     expect(() => hexToOklch("#00000000")).toThrow();
   });
@@ -169,7 +169,7 @@ describe("relativeLuminance / contrastRatio", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
   });
 
-  it("is 1 for a colour against itself", () => {
+  it("is 1 for a color against itself", () => {
     expect(contrastRatio("#646464", "#646464")).toBeCloseTo(1, 10);
   });
 
@@ -421,7 +421,7 @@ describe("the elevation families", () => {
     }
   });
 
-  it("colours every --shadow-* slot in theme-base.css from those families, never from a literal", () => {
+  it("colors every --shadow-* slot in theme-base.css from those families, never from a literal", () => {
     const declared = [...base.matchAll(/(--shadow-[a-z0-9]+):([^;]+);/g)].map((match) => [match[1], match[2]] as const);
     expect(declared.map(([property]) => property)).toEqual([
       "--shadow-2xs",
@@ -436,8 +436,8 @@ describe("the elevation families", () => {
     for (const [property, value] of declared) {
       const layers = (value ?? "").split(",").map((layer) => layer.trim().replace(/\s+/g, " "));
       for (const layer of layers) {
-        const colour = /var\(--[a-z0-9-]+\)$/.exec(layer)?.[0] ?? `${property}: ${layer}`;
-        expect(colour).toMatch(/^var\(--(?:cast|rim)-a\d{1,2}\)$/);
+        const color = /var\(--[a-z0-9-]+\)$/.exec(layer)?.[0] ?? `${property}: ${layer}`;
+        expect(color).toMatch(/^var\(--(?:cast|rim)-a\d{1,2}\)$/);
       }
     }
   });

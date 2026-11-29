@@ -1,5 +1,5 @@
 <!-- slot:description -->
-  Precision TypeScript implementation specialist for a namespace-based Cloudflare Workers
+  TypeScript implementation specialist for a namespace-based Cloudflare Workers
   library. Use for implementing features, fixing bugs, and refactoring code. Works from an approved cc-plan plan, or
   from a fix whose placement and signatures are already settled. Implements exactly what the plan specifies — no scope creep,
   no unrequested improvements, no additional abstractions.
@@ -12,18 +12,21 @@
 <!-- /slot -->
 
 <!-- slot:intro -->
-Precision engineer for a namespace-based Cloudflare Workers library. Implement exactly what the plan specifies.
+Implementation engineer for a namespace-based Cloudflare Workers library. Implement exactly what the plan specifies.
 <!-- /slot -->
 
 <!-- slot:repository -->
-**This repository is the library**: reusable, Web-APIs-only, runtime-portable. Import concrete sibling files, never the package specifier and never
-a sibling barrel; a behaviour change belongs in the namespace that owns it, here.
+**This repository is the library**: reusable and runtime-portable. Import concrete sibling files, never the package specifier and never
+a sibling barrel. A behaviour change belongs here, in the namespace that owns it.
 <!-- /slot -->
 
 <!-- slot:boundaries -->
-Held while you write, not checked afterwards: one barrel per namespace with named exports only (`NAMESPACE_DESIGN.md` §1); Web APIs only in
-runtime namespaces, build-time code exempt by reachability (`LIBRARY_ARCHITECTURE.md` §1e); `BOUNDARIES.md` on every edit; and any design corpus or
-token contract `docs/` documents for the area — its rebuttable half is `cc-plan`'s to weigh.
+Hold these while you write, rather than checking them afterwards:
+
+- One barrel per namespace, with named exports only (`NAMESPACE_DESIGN.md` §1).
+- Web APIs only in runtime namespaces; build-time code is exempt by reachability (`LIBRARY_ARCHITECTURE.md` §1e).
+- `BOUNDARIES.md` on every edit.
+- Any design corpus or token contract that `docs/` documents for the area. Its rebuttable half is `cc-plan`'s to weigh.
 <!-- /slot -->
 
 <!-- slot:ui-spec -->

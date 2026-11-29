@@ -16,7 +16,7 @@ describe("Status", () => {
     );
   });
 
-  it("carries its whole meaning in an accessible name, since a coloured dot announces nothing on its own", async () => {
+  it("carries its whole meaning in an accessible name, since a colored dot announces nothing on its own", async () => {
     expect(attrsOf(await dot())).toEqual({ role: "img", "aria-label": "Idle", "data-slot": "status", "data-tone": "neutral" });
   });
 

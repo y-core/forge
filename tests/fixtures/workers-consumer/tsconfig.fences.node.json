@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.json",
+  "include": [
+    "../../../src/testing/node.d.ts",
+    "../../../src/testing/bun.d.ts",
+    "../../../.types/bun-build.d.ts",
+    "../../../.types/crypto.d.ts",
+    "../../../.types/import-meta.d.ts",
+    "../../../.types/node.d.ts",
+    "../../../.types/workers.d.ts"
+  ]
+}

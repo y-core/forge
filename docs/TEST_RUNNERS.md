@@ -7,7 +7,7 @@ audience: consumer
 # Testing Discipline
 
 > Owns test file placement, the assertion rules, the fakes-over-mocks posture, the security-test requirements, and the verification gate. Other
-> documents link here rather than restating them.
+> documents link here rather than restating them. Reader: a developer or agent who writes or reviews a test in forge or in an app that uses it.
 >
 > Defers to: `config/steps.config.ts` for the gate's step list; `src/testing/README.md` for the `testing` namespace's fixtures and their usage;
 > [`NAMESPACE_DESIGN.md`][nd-1c] §1c for what `validate-exports` proves.
@@ -17,8 +17,8 @@ audience: consumer
 ## 0. Quick Reference
 
 - §1 Test Runners: the runners, their type stub, and which question each answers
-- §1a bun:test Primitives: import source and nesting limit
-- §1b Custom bun:test Stub — No bun-types: the hard package ban
+- §1a `bun:test` Primitives: import source and nesting limit
+- §1b Custom `bun:test` Stub — No `bun-types`: the hard package ban
 - §1c The Browser Set: real browsers behind their own verb
 - §1d Waiting on an htmx Swap: `htmx:after:swap` on `document`, once the new markup is live
 - §1e Media Options and the Harness `test`: the emulation options, and what keeps them honest
@@ -30,24 +30,24 @@ audience: consumer
 - §3b Exact Match — Never Substring Matching: why `toContain` is banned
 - §3c Render Once, Assert Once: the single enforced shape, and the one whole-element assertion a component file keeps
 - §3d Assert the Mechanism, Not an Outcome a Second Mechanism Also Guarantees: the deletion check
-- §3e forge/exact-markup-assertion — The Enforced Form: what the rule catches, what it cannot, and the suppression
+- §3e `forge/exact-markup-assertion` — The Enforced Form: what the rule catches, what it cannot, and the suppression
 - §4 Fakes Over Mocks: implement the interface, add no libraries
 - §5 Security Test Requirements: both directions, always
 - §5a Both Pass and Fail Cases Required: the requirement matrix
 - §5b Negative Case Structure: assert status and body
 - §5c No Mocking of Security Primitives: a testability signal, not a mocking one
 - §5d Security Matrix — Row-to-Test Coverage Map: where each row is covered
-- §6 The Verification Gate: what must pass before a task closes, and before a commit
+- §6 The Verification Gate: what shall pass before a task closes, and before a commit
 - §7 Testing Namespace Utilities: the shared fixtures
-- §7a Declared Integration Edge: why `testing` may import `app` and `render/jsx`
-- §7b In-Memory Fakes — Each Refuses What the Platform Refuses: the behaviour a binding or cache fake must keep
-- §7c render() — SSR Render-to-String: the assertion entry point
-- §7d buildRequest() — Request Builder: options and body helpers
-- §7e mapHandler() and TestAction: single-route registrar
+- §7a The Declared Edge into `app` and `render/jsx`: why `testing` may import them
+- §7b In-Memory Fakes — Each Refuses What the Platform Refuses: the behaviour a binding or cache fake shall keep
+- §7c `render()` — SSR Render-to-String: the assertion entry point
+- §7d `buildRequest()` — Request Builder: options and body helpers
+- §7e `mapHandler()` and `TestAction`: single-route registrar
 - §7f Subpaths That Are Not on the Barrel: why `@y-core/forge/testing/snapshot`, `/harness`, `/d1` and `/d1/bun` are imported by name
-- §7g elementOf() and the Markup Readers: the exact assertion on one element of a whole page
-- §7h matchTextSnapshot() — Text Against a Committed Fixture: what it writes, what it refuses, and what it never reads
-- §7i The Expected Coverage Set: the components a consumer's coverage manifest must declare, read off the barrels
+- §7g `elementOf()` and the Markup Readers: the exact assertion on one element of a whole page
+- §7h `matchTextSnapshot()` — Text Against a Committed Fixture: what it writes, what it refuses, and what it never reads
+- §7i The Expected Coverage Set: the components a consumer's coverage manifest shall declare, read off the barrels
 
 ---
 
@@ -57,12 +57,12 @@ audience: consumer
 promised. The browser set (§1c) proves that a controller does what it claims **to a keystroke**. The workerd set (§1f) proves that a request is
 decoded the way a deployed Worker decodes it. None substitutes for another.
 
-### 1a. bun:test Primitives
+### 1a. `bun:test` Primitives
 
 See [`TESTING.md`][testing-1a] §1a for the import source and the nesting limit. forge's runner is `bun:test`, and its one external test dependency
 is the browser set's driver, `@playwright/test` (§1c). Runner commands and lifecycle-hook usage are in `src/testing/README.md`.
 
-### 1b. Custom bun:test Stub — No bun-types
+### 1b. Custom `bun:test` Stub — No `bun-types`
 
 <!-- rule:forge-no-bun-types --> See [`TESTING.md`][testing-1b] §1b for the ban and its reason. forge's stub is `src/testing/bun.d.ts`, published
 types-only as `@y-core/forge/testing/bun`, and it replaces `bun-types` and `@types/bun`. The stub is the list of what a suite may import from
@@ -74,6 +74,10 @@ merges with `bun-types` in an app that still installs it.
 and `*.browser.ts`; a `*.test.ts` keeps only the `Bun` ban, so a spec writes `import { file } from "bun"`. An import is a local binding, so
 `import process from "node:process"` passes. forge's `.oxlintrc.json` holds `src/` to the same ban and every other tree to the `Bun` ban;
 `src/tooling/config/bases.test.ts` lints a consumer-layout fixture against the base.
+
+<!-- rule:forge-bun-imported-not-global --> An app that still installs `bun-types` gets a global `Bun` back, and a call through it typechecks there
+and fails in an app that has dropped the package. A call to a function imported from `"bun"` types the same in both, because the stub's module
+merges with `bun-types` rather than competing with it.
 
 **One home for each stub, and an app copies neither.** An app's `.types/forge.d.ts` references `@y-core/forge/testing/node` and
 `@y-core/forge/testing/bun`, and a call neither declares is widened here, so the fleet's suites type alike. Both declare modules only —
@@ -93,11 +97,11 @@ that ruling's single home. The bare name resolves off the runner's `binDir`, as 
 **Chromium's row, like §1g's, runs at `scheduled`, whole, because a step that starts a browser is heavy** ([`TESTING.md`][testing-6c] §6c). A
 journey spec that starts a Worker needs workerd (§1f) as well — `src/auth/journey.browser.ts` is the case.
 
-**Every browser runs in a devctl Playwright container, and nothing falls back to a local one.** forge, the workspace and the containers are one
-environment, so a missing piece fails loudly. Chromium runs on `playwright`, and Firefox and WebKit on `playwright-compat`, which devctl starts
-only on request. `playwright.config.ts` reads each server and the worker limit through `@y-core/forge/tooling/playwright`'s `playwrightServers`,
-and refuses to load without Chromium's. Every app's config builds its projects through the same subpath, so their names are the ones the gate's
-rows select (`src/tooling/playwright/README.md`).
+<!-- rule:forge-spec-no-local-browser --> **Every browser runs in a devctl Playwright container, and nothing falls back to a local one.** forge, the
+workspace and the containers are one environment, so a missing piece fails loudly. Chromium runs on `playwright`, and Firefox and WebKit on
+`playwright-compat`, which devctl starts only on request. `playwright.config.ts` reads each server and the worker limit through
+`@y-core/forge/tooling/playwright`'s `playwrightServers`, and refuses to load without Chromium's. Every app's config builds its projects through the
+same subpath, so their names are the ones the gate's rows select (`src/tooling/playwright/README.md`).
 
 **A consequence accepted with it:** `validate-co-location` (`src/tooling/gate/checks/co-location.ts`) counts a `.browser.ts` as satisfying
 co-location, so `bun run verify:unit`, which runs no browser, can certify as tested a module whose only test it did not run. Demanding a second
@@ -120,7 +124,7 @@ style, so a computed-style spec passes whatever the track did. `slider.browser.t
 ### 1d. Waiting on an htmx Swap
 
 **A case that interacts with the page after an htmx swap waits on `htmx:after:swap`, listened for on `document`, never on the state the swap
-wrote**, because htmx fires it only once the new markup's `hx-*` listeners are bound: a poll on the swapped-in attributes returns while the markup
+wrote**, because htmx fires it only once the new markup's `hx-*` listeners are bound. A poll on the swapped-in attributes returns while the markup
 is readable but inert, and the next interaction fires no request.
 
 **Listen on `document`, not on an element**: when the swap removed the issuing element htmx dispatches elsewhere, and the bubbling event always
@@ -129,8 +133,8 @@ reaches `document`.
 **The nearest-sounding event is the wrong wait.** htmx 4 has no `htmx:afterSettle`, and its `htmx:after:settle` fires _before_ the new content is
 processed, so waiting on it reopens the same window.
 
-The race is load-dependent rather than reproducible; `resume.browser.ts` is the pattern. Raise `defaultSettleDelay` to make it deterministic while
-diagnosing, and never change production settle timing to suit a spec.
+<!-- rule:forge-settle-timing-spec-only --> The race is load-dependent rather than reproducible; `resume.browser.ts` is the pattern. Raise
+`defaultSettleDelay` inside the spec to make it deterministic while diagnosing, since a production value tuned to one spec slows every app.
 
 ### 1e. Media Options and the Harness `test`
 
@@ -151,18 +155,21 @@ decoding above all — the default suite is green **by construction**, whatever 
 is the one worth paying a runtime for.
 
 **Every runtime suite starts its Worker with wrangler's `createTestHarness`, under Playwright on node — the `workerd` project beside `chromium`.**
-Under bun the harness starts and never answers a request: bun replaces the `undici` miniflare ships with, the replacement drops the `cf` blob a
-request carries, the harness's proxy never receives the message that tells it to forward, and every request queues forever. Under node it answers,
-bundles a TypeScript `main`, starts harnesses side by side with no lock, and captures the Worker's console through `getLogs()`. Playwright is
-already forge's node runner (§1c), so the set gains no runner. **This paragraph is the single home of that rationale.** The project's discovery
-pattern in `playwright.config.ts` is one `bun test` never collects, and the auth journey (`src/auth/journey.browser.ts`) reaches the same harness
-from the `chromium` project.
+Under bun the harness starts and never answers a request. Bun replaces the `undici` that miniflare ships with, and the replacement drops the `cf`
+blob a request carries. The harness's proxy then never receives the message that tells it to forward, and every request queues forever. Under node
+it answers, bundles a TypeScript `main`, starts harnesses side by side with no lock, and captures the Worker's console through `getLogs()`.
+Playwright is already forge's node runner (§1c), so the set gains no runner. **This paragraph is the single home of that rationale.** The project's
+discovery pattern in `playwright.config.ts` is one `bun test` never collects, and the auth journey (`src/auth/journey.browser.ts`) reaches the same
+harness from the `chromium` project.
 
 **`serveWorker` in `@y-core/forge/testing/harness` is the one start, for forge and its consumers alike**; its options — `entry`, `dev`,
 `siteHost`, and the `SITE_ORIGIN` it sets — are `src/testing/README.md`'s. An inline harness config has no `secrets` of its own, so under `entry`
 they reach the Worker as vars. Forge's specs reach it through `tests/workerd/harness.fixture.ts`, whose `harnessTest(options)` returns a Playwright
 `test` with a worker-scoped `served` fixture, closed when the worker ends. That wrapper stays unpublished, because publishing it would make
 `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests share one Worker and files run side by side.
+
+<!-- rule:forge-harness-copy-ignored --> `serveWorker` writes its config copy beside the Worker config and deletes it in `harness.close()`, so a run
+killed before then leaves an untracked file for the next `git add`; `validate-config-files` holds an app's `.gitignore` to it under `baseline`.
 
 **The harness keeps no storage between runs**, so a spec starts on an empty database. `db-migrate.workerd.ts` needs the state `forge db migrate`
 wrote under `--persist-to`, which the harness cannot read, so it serves no Worker: it opens the same miniflare D1 engine through `getPlatformProxy`
@@ -189,7 +196,7 @@ both take it, and neither passes without the compat server (§1c).** A tag waits
 there. For an application those engines run every spec ([`TESTING.md`][testing-apps-6e] §6e).
 
 **A spec joins the subset when its assertion reads something the engine computes rather than something forge's JavaScript wrote.** That covers CSS
-layout and anchor placement; top-layer, popover, dialog, invoker and light-dismiss behaviour; forced colors and UA styling; resolved colour and
+layout and anchor placement; top-layer, popover, dialog, invoker and light-dismiss behaviour; forced colors and UA styling; resolved color and
 contrast, which forge's tokens reach through `light-dark()` and `color-mix()`; no-script platform defaults; and the focus and `:focus-visible`
 heuristics. Engines disagree there, and a Chromium-only run is green wherever they do.
 
@@ -204,9 +211,12 @@ through a helper in its file or a `*.fixture.ts` it imports, and fails `@cross-e
 block it flags wrongly is tagged, never excused** — an extra engine run costs time, and a missed one hides a defect. It cannot tell an engine's
 focus heuristic from forge moving focus itself, so a block that reads `document.activeElement` is tagged by the test above, not by the check.
 
-**A skip on one engine is either a forge defect or a missing platform behaviour, and its reason says which**: a forge defect is filed as a `bug`
-task first and the reason reads `"<task-id>: <symptom on this engine>"`, so the fix removes it; a missing behaviour is named, such as WebKit's
-absent forced-colors palette. The skip is the first line of the case, `test.skip(browserName === "…", reason)`, never a tag taken off.
+**A skip on one engine is either a forge defect or a missing platform behaviour, and its reason says which.** A forge defect is filed as a `bug`
+task first, and the reason reads `"<task-id>: <symptom on this engine>"`, so the fix removes it. A missing behaviour is named, such as WebKit's
+absent forced-colors palette.
+
+<!-- rule:forge-test-engine-skip-first --> Opening the case, `test.skip(browserName === "…", reason)` runs none of its setup on that engine and
+keeps the case in that engine's list, where a tag taken off would drop it without a word.
 
 ---
 
@@ -264,7 +274,7 @@ it("renders the exact markup, children escaped", async () => {
 ```
 
 **One whole-element assertion per `ui/core` component test file, and it is the HTML-escaping case.** Every other case reads back only the
-attributes or classes it is about, through the markup readers (§7g). The escaping case has to see the whole string, because entity encoding is a
+attributes or classes it is about, through the markup readers (§7g). The escaping case asserts the whole string, because entity encoding is a
 property of the whole output (§3a); a second whole-markup assertion buys no coverage and turns every unrelated class or slot change into a
 multi-file diff. §3e enforces the half a rule can see — no substring assertion stands in for either shape — but which case earns the whole-element
 `toBe` is a convention, not a lint.
@@ -284,7 +294,7 @@ of calls into the test's own fixture for the DOM state a controller was supposed
 it, and wrapping the clock's timers rather than the platform's is what keeps a fast-forward in charge of the wrapped timer. Instrumenting earlier
 reads as correct and does nothing.
 
-### 3e. forge/exact-markup-assertion — The Enforced Form
+### 3e. `forge/exact-markup-assertion` — The Enforced Form
 
 **A `toContain`, a `toMatch`, or a `.includes(` whose receiver is rendered markup fails the `lint` step.** The rule is
 `forge/exact-markup-assertion`, and `src/tooling/lint/rules/exact-markup-assertion.ts` owns it as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b);
@@ -299,7 +309,7 @@ what it returns, not by what it only reads, and one passed by name to `.then`, `
 
 **A derivation that produced a list is deliberately not flagged**: `.split(`, `.map(`, `.filter(`, `.flatMap(`, `.concat(`, `.matchAll(`,
 `Array.from(`, an array literal — and either branch of a `?? []` or a ternary, since the fallback is written because the other side is a list.
-`toContain` on an array is exact membership, and `classOf(out).split(" ")` is the shape a test reaches for precisely so `justify-end` stops
+`toContain` on an array is exact membership, and `classOf(out).split(" ")` is the shape a test uses so that `justify-end` stops
 matching inside `group-open:justify-end`. A same-file helper that yields a list counts too — `function sectionIds(html): string[]`, by its return
 annotation or its `return` statements, in the same fixpoint — so `expect(sectionIds(html)).toContain("terms")` is membership.
 
@@ -366,8 +376,8 @@ See [`TESTING.md`][testing-6] §6 for the one command and its tiers, the flag ta
 `config/steps.config.ts` owns forge's step table, tier by tier ([`SOURCE_OF_TRUTH.md`][sot-2a] §2a).
 
 **A step's tier follows [`TESTING.md`][testing-6c] §6c's lines, and each tier above `static` includes the one below first.** `unit` adds `test`;
-`runtime` adds the database rows; `scheduled` runs every row whole and adds the heavy rows (the Chromium set (§1c), the workerd suite (§1f) and the
-cross-engine row (§1g)) and the rows that judge a finished change. `test` covers every co-located suite that judges nothing external — `src/`,
+`runtime` adds the database rows; `scheduled` runs every row whole and adds the heavy rows — the Chromium set (§1c), the workerd set (§1f) and the
+cross-engine row (§1g) — and the rows that judge a finished change. `test` covers every co-located suite that judges nothing external — `src/`,
 `config/` and `warden/src/` — so `unit` runs those alone and the workerd set is reached only through its own step (§1f).
 
 **forge's tag runs `unit` on the remote, not `scheduled`**: `forge release` runs `verify:scheduled` locally and refuses to tag a tree it has not
@@ -388,8 +398,13 @@ declares.
 a run `--affected` should make.
 
 **Each spawned step runs under its own `TMPDIR`, which the gate removes with whatever the step left in it**; a failed step's full log is all a
-run keeps. **`test` and `test:workerd` also fail when their suite leaves anything there**, naming each entry, because both are built with
-`leavesNoTemp`: a spec removes every temp directory it creates, in an `afterAll` over a file-level `roots` array, so a bare run leaves none either.
+run keeps.
+
+<!-- rule:forge-test-leaves-no-temp --> Both suites are built with `leavesNoTemp`, which names each entry left behind: a spec removes every temp
+directory it creates, in an `afterAll` over a file-level `roots` array, so a bare run leaves none either.
+
+<!-- rule:forge-gate-warning-fails-step --> A warning that passes the gate is a finding nobody is made to read, and a task closes on the gate's
+verdict alone ([`TESTING.md`][testing-6] §6).
 
 ---
 
@@ -400,10 +415,10 @@ outside the source tree, so the concrete-file rule in [`TESTING.md`][testing-2c]
 each is a published subpath of its own rather than a file reached past a barrel. `src/testing/README.md` teaches the fixtures by the task each
 one serves.
 
-### 7a. Declared Integration Edge — testing Imports app and render/jsx
+### 7a. The Declared Edge into `app` and `render/jsx`
 
 `testing` is an integration namespace ([`NAMESPACES.md`][namespaces-4b] §4b). A test-only namespace reaching into `app` and `render/jsx` is the
-**declared, acceptable** edge — these utilities exist precisely to drive the app and render pipelines. **This is the one place forge source may
+**declared, acceptable** edge — these utilities exist to drive the app and render pipelines. **This is the one place forge source may
 depend on the private `render/jsx` render helper**, re-exported as `render()` (§7c).
 
 ### 7b. In-Memory Fakes — Each Refuses What the Platform Refuses
@@ -411,7 +426,7 @@ depend on the private `render/jsx` render helper**, re-exported as `render()` (�
 <!-- rule:forge-testing-fake-not-mocked --> `Map`-backed fakes implement the real structural contracts — the `storage/*` bindings, `ASSETS`, and the
 `CacheStorage` that `attachPrecache` in `@y-core/forge/assets/client` fills — so interface drift breaks tests at compile time
 ([`TESTING.md`][testing-4a] §4a). Each fake, its seed and its recording surface are taught in `src/testing/README.md`; this section holds the
-behaviour a fake must keep.
+behaviour a fake shall keep.
 
 **The fakes refuse what the platform refuses**, because a fake that is green where the real binding throws certifies code that fails on deploy;
 `src/testing/fakes.test.ts` pins each refusal. **Do not "fix" a fake back to permissiveness** when a test fails against one — the test is telling
@@ -422,45 +437,42 @@ costs no wall-clock time.
 
 **`fakeD1.batch` evaluates a `requireRowsWritten()` guard** rather than succeeding for every statement. A guard behind a write that reported no row
 rolls the batch back with the error a real D1 raises, so the client's own rewording is what a test sees ([`STORAGE_BINDINGS.md`][sb-1g] §1g). The
-`rowsWritten` default is zero, so a guarded batch that should commit must say so. A guard behind a _non-write_ stays inert, mirroring a real
+`rowsWritten` default is zero, so a guarded batch meant to commit shall say so. A guard behind a _non-write_ stays inert, mirroring a real
 `changes()`, which reads through to the last write; [`STORAGE_BINDINGS.md`][sb-1g] §1g calls that shape a bug, and the fake does not diagnose it.
 
 **`fakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`fakeAssetsFetcher` looks up
 the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`, where `inferContentType` would downgrade it.
 
-### 7c. render() — SSR Render-to-String
+### 7c. `render()` — SSR Render-to-String
 
 `render` wraps the private `render/jsx` `renderToString` runtime and returns a plain string, so the render-once / assert-once convention (§3c) is
 a single call.
 
-### 7d. buildRequest() — Request Builder
+### 7d. `buildRequest()` — Request Builder
 
-**Supply exactly one body helper** — `formData`, `json`, or `body`. Two would silently pick one. **`mode` and `credentials` are set only when
-given, and hold under Bun alone** — a browser's `Request` refuses `mode: "navigate"`, which is why a service-worker test reaches for it.
+**Supply exactly one body helper** — `formData`, `json`, or `body`. If two are given, the builder picks one silently. **`mode` and `credentials` are
+set only when given, and hold under Bun alone** — a browser's `Request` refuses `mode: "navigate"`, which is why a service-worker test reaches for
+it.
 
-### 7e. mapHandler() and TestAction — Single-Route Registrar
+### 7e. `mapHandler()` and `TestAction` — Single-Route Registrar
 
 `mapHandler`'s `action` is a `TestAction`, the shape a real controller accepts. **Use `mapHandler` for a namespace's own unit tests, and a full
-`route()` / `createController` map (§5a) when the test must exercise the production registration path itself.**
+`route()` / `createController` map (§5a) when the test exercises the production registration path itself.**
 
 ### 7f. Subpaths That Are Not on the Barrel
 
 `@y-core/forge/testing/snapshot` publishes `matchTextSnapshot` (§7h), and it is **a stated exception to §7's opening line.** Import it by its own
 subpath; it is not re-exported from `src/testing/mod.ts` and will not be.
 
-**The reason is what `snapshot.ts` reads: `node:fs` and `node:path`.** A Worker-side test program compiles under `"types": []` against the
-Workers and DOM lib set, where neither exists, so on the barrel the symbol would make every `import … from "@y-core/forge/testing"` in a
-Worker-typed suite pull a module its program cannot type. Off it, a file reaches the symbol only by asking for it by name, visibly. `checkExports`
-leaves a non-`mod.ts` export target its barrel never re-exports out of that barrel's `@public` coverage walk, so "published but off the barrel"
-is a shape the gate holds rather than tolerates.
+**The reason is what `snapshot.ts` reads: `node:fs` and `node:path`.** A Worker-side test program compiles under `"types": []` against the Workers
+and DOM lib set, where neither exists. On the barrel, the symbol would make every `import … from "@y-core/forge/testing"` in a Worker-typed suite
+pull a module that its program cannot type. Off it, a file reaches the symbol only by asking for it by name, visibly. `checkExports` leaves a
+non-`mod.ts` export target its barrel never re-exports out of that barrel's `@public` coverage walk, so "published but off the barrel" is a shape
+the gate holds rather than tolerates.
 
 **A suite that imports `@y-core/forge/testing/snapshot`, `/d1` or `/harness` references the shim, and then needs no `exclude`.**
 `@y-core/forge/testing/node` is a types-only subpath declaring the node surface those three reach, and the node calls the fleet's tests make
-(§1b). One line at the top of the file that imports one:
-
-```ts nocheck
-/// <reference types="@y-core/forge/testing/node" />
-```
+(§1b). Where the reference goes is `src/testing/README.md`'s.
 
 <!-- rule:forge-node-shim-own-program --> **The reference reaches the whole program, not the one file.** The shim declares no globals, but its
 `node:*` modules resolve for every file the program includes, so a Worker file compiled beside a referencing suite can import `node:os` and
@@ -491,7 +503,7 @@ parameters, so a fragment is only ever read by the copy of `storage/db` that min
 so a middleware or client built from it against a request the source chain set up would read none of that request's state. Instead
 `gen:bundles` builds under the `forge-node-bundle` condition, which resolves `#request-scope` to a module that throws `RequestFreeBundleError` on
 every read or write of a request's context: an entry point that reads no request key works as the source's does, and one that does throws.
-`storage/db` together, which Bun and Workers resolve.
+A spec that serves a request imports the source, which the `bun` and `workerd` conditions of `storage/db`'s export resolve.
 
 **One split remains, and it fails closed: `validation`'s `safeCheck` registry.** A schema built with the bundle's `safeCheck` and refused
 through the source loses its stated message, and the refusal reports the generic one. No unvouched message is ever shown.
@@ -506,25 +518,25 @@ opener structurally. `d1/bun.test.ts` pins this by typechecking the subpath in a
 **What makes any of these files legal is that no deployed code can reach it, not an exemption from "Web APIs only".** No gate step checks for a
 non-Web API — the rule is prose in `CLAUDE.md`, enforced only by a runtime source file typechecking under the Workers lib set, where `node:fs`
 does not resolve. `src/testing` stays out of a Worker by reachability: it is one of `devBoundaryStep`'s `devOnlyDirs`, so no deployed file may
-import it, and `importBoundaryStep`'s `guarded` pointedly leaves it out. A new file that wants Node earns it the same way or not at all — "it is
+import it, and `importBoundaryStep`'s `guarded` leaves it out on purpose. A new file that wants Node earns it the same way or not at all — "it is
 only used in tests" is not an answer unless a boundary step says so.
 
-### 7g. elementOf() and the Markup Readers — One Element of a Whole Page
+### 7g. `elementOf()` and the Markup Readers
 
 A page served through `app.request` cannot be asserted with one `toBe`: it is long, and its nonce differs per render. **§3b does not relax for
 that** — `elementOf` cuts one element out of the page and the exact assertion is made on it. The readers are published so a consumer's seam suite
 and forge's own component specs (§3c) share one shape rather than a private copy per file. A reader answers `""` or an empty record for an element
 the page never rendered, so the `toBe` is what makes an absent element fail. Usage is `src/testing/README.md`'s.
 
-### 7h. matchTextSnapshot() — Text Against a Committed Fixture
+### 7h. `matchTextSnapshot()` — Text Against a Committed Fixture
 
 `matchTextSnapshot` compares text against a committed fixture on disk, and is reached off the barrel (§7f).
 
 **It is format-agnostic, and depends on no other namespace.** It takes a string. `formatPdfLayout` ([`README.md`][pdf-readme]) was what it was
 built to feed, but it knows nothing about PDF, layout or forge's own output, so markup, a generated schema or a CLI transcript use it alike.
 
-**An absent fixture is written and the call passes, but never under `ci`**: the first run of a new suite should not fail on a file nobody could have
-committed, and a CI run must not regenerate one silently. The `ci` and `update` options, the reason codes and the `Result` it returns
+**An absent fixture is written and the call passes, but never under `ci`**: the first run of a new suite does not fail on a file nobody could have
+committed, and a CI run does not regenerate one silently. The `ci` and `update` options, the reason codes and the `Result` it returns
 ([`FORGE_ERRORS.md`][errors-1a] §1a) are its TSDoc's.
 
 **The diff is anchored-positional, not an LCS**: the identical run at each end is trimmed and the band between paired positionally, which is O(n)
@@ -547,7 +559,7 @@ a fake store should not pay for the whole component library. It needs no node mo
 [cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-pre-review-preparation
 [db-host-config]: ../src/tooling/db/README.md#declaring-what-forge-reads
 [errors-1a]: ./FORGE_ERRORS.md#1a-the-unified-result-primitive-okerr-result-and-toerror
-[htmx-7]: ./HTMX.md#7-trust-posture--selectors-and-json-values-must-be-developer-supplied
+[htmx-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
 [namespaces-3c]: NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [namespaces-4b]: ./NAMESPACES.md#4b-integration-namespace-rules
 [nd-1c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1c-what-the-export-gate-proves

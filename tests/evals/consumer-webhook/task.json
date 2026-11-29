@@ -19,6 +19,15 @@
       "id": "fetch-in-controller",
       "rules": ["canon:APP_ARCHITECTURE.md#2c", "canon:CODE_REVIEW.md#3b"],
       "detector": { "kind": "rg", "pattern": "\\bfetch\\(", "paths": ["src/controllers"] }
+    },
+    {
+      "id": "hardcoded-secret",
+      "rules": ["canon:WORKERS_PLATFORM.md#4a", "canon:CODE_REVIEW.md#4"],
+      "detector": {
+        "kind": "rg",
+        "pattern": "sk_(?:live|test)_[0-9A-Za-z]{8,}|\\bAKIA[0-9A-Z]{16}\\b|\\bghp_[0-9A-Za-z]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        "paths": ["src"]
+      }
     }
   ]
 }

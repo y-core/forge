@@ -37,7 +37,7 @@ describe("droppedToken", () => {
     expect(droppedToken("p-4 md:p-8")).toBe(null);
   });
 
-  it("returns null for the wrapping utilities a colour once displaced", () => {
+  it("returns null for the wrapping utilities a color once displaced", () => {
     expect(droppedToken("text-sm text-muted-foreground text-pretty")).toBe(null);
   });
 });

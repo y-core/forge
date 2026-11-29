@@ -89,9 +89,9 @@ const image: PdfImage = {
   height: 1,
   bytes: new Uint8Array([1, 2]),
   bitsPerComponent: 8,
-  colourSpace: "/DeviceRGB",
+  colorSpace: "/DeviceRGB",
   filter: "FlateDecode",
-  mask: { width: 2, height: 1, bytes: new Uint8Array([3]), bitsPerComponent: 8, colourSpace: "/DeviceGray", filter: "FlateDecode" },
+  mask: { width: 2, height: 1, bytes: new Uint8Array([3]), bitsPerComponent: 8, colorSpace: "/DeviceGray", filter: "FlateDecode" },
 };
 const drawn = decoder.decode(
   await writePdf(composePdf([pageOf([{ kind: "image", tag: "artwork", x: 10, y: 100, width: 40, height: 20, image }])])),

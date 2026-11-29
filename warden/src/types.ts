@@ -30,7 +30,7 @@ export type SyncOutcome = "synced" | "seeded" | "kept";
 
 /** One line of a `warden sync --check` report. @public */
 export interface Divergence {
-  /** `missing`, `modified`, `extra`, `undefined`, `unnamed`, `absent`, `unignored`, `ignored`, `tracked` or `git`. */
+  /** `missing`, `modified`, `extra`, `undefined`, `unnamed`, `absent`, `unfilled`, `recipe`, `unignored`, `ignored`, `tracked`, `git` or `boundary`. */
   code: string;
   /** What diverged, and what to do about it. */
   detail: string;

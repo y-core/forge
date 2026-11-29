@@ -22,9 +22,9 @@ audience: internal
 - §3 Publishing a Subpath: where a namespace is described, and what a subpath may publish
 - §3a A Namespace Is Described by Its Own README: the one pointer, and which file is authoritative for which fact
 - §3b Internal Namespaces: the sealed-internal `crypto/primitives`
-- §3c A Surface Node Loads Is Published Prebuilt: the committed bundle a consumer's node process loads, and the build-time packages a published
-  module may not import
-- §3d A Non-Module File or an Asset Family Is Published by Subpath: a file named by path, a plain-string value, one pattern per family
+- §3c A Surface Node Loads Is Published Prebuilt: committed bundles, and the build-time packages a published module bars
+- §3d Publishing Non-Module Files and Asset Families: a file named by path, a plain-string value, one pattern per family
+- §3e Warden Serves Only Forge's Consumers: who adopts warden, and what a repository outside that set keeps instead
 - §4 Namespace Classification: the leaf/integration split
 - §4a Leaf Namespace Rules: no cross-namespace forge imports beyond the §4c primitives
 - §4b Integration Namespace Rules: where edges are declared, and what the graph gate proves
@@ -36,15 +36,11 @@ audience: internal
 - §5d http — Responses, Headers and Paths: the canonical home for what a handler sends, and why escaping is not part of it
 - §5e Exported Factory and Type Naming Convention: `create*`, `resolve*`, and type suffixes
 - §5f ui/client — Where a Browser Controller Belongs: controllers, signals, and lazy-loaded resources
-- §5g tooling — Where a Developer-Facing Tool Belongs: a command, a gate check, a lint rule or a release step, and why none of it is
-  Worker-reachable
+- §5g tooling — Where a Developer-Facing Tool Belongs: which `tooling` child, and why none of it is Worker-reachable
 - §5h auth — Identity, and Only the Domain of It: what `auth` owns, and the split that keeps a `Response` out of it
-- §5i Dev-Only Relaxations — a `#relax` Module, Never a Boolean on a Production Option: the build condition that leaves a relaxation
-  out of the deploy, the define that arms it, and the checks that hold it
-- §5j `render` — One Namespace per Renderer: the container and its children, the call shape, the JSX edge, the `render/pdf` bare-component
-  carve-out, and what `render/markdown` leaves to an app
-- §5k `crypto/keyring` — Values Signed or Sealed Under the App's Own Root Secret: the `crypto` container, what routes here rather than to
-  `auth`, the one-way edge between them, and why the other HMAC consumers keep their own keys
+- §5i Dev-Only Relaxations — a `#relax` Module, Never a Boolean on a Production Option: the condition, the define, the checks
+- §5j `render` — One Namespace per Renderer: the call shape, the JSX edge, `render/pdf` rulings, what `render/markdown` leaves to an app
+- §5k `crypto/keyring` — Values Signed or Sealed Under the App's Own Root Secret: what routes here, and the one HMAC key kept apart
 - §5l `security` — Webhook Message Authentication, by Local Ruling: why a body-reading signature check is transport-layer
 - §5m `html` — Safe-Markup Primitives: what belongs here, and why it is a leaf below both `http` and `render`
 - §6 When to Add a New Namespace: criteria and checklist
@@ -61,7 +57,7 @@ files that enforce it are named in [`SOURCE_OF_TRUTH.md`][sot-2b] §2b.
 
 ## 2. No-Sibling-Barrel Import Rule
 
-See [`NAMESPACE_DESIGN.md`][nd-2] §2 for the no-sibling-barrel rule, the cycle it prevents, and the test an exemption must pass. forge's
+See [`NAMESPACE_DESIGN.md`][nd-2] §2 for the no-sibling-barrel rule, the cycle it prevents, and the test an exemption shall pass. forge's
 exemptions — `validation/mod` and `crypto/primitives/mod` — are §4c below, which owns the closure argument that makes them safe.
 
 ---
@@ -77,26 +73,23 @@ is authoritative for the subpath names, `src/{ns}/mod.ts` for what a namespace e
 `validate-namespace-graph` fails a table in this document that names a namespace's source directory or subpath. A README describes a subpath; what
 _binds_ it is a prose rule (§7).
 
-**The `./warden*` subpaths are described by [`warden/README.md`][warden-readme].** Warden sits outside `src/` and is a developer tool rather than a
-runtime namespace, so the README rule above reads `src/` namespaces only. `package.json` lists its module subpaths, alongside the
-`./warden/canon/*.md` asset pattern the canon is read through.
+<!-- rule:forge-warden-not-imported-from-src --> **The `./warden*` subpaths are described by [`warden/README.md`][warden-readme].** Warden sits
+outside `src/` as build-time tooling that Bun runs on `node:` modules, not a runtime namespace, so the README rule above reads `src/` namespaces
+only. `package.json` lists its module subpaths, alongside the `./warden/canon/*.md` asset pattern the canon is read through.
 
 ### 3b. Internal Namespaces
 
-**`crypto/primitives` is sealed-internal:** no export entry, and registered on the `sealedInternal` allowlist in `config/steps.config.ts`. The
-allowlist is what lets a barrel exist without an export subpath — **a barrel is valid only if it is exported or explicitly sealed.**
+**`crypto/primitives` is sealed-internal:** it is registered on the `sealedInternal` allowlist in `config/steps.config.ts`. The
+allowlist is what lets a barrel exist without an export subpath (`namespace-design-sealed-barrel`).
 
 <!-- rule:forge-crypto-primitives-sealed --> There is no `@y-core/forge/crypto/primitives` subpath to reach it by, and its parent `crypto` is a
 container with no barrel of its own (§5k).
 
 ### 3c. A Surface Node Loads Is Published Prebuilt
 
-**Rule data that both `tooling/gate` and `tooling/lint` read lives in `tooling/lint`, because that is the direction with no cycle.** Held in
-`tooling/gate`, the rule catalogs would make the pair name each other at value, which `validateNoValueCycles` rejects (§4b).
-
 **A surface a consumer's node process loads ships as a committed bundle under its own subpath.** Node refuses to strip types from a file under
 `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), deliberately and with no opt-out flag, so a consumer's oxlint cannot load
-`@y-core/forge/tooling/lint` from source however forge is installed; `@y-core/forge/tooling/lint/plugin` is the bundle it names instead. The release
+`@y-core/forge/tooling/lint` from source however forge is installed. `@y-core/forge/tooling/lint/plugin` is the bundle it names instead. The release
 asset is a `bun pm pack` of the committed tree with no build step, and a consumer runs no `prepare` hook: committing the artifact is the only form
 that reaches a consumer without the consumer building it. The cost is that a generated file can drift from its source, so a drift
 check rebuilds each bundle on every gate run and fails on any difference. Which subpaths are bundled is the `forge.node` declaration
@@ -109,7 +102,7 @@ workerd spec, loads forge through committed bundles too. A bundle carries only w
 on its barrel as well. `tests/workerd/harness-consumer.workerd.ts` installs the tarball `bun pm pack` makes and loads every `forge.node` subpath
 under node, so a surface a spec needs and forge never bundled fails in forge first.
 
-<!-- rule:forge-published-no-oxlint-import --> **A published module may not import a build-time package, so oxlint's types are restated in
+<!-- rule:forge-published-no-oxlint-import --> **No published module shall import a build-time package, so oxlint's types are restated in
 `types.ts`.** oxlint is a devDependency, and an import of its types would make every consumer of forge depend on it. The same constraint reaches
 anything the plugin loads at runtime.
 
@@ -117,9 +110,9 @@ anything the plugin loads at runtime.
 install. A bundle may therefore import only `node:` builtins and the packages forge lists under `dependencies` or `peerDependencies` — the
 harness bundle imports `wrangler`, the optional peer a consumer installs to use it.
 
-### 3d. A Non-Module File or an Asset Family Is Published by Subpath
+### 3d. Publishing Non-Module Files and Asset Families
 
-**A non-module file a consumer must name by path is published too, or the facade has a hole in it**: `@y-core/forge/auth/schema.sql` is the standing
+**A non-module file a consumer names by path is published too, or the facade has a hole in it**: `@y-core/forge/auth/schema.sql` is the standing
 case, and the alternative is a reach into `node_modules/@y-core/forge/src/` that no rename inside forge would survive.
 
 **Its `exports` value is a plain string, not a `{types, import}` object.** Tailwind's CSS resolver runs `conditionNames: ["style"]`, so neither
@@ -128,6 +121,21 @@ case, and the alternative is a reach into `node_modules/@y-core/forge/src/` that
 **A family of assets is one subpath pattern, not one key per file.** `./ui/assets/css/*.css` is a Node subpath pattern — the supported replacement
 for the directory exports removed in Node 17 — and `files[]` already ships the whole of `src/ui/`, so a new stylesheet is addressable the moment it
 is written.
+
+### 3e. Warden Serves Only Forge's Consumers
+
+**Warden serves the repositories that already depend on `@y-core/forge`, and only those.** It ships inside forge rather than as its own package, so
+adopting it means taking forge whole. For a Workers app that costs nothing, because forge is already a dependency. For a repository that does not
+consume forge, it is a large dependency bought for a SQLite index and a CLI, and the exchange is not worth it.
+
+A repository outside that set keeps its governing documents as plain markdown it owns, reached by reading: a directory listing picks the document,
+its `## 0. Quick Reference` picks the section. Such a repository may still follow the canon's _shape_ — numbered sections, a Quick Reference, the
+single-home rule — without being served by warden. A single-purpose tool in maintenance is the standing example: it follows the shape and stays a
+non-consumer.
+
+A non-consumer gets no `warden sync`, so its agent definitions and skills are its own to maintain, and they will drift from the fleet's unless
+someone reconciles them. `docs/` is warden's corpus convention only where warden is in use. A repository that already uses that directory name for
+something else is not obliged to rename it.
 
 ---
 
@@ -156,9 +164,8 @@ publishes such a module under its own subpath and off its barrel.
 **`validate-import-boundary` is what makes that a fact rather than a convention.** It fails any source outside `src/tooling/` or
 `src/ui/assets/build/` that imports one of their modules at value — by relative path or by package subpath, barrelled or not. The rule it enforces
 is _stronger_ than the reachability that section states, and deliberately so: reachability alone is blind to a module no barrel exports yet, and
-reachability computed over forge's own tree turns out to be exactly the set a per-file scan already sees. A type-only import is allowed, because it
-is erased before anything is bundled; the layering it still represents is `validate-namespace-graph`'s to judge against a declared edge. Without
-this step the boundary was re-litigable one declared edge at a time.
+reachability computed over forge's own tree is exactly the set a per-file scan already sees. A type-only import is allowed, because it
+is erased before anything is bundled; the layering it still represents is `validate-namespace-graph`'s to judge against a declared edge.
 
 <!-- rule:forge-type-edge-declared --> It is erased at emit and so cannot create a runtime cycle (§2), but it is a coupling that a rename breaks. A
 namespace whose every edge is type-only is integration all the same.
@@ -166,7 +173,7 @@ namespace whose every edge is type-only is integration all the same.
 **Duplicated markup across a leaf boundary is the accepted cost, not an oversight.** `src/render/htmx/fragment.ts` restates the banner classes
 `src/ui/core/alert.tsx` renders because sharing them would add a `render/htmx → ui/core` edge that `validate-namespace-graph` rejects — and it
 would put every consumer of an htmx helper behind the SSR component tier for a class string. Both copies drift only in appearance, and both resolve
-through the same `--status-*` tokens, which is where the coupling that matters actually lives.
+through the same `--status-*` tokens, where the coupling that matters lives.
 
 ### 4b. Integration Namespace Rules
 
@@ -175,9 +182,9 @@ walk that are load-bearing and not self-evident. What is local: edges are declar
 `src/tooling/gate/checks/namespace-graph.ts` walks `src/**` and diffs against them, the excluded test files are `*.test.ts(x)` and
 `*.browser.ts(x)`, and the primitives the walk exempts are §4c's rather than the canon's §3c.
 
-**A type-only edge is what lets two namespaces name each other.** Erased at emit, it cannot close a runtime cycle, so a mutually-naming pair is
-legal exactly while one direction stays `import type` — flipping it to a value import would close a real cycle. Kind is therefore a rule, not an
-annotation, which is why the gate checks it in both directions.
+**A type-only edge is what lets two namespaces name each other** (§4a): a mutually-naming pair is legal exactly while one direction stays `import
+type` — flipping it to a value import would close a real cycle. Kind is therefore a rule, not an annotation, which is why the gate checks it in both
+directions.
 
 **The gate fails a cycle of `value` edges of any length**, so three namespaces naming each other in a ring are held to the same rule as a pair.
 Every legal cycle in the declared graph is broken by a type edge.
@@ -190,18 +197,17 @@ then fails any import from the source namespace, `import type` included, that re
 `result`, `crypto/primitives`, `context` and `validation` sit **below** the leaf/integration split: **any namespace may import them without that
 import counting as a layering violation.**
 
-`result` is the single result primitive ([`FORGE_ERRORS.md`][eh-1] §1). Because explicit error handling is cross-cutting, `security` / `form` /
-`storage` importing `result` is **expected** — treat it like importing a Web API.
+`result` is the single result primitive ([`FORGE_ERRORS.md`][eh-1] §1). Explicit error handling is cross-cutting, so `security`, `form` or
+`storage` importing `result` is **expected**.
 
 **The test is arithmetic, not taste: how many namespaces reach for it independently.** The count is the namespaces whose source imports it, which no
-declared edge records — `context` and `validation` are reached for across near-supersets of the namespaces that reach for `crypto/primitives`, which
-this section admits on exactly this argument. A namespace that most others need is a primitive; declaring an edge per consumer instead would
+declared edge records. `context` and `validation` are reached for across near-supersets of the namespaces that reach for `crypto/primitives`, which
+this section admits on this argument. A namespace that most others need is a primitive; declaring an edge per consumer instead would
 describe the same graph while implying a choice each consumer made, and none of them did.
 
 **The set is closed, so no primitive can reach back into a consumer.** `context` imports `validation`, `validation` imports `result`, and
-`crypto/primitives` and `result` import nothing — every edge out of a primitive lands inside the set. That is what makes the carve-out safe, and it
-is the property to re-check before admitting another member: a primitive that imported a leaf would put every consumer of the primitive behind that
-leaf.
+`crypto/primitives` and `result` import nothing — every edge out of a primitive lands inside the set. That closure makes the carve-out safe.
+Re-check it before admitting another member: a primitive that imported a leaf would put every consumer of the primitive behind that leaf.
 
 `result` and `context` stay leaf (§4a); their concrete-file import paths keep them clear of the §2 guard without an exemption, while
 `crypto/primitives` carries the linter exemption instead ([`NAMESPACE_DESIGN.md`][nd-2c] §2c). `validation` is leaf and is imported through its
@@ -213,10 +219,8 @@ barrel, which the same exemption already covers.
 
 ### 5a. security — Transport-Layer Hardening Only
 
-`security` is strictly transport-layer: CSP, CORS, origin verification, rate limiting, request identity, webhook signing and verification. **It
-does not handle authentication, sessions, or permissions.**
-
-Identity is application-layer, so authentication and permissions belong in `auth` (§5h).
+<!-- rule:forge-security-no-identity-import --> `security` is strictly transport-layer: CSP, CORS, origin verification, rate limiting, request
+identity, webhook signing and verification. **It does not handle authentication, sessions, or permissions**: identity belongs in `auth` (§5h).
 
 This is forge's map of the concerns [`BOUNDARIES.md`][boundaries-2b] §2b routes _out_ of a transport-security namespace:
 
@@ -232,16 +236,16 @@ This is forge's map of the concerns [`BOUNDARIES.md`][boundaries-2b] §2b routes
 
 ### 5b. ui/core — SSR Components Only
 
-`ui/core` contains SSR JSX components; client behaviour lives in `ui/client`.
+<!-- rule:forge-ui-core-no-dom --> `ui/core` renders on the Worker, where neither browser global exists; client behaviour lives in `ui/client`.
 
 **`ui/core` keeps one flat barrel at any component count, a local departure from [`NAMESPACE_DESIGN.md`][nd-5c] §5c.** The canon names a
 component count as a trigger for sub-barrels, because past it a barrel stops being scannable. forge declines that trigger for `ui/core`: its barrel
 is one export line per component file, with that component's types beside it, so a reader finds a component by searching for its name at any
 count, and splitting it would add a level to scan without changing what a consumer imports.
 
-**`ui/controls` intentionally shadows the `ui/core` control names** — `Input` and its siblings, unbound from `ui/core` and bound from `ui/controls`
-— and neither side is renamed. **Rule: a module imports a given control name from exactly one of those barrels, never both**; the bound variants are
-[`UI_SSR_COMPONENTS.md`][usc] §2c's.
+<!-- rule:forge-ui-control-one-barrel --> **`ui/controls` intentionally shadows the `ui/core` control names** — `Input` and its siblings,
+unbound from `ui/core` and bound from `ui/controls` — and neither side is renamed, so a module holding both spellings of one name cannot show a
+reader which variant a call site renders. The bound variants are [`UI_SSR_COMPONENTS.md`][usc] §2c's.
 
 **Growth rulings on the second-tier primitives** (the daisyUI set) — the candidates declined, and the one absorbed into an existing export:
 
@@ -260,33 +264,30 @@ composition, not a primitive, and is ruled out as a class.
 
 ### 5c. app — Bootstrap and Pipeline Builders
 
-`app` owns bootstrap and the `definePage` / `defineAction` pipeline builders. **If a third pipeline-builder variant is needed, extract all builders
-into a new `handler` namespace.**
+<!-- rule:forge-pipeline-builders-two --> `app` owns bootstrap and the `definePage` / `defineAction` pipeline builders; two do not earn a namespace,
+and a third would.
 
 **The trigger counts the builders `createHandlerFactory` hands out, not modules.** `HandlerFactory`'s members are the only way a consumer reaches a
 builder, so a third member is a third variant. Both builders share one internal submission-pipeline module inside `app`; factoring a sequence out of
-them is an implementation seam and keeps the count at two, so it does not fire the rule
-([`ROUTING_AND_MIDDLEWARE.md`][ram-2d] §2d).
+them is an implementation seam and keeps the count at two, so it does not fire the rule ([`ROUTING_AND_MIDDLEWARE.md`][ram-2d] §2d).
 
 ### 5d. http — Responses, Headers and Paths
 
 `http` is the canonical home for response builders, header value classes and URL paths — never `@remix-run/headers` directly. A new HTTP output
 concern — a JSON response builder, a streaming helper, content negotiation — is added here rather than in the namespace that first needs it.
 
-**Escaping is not an HTTP output concern, and lives in `html` (§5m).** `http` names `html` at value: `htmlResponse` takes the `SafeHtml` a
-renderer produces, and `safeRedirectPath` strips the same control characters `safeUrl` does.
+**Escaping is not an HTTP output concern, and lives in `html` (§5m)**, which `http` imports at value.
 
 ### 5e. Exported Factory and Type Naming Convention
 
-The verbs are [`CODE_RULES.md`][cr-1d] §1d's and the type suffixes [`NAMESPACE_DESIGN.md`][nd-4b] §4b's. forge's instances, for matching a
-new name against: factories `createApp`, `createSecurityHeaders`, `createD1Client`; accessors `resolveKVStore`, `resolveObjectStore`; declarative
-configs `definePage`, `defineAction`; `*Config` `AssetsConfig`, `SiteConfig`; `*Options` `SecurityHeadersOptions`, `RateLimitOptions`;
-`*Definition` `PageDefinition`, `NavDefinition`; `*Descriptor` / `*Def` `FieldDescriptor`, `FlagDef`. `ok` / `err` are the documented exception
-([`FORGE_ERRORS.md`][eh-1a] §1a).
+The verbs are [`CODE_RULES.md`][cr-1d] §1d's and the type suffixes [`NAMESPACE_DESIGN.md`][nd-4b] §4b's. To match a new name
+against forge's existing ones, read the barrels: `src/{ns}/mod.ts` lists each namespace's factories and types. `ok` / `err` are the documented
+exception ([`FORGE_ERRORS.md`][eh-1a] §1a).
 
 **An adapter is named by the contract it fulfils; the backing is the argument's type**: `createUserStore(db: D1Client)`, never `createD1UserStore`,
 because the product beneath an adapter is a detail a later adapter may change (`createD1Client` is product-named only because it wraps D1's own
-API). A second adapter for the same contract takes the name of what distinguishes it (`createDurableChallengeStore`).
+API). A second adapter for the same contract takes the name of what distinguishes it: a Durable Object store beside `createChallengeStore`
+would be `createDurableChallengeStore`.
 
 ### 5f. ui/client — Where a Browser Controller Belongs
 
@@ -308,37 +309,37 @@ working tree to its skeleton is `tooling/curate`, a Cloudflare API call is `tool
 `tooling/db` ([`DATABASE_MANAGEMENT.md`][dm]), the pieces every app's `playwright.config.ts` shares are `tooling/playwright`, and driving an
 external builder is `tooling/assets` ([`ASSET_PIPELINE.md`][ap-2c] §2c).
 
+**Rule data that both `tooling/gate` and `tooling/lint` read lives in `tooling/lint`, because that is the direction with no cycle.** Held in
+`tooling/gate`, the rule catalogs would make the pair name each other at value, which `validateNoValueCycles` rejects (§4b).
+
 <!-- rule:forge-build-time-not-worker-reachable --> Unreachability is what earns every module here the build-time exemption from the Web-APIs-only
 rule — the exemption is the unreachability and the path is the evidence (§4a), which `validate-import-boundary` checks per file. So a tool placed
-here may use Node APIs, and a module a Worker path imports may not. Reaching for a `tooling` namespace to escape the Web-APIs rule for something a
+here may use Node APIs, and a module a Worker path imports shall not. Reaching for a `tooling` namespace to escape the Web-APIs rule for something a
 request handler runs is the one way to get this wrong, and the step fails it. **The converse does not hold:** `@y-core/forge/testing/snapshot` reads
 `node:fs` and is never Worker-reachable, and still belongs to `testing` — a test fixture is none of the artifacts above.
 
 **`TOOLING_CROSSINGS` in `config/exemptions.ts` lists the only sources outside `tooling` that import it at value**: `testing/d1/migrations.ts`
 and `testing/d1/bun.ts`, which load the host config through `tooling/db`'s loader so a test and `forge db` apply the same migrations, and
-`testing/harness.ts`, which arms a build as `forge cf dev` does. Each is off every Worker path and off the `testing` barrel. Nothing else outside
-`tooling` may.
+`testing/harness.ts`, which arms a build as `forge cf dev` does. Each is off every Worker path and off the `testing` barrel. No other source outside
+`tooling` shall import it at value.
 
 ### 5h. auth — Identity, and Only the Domain of It
 
-**`auth` owns identity: who a user is, which credentials prove it, and what a session may then do.** It provides sign-in by an emailed code,
-WebAuthn passkeys, an authenticator app (TOTP) and recovery codes as second factors, the administrator role, and personal access tokens from issue
-to revocation. Any further credential, role or permission belongs here too — §5a routes each out of `security`, which
-stops at the request.
+**`auth` owns identity: who a user is, which credentials prove it, and what a session may then do.** Any further credential, role or permission
+belongs here too — §5a routes each out of `security`, which stops at the request.
 
 **The namespace produces no `Response`, renders no markup and touches no `Session`.** A route that mounts a sign-in page, a view that renders one,
 and a middleware that guards one are the web layer's, published under its own subpath. That split, which `logging` and `logging/viewer`
 already carry, keeps `auth` testable with no authenticated world to build first ([`BOUNDARIES.md`][boundaries-2c] §2c).
 
-**`@y-core/forge/auth/web` is that web layer, and it owns everything a request touches.** **Anything that builds a `Response`, reads or writes a
-`Session`, parses a form body or emits markup belongs here** — and nowhere else in the capability.
+**`@y-core/forge/auth/web` is that web layer**: anything in the capability that builds a `Response`, reads or writes a `Session`, parses a form
+body or emits markup belongs there and nowhere else.
 
 <!-- rule:forge-auth-no-web-import --> **The edge is one-way.** A domain rule that wants to redirect, or a store that wants to 404, is reaching
 across the split: the rule returns a reason, and the web layer alone decides what `Response` that reason becomes. The mechanism is
 `validateNoValueCycles` in `src/tooling/gate/checks/namespace-graph.ts`, which fails any namespaces that name each other at value — so the first
-domain module to import the web layer fails the graph. That is also why `authReturnPath`, the helper
-that reduces a `?next=` value with `safeRedirectPath`, sits in `auth/web`: in `auth` it would create an `auth → http`
-edge.
+domain module to import the web layer fails the graph. That is also why `authReturnPath`, the helper that reduces a `?next=` value with
+`safeRedirectPath`, sits in `auth/web`: in `auth` it would create an `auth → http` edge.
 
 **`auth-federation`'s `auth/oidc` and `auth/provider` inherit the rule unchanged.** Each is a domain namespace publishing its own subpath: it may
 name `auth`, `auth` may name none of them, and the routes and callback pages that mount either are `auth/web`'s.
@@ -346,55 +347,53 @@ name `auth`, `auth` may name none of them, and the routes and callback pages tha
 <!-- rule:forge-auth-passkey-attrs-from-contract --> **The browser half lives with the namespace whose server half stamps its contract.** The
 passkey controller is `src/auth/client/passkey.ts`, published through `./auth/client`, and reads the `PASSKEY_*` contract from `auth` — pure data
 with no imports, so the domain namespace stays Worker-safe and the browser bundle takes only the constants. A hand-rendered root's literal drifts at
-the first rename. `ui/client` keeps the runtime it lends (`registerScope`, `ownerWindow`), and `ssrBoundaryStep` names both client directories.
+the first rename. `ui/client` keeps the runtime it lends, and `ssrBoundaryStep` names both client directories.
 Nothing auth-specific goes in `ui/contracts` or `ui/client`.
 
 ### 5i. Dev-Only Relaxations — a `#relax` Module, Never a Boolean on a Production Option
 
 <!-- rule:forge-relax-dev-module --> `rateLimit`'s absent binding is the standing case: only a Worker built by `forge cf dev` admits it.
 
-**The reason is where the boolean could be set from.** `rateLimit({ required: false })` sat on a production option, so a shared middleware module
-both entries import could set it, and a missing `RATE_LIMITER` binding in production then disabled rate limiting in silence. A `#relax` module is
+**The reason is where the boolean could be set from.** A boolean such as `rateLimit({ required: false })` would sit on a production
+option, so a shared middleware module both entries import could set it, and a missing `RATE_LIMITER` binding in production would then disable
+rate limiting in silence. A `#relax` module is
 chosen when the Worker is bundled, so whether a deployed Worker can relax is a fact about how it was built rather than a promise about a call site.
 
-**Each hook imports its relaxation through forge's own `imports` map, and default resolution picks the strict stub.** Every `#relax/*` entry in
-`package.json` maps the `forge-dev` condition to a `*.dev.ts` beside the hook and `default` to a `*.strict.ts` stub that always answers strict. Bun,
-`bun check`, a plain `wrangler dev` and `wrangler deploy` resolve `default`, so a deployed bundle holds no relaxation logic at all. The two targets
-export the same name under one `@internal` `Relax*` type from the namespace's `types.ts`, so they cannot drift apart in shape. The map is the list
-of relaxations; this section names none it would have to keep in step.
+<!-- rule:forge-cf-no-ambient-dev-condition --> **Each hook imports its relaxation through forge's own `imports` map, and default resolution picks
+the strict stub.** Every `#relax/*` entry in `package.json` maps the `forge-dev` condition to a `*.dev.ts` beside the hook and `default` to a
+`*.strict.ts` stub answering strict. Bun, `bun check`, a plain `wrangler dev` and `wrangler deploy` resolve `default`, so a deployed bundle holds no
+relaxation logic at all. The two targets export the same name under one `@internal` `Relax*` type in its `types.ts`, so they cannot drift in shape.
 
 **The condition selects the module, and the `__FORGE_DEV__` define arms it.** A dev module answers relaxed only in a build that defines
 `__FORGE_DEV__` as `true`. `./relax` is that check's one home, and each dev module, forge's or an app's, routes its behaviour through `whenArmed`
 with the strict export as the other branch, so the strict answer has one home too. A bundle built under `forge-dev` without the define is still
 strict. `forge cf dev` sets both, in wrangler's child process only ([`src/tooling/cf/README.md`][cf-readme]).
 
-**The arming check is published on a subpath only a development build resolves.** `./relax` maps `types`, `forge-dev` and `bun`, and no
-`default`, so a Worker bundled without `forge-dev` fails to resolve it rather than shipping an arming check. Bun resolves it because an app's tests
-run there, and nothing defines `__FORGE_DEV__` in a test run, so it answers strict. A strict twin under `default` is refused: it would let a
-production module import the helper and deploy the relaxed function beside it. `forge.devOnly` lists `./relax`, so rule C below holds an app's
-import of it.
+**The arming check is published on a subpath only a development build resolves.** `./relax` maps `types`, `forge-dev` and `bun`, and no `default`,
+so a Worker bundled without `forge-dev` fails to resolve it rather than shipping an arming check. Bun resolves it because an app's tests run there,
+and nothing defines `__FORGE_DEV__` in a test run, so it answers strict. A strict twin under `default` is refused: it would let a production module
+import the helper and deploy the relaxed function beside it. `forge.devOnly` lists `./relax`, so rule C below holds an app's import of it.
 
 **A hook keeps its public signature and takes no relaxation.** The relaxation enters through an `@internal` function taking it as its last
-parameter, bound where the `#relax` import is read — passed in by the hook, as `rateLimit` does to `limitRequests`, or bound as the function's own
-default, as `withExtraOrigins` does — and never as a public function's default parameter, which a consumer could reach. No barrel exports that
-function.
+parameter, bound where the `#relax` import is read — passed in by the hook, as `rateLimit` does to `limitRequests`, or bound as its own default, as
+`withExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
 
 **The check holds it in two places**: `validate-dev-boundary` fails a production module importing a `*.dev.ts` (rule B) and a value import of a
-dev-only subpath outside one (rule C), following `#` specifiers to their deploy target, and `validate-dev-bundle` proves the built bundle on the
-`scheduled` tier.
+dev-only subpath outside one (rule C), through `#` specifiers too, and `validate-dev-bundle` proves the built bundle on the `scheduled` tier.
 
-**An app has one relaxation alias, `#app/relax`, and a new relaxation is an export on its pair** — `./src/app/relax.dev.ts` under `forge-dev`,
-`./src/app/relax.strict.ts` under `default` — never a new alias or pair, so what a development build loosens is auditable in one file pair;
-`validate-dev-boundary` fails any other app `imports` entry carrying `forge-dev`. A fake binding is still `testing`'s. The recipe is
-[`src/relax/README.md`][relax-readme].
+<!-- rule:forge-relax-alias-import --> **An app has one relaxation alias, `#app/relax`, and a new relaxation is an export on its pair** —
+`./src/app/relax.dev.ts` under `forge-dev`, `./src/app/relax.strict.ts` under `default` — never a new alias or pair, so what a development build
+loosens is auditable in one file pair; `validate-dev-boundary` fails any other app `imports` entry carrying `forge-dev`. A path import pins the
+strict file under every condition. A fake binding is still `testing`'s. The recipe is [`src/relax/README.md`][relax-readme].
+
+<!-- rule:forge-relax-dev-export-typeof --> `bun check` reads only the strict file, so the annotation alone holds a dev export's shape.
 
 **Where a relaxation is legitimate in production, it stays an explicit literal** — `csrf: { subject: false, … }`, which a grep finds
 ([`INPUT_VALIDATION.md`][iv-3a] §3a); a `#relax` module is for the ones that are not.
 
 ### 5j. `render` — One Namespace per Renderer
 
-**`render/` is a container, not a namespace.** It holds one child per renderer — `render/jsx` the SSR runtime, `render/htmx` the htmx response
-helpers, `render/markdown` the markdown engine and `render/pdf` the document engine — and owns no code of its own. The shape is precedented by
+**`render/` is a container, not a namespace.** It holds one child per renderer and owns no code of its own. The shape is precedented by
 `tooling/`: the parent directory names a concern, and every namespace under it is classified, documented and gated separately.
 
 <!-- rule:forge-child-namespace-edge --> A renderer's own children are namespaces too, matched by the same longest-prefix rule, so
@@ -402,7 +401,7 @@ helpers, `render/markdown` the markdown engine and `render/pdf` the document eng
 
 <!-- rule:forge-http-no-renderer-import --> **A renderer goes in its own child, never in `http`.** `http` owns the _response_ — `htmlResponse` and
 `pdfResponse` — and takes the body without knowing how it was made, which keeps the dependency one-way and a renderer's engine off the response
-path. `render/jsx` and `render/htmx` escape through `html`; `render/markdown` is the exception §5m names.
+path.
 
 <!-- rule:forge-component-one-props --> `children` travels inside the props — or, for content laid out in a grid, in named props such as
 `render/pdf`'s `Table` `header` and `rows`, each cell lowered as `children` is. The single-argument shape is what forge's JSX runtime calls
@@ -418,10 +417,27 @@ guarantee that runtime exists to keep.
 
 **Inside `render/pdf`, components carry bare names.** `Text`, `Row`, `Stack` and `Box` are the spelling, and this is a deliberate carve-out from
 [`CODE_RULES.md`][cr-7] §7's domain-word requirement: the namespace qualifier is the domain word at every call site, and `pdf.Text` reads as a
-domain-scoped name that `PdfText` would only repeat. `warden-review` cites this section rather than re-arguing the point per review. The carve-out
-covers `render/pdf`'s component names only — a factory, a type or a constant leaving the barrel takes its domain word as usual (§5e), and so does
-every other renderer. **A bare name may mean something else in another namespace**: `ui/core`'s `Stack` layers its children where `render/pdf`'s
-sequences them, and a file importing both aliases one.
+domain-scoped name that `PdfText` would only repeat. The carve-out covers `render/pdf`'s component names only — a factory, a type or a constant
+leaving the barrel takes its domain word as usual (§5e), and so does every other renderer. **A bare name may mean something else in another
+namespace**: `ui/core`'s `Stack` layers its children where `render/pdf`'s sequences them, and a file importing both aliases one.
+
+**`render/pdf` is a document engine, not a browser.** It takes no HTML and no CSS: a document is composed from components, not from a stylesheet.
+Complex-script shaping, runtime SVG, AES encryption, signatures and AcroForms are out of scope, and so is reading an existing PDF beyond its
+attachments.
+
+**`render/pdf`'s `maxPages` is a runaway guard, not a formatting choice.** It bounds pagination itself rather than being compared to its result, so
+an overrun builds no page past the ceiling and produces no bytes, never a truncated file. A long document raises the ceiling in the call that
+renders it, so that the bound is visible in the code rather than discovered in production.
+
+**`tagged` follows `fonts`.** A structure tree over the base-14 faces conforms only as far as whatever face the viewer substitutes, and that face
+is not a property of the file. The default therefore follows the one thing that decides whether the output can conform at all, and a caller who
+embeds a face gets an accessible document without a second option.
+
+**A word wider than its column overflows rather than being cut mid-word**, because in a legal document a silently broken word reads as a different
+word. `breakWord` is the per-run opt-in, for a run where a cut is the lesser evil.
+
+**PDF/A-1 is not admitted.** It is a PDF 1.4 part, and it forbids both the cross-reference stream and the object streams that make a tagged file
+affordable. Admitting it would mean a second, worse writer path for an obsolete part.
 
 **`@y-core/forge/render/markdown` holds the CommonMark and GFM engine and the dialect constructs any app could compose, and nothing that decides
 what a particular app's markdown means.** A construct is parameterised wherever an app would differ: callout kinds are an argument, an embed's id is
@@ -448,29 +464,25 @@ engine. Here it shares the viewport's one core and loads no CodeMirror, so an ap
 
 ### 5k. `crypto/keyring` — Values Signed or Sealed Under the App's Own Root Secret
 
-**A value an app stores and later reads back under its own secret is sealed through `@y-core/forge/crypto/keyring`.** A webhook secret, a
-third-party token, any credential a row carries: the consumer names the purpose and binds the row as context, and the namespace owns the ring, the
-subkey derivation and the frame. It does not route to `auth`, because none of it is identity (§5h).
+<!-- rule:forge-keyring-not-auth-ring --> **A value an app stores and reads back under its own secret is sealed through
+`@y-core/forge/crypto/keyring`.** A webhook secret, a third-party token, any credential in a row: the consumer names the purpose and the row it
+binds, and the namespace owns the ring, its subkeys and the frame. None of it is identity (§5h): a row sealed under the auth ring pins its secret.
 
 <!-- rule:forge-container-no-export --> **`crypto` is a container, like `storage` and `render`: it has no barrel and no export entry, and holds a
 published child and a sealed one.** `crypto/keyring` is the published child; `crypto/primitives` is the sealed one (§3b). Code that serves one other
 namespace's concern lives in that namespace instead — the UUIDv7 set in `storage/db`, the WebAuthn wire formats in `auth/passkey`.
 
-**A keyed stand-in for an id routes here too.** An app that needs an id it can look up but nobody can reverse calls `derivePseudonym` under the
-same ring, rather than hand-rolling an HMAC over Web Crypto. A value the app signs and later checks calls `signKeyRingValue` and
-`verifyKeyRingValue`. Each derives its subkeys under a label of its own, so neither shares a key with a sealed frame or with what forge signs.
-
-**CSRF tokens, R2 signed URLs and `session`'s values sign under a `KeyRing` too.** Each derives an HMAC subkey for a purpose of its own, carries the
-ring's key id on the wire, and refuses the auth key ring.
+**A keyed stand-in for an id, and a value the app signs and later checks, route here too**, never to an HMAC hand-rolled over Web Crypto. Each
+derives its subkeys under a label of its own, so neither shares a key with a sealed frame or with what forge signs. CSRF tokens, R2 signed URLs and
+`session`'s values sign under a `KeyRing` too, each under a purpose of its own.
 
 **`crypto/keyring` is a leaf that edges point into, and it names none of its importers.** Which namespaces import it is declared in
 `config/namespaces.ts` (`EDGES`), not here. `auth` seals its TOTP secrets through the same functions; `crypto/keyring` imports only the
 `crypto/primitives` and `result` primitives (§4c).
 
-**Webhook secrets stay `whsec_` strings in `security`, the one HMAC consumer keeping its own key.** A third party
-signs with the same secret, so its bytes and encoding are not forge's to choose.
-
-What it shares with `crypto/keyring` is the strength rule, which is [`SECURITY_HARDENING.md`][sh-8] §8's.
+**Webhook secrets stay `whsec_` strings in `security`, the one HMAC consumer keeping its own key.** A third party signs with the same secret, so its
+bytes and encoding are not forge's to choose. What it shares with `crypto/keyring` is the strength rule, which is [`SECURITY_HARDENING.md`][sh-8]
+§8's.
 
 ### 5l. `security` — Webhook Message Authentication, by Local Ruling
 
@@ -502,7 +514,7 @@ to `#`. The contracts differ, so depending on `html` would give the engine an ed
 
 ## 6. When to Add a New Namespace
 
-See [`NAMESPACE_DESIGN.md`][nd-5] §5 for the criteria a new namespace must meet and the checklist it must clear before merge.
+See [`NAMESPACE_DESIGN.md`][nd-5] §5 for the criteria a new namespace shall meet and the checklist it shall clear before merge.
 
 ---
 
@@ -524,7 +536,7 @@ never gave ([`AGENT_GUIDE.md`][ag-5c] §5c).
 with either — the reason [`AGENT_GUIDE.md`][ag-5c] §5c registers no documents. The rule register maps no subpath to a rule; it holds each rule's
 statement and detectors, reconciled with the prose ([`SOURCE_OF_TRUTH.md`][sot-5] §5).
 
-`validate-docs` **fails** on an unbound subpath. A new subpath is bound before it ships, or it does not ship.
+<!-- rule:forge-subpath-bound --> `validate-docs` **fails** on an unbound subpath, so an unbound one never reaches a release.
 
 **This rule lives here rather than in the canon, and that placement is deliberate.** It is about a repository with an `exports` map, so
 `canon/libs/` is where it would be portable to — but it has been measured against exactly one corpus, forge's. It is promoted to the canon when a

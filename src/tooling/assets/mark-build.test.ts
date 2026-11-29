@@ -131,7 +131,7 @@ describe("the paint a shape carries", () => {
     expect(() => svgToMark(wrapped('<rect width="1" height="1" stroke="#000" stroke-width="thin" />'))).toThrow(/not a plain number/);
   });
 
-  test("refuses a colour notation it does not read, rather than drawing it as black", () => {
+  test("refuses a color notation it does not read, rather than drawing it as black", () => {
     expect(() => svgToMark(wrapped('<rect width="1" height="1" fill="rebeccapurple" />'))).toThrow(/#rgb or #rrggbb/);
   });
 

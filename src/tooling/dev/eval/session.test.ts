@@ -381,7 +381,7 @@ describe("assertCodeModeAccepted()", () => {
 });
 
 describe("stripAnsi()", () => {
-  it("turns a cursor-forward into the spaces it skips and drops colour, OSC and other escapes", () => {
+  it("turns a cursor-forward into the spaces it skips and drops color, OSC and other escapes", () => {
     expect(stripAnsi(`${ESC}[31mred${ESC}[0m${ESC}[3Cgap${ESC}]0;title${String.fromCharCode(7)}${ESC}[?25lend`)).toBe("red   gapend");
   });
 });

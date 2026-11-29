@@ -50,7 +50,7 @@ test.describe("markdown.css", { tag: "@cross-engine" }, () => {
     expect(await computed(page, { inside: ["#in .contains-task-list", "list-style-type"] })).toEqual({ inside: "square" });
   });
 
-  test("a --markdown-border set on the wrapper colours the thematic break", async ({ page }) => {
+  test("a --markdown-border set on the wrapper colors the thematic break", async ({ page }) => {
     await mountMarkdown(page, ".markdown { --markdown-border: rgb(255, 0, 0); }");
 
     expect(await computed(page, { hr: ["#in hr", "border-block-start-color"] })).toEqual({ hr: "rgb(255, 0, 0)" });

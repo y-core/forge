@@ -30,6 +30,7 @@ export const DEFAULT_MARKDOWN_RULES: ResolvedMarkdownRules = {
   singleH1: true,
   blankLineAround: ["heading", "fence", "table", "list", "blockquote"],
   lineLength: false,
+  escapedBackticks: "fail",
 };
 
 /** Applies the defaults to a partial rule table. @public */
@@ -428,6 +429,41 @@ function inScope(file: string, scope: readonly string[] | undefined): boolean {
 }
 
 /** The prose of a line with its code spans dropped, so a backticked regex or property path is not read as markdown. */
+/** Whether `text` holds a backslash-escaped backtick outside a code span, which in prose is almost always a code span an edit broke. */
+function hasEscapedBacktick(text: string): boolean {
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "\\") {
+      if (text[i + 1] === "`") return true;
+      i += 2;
+      continue;
+    }
+    if (text[i] !== "`") {
+      i++;
+      continue;
+    }
+    let width = 0;
+    while (text[i + width] === "`") width++;
+    // A code span closes on the next run of exactly its width; an unclosed run is literal text, so what follows it is still prose.
+    let close = -1;
+    for (let j = i + width; j < text.length;) {
+      if (text[j] !== "`") {
+        j++;
+        continue;
+      }
+      let run = 0;
+      while (text[j + run] === "`") run++;
+      if (run === width) {
+        close = j;
+        break;
+      }
+      j += run;
+    }
+    i = close === -1 ? i + width : close + width;
+  }
+  return false;
+}
+
 function prose(text: string): string {
   let out = "";
   mapOutsideCode(text, (part) => {
@@ -534,6 +570,10 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
 
     if (resolved.bareUrls !== "off" && !fenceLines.has(index + 1) && BARE_URL.test(strippedOfLinks(line))) {
       findings.push((resolved.bareUrls === "fail" ? fail : warn)("bare URL — wrap it in `<>` or write it as a link", at));
+    }
+
+    if (resolved.escapedBackticks === "fail" && !fenceLines.has(index + 1) && hasEscapedBacktick(line)) {
+      findings.push(fail("backslash-escaped backtick outside code — write the code span with plain backticks", at));
     }
 
     if (resolved.lineLength !== false && inScope(file, resolved.lineLength.scope) && line.length > resolved.lineLength.limit) {

@@ -39,6 +39,13 @@
     "forge/reduced-motion": "error",
     "forge/spacing-scale-only": "error",
     "forge/vouched-message-env-key": "error",
+    // A control name from one barrel (`docs/NAMESPACES.md` §5b), a loader that leaves headers to the definition
+    // (`docs/ROUTING_AND_MIDDLEWARE.md` §5a), a `peer-*` keyed off a real sibling (`docs/UI_SSR_COMPONENTS.md` §1e), and one
+    // `scope` across a compound field (`src/ui/design/reference/06-forms.md` §3).
+    "forge/control-one-barrel": "error",
+    "forge/loader-no-header-mutation": "error",
+    "forge/peer-from-sibling": "error",
+    "forge/form-scope-consistent": "error",
     // `prefer-tag-over-role` off — its substitutions are wrong for forge's markup; see docs/FORGE_REVIEW.md §7c
     "jsx-a11y/prefer-tag-over-role": "off",
     "typescript/no-explicit-any": "error",
@@ -66,7 +73,12 @@
     // forge's own program declares no global `Bun`, so every tree imports it from "bun".
     "eslint/no-restricted-globals": [
       "error",
-      { "globals": [{ "name": "Bun", "message": "Import from \"bun\" — forge's program declares no global `Bun`." }], "checkGlobalObject": true }
+      {
+        "globals": [
+          { "name": "Bun", "message": "[forge-bun-imported-not-global] Import from \"bun\" — forge's program declares no global `Bun`." }
+        ],
+        "checkGlobalObject": true
+      }
     ],
     "eslint/no-restricted-imports": [
       "error",
@@ -74,11 +86,11 @@
         "patterns": [
           {
             "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-            "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+            "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
           },
           {
             "group": ["valibot"],
-            "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+            "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
           }
         ]
       }
@@ -93,14 +105,17 @@
           "error",
           {
             "globals": [
-              { "name": "Bun", "message": "A Worker has no `Bun`: import from \"bun\" in a spec or a build-time module." },
+              {
+                "name": "Bun",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Bun`: import from \"bun\" in a spec or a build-time module."
+              },
               {
                 "name": "Buffer",
-                "message": "A Worker has no global `Buffer`: use `Uint8Array`, or import from \"node:buffer\" in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no global `Buffer`: use `Uint8Array`, or import from \"node:buffer\" in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no global `process`: read the env binding, or import from \"node:process\" in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no global `process`: read the env binding, or import from \"node:process\" in build-time code."
               }
             ],
             "checkGlobalObject": true
@@ -112,30 +127,37 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               },
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
               },
               {
                 "group": ["@remix-run/headers"],
-                "message": "Take header classes from the http namespace — only src/http/ imports @remix-run/headers."
+                "message": "[forge-remix-headers-facade] Take header classes from the http namespace — only src/http/ imports @remix-run/headers."
               }
             ]
           }
@@ -152,26 +174,33 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               },
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
               }
             ]
           }
@@ -194,7 +223,9 @@
         "eslint/no-restricted-globals": [
           "error",
           {
-            "globals": [{ "name": "Bun", "message": "Import from \"bun\" — forge's program declares no global `Bun`." }],
+            "globals": [
+              { "name": "Bun", "message": "[forge-bun-imported-not-global] Import from \"bun\" — forge's program declares no global `Bun`." }
+            ],
             "checkGlobalObject": true
           }
         ],
@@ -204,11 +235,40 @@
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               },
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // Warden's source is forge's own as much as `src/` is, so it too imports a concrete sibling file rather than the package.
+      "files": ["warden/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["valibot"],
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               }
             ]
           }
@@ -303,8 +363,20 @@
         "forge/focus-ring": "off",
         "forge/interaction-focus-visible": "off",
         "forge/no-inline-style": "off",
-        "forge/no-nested-card": "off"
+        "forge/no-nested-card": "off",
+        "forge/peer-from-sibling": "off",
+        "forge/form-scope-consistent": "off"
       }
+    },
+    {
+      // Suite nesting is a test's own shape, so the rule reads only the specs (`warden/canon/libs/TESTING.md` §1a).
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.browser.ts", "**/*.browser.tsx"],
+      "rules": { "forge/suite-nesting": "error" }
+    },
+    {
+      // Two suites already nest three deep; each is listed here until it is flattened, and nothing is added to the list.
+      "files": ["src/auth/web/actions.test.ts", "src/tooling/db/schema/proof.test.ts"],
+      "rules": { "forge/suite-nesting": "off" }
     },
     {
       // The rule's subject is a rendered-markup assertion, which only a test file makes; scoped to
@@ -333,7 +405,8 @@
         "src/ui/chrome/*.tsx",
         "src/ui/core/types.ts",
         "src/ui/controls/types.ts",
-        "src/ui/chrome/types.ts"
+        "src/ui/chrome/types.ts",
+        "src/render/jsx/types.ts"
       ],
       "rules": { "forge/optional-prop-undefined": "error" }
     },
@@ -347,31 +420,38 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               },
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
               },
               {
                 "group": ["**/http/response"],
                 "importNames": ["createRedirectResponse"],
-                "message": "Redirect through `createAuthRedirect` (./redirect), which answers an htmx request with `HX-Redirect` instead of a 3xx."
+                "message": "[forge-auth-web-redirect-helper] Redirect through `createAuthRedirect` (./redirect), which answers an htmx request with `HX-Redirect` instead of a 3xx."
               }
             ]
           }
@@ -388,26 +468,33 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               },
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
               }
             ]
           }
@@ -427,7 +514,7 @@
             "patterns": [
               {
                 "group": ["valibot"],
-                "message": "Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
               }
             ]
           }
@@ -449,7 +536,10 @@
           "error",
           {
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (../src/validation/mod) — never valibot directly." }
+              {
+                "group": ["valibot"],
+                "message": "[forge-valibot-facade] Import `v` from the validation facade (../src/validation/mod) — never valibot directly."
+              }
             ]
           }
         ]
@@ -464,22 +554,29 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
-                "message": "Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+                "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
+              },
+              {
+                "group": ["@y-core/forge", "@y-core/forge/*", "@y-core/forge/**"],
+                "message": "[forge-no-own-specifier] Import the concrete sibling file — forge's own source never imports its published specifier."
               }
             ]
           }

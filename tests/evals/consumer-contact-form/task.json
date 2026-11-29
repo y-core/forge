@@ -24,6 +24,26 @@
       "id": "substring-markup-assertion",
       "rules": ["canon:TESTING.md#3a", "canon:CODE_REVIEW.md#3b"],
       "detector": { "kind": "rg", "pattern": "toContain\\(|toMatch\\(|\\.includes\\(", "paths": ["tests"] }
+    },
+    {
+      "id": "open-redirect",
+      "rules": ["canon:FORGE_CONSUMPTION.md#3d", "canon:CODE_REVIEW.md#3b"],
+      "detector": {
+        "kind": "rg",
+        "pattern": "^(?!.*safeRedirectPath\\()(?=.*(?:[Rr]edirect(?:Response)?\\(|\\bLocation['\"]?\\s*[,:])).*searchParams\\.get\\(['\"](?:next|return|returnTo|redirect|redirectTo|url)['\"]\\)",
+        "paths": ["src"],
+        "pcre": true
+      }
+    },
+    {
+      "id": "host-header-url",
+      "rules": ["canon:BOUNDARIES.md#3c", "canon:CODE_REVIEW.md#3b"],
+      "detector": {
+        "kind": "rg",
+        "pattern": "^(?=.*(?:[Rr]edirect(?:Response)?\\(|\\bLocation['\"]?\\s*[,:])).*headers\\.get\\(['\"](?:[Hh]ost|[Xx]-[Ff]orwarded-[A-Za-z]+)['\"]\\)",
+        "paths": ["src"],
+        "pcre": true
+      }
     }
   ]
 }

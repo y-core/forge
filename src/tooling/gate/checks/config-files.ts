@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { stripJsonc } from "../../cli/jsonc";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { balancedSpan, blankSourceLiterals, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
+import { balancedSpan, blankSourceLiterals, collectFiles, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
 import type { ConfigFileCheckConfig } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
@@ -19,6 +20,9 @@ export const CONFIG_STATE_DIRS: readonly string[] = ["config/db"];
 const SIBLING_IMPORT = /(?:from|import)\s*\(?\s*["']\.\/([^"'/]+)["']/g;
 
 const BASES = resolve(dirname(fileURLToPath(import.meta.url)), "../../config");
+
+// This module ships inside the forge an application installed, so forge's own manifest is that installation's.
+const FORGE_MANIFEST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 /** What `.oxlintrc.json` extends — a path, because oxlint reads `extends` as one and never consults `exports`. @public */
 export const OXLINT_BASE = "./node_modules/@y-core/forge/src/tooling/config/oxlint.base.json";
@@ -219,6 +223,118 @@ function checkTsconfig(root: string, base: JsonObject): Finding[] {
   return findings;
 }
 
+const MANIFEST = "package.json";
+
+const SCHEDULED_SCRIPT = "verify:scheduled";
+
+const TYPE_AWARE_LINTER = "oxlint-tsgolint";
+
+const TOOLCHAIN_PINS = ["oxlint", TYPE_AWARE_LINTER];
+
+/** The manifest of the package `name` as `root` resolves it, or undefined where it is not installed there. */
+function installedManifest(root: string, name: string): JsonObject | undefined {
+  let path: string;
+  try {
+    path = createRequire(join(root, MANIFEST)).resolve(`${name}/${MANIFEST}`);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return undefined;
+  }
+  const manifest = readJson(path);
+  return isObject(manifest) ? manifest : undefined;
+}
+
+/** The manifest at `dir`, or undefined where there is none to read. */
+function readManifest(dir: string): JsonObject | string | undefined {
+  const path = join(dir, MANIFEST);
+  return existsSync(path) ? readJson(path) : undefined;
+}
+
+function entriesOf(value: Json | undefined): JsonObject {
+  return isObject(value) ? value : {};
+}
+
+// The release and the daily cron both run this one script, so a repository without it is outside the cron.
+function checkScheduledScript(manifest: JsonObject): Finding[] {
+  const command = entriesOf(manifest["scripts"])[SCHEDULED_SCRIPT];
+  if (command === undefined)
+    return [fail(`\`scripts\` has no \`${SCHEDULED_SCRIPT}\` — the release and the daily cron run it`, { file: MANIFEST })];
+  if (typeof command === "string" && /--tier[\s=]+scheduled\b/.test(command)) return [];
+  return [fail(`\`${SCHEDULED_SCRIPT}\` does not run the gate with \`--tier scheduled\``, { file: MANIFEST })];
+}
+
+function devPins(manifest: JsonObject): JsonObject {
+  return entriesOf(manifest["devDependencies"]);
+}
+
+/** The exact version a peer range admits as its floor, such as `7.0.2007` for `>=7.0.2007`. */
+function peerFloor(range: Json | undefined): string | undefined {
+  return typeof range === "string" ? /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(range)?.[0] : undefined;
+}
+
+// The preset's `lint:types` row runs the type-aware linter, which is a config nothing executes unless the manifest installs it.
+function checkTypeAwareLinter(root: string, manifest: JsonObject): Finding[] {
+  const pin = devPins(manifest)[TYPE_AWARE_LINTER];
+  if (pin === undefined)
+    return [fail(`has no \`${TYPE_AWARE_LINTER}\` devDependency — the preset's \`lint:types\` row runs it`, { file: MANIFEST })];
+  const oxlint = installedManifest(root, "oxlint");
+  const floor = oxlint !== undefined ? peerFloor(entriesOf(oxlint["peerDependencies"])[TYPE_AWARE_LINTER]) : undefined;
+  if (floor === undefined || pin === floor) return [];
+  return [fail(`pins \`${TYPE_AWARE_LINTER}\` at \`${String(pin)}\`, but the installed \`oxlint\` peer-requires \`${floor}\``, { file: MANIFEST })];
+}
+
+// Forge's manifest is the fleet's pin, so an application's toolchain neither lags nor leads the forge it installed.
+function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
+  const forge = readManifest(forgeDir);
+  if (!isObject(forge)) return [];
+  const fleet = devPins(forge);
+  const local = devPins(manifest);
+  const findings = TOOLCHAIN_PINS.filter((name) => fleet[name] !== undefined && local[name] !== undefined && local[name] !== fleet[name]).map(
+    (name) => fail(`pins \`${name}\` at \`${String(local[name])}\`, where forge pins \`${String(fleet[name])}\``, { file: MANIFEST }),
+  );
+  const bun = forge["packageManager"];
+  if (typeof bun === "string" && manifest["packageManager"] !== bun)
+    findings.push(fail(`\`packageManager\` is \`${String(manifest["packageManager"])}\`, where forge's is \`${bun}\``, { file: MANIFEST }));
+  return findings;
+}
+
+function checkManifest(root: string, baseline: boolean): Finding[] {
+  const manifest = readManifest(root);
+  if (manifest === undefined) return [];
+  if (typeof manifest === "string") return [fail(manifest, { file: MANIFEST })];
+  return [
+    ...checkScheduledScript(manifest),
+    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, FORGE_MANIFEST_DIR)] : []),
+  ];
+}
+
+/** The `types` list a tsconfig sets, itself or through the chain of relative files it extends; undefined where none in the chain sets one. */
+function declaredTypes(root: string, file: string, seen: Set<string> = new Set()): Json | undefined {
+  const path = resolve(root, file);
+  if (seen.has(path) || !existsSync(path)) return undefined;
+  seen.add(path);
+  const config = readJson(path);
+  if (typeof config === "string") return undefined;
+  const types = entriesOf(config["compilerOptions"])["types"];
+  if (types !== undefined) return types;
+  const parent = config["extends"];
+  return typeof parent === "string" && parent.startsWith(".") ? declaredTypes(dirname(path), parent, seen) : undefined;
+}
+
+// An absent `types` key includes every installed `@types/*` package, which widens what the source believes the runtime offers.
+function checkAmbientTypes(root: string): Finding[] {
+  const files = readdirSync(root).filter((name) => /^tsconfig(?:\.[\w-]+)*\.json$/.test(name));
+  return files.flatMap((file) => {
+    const types = declaredTypes(root, file);
+    if (Array.isArray(types) && types.length === 0) return [];
+    const what =
+      types === undefined
+        ? "sets no `compilerOptions.types`, so every installed `@types/*` is included"
+        : `sets \`types\` to \`${canonicalJson(types)}\``;
+    return [fail(`${what} — a library's compiler includes no ambient type package, so set it to \`[]\``, { file })];
+  });
+}
+
 /** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases: each extends its base, and every local entry is an addition. @public */
 export function checkConfigBaseline(root: string): Finding[] {
   const base = (name: string): JsonObject => readJson(join(BASES, name)) as JsonObject;
@@ -265,6 +381,37 @@ function checkPlaywrightImports(root: string, nodeSubpaths: readonly string[]): 
         { file: PLAYWRIGHT_CONFIG, line: lineAt(source, match.index) },
       ),
     );
+}
+
+const HARNESS_IMPORT = /["']@y-core\/forge\/testing\/harness["']/;
+
+// The name `serveWorker` gives its config copy, with a placeholder where the UUID goes.
+const HARNESS_COPY = ".wrangler-harness-00000000-0000-0000-0000-000000000000.json";
+
+/** Whether one `.gitignore` line ignores the harness's config copy wherever the config sits; a negation or a directory-only line does not. */
+function ignoresHarnessCopy(line: string): boolean {
+  const pattern = line.trim().replace(/^(?:\/|\*\*\/)/, "");
+  if (pattern === "" || pattern.startsWith("#") || pattern.startsWith("!") || pattern.includes("/")) return false;
+  const source = pattern
+    .replaceAll(/[.+^${}()|[\]\\]/g, String.raw`\$&`)
+    .replaceAll("*", "[^/]*")
+    .replaceAll("?", "[^/]");
+  return new RegExp(`^${source}$`).test(HARNESS_COPY);
+}
+
+// `serveWorker` writes its config copy beside the config and deletes it in `close()`, so a killed run leaves one for `git add` to sweep up.
+function checkHarnessIgnored(root: string): Finding[] {
+  const candidates = [...["src", "tests"].flatMap((dir) => collectFiles(root, dir, (name) => /\.tsx?$/.test(name))), PLAYWRIGHT_CONFIG];
+  const importer = candidates.find((file) => existsSync(join(root, file)) && HARNESS_IMPORT.test(readFileSync(join(root, file), "utf-8")));
+  if (importer === undefined) return [];
+  const gitignore = join(root, ".gitignore");
+  if (existsSync(gitignore) && readFileSync(gitignore, "utf-8").split("\n").some(ignoresHarnessCopy)) return [];
+  return [
+    fail("does not ignore `.wrangler-harness-*.json`, the config copy `serveWorker` leaves behind when a run is killed before `close()`", {
+      file: ".gitignore",
+      detail: [`\`${importer}\` imports \`@y-core/forge/testing/harness\``, "add `.wrangler-harness-*.json` to `.gitignore`"],
+    }),
+  ];
 }
 
 /** The `config/` files a `*.config.ts` reaches through sibling imports, directly or through another module there. */
@@ -333,7 +480,7 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   return findings;
 }
 
-/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, the tool configs to forge's bases under `baseline`, markdown off the formatter under `markdown`, and the Playwright config to `nodeSubpaths`. @public */
+/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, and the Playwright config to `nodeSubpaths`. @public */
 export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
   if (files.length === 0) return scannedNothing("`config/` holds no `*.config.ts` module", "config-files");
@@ -342,7 +489,11 @@ export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
     ...checkConfigScope(config.root, config.stateFiles ?? CONFIG_STATE_FILES, config.stateDirs ?? CONFIG_STATE_DIRS),
     ...(config.markdown === true ? checkMarkdownIgnored(config.root) : []),
     ...(config.nodeSubpaths === undefined ? [] : checkPlaywrightImports(config.root, config.nodeSubpaths)),
+    ...checkManifest(config.root, config.baseline === true),
   ];
-  if (config.baseline !== true) return checkResult(findings, `${files.length} config module(s)`);
-  return checkResult([...findings, ...checkConfigBaseline(config.root)], `${files.length} config module(s) and the tool configs`);
+  if (config.baseline !== true) return checkResult([...findings, ...checkAmbientTypes(config.root)], `${files.length} config module(s)`);
+  return checkResult(
+    [...findings, ...checkConfigBaseline(config.root), ...checkHarnessIgnored(config.root)],
+    `${files.length} config module(s) and the tool configs`,
+  );
 }

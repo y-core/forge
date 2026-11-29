@@ -1,6 +1,6 @@
 ---
 title: Error Handling
-description: "The one Result primitive, how failures cross a layer boundary, the fragment-versus-page rendering decision, and the three-way error taxonomy."
+description: "The one Result primitive, how failures cross a layer boundary, the fragment-versus-page rendering decision, and the error taxonomy."
 ---
 
 # Error Handling
@@ -21,7 +21,7 @@ description: "The one Result primitive, how failures cross a layer boundary, the
 - §1c Domain Aliases: shapes that narrow only the failure type
 - §2 Failures Crossing a Layer Boundary: what each layer may return
 - §2a Never Return a Bare Nullable: why absence loses the reason
-- §2b A Service Returns a Result, Never a Response: rendering is the handler's
+- §2b Services Return Results, Not Responses: rendering is the handler's
 - §2c Never Throw Across a Layer Boundary: the caller cannot see it
 - §3 Rendering a Failure to a Client: fragment, page, and what is never sent
 - §3a Fragment Versus Full Page: the swap target decides
@@ -42,7 +42,7 @@ description: "The one Result primitive, how failures cross a layer boundary, the
 
 ### 1a. The Unified `Result` Primitive
 
-There is exactly **one** result primitive, taken from the shared library rather than redefined per application:
+There is exactly **one** result primitive. Take it from the shared library; do not redefine it per application:
 
 ```ts
 import { ok, err, result, toError, type Result } from "@y-core/forge/result";
@@ -50,10 +50,11 @@ import { ok, err, result, toError, type Result } from "@y-core/forge/result";
 
 `Result`'s type declaration owns its shape. **Return `Result` from any function that can fail predictably** — a service call, a parse, a lookup.
 
-**There is exactly one failure field, `error`**, never a second such as `errors`, `reason` or `message`, which leaves two half-honoured conventions.
+<!-- rule:apps-error-handling-one-failure-field --> A second field, such as `errors`, `reason` or `message`, leaves two half-honored
+conventions.
 
-<!-- rule:apps-error-handling-result-literal --> They are the one documented exception to the `create*` naming rule ([`CODE_RULES.md`][cr-1d] §1d):
-they construct values, not configured objects.
+<!-- rule:apps-error-handling-result-literal --> `ok` and `err` are the one documented exception to the `create*` naming rule
+([`CODE_RULES.md`][cr-1d] §1d): they construct values, not configured objects.
 
 ### 1b. Narrowing a Result
 
@@ -65,15 +66,15 @@ if (!parsed.ok) return fragmentResponse(renderValidationErrors(parsed.error), 42
 const contact = parsed.data; // narrowed — no cast
 ```
 
-**A cast after a `Result` check is a defect.** The discriminant exists so the narrowing is free; reaching for `as` means the guard was written in a
-shape the compiler cannot follow.
+<!-- rule:apps-error-handling-no-cast-after-check --> The discriminant exists so the narrowing is free; reaching for `as` means the guard was
+written in a shape the compiler cannot follow.
 
 ### 1c. Domain Aliases
 
 A domain alias narrows **only** the failure type; `ValidationResult`'s and `GuardResult`'s declarations own their shapes. **Never collapse a
-validation result's per-field messages into one error**, since the list is what lets a response surface every failing field at once.
+validation result's per-field messages into one error**, because the list lets a response surface every failing field at once.
 
-**Never echo a guard's reason code to a client**: it names which check failed, exactly what a probing client is trying to learn.
+**Never echo a guard's reason code to a client**: it names the check that failed, which is what a probing client tries to learn.
 
 ---
 
@@ -81,25 +82,24 @@ validation result's per-field messages into one error**, since the list is what 
 
 ### 2a. Never Return a Bare Nullable
 
-**A function that can fail does not return `T | null` or `T | undefined`**: its caller cannot tell "not found" from "malformed" from "the binding
+**A function that can fail shall not return `T | null` or `T | undefined`**: its caller cannot tell "not found" from "malformed" from "the binding
 was missing", and it invites `??`, which turns a failure into a default.
 
 `undefined` remains correct for a value that is _legitimately optional_, where absence is not a failure and carries no reason worth reporting.
 
-### 2b. A Service Returns a Result, Never a Response
+### 2b. Services Return Results, Not Responses
 
-**A service reports what happened; the handler decides what the user sees.** A service that returns a `Response`, renders a fragment, or picks a
-status code has taken the handler's job and is unusable from a second route that would present the same failure differently.
+<!-- rule:apps-error-handling-service-returns-result --> A service reports what happened; the handler decides what the user sees. One that takes
+the handler's job is unusable from a second route that would present the same failure differently.
 
 This is the error-path half of the layer rule in [`APP_ARCHITECTURE.md`][aa-2c] §2c, and it fails the same way: the first reuse reveals it.
 
 ### 2c. Never Throw Across a Layer Boundary
 
-**A throw is invisible in a signature.** A caller reading the type learns nothing about it, gets no compiler pressure to handle it, and discovers it
-in production.
+**A throw is invisible in a signature.** A caller that reads the type learns nothing about it and gets no compiler pressure to handle it. The
+caller discovers it in production.
 
-The exceptions are enumerated and small: programming errors (§5b), and startup invariants (§5d). Both are conditions no caller could have handled
-anyway.
+The exceptions are programming errors (§5b) and startup invariants (§5d). No caller could have handled either condition.
 
 ---
 
@@ -107,28 +107,28 @@ anyway.
 
 ### 3a. Fragment Versus Full Page
 
-**What the client receives is decided by what it will do with the response, not by the severity of the error.**
+**What the client will do with the response decides what it receives. The severity of the error does not.**
 
 - A response the client will **swap into an existing page** returns a _fragment_ — partial markup with no document wrapper — so the surrounding page
   survives and the user keeps their input.
 - A response that **is** the navigation returns a _full page_, with the document wrapper and the application's full header policy.
 
-**Set the status on the response builder, not on the renderer.** A renderer returns markup; the status is a property of the HTTP response. Splitting
+<!-- rule:apps-error-handling-status-on-builder --> A renderer returns markup; the status is a property of the HTTP response. Splitting
 them means one renderer serves every status instead of one renderer per status.
 
-**A fragment must target the element the client asked it to replace**, because one rendered into the wrong target looks like it worked.
+**A fragment shall target the element the client asked it to replace**, because one rendered into the wrong target looks like it worked.
 
 ### 3b. What a Client Never Receives
 
-**A stack trace, ever.** Not in production, not behind a header, not "just this once" — a stack names internal paths, module structure, and often
-argument values.
+<!-- rule:apps-error-handling-no-stack-to-client --> A stack names internal paths, module structure and often argument
+values.
 
-**A guard reason code, ever** (§1c). **A raw exception message from an external service**, which routinely embeds request URLs, keys, and account
-identifiers.
+**A client never receives a guard reason code** (§1c) **or a raw exception message from an external service.** Such a message routinely embeds
+request URLs, keys and account identifiers.
 
 A message derived from an exception is permitted **only in a development build**, through a relaxation module the build selects
-([`APP_ARCHITECTURE.md`][aa-1c] §1c) rather than a runtime flag. It is escaped on the way out like any other untrusted string, because the message
-may embed input the client itself supplied.
+([`APP_ARCHITECTURE.md`][aa-1c] §1c) rather than a runtime flag. That message is escaped on output like any other untrusted string, because it may
+embed input the client itself supplied.
 
 ### 3c. Status Codes Are Part of the Contract
 
@@ -146,7 +146,7 @@ under which a fail-open exception may be ratified. This section restates none of
 
 ### 4b. No Error Path Ships an Unprotected Response
 
-**An error response carries the same hardening a success response would, or else a self-contained baseline.**
+**An error response shall carry the same hardening a success response would, or else a self-contained baseline.**
 
 The distinction is chain depth. An error thrown _inside_ the middleware chain unwinds through it, so the response still reaches whatever queues
 security headers. An error thrown _outside_ it — during config resolution, before routing — never reaches the application's middleware, so the
@@ -155,8 +155,7 @@ platform handler emits a **baseline-hardened** response: no sniffing, a maximall
 This is why the global chain queues headers **before** calling downstream ([`BOUNDARIES.md`][boundaries-2a] §2a). Middleware that queues on the way
 out contributes nothing to a response that never comes back through it.
 
-The consequence worth holding on to: **an error page is the response most likely to be rendered with attacker-influenced content**, so it is the
-last place a header policy should be missing.
+**An error page is the response most likely to be rendered with attacker-influenced content**, so a missing header policy does the most harm there.
 
 ---
 
@@ -164,17 +163,17 @@ last place a header policy should be missing.
 
 ### 5a. Expected Errors — User Input and Business Rules
 
-Predictable outcomes of valid interactions: a missing required field, a malformed email, a message below the minimum length, a duplicate submission.
-**These are not exceptional and are not logged at error level** — they are user-generated, and logging them at error level drowns the signal that
-matters.
+Expected errors are predictable outcomes of valid interactions: a missing required field, a malformed email, a message below the minimum length, a
+duplicate submission. **They are not exceptional and shall not be logged at error level.** They are user-generated, and logging them at error level
+drowns the signal that matters.
 
 **Return a `Result` from the validating or deciding function and render the failure from the handler (§3a), never throw**: a throw hides the
 error path from the type system.
 
 ### 5b. Unexpected Errors — Programming Defects
 
-Type errors, null dereferences, unreachable branches actually reached. **Let them propagate.** The framework's error boundary catches them, returns
-a `500` that exposes nothing (§3b), and logs them at error level with a stack.
+Unexpected errors are programming defects: type errors, null dereferences, unreachable branches actually reached. **Let them propagate.**
+The framework's error boundary catches them, returns a `500` that exposes nothing (§3b), and logs them at error level with a stack.
 
 **Do not handle them defensively in application code**: a defensive catch turns a loud, fixable failure into a quiet, permanent one, in a state
 the half-executed operation left unknown.
@@ -184,10 +183,10 @@ being surfaced, not a condition being handled.
 
 ### 5c. Infrastructure Errors — External Service Failures
 
-Transient or permanent unavailability of something external: an upstream API returning `5xx`, a storage write timing out, a verification endpoint
-unreachable.
+Infrastructure errors are the transient or permanent unavailability of an external service: an upstream API returning `5xx`, a storage write
+timing out, a verification endpoint unreachable.
 
-**Catch at the service call site, log at error level with the request id, and return `503`.**
+**Catch at the service call site and log at error level with the request id.**
 
 ```ts
 const sent = await emailService.send(contact);
@@ -197,8 +196,9 @@ if (!sent.ok) {
 }
 ```
 
-`503` rather than `500`, because the distinction is actionable: `500` says fix the code, `503` says retry or check the dependency. Log enough to
-diagnose — service, operation, sanitised identifiers — and never user-supplied content ([`BOUNDARIES.md`][boundaries-4] §4).
+<!-- rule:apps-error-handling-infrastructure-503 --> The distinction is actionable: `500` says fix the code, `503` says retry or check the
+dependency. Log enough to diagnose — service, operation, sanitized identifiers — and never user-supplied content ([`BOUNDARIES.md`][boundaries-4]
+§4).
 
 ### 5d. Startup Invariants — Config and Resolvers Throw
 
@@ -208,8 +208,8 @@ request-time binding resolvers **throw** a plain error rather than returning a `
 **The dividing line: resolving a binding throws; operating on a resolved store returns `Result`.** Resolution failure is unrecoverable and identical
 for every request; an operation failure is per-request and often handleable.
 
-**Environment failures throw one normalized shape**, produced by the shared formatter rather than hand-rolled per call site — otherwise the error a
-developer sees most often during deployment is the one with the least consistent text ([`WORKERS_PLATFORM.md`][wp-4d] §4d).
+**Environment failures throw one normalized shape**, produced by the shared formatter rather than hand-rolled per call site. Otherwise the error
+a developer sees most often during deployment is the one with the least consistent text ([`WORKERS_PLATFORM.md`][wp-4d] §4d).
 
 [aa-1c]: ./APP_ARCHITECTURE.md#1c-development-relaxations-are-modules-the-build-selects
 [aa-2]: ./APP_ARCHITECTURE.md#2-the-layer-stack

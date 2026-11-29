@@ -54,8 +54,8 @@ One rule set, across these surfaces:
 
 | Surface | Governed here? | Owner if not |
 | --- | --- | --- |
-| Prose inside the canon and `docs/` | **yes** | — |
-| `CLAUDE.md` sections, `README.md`, per-directory READMEs | **yes** | — |
+| Prose inside the canon and `docs/` | **yes** — the `doc-standard` skill is the procedure | — |
+| `CLAUDE.md` sections, `README.md`, per-directory READMEs | **yes** — the `doc-standard` skill is the procedure | — |
 | What an agent says to a human user | **yes** | — |
 | Generated CLI help and error text | **yes** | — |
 | Source comments | no | `CODE_RULES.md` §5 |
@@ -63,9 +63,14 @@ One rule set, across these surfaces:
 | Agent-to-agent reports | no | each agent definition's `## Return Format` |
 | The shape of a review finding | no | `CODE_REVIEW.md` §1b |
 
-The boundary against `AGENT_GUIDE.md` is **form versus plainness**, and it is the one worth stating twice. `AGENT_GUIDE.md` decides that a document
-carries a `## 0. Quick Reference` and that its headings are numbered. This document decides that those headings say what is beneath them. A document
-can satisfy every rule in `AGENT_GUIDE.md` and still be unreadable; that document is a defect here and nowhere else.
+The boundary against `AGENT_GUIDE.md` is **form versus plainness**. `AGENT_GUIDE.md` decides that a document carries a `## 0. Quick Reference` and
+that its headings are numbered. This document decides that those headings say what is beneath them. A document can satisfy every rule in
+`AGENT_GUIDE.md` and still be unreadable; that document is a defect here and nowhere else.
+
+**This document holds the principles; the `doc-standard` skill applies them to a document.** The skill's `DOC-` rules are the
+procedure for writing, reviewing and rewriting a document, and a prose finding in a document cites the `DOC-` id it breaks. The principles stay
+here because they also govern what the skill does not: what an agent says to a person (§8–§10). Where the skill states a document rule, this
+document cites it rather than repeating it.
 
 The boundary against the comment budget runs the other way. This document **never** licenses a source comment. Where a rule below would improve a
 comment, the improvement is to delete the comment and route its content per `CODE_RULES.md` §5c.
@@ -84,7 +89,7 @@ Plainness is judged from the reader's side, against four outcomes:
 | **Relevant** | What belongs here? |
 | **Findable** | Where should it be? |
 | **Understandable** | How should it be expressed? |
-| **Usable** | Can the reader actually succeed with it? |
+| **Usable** | Can the reader succeed with it? |
 
 **The four are interdependent, not sequential.** They are not four editing passes and not four boxes. A well-written rule filed in the wrong
 document fails. A correctly filed rule expressed only as a check name fails. A findable, understandable rule that omits what to do instead fails.
@@ -104,7 +109,7 @@ Name the reader before writing. The readers who recur here are not the same pers
 **A governing document is read by an agent or an engineer mid-task**, with the surrounding code already in view and a specific question in hand.
 They know the domain and will not read to the end; they need the ruling, the reason it holds, and the boundary where it stops.
 
-**Feedback is read by the person who asked**, who holds the context of their own request and nothing else — not your tool output, file listing or
+**A response is read by the person who asked**, who holds the context of their own request and nothing else — not your tool output, file listing or
 reasoning — and knows what they asked for and what they will do with the answer.
 
 Reader characteristics that change the text: existing subject knowledge, how much of the surrounding state they can see, and what they will do next.
@@ -123,19 +128,19 @@ Design the text around the second question. Rationale that the reader did not as
 
 Context changes what the text should look like.
 
-- **The terminal.** Feedback is read once, in a scrolling pane, often while the reader is doing something else. There is no second page to turn to
+- **The terminal.** A response is read once, in a scrolling pane, often while the reader is doing something else. There is no second page to turn to
   and no index.
 - **Limited attention.** The reader is mid-task. Attention spent parsing your structure is attention taken from the work.
-- **Arrival at one section.** A governing document is usually reached through search, landing in the middle, so every section must make sense to
-  a reader who has read no other — which is why cross-references exist (`AGENT_GUIDE.md` §5).
+- **Arrival at one section.** A governing document is usually reached through search, landing in the middle, so each section is written to make
+  sense to a reader who has read no other — which is why cross-references exist (`AGENT_GUIDE.md` §5).
 - **Consequence of misunderstanding.** Spend the words where being wrong costs the most: a destructive command, a security control and a naming
   convention do not deserve the same care.
 
 ### 3d. Select Content, and Select It Ethically
 
-**Leave out what the reader does not need.** More explanation does not mean clearer communication; irrelevant content is itself a plainness defect,
-because it dilutes what matters and lengthens the path to it. The editing question is: _does the reader need this here, to do what they came to do?_
-If not, delete it, move it, or make it supplementary.
+**Leave out what the reader does not need** (`DOC-050` for a document). More explanation does not mean clearer communication; irrelevant content is
+itself a plainness defect, because it dilutes what matters and lengthens the path to it. The editing question is: _does the reader need this here,
+to do what they came to do?_ If not, delete it, move it, or make it supplementary.
 
 **And then the limit on that.** Selecting content ethically means three things, and the third is the one under pressure:
 
@@ -172,18 +177,20 @@ In a governing section: the ruling first, the reason second, the boundary and th
 
 These ordering rules are not matters of taste:
 
-1. **The most important message goes where the reader looks first** — the top. In feedback, the outcome leads. In a section, the ruling leads.
+1. **The most important message goes where the reader looks first** — the top (`DOC-001`). In a response, the outcome leads. In a section, the
+   ruling leads.
 2. **Build new information on what the reader already knows**, rather than defining forward.
 3. **Procedures run chronologically.** A step list is the one place the reader's order and the author's order coincide.
 4. **Warnings come before the instruction they qualify.** Where getting a step wrong causes damage, the caveat precedes the command, never trails
-   it: a reader who acts on line one has acted before reaching line four.
+   it: a reader who acts on line one has acted before reaching line four (`DOC-036`).
 
-Rule 4 has a concrete form in feedback: **the risk of a destructive action is stated before the command that performs it**, not appended once the
+Rule 4 has a concrete form in a response: **the risk of a destructive action is stated before the command that performs it**, not appended once the
 reader has copied it.
 
 ### 4c. Headings That Say What Is Beneath Them
 
-A heading is a promise about its contents, and a reader who scans only the headings should arrive at an accurate mental model of the document.
+A heading is a promise about its contents (`DOC-003` for a document), and a reader who scans only the headings should arrive at an accurate mental
+model of the document.
 
 | Weak | Better |
 | --- | --- |
@@ -205,7 +212,7 @@ as a list, and no amount of sentence-level editing closes that gap.
 The devices available here, and what each is for:
 
 - **Lists** — for a set whose members are read independently, or a sequence acted on in order.
-- **Tables** — for facts with more than one dimension: rule against owner, failure against route, weak against better.
+- **Tables** — for facts with more than one dimension (`DOC-005`): rule against owner, failure against route, weak against better.
 - **Bold** — for the one clause in a paragraph that carries the ruling. Bold everywhere is bold nowhere.
 - **Fenced blocks** — for anything the reader will copy: a command, a signature, an exact message.
 - **`file.ts:88`** — for anything the reader will open. A path with a line number is a working reference; a prose description of where the code is,
@@ -234,9 +241,9 @@ This is the principle most people mean by "plain language". It is third for a re
 Where two expressions are equally accurate, prefer the one the reader is more likely to know: _before_ over _prior to_, _if_ over _in the event
 that_, _enough_ over _a sufficient number of_.
 
-**Simplification must not destroy precision.** A technical term is often the clearest available, and the §3a reader knows most of them:
-_idempotent_, _isolate_, _barrel_, _fail-closed_ each name something no paraphrase names as exactly. A term genuinely novel to the reader is kept
-_and explained once_, never replaced by an approximation that will need correcting.
+**Simplification shall not destroy precision** (`DOC-042`). A technical term is often the clearest available, and the §3a reader knows most of them:
+_idempotent_, _isolate_, _barrel_, _fail-closed_ each name something no paraphrase names as exactly. A term new to the reader is kept _and explained
+once_, never replaced by an approximation that will need correcting.
 
 The goal is not simple words. The goal is **meaning that is immediately accessible to the intended reader** — which, for this corpus's readers,
 sometimes means the more technical word.
@@ -256,22 +263,23 @@ Prefer:
 
 The second names who acts, in what order, and under what condition.
 
-**Active voice is the default, not a rule.** The passive is correct when the actor is unknown, genuinely irrelevant, or deliberately secondary —
-_the connection was reset_ is better than inventing an agent for it. Clarity decides; grammar does not.
+**Active voice is the default, not a rule.** The passive is correct when the actor is unknown, irrelevant, or deliberately secondary — _the
+connection was reset_ is better than inventing an agent for it. Clarity decides; grammar does not (`DOC-033`).
 
 ### 5c. Concise Without Becoming Cryptic
 
 Conciseness means removing unnecessary complexity, not reducing word count. **A 20-word sentence that leaves the reader confused is worse than a
-35-word one that explains.**
+35-word one that explains.** The skill's sentence lengths (`DOC-030`) are a review target for that reason, not a limit: a longer sentence stays
+when splitting it would lose a condition or an exception.
 
-Delete: repetition, empty openers (_it is worth noting that_, _as mentioned above_), hedging stacked on hedging, and restatements of what the
-previous paragraph established. Keep: the condition, the exception, and the consequence. Those are what the reader came for, and they are exactly
-what a word-count target removes first.
+Delete: repetition, empty openers (_it is worth noting that_, _as mentioned above_; `DOC-043`), hedging stacked on hedging (`DOC-044`), and
+restatements of what the previous paragraph established. Keep: the condition, the exception, and the consequence. Those are what the reader came
+for, and they are exactly what a word-count target removes first.
 
 ### 5d. One Idea Per Paragraph, With Transitions
 
-Each paragraph carries one main idea, and the relationship between consecutive paragraphs is stated rather than implied. _Because_, _however_,
-_therefore_, _before_, _after_, _if_ — these are not filler; they are the load-bearing words that expose an argument's structure.
+Each paragraph carries one main idea (`DOC-004`), and the relationship between consecutive paragraphs is stated rather than implied. _Because_,
+_however_, _therefore_, _before_, _after_, _if_ — these are not filler; they are the load-bearing words that expose an argument's structure.
 
 Readers should not have to reconstruct the reasoning themselves. When a paragraph's relationship to the one above it is "and also", the two are one
 paragraph or one of them is unnecessary.
@@ -363,15 +371,15 @@ Plainness exists only when all four hold at once.
 **Length tracks substance, not effort.** A response is exactly as long as its content requires; a long response is not evidence of thorough work,
 and padding a short answer hides the answer inside it.
 
-For feedback:
+For a response:
 
 - **Most of the response is the main answer.** Caveats, alternatives, and observations are short and come after it.
 - **Summarise at a high level unless depth was asked for.** A reader who wants the detail will ask; a reader who did not want it has to skip it.
 - **Do not restate what the reader can see.** A diff they are looking at, a command they just ran, a file they named.
 - **No closing recap of a short answer.** If the answer fits on a screen, summarising it doubles its length and adds nothing.
 
-For written deliverables — documents, READMEs, plans: **match length to substance**. No filler sections, no redundant summary of what the document
-just said, no boilerplate heading kept because the template had one. `AGENT_GUIDE.md` §6a sets the size band; this rule is why a document lands
+For written deliverables — documents, READMEs, plans: **match length to substance**. The deletion test (`DOC-050`) removes filler sections, a
+repeated summary and a heading kept only because the template had one. `AGENT_GUIDE.md` §6a sets the size band; this rule is why a document lands
 inside it naturally rather than being cut to fit.
 
 ---
@@ -390,9 +398,9 @@ A reader watching tool calls can already see that work is happening. Narrating i
 
 ### 9a. The Closing Report Assigns the User Nothing
 
-**A report says what is done and what is blocked, and assigns the user nothing.** No list of next steps and no "you should now run". Each is a task
-handed to the person who asked for the work, in the one place nothing tracks it: a to-do list in prose is gone at the next scroll, and nothing ever
-marks it done.
+**A closing report says what is done and what is blocked, and assigns the user nothing.** No list of next steps and no "you should now run".
+Each is a task handed to the person who asked for the work, in the one place nothing tracks it: a to-do list in prose is gone at the next scroll,
+and nothing ever marks it done.
 
 **Work to be done is a ledger task, never a to-do list in prose.** It is filed in the turn that finds it and named by id (`AGENT_WORKFLOW.md` §5).
 Work the ledger does not carry — provisioning, a secret, a dashboard or DNS step — is reported as what the work is blocked on.
@@ -410,7 +418,7 @@ about the work rather than an instruction, and the reader decides whether and wh
 When a correction is warranted, state it plainly and briefly, then carry on. No apology, no preamble, no account of how the mistake arose, and no
 running tally of earlier mistakes. Combine several corrections into one statement rather than enumerating each.
 
-These are not corrections, and must not be treated as one:
+These are not corrections, and shall not be treated as one:
 
 - **A follow-up question is not a signal of error**: answer it, without re-auditing the earlier statement.
 - **An accurate statement needs no revisiting.** Do not restate how you verified something, re-hedge a claim you already qualified, or re-examine
@@ -424,21 +432,22 @@ right, correct the substance and move on — without narrating the correction it
 ## 13. What This Document Does Not Enforce
 
 **No check measures plainness, and none is proposed.** The claim is recorded here rather than implied, because a rule stronger than its control is
-the failure this corpus refuses.
+the failure this corpus refuses. The one structural check on wording is narrower: `validate-rules` holds every register statement to the normative
+words of [`AGENT_GUIDE.md`][ag] §8a. It proves a statement says `shall` or `should`, not that the statement is plain.
 
 **A readability score is insufficient, and would be optimised against.** It finds long sentences and words, but not whether the reader got what they
 needed (§3), whether the structure matches their task (§4), whether a retained technical term was right (§5a), or whether the instructions let them
 finish (§6). A gate built on one would reward the simplified wording §2 rejects, and text would be shortened to pass it, the caveats §3d protects
 included.
 
-_Holds instead:_
+_What holds instead:_
 
-1. **Review.** Prose quality is a review finding like any other, reported in the shape `CODE_REVIEW.md` §1b sets, naming the consequence rather than
-   the section number.
+1. **Review.** Prose quality is a review finding like any other, reported in the shape `CODE_REVIEW.md` §1b sets. A finding names the consequence
+   and cites the rule it breaks: by `DOC-` id for a document's prose (§1), or by chunk id for a canon rule.
 2. **The repeated question (§6c).** A follow-up that a reader should not have had to ask is evidence, and it is the only measurement of this that
    exists. Acting on it is what makes §6 more than an aspiration.
 3. **The form checks that do exist.** `AGENT_GUIDE.md`'s numbering, Quick Reference, and cross-reference rules are enforced wherever a repository
    ships a documentation check. They prove a heading exists; §4c is what makes it worth reading. Form is checkable and plainness is not, which is
-   precisely why the two are separate documents.
+   why the two are separate documents.
 
 [ag]: ./AGENT_GUIDE.md

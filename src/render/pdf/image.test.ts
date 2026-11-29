@@ -30,13 +30,13 @@ describe("a JPEG goes in as it stands", () => {
   test("hands PDF the file's own bytes under /DCTDecode, having only read its frame header", async () => {
     const file = jpegBytes(640, 480, 3);
     const image = embedded(await createPdfImage(file));
-    expect(image).toMatchObject({ width: 640, height: 480, colourSpace: "/DeviceRGB", filter: "DCTDecode", bitsPerComponent: 8 });
+    expect(image).toMatchObject({ width: 640, height: 480, colorSpace: "/DeviceRGB", filter: "DCTDecode", bitsPerComponent: 8 });
     expect(image.bytes).toBe(file);
   });
 
-  test("reads its colour space off the component count", async () => {
-    expect(embedded(await createPdfImage(jpegBytes(8, 8, 1))).colourSpace).toBe("/DeviceGray");
-    expect(embedded(await createPdfImage(jpegBytes(8, 8, 4))).colourSpace).toBe("/DeviceCMYK");
+  test("reads its color space off the component count", async () => {
+    expect(embedded(await createPdfImage(jpegBytes(8, 8, 1))).colorSpace).toBe("/DeviceGray");
+    expect(embedded(await createPdfImage(jpegBytes(8, 8, 4))).colorSpace).toBe("/DeviceCMYK");
   });
 
   test("declines a progressive frame by name rather than writing a stream a reader may not open", async () => {
@@ -46,21 +46,21 @@ describe("a JPEG goes in as it stands", () => {
 
 describe("an opaque PNG goes in as it stands too, because its filtering is PDF's predictor", () => {
   test("carries the source's own IDAT bytes, re-encoding nothing", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 2, rows: [[255, 0, 0, 0, 0, 255]] });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 2, rows: [[255, 0, 0, 0, 0, 255]] });
     const image = embedded(await createPdfImage(file));
     expect(image.filter).toBe("FlateDecode");
     expect(carries(file, image.bytes)).toBe(true);
   });
 
   test("describes PNG's own filtering as the predictor it is", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 2, rows: [[255, 0, 0, 0, 0, 255]] });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 2, rows: [[255, 0, 0, 0, 0, 255]] });
     expect(embedded(await createPdfImage(file)).decodeParms).toBe("<< /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns 2 >>");
   });
 
   test("a grayscale PNG keeps one component per pixel", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 0, rows: [[10, 20]] });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 0, rows: [[10, 20]] });
     const image = embedded(await createPdfImage(file));
-    expect(image.colourSpace).toBe("/DeviceGray");
+    expect(image.colorSpace).toBe("/DeviceGray");
     expect(image.decodeParms).toContain("/Colors 1");
   });
 });
@@ -69,49 +69,49 @@ describe("a palette PNG stays a palette", () => {
   const palette = [255, 0, 0, 0, 0, 255];
 
   test("indexes into the palette the file already carries rather than expanding to RGB", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 3, rows: [[0, 1]], palette });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 3, rows: [[0, 1]], palette });
     const image = embedded(await createPdfImage(file));
-    expect(image.colourSpace).toBe("[/Indexed /DeviceRGB 1 <ff00000000ff>]");
+    expect(image.colorSpace).toBe("[/Indexed /DeviceRGB 1 <ff00000000ff>]");
     expect(carries(file, image.bytes)).toBe(true);
   });
 
-  test("refuses a palette with no colours in it", async () => {
-    const file = await pngBytes({ width: 1, height: 1, depth: 8, colour: 3, rows: [[0]] });
+  test("refuses a palette with no colors in it", async () => {
+    const file = await pngBytes({ width: 1, height: 1, depth: 8, color: 3, rows: [[0]] });
     expect(refusal(await createPdfImage(file))).toContain("PLTE");
   });
 
   test("declines a palette carrying transparency, and names the re-save that embeds it", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 3, rows: [[0, 1]], palette, transparency: [0, 255] });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 3, rows: [[0, 1]], palette, transparency: [0, 255] });
     expect(refusal(await createPdfImage(file))).toContain("RGBA");
   });
 });
 
-describe("colour-key transparency is refused wherever it is declared, not only on a palette", () => {
-  // A grayscale or truecolour PNG takes the passthrough, which reads the header and the pixel run
+describe("color-key transparency is refused wherever it is declared, not only on a palette", () => {
+  // A grayscale or truecolor PNG takes the passthrough, which reads the header and the pixel run
   // and nothing else — so a `tRNS` chunk there would embed its key solid rather than clear.
-  for (const [description, colour, rows, transparency] of [
+  for (const [description, color, rows, transparency] of [
     ["a grayscale PNG", 0, [[10, 20]], [0, 10]],
-    ["a truecolour PNG", 2, [[255, 0, 0, 0, 0, 255]], [0, 255, 0, 0, 0, 0]],
+    ["a truecolor PNG", 2, [[255, 0, 0, 0, 0, 255]], [0, 255, 0, 0, 0, 0]],
   ] as const) {
     test(`declines ${description} carrying a tRNS chunk rather than painting the key solid`, async () => {
-      const file = await pngBytes({ width: 2, height: 1, depth: 8, colour, rows, transparency });
+      const file = await pngBytes({ width: 2, height: 1, depth: 8, color, rows, transparency });
       expect(refusal(await createPdfImage(file))).toContain("tRNS");
     });
   }
 });
 
 describe("alpha is the one channel PDF cannot carry interleaved", () => {
-  const rgba = { width: 2, height: 1, depth: 8, colour: 6, rows: [[255, 0, 0, 128, 0, 255, 0, 64]] };
+  const rgba = { width: 2, height: 1, depth: 8, color: 6, rows: [[255, 0, 0, 128, 0, 255, 0, 64]] };
 
-  test("splits the colour out, and it inflates back to the pixels the file described", async () => {
+  test("splits the color out, and it inflates back to the pixels the file described", async () => {
     const image = embedded(await createPdfImage(await pngBytes(rgba)));
-    expect(image.colourSpace).toBe("/DeviceRGB");
+    expect(image.colorSpace).toBe("/DeviceRGB");
     expect(await inflate(image.bytes)).toEqual([255, 0, 0, 0, 255, 0]);
   });
 
   test("carries the alpha as a grayscale soft mask of its own", async () => {
     const mask = embedded(await createPdfImage(await pngBytes(rgba))).mask;
-    expect(mask).toMatchObject({ width: 2, height: 1, colourSpace: "/DeviceGray", filter: "FlateDecode" });
+    expect(mask).toMatchObject({ width: 2, height: 1, colorSpace: "/DeviceGray", filter: "FlateDecode" });
     expect(await inflate(mask?.bytes ?? new Uint8Array())).toEqual([128, 64]);
   });
 
@@ -126,7 +126,7 @@ describe("alpha is the one channel PDF cannot carry interleaved", () => {
       width: 1,
       height: 2,
       depth: 8,
-      colour: 4,
+      color: 4,
       rows: [
         [200, 100],
         [10, 10],
@@ -139,7 +139,7 @@ describe("alpha is the one channel PDF cannot carry interleaved", () => {
   });
 
   test("declines an interlaced PNG by name rather than reassembling seven passes", async () => {
-    const file = await pngBytes({ width: 2, height: 1, depth: 8, colour: 2, rows: [[1, 2, 3, 4, 5, 6]], interlaced: true });
+    const file = await pngBytes({ width: 2, height: 1, depth: 8, color: 2, rows: [[1, 2, 3, 4, 5, 6]], interlaced: true });
     expect(refusal(await createPdfImage(file))).toContain("interlaced");
   });
 });
@@ -152,17 +152,17 @@ describe("a crafted PNG is refused rather than acted on", () => {
   });
 
   test("a header declaring more pixels than a decode is bounded by is refused before anything is sized", async () => {
-    const file = pngRawIdat({ width: 60_000, height: 60_000, depth: 8, colour: 6, data: [] });
+    const file = pngRawIdat({ width: 60_000, height: 60_000, depth: 8, color: 6, data: [] });
     expect(refusal(await createPdfImage(file))).toContain(`${MAX_PDF_IMAGE_PIXELS}-pixel ceiling`);
   });
 
   test("an IDAT that does not inflate is refused rather than throwing past the Result", async () => {
-    const file = pngRawIdat({ width: 2, height: 1, depth: 8, colour: 6, data: [1, 2, 3, 4] });
+    const file = pngRawIdat({ width: 2, height: 1, depth: 8, color: 6, data: [1, 2, 3, 4] });
     expect(refusal(await createPdfImage(file))).toContain("truncated or corrupt");
   });
 
-  test("an alpha colour type below eight bits is refused, since its sample stride is fractional", async () => {
-    const file = pngRawIdat({ width: 2, height: 1, depth: 1, colour: 6, data: [] });
+  test("an alpha color type below eight bits is refused, since its sample stride is fractional", async () => {
+    const file = pngRawIdat({ width: 2, height: 1, depth: 1, color: 6, data: [] });
     expect(refusal(await createPdfImage(file))).toContain("8 or 16 bits");
   });
 });
@@ -179,7 +179,7 @@ describe("the objects an embedded image becomes", () => {
     height: 1,
     bytes: new Uint8Array([1, 2]),
     bitsPerComponent: 8,
-    colourSpace: "/DeviceRGB",
+    colorSpace: "/DeviceRGB",
     filter: "FlateDecode",
   };
 

@@ -361,7 +361,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     if (themeObserver || typeof Observer !== "function") return;
     const observer = new Observer(() => {
       // A solved token is never discarded to re-theme the widget: the visitor would pay for a
-      // second challenge to look at a colour, and in submit mode lose the one they just passed.
+      // second challenge to look at a color, and in submit mode lose the one they just passed.
       if (lifetime.signal.aborted || tokenIssued || state !== "ready" || renderedTheme === currentTheme()) return;
       removeWidget();
       renderWidget();

@@ -29,6 +29,10 @@
     "forge/sql-explicit-transaction": "error",
     "forge/sql-in-loop": "error",
     "forge/sql-tag-called-directly": "error",
+    "forge/control-one-barrel": "error",
+    "forge/loader-no-header-mutation": "error",
+    "forge/peer-from-sibling": "error",
+    "forge/form-scope-consistent": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
     "typescript/no-invalid-void-type": "error",
@@ -55,11 +59,17 @@
       "error",
       {
         "globals": [
-          { "name": "Bun", "message": "A Worker has no `Bun`: import from \"bun\" in a spec or a build-time module." },
-          { "name": "Buffer", "message": "A Worker has no global `Buffer`: use `Uint8Array`, or import from \"node:buffer\" in build-time code." },
+          {
+            "name": "Bun",
+            "message": "[forge-worker-no-node-globals] A Worker has no `Bun`: import from \"bun\" in a spec or a build-time module."
+          },
+          {
+            "name": "Buffer",
+            "message": "[forge-worker-no-node-globals] A Worker has no global `Buffer`: use `Uint8Array`, or import from \"node:buffer\" in build-time code."
+          },
           {
             "name": "process",
-            "message": "A Worker has no global `process`: read the env binding, or import from \"node:process\" in build-time code."
+            "message": "[forge-worker-no-node-globals] A Worker has no global `process`: read the env binding, or import from \"node:process\" in build-time code."
           }
         ],
         "checkGlobalObject": true
@@ -74,17 +84,29 @@
         "paths": [
           {
             "name": "node:process",
-            "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+            "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
           },
-          { "name": "process", "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code." },
-          { "name": "node:buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." },
-          { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+          {
+            "name": "process",
+            "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+          },
+          {
+            "name": "node:buffer",
+            "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+          },
+          {
+            "name": "buffer",
+            "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+          }
         ],
         "patterns": [
-          { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." },
+          {
+            "group": ["valibot"],
+            "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+          },
           {
             "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
-            "message": "A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
+            "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
           }
         ]
       }
@@ -109,31 +131,40 @@
   "overrides": [
     {
       // A controller never imports another controller; shared behaviour is middleware or a service (APP_ARCHITECTURE.md §2b).
+      // A handler returns early once per failure rather than nesting its branches (APP_ARCHITECTURE.md §5b).
       "files": ["src/controllers/**"],
       "rules": {
+        "eslint/max-depth": ["error", { "max": 1 }],
+        "eslint/no-else-return": "error",
         "eslint/no-restricted-imports": [
           "error",
           {
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." },
+              {
+                "group": ["valibot"],
+                "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
-                "message": "A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
+                "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               },
               {
                 "group": ["./*", "./**", "../controllers", "../controllers/**", "**/controllers/**"],
@@ -154,23 +185,29 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." },
+              {
+                "group": ["valibot"],
+                "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
-                "message": "A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
+                "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               },
               {
                 "group": ["**/controllers", "**/controllers/**", "**/views", "**/views/**"],
@@ -191,23 +228,29 @@
             "paths": [
               {
                 "name": "node:process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "process",
-                "message": "A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `process`: read the env binding, and import \"node:process\" only in build-time code."
               },
               {
                 "name": "node:buffer",
-                "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
               },
-              { "name": "buffer", "message": "A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code." }
+              {
+                "name": "buffer",
+                "message": "[forge-worker-no-node-globals] A Worker has no `Buffer`: use `Uint8Array`, and import \"node:buffer\" only in build-time code."
+              }
             ],
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." },
+              {
+                "group": ["valibot"],
+                "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
-                "message": "A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
+                "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               },
               {
                 "group": ["**/services", "**/services/**", "**/controllers", "**/controllers/**"],
@@ -248,6 +291,8 @@
         "forge/platform-text-pretty": "off",
         "forge/reduced-motion": "off",
         "forge/spacing-scale-only": "off",
+        "forge/peer-from-sibling": "off",
+        "forge/form-scope-consistent": "off",
         "jsx-a11y/aria-proptypes": "off",
         "jsx-a11y/control-has-associated-label": "off",
         "jsx-a11y/tabindex-no-positive": "off"
@@ -259,9 +304,18 @@
       "rules": {
         "eslint/no-restricted-properties": [
           "error",
-          { "property": "launch", "message": "Take the browser from the Playwright server — never launch one locally." },
-          { "property": "launchPersistentContext", "message": "Take the browser from the Playwright server — never launch one locally." },
-          { "property": "launchServer", "message": "Take the browser from the Playwright server — never launch one locally." }
+          {
+            "property": "launch",
+            "message": "[forge-spec-no-local-browser] Take the browser from the Playwright server — never launch one locally."
+          },
+          {
+            "property": "launchPersistentContext",
+            "message": "[forge-spec-no-local-browser] Take the browser from the Playwright server — never launch one locally."
+          },
+          {
+            "property": "launchServer",
+            "message": "[forge-spec-no-local-browser] Take the browser from the Playwright server — never launch one locally."
+          }
         ]
       }
     },
@@ -274,7 +328,10 @@
           "error",
           {
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." }
+              {
+                "group": ["valibot"],
+                "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              }
             ]
           }
         ]
@@ -289,7 +346,12 @@
         "eslint/no-restricted-globals": [
           "error",
           {
-            "globals": [{ "name": "Bun", "message": "Import from \"bun\" — the global `Bun` is not declared by forge's stubs." }],
+            "globals": [
+              {
+                "name": "Bun",
+                "message": "[forge-bun-imported-not-global] Import from \"bun\" — the global `Bun` is not declared by forge's stubs."
+              }
+            ],
             "checkGlobalObject": true
           }
         ]
@@ -303,10 +365,13 @@
           "error",
           {
             "patterns": [
-              { "group": ["valibot"], "message": "Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly." },
+              {
+                "group": ["valibot"],
+                "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
-                "message": "A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
+                "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               }
             ]
           }

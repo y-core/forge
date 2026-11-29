@@ -6,8 +6,8 @@ audience: consumer
 
 # `@y-core/forge/relax`
 
-Some of your own code should behave differently while you develop: a debug banner, a live-reload hash in the CSP, a local tooling origin. This
-namespace is how that code knows it is running in a build `forge cf dev` armed, so the development behaviour stays out of every deployed Worker.
+Some of your own code behaves differently while you develop: a debug banner, a live-reload hash in the CSP, a local tooling origin. This
+namespace tells that code whether `forge cf dev` armed the build. The development behaviour then stays out of every deployed Worker.
 
 ```ts
 import { isDevBuildArmed, whenArmed } from "@y-core/forge/relax";
@@ -52,7 +52,8 @@ export const developmentBanner = (): string => "development build";
 export const debugBanner: typeof strictDebugBanner = whenArmed(isDevBuildArmed, developmentBanner, strictDebugBanner);
 ```
 
-Shared code imports the alias, never either file:
+Shared code imports the alias, never either file; `validate-dev-boundary` fails a production module that imports the dev file, or a value from the
+strict file, by path:
 
 ```ts
 import { debugBanner } from "#app/relax";
@@ -67,16 +68,17 @@ Run the app with `forge cf dev` ([`src/tooling/cf/README.md`][cf-local]). A depl
 Add an export to both files of the pair. Do not add a second alias or a second pair of files: one pair is the list of everything a development
 build loosens ([`NAMESPACES.md`][ns-5i] §5i).
 
-**Annotate each dev export with `typeof` its strict twin.** `bun check` types the code importing `#app/relax` against the `default` target
-only, so a dev export that changed shape would go unnoticed. A dev export that is missing altogether fails the `forge cf dev` build with esbuild's
-`No matching export`, never the deploy, so add both halves together.
+**Annotate each dev export with `typeof` its strict twin.** `bun check` types the code importing `#app/relax` against the `default` target only, so
+a dev export that changed shape would go unnoticed. `validate-dev-boundary` fails a dev export of a strict name that is not a `const` annotated this
+way. A dev export that is missing altogether fails the `forge cf dev` build with esbuild's `No matching export`, never the deploy. Add both halves
+together.
 
 ---
 
 ## Testing a relaxation
 
-`bun test` resolves `@y-core/forge/relax`, and nothing in a test run arms it, so a test of `src/app/relax.dev.ts` sees the strict answer. Export the
-relaxed function by name and call it directly to test the development behaviour:
+`bun test` resolves `@y-core/forge/relax`, and nothing in a test run arms it, so a test of `src/app/relax.dev.ts` sees the strict answer. To test
+the development behaviour, export the relaxed function by name. Then call it directly:
 
 ```ts
 // src/app/relax.dev.test.ts

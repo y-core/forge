@@ -950,7 +950,7 @@
 }
 
 @layer utilities {
-  /* System colour keywords throughout, in `utilities` because a component's own `bg-*` or
+  /* System color keywords throughout, in `utilities` because a component's own `bg-*` or
      `outline-none` outranks `components`. */
   @media (forced-colors: active) {
     [data-slot~="checkbox-group-input"],
@@ -1088,7 +1088,7 @@
     }
 
     /* A selected row's only signal is a tint forced colors repaints as `Canvas`, so it takes the
-       palette's own selected colour. */
+       palette's own selected color. */
     [data-slot~="table-row"][data-selected] {
       forced-color-adjust: none;
       background-color: Highlight;
@@ -1096,7 +1096,7 @@
     }
 
     /* `Canvas`, not `transparent`: forced colors repaints an author's transparent border in the text
-     colour, which would draw the selected tab's bar under every tab. */
+     color, which would draw the selected tab's bar under every tab. */
     [data-slot~="tab"] {
       border-color: Canvas;
     }

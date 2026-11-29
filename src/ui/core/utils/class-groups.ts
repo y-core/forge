@@ -2174,7 +2174,7 @@ export function classGroup(utility: string): string | undefined {
   const exact = STATIC_GROUPS.get(bare);
   if (exact !== undefined) return exact;
 
-  // Longest root wins, so `text-shadow-md` is read as a shadow rather than as a colour.
+  // Longest root wins, so `text-shadow-md` is read as a shadow rather than as a color.
   for (let i = bare.length - 1; i > 0; i -= 1) {
     if (bare[i] !== "-") continue;
     const row = ROOT_GROUPS.get(bare.slice(0, i));

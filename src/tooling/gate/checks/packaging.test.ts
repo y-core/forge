@@ -140,6 +140,27 @@ describe("checkPackaging()", () => {
     });
   });
 
+  it("reports a fixture a published module imports, naming the library importer and not the test", () => {
+    const result = run({
+      "src/ui/mod.ts": `export { escape } from "./escape.fixture";`,
+      "src/ui/escape.fixture.ts": "export const escape = 1;",
+      "src/ui/escape.test.ts": `import { escape } from "./escape.fixture";`,
+    });
+    expect(result.findings.map((finding) => [finding.file, finding.detail?.[0]])).toEqual([
+      ["src/ui/escape.fixture.ts", "imported by: src/ui/mod.ts"],
+    ]);
+  });
+
+  it("passes a fixture only a test imports", () => {
+    expect(
+      files({
+        "src/ui/mod.ts": "export const nothing = 1;",
+        "src/ui/escape.fixture.ts": "export const escape = 1;",
+        "src/ui/escape.test.ts": `import { escape } from "./escape.fixture";`,
+      }),
+    ).toEqual([]);
+  });
+
   it("asks nothing of a module nothing imports at all — that is the exports check's subject", () => {
     expect(files({ "src/ui/mod.ts": "export const nothing = 1;", "src/ui/orphan.ts": "export const orphan = 1;" })).toEqual([]);
   });
@@ -284,6 +305,49 @@ describe("checkPackaging() — namespace READMEs", () => {
     );
 
     expect(result.findings).toEqual([]);
+  });
+});
+
+describe("checkPackaging() — optional peers", () => {
+  const PEER_EXPORTS: ExportsMap = {
+    "./ui": { import: "./src/ui/mod.ts", types: "./src/ui/mod.ts" },
+    "./ui/editor": { types: "./src/ui/editor/mod.ts", node: "./src/ui/editor/mod.node.mjs" },
+  };
+  const peers = (tree: Record<string, string>, overrides: Partial<PackagingCheckConfig> = {}) =>
+    run(
+      { "src/ui/editor/mod.ts": 'import { EditorView } from "@codemirror/view";\nexport const view = EditorView;\n', ...tree },
+      { exports: PEER_EXPORTS, optionalPeers: ["@codemirror/view", "esbuild"], peerSubpaths: ["./ui/editor"], ...overrides },
+    ).findings.map((finding) => [finding.file, finding.line, finding.message]);
+
+  it("passes a barrel that loads its peer through a dynamic import, and a peer-only subpath that imports it statically", () => {
+    expect(peers({ "src/ui/mod.ts": 'export const bundler = () => import("esbuild");\n' })).toEqual([]);
+  });
+
+  it("fails a static import of an optional peer that a wider subpath reaches, at the importing line", () => {
+    expect(
+      peers({
+        "src/ui/mod.ts": 'export { build } from "./build";\n',
+        "src/ui/build.ts": 'import type { Plugin } from "esbuild";\nimport { build } from "esbuild/lib/main";\nexport { build };\n',
+      }),
+    ).toEqual([["src/ui/build.ts", 2, "statically imports the optional peer `esbuild`, which `./ui` then loads"]]);
+  });
+
+  it("follows a subpath whose `node` target is prebuilt through its `types` source", () => {
+    expect(peers({ "src/ui/mod.ts": "export const ui = 1;\n" }, { peerSubpaths: [] })).toEqual([
+      ["src/ui/editor/mod.ts", 1, "statically imports the optional peer `@codemirror/view`, which `./ui/editor` then loads"],
+    ]);
+  });
+
+  it("passes a type-only import and a package that is a required dependency", () => {
+    expect(
+      peers({
+        "src/ui/mod.ts": 'import type { Plugin } from "esbuild";\nimport { v } from "valibot";\nexport type P = Plugin;\nexport const s = v;\n',
+      }),
+    ).toEqual([]);
+  });
+
+  it("asks nothing when no optional peer is named", () => {
+    expect(peers({ "src/ui/mod.ts": 'import { build } from "esbuild";\nexport { build };\n' }, { optionalPeers: [] })).toEqual([]);
   });
 });
 

@@ -23,7 +23,7 @@ export function deriveDesignScale(ds: DesignSystem): DesignScale {
     if (value === undefined || value === null || value.kind !== "named") continue;
 
     // Asked of the compiled CSS, not guessed from the root's name: it is Tailwind that decides
-    // whether `size-4` reads `--spacing` and whether `divide-red-500` reads a colour.
+    // whether `size-4` reads `--spacing` and whether `divide-red-500` reads a color.
     if (css.includes("var(--spacing)") && SPACING_MULTIPLE.test(value.value)) {
       spacingRoots.add(bare(candidate.root));
       spacingSteps.add(value.value);
@@ -74,7 +74,7 @@ export function renderDesignScale(scale: DesignScale, module: Pick<DesignScaleCh
     "",
     list("COLOR_ROOTS", "Every utility root that resolves a `--color-*` theme entry.", scale.colorRoots),
     "",
-    list("COLOR_TOKENS", "Every colour token the theme declares, `--color-` stripped.", scale.colorTokens),
+    list("COLOR_TOKENS", "Every color token the theme declares, `--color-` stripped.", scale.colorTokens),
     "",
   ].join("\n");
 }

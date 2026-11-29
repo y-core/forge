@@ -265,7 +265,7 @@ function typesFor(spec: SectionSpec): ResourceType[] {
   return RESOURCE_TYPES.filter((t) => !claimed.has(t));
 }
 
-/** Renders a sync action's label in the colour its outcome class is shown in. @public */
+/** Renders a sync action's label in the color its outcome class is shown in. @public */
 export function styleAction(action: SyncAction, style: Colorize): string {
   const label = ACTION_LABELS[action];
   switch (action) {

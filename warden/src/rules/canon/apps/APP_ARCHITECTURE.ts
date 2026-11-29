@@ -2,23 +2,118 @@ import { defineRules } from "../../define";
 
 export default defineRules([
   {
+    id: "app-architecture-worker-factory",
+    statement:
+      "An application shall be assembled in one exported factory that takes every deployment difference as a parameter, not exported as an app built at module scope.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^export\s+(?:default\s+(?:createApp\b|app\b)|const\s+app\s*=\s*createApp\b)`,
+        paths: ["src/"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/worker.ts", "export default createApp<Bindings>({ config: appConfig });"],
+            ["src/worker.ts", "export const app = createApp<Bindings>({ config: appConfig });"],
+            ["src/worker.ts", "export default app;"],
+          ],
+          passes: [
+            ["src/worker.ts", "export default createWorker(securityHeaders);"],
+            ["src/worker.ts", "export function createWorker(security: SecurityHeadersOptions) {"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "app-architecture-model-directory",
+    statement: "An application shall keep its domain types and schemas in `model/`, not in a directory named for a location such as `core/`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^(?:export|import)\b`,
+        paths: ["src/core/", "src/domain/"],
+        level: "warn",
+        triage:
+          "A module holding domain types or schemas under `src/core/` or `src/domain/` is the defect; one holding no domain content is a placement question for review, since it belongs in a layer §2a names.",
+        examples: { hits: [["src/core/user.ts", "export interface User {"]], passes: [["src/model/user.ts", "export interface User {"]] },
+      },
+    ],
+  },
+  {
     id: "app-architecture-controller-imports-controller",
-    statement: "A controller never imports another controller.",
+    statement: "A controller shall not import another controller.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "app-architecture-service-imports-ui",
-    statement: "A service never imports a controller or a view.",
+    statement: "A service shall not import a controller or a view.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "app-architecture-view-imports-service",
-    statement: "A view never imports a service or a controller, because every value it renders was resolved before it was called.",
+    statement: "A view shall not import a service or a controller, because every value it renders was resolved before it was called.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
+    id: "app-architecture-view-reads-config",
+    statement: "A view shall not read config.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*import\s+(?!type\b)[^;]*from\s+["'](?:[^"']*/app/config|@y-core/forge/config)["']|\.get\(\s*c\.env\s*\)`,
+        paths: ["src/views/"],
+        pcre: true,
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/views/home.tsx", 'import { appConfig } from "../app/config";'],
+            ["src/views/home.tsx", "const config = appConfig.get(c.env);"],
+          ],
+          passes: [
+            ["src/views/home.tsx", 'import type { AppConfig } from "../app/config";'],
+            ["src/controllers/home.ts", 'import { appConfig } from "../app/config";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "app-architecture-context-typed-accessor",
+    statement: "Code shall read and write a context value that middleware sets through a typed accessor, not through a string-keyed variables bag.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:c|ctx|context)\.(?:get|set)\(\s*["'\x60]`,
+        paths: ["src/"],
+        level: "warn",
+        triage:
+          "A `get` or `set` on something that is no request context — a `Map` or a `URLSearchParams` that happens to be named `c` — is fine; a request-context read or write by string key is the defect (APP_ARCHITECTURE.md §3b).",
+        examples: {
+          hits: [
+            ["src/controllers/contact.ts", 'const nonce = c.get("nonce");'],
+            ["src/app/middleware.ts", "ctx.set('requestId', id);"],
+          ],
+          passes: [
+            ["src/controllers/contact.ts", "const nonce = nonceVar.get(c);"],
+            ["src/controllers/contact.ts", 'const host = c.request.headers.get("host");'],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "app-architecture-dev-policy-module",
-    statement: "Express a development environment's weaker policy as a module the build selects, never as a runtime flag or a second entry.",
+    statement:
+      "An application shall express a development environment's weaker policy as a module the build selects, not as a runtime flag or a second entry.",
     detectors: [{ kind: "step", label: "validate-dev-boundary" }],
+  },
+  {
+    id: "app-architecture-handler-no-nesting",
+    statement: "A controller shall return early once per failure, with no block nested inside another and no `else` after a `return`.",
+    detectors: [
+      { kind: "lint", key: "eslint/max-depth" },
+      { kind: "lint", key: "eslint/no-else-return" },
+    ],
   },
 ]);

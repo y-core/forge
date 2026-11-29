@@ -21,8 +21,8 @@ Documentation specialist for a Cloudflare Workers application: `docs/` documents
 <!-- /slot -->
 
 <!-- slot:readme -->
-A README goes on a directory that warrants one, headed with the module a caller reaches for. Start it from the tasks a developer arrives with; the
-exported surface is what an example is checked against, never the outline.
+A README goes on a directory that warrants one, headed with the module a caller reaches for. Start it from the tasks a developer arrives with; check
+an example against the exported surface, never against the outline.
 <!-- /slot -->
 
 <!-- slot:verify -->

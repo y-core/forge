@@ -24,7 +24,7 @@ describe("createPdfPalette", () => {
     expect(palette.data.ink("letterhead")).toEqual([0x1f / 255, 0x4e / 255, 0x79 / 255, 0x80 / 255]);
   });
 
-  test("answers undefined for a colour the document never named", () => {
+  test("answers undefined for a color the document never named", () => {
     const palette = createPdfPalette({ heading: "#000000" });
     expect(palette.ok).toBe(true);
     if (!palette.ok) return;
@@ -34,7 +34,7 @@ describe("createPdfPalette", () => {
 
 describe("createPdfPalette — every other notation is refused by name", () => {
   const REFUSED = [
-    { description: "a named colour", notation: "rebeccapurple" },
+    { description: "a named color", notation: "rebeccapurple" },
     { description: "an rgb() function", notation: "rgb(31, 78, 121)" },
     { description: "an HSL function", notation: "hsl(210 60% 30%)" },
     { description: "a three-digit shorthand", notation: "#1f4" },
@@ -46,12 +46,12 @@ describe("createPdfPalette — every other notation is refused by name", () => {
       const palette = createPdfPalette({ heading: notation });
       expect(palette.ok).toBe(false);
       if (palette.ok) return;
-      expect(palette.error.kind).toBe("colour-notation");
+      expect(palette.error.kind).toBe("color-notation");
       expect(palette.error.message).toContain("heading");
     });
   }
 
-  test("carries no colour of its own, so an empty scheme answers undefined for every name", () => {
+  test("carries no color of its own, so an empty scheme answers undefined for every name", () => {
     const palette = createPdfPalette({});
     expect(palette.ok).toBe(true);
     if (!palette.ok) return;
@@ -66,7 +66,7 @@ describe("createPdfPalette — a name no page reads is refused too", () => {
     const palette = createPdfPalette({ brand: "#1f4e79" } as never);
     expect(palette.ok).toBe(false);
     if (palette.ok) return;
-    expect(palette.error.kind).toBe("colour-name");
+    expect(palette.error.kind).toBe("color-name");
     expect(palette.error.message).toContain("brand");
     expect(palette.error.message).toContain("heading, rule, letterhead, intro");
   });
@@ -85,7 +85,7 @@ describe("createPdfPalette — a name no page reads is refused too", () => {
       const palette = createPdfPalette(JSON.parse(`{"${name}":"#ffffff"}`) as never);
       expect(palette.ok).toBe(false);
       if (palette.ok) return;
-      expect(palette.error.kind).toBe("colour-name");
+      expect(palette.error.kind).toBe("color-name");
       expect(palette.error.message).toContain(name);
     }
   });

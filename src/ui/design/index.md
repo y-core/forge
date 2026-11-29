@@ -8,10 +8,10 @@ description: "The map of the design corpus: which file answers which question, h
 This corpus is design judgement for composing forge's UI namespace — `@y-core/forge/ui/core`, `@y-core/forge/ui/controls`,
 `@y-core/forge/ui/chrome`, `@y-core/forge/ui/server`, `@y-core/forge/ui/client`, and the tokens in `@y-core/forge/ui/assets`. It answers _which_
 primitive to reach for, what a good surface looks like when it is built out of them, and which recurring output patterns mark work as
-machine-composed. It is **not** an API reference: props, signatures, variant lists, and worked call examples are owned by
-[`../README.md`][root-readme], and nothing here restates them.
+machine-composed. It is **not** an API reference: [`../README.md`][root-readme] owns props, signatures, variant lists, and worked call
+examples, and nothing here restates them.
 
-This file is the corpus's entry point, in any harness.
+This file is the corpus's entry point in any harness, for anyone who builds or reviews a surface with these namespaces.
 
 ---
 
@@ -29,13 +29,14 @@ This file is the corpus's entry point, in any harness.
 ## 1. How to Read This Corpus
 
 1. **[`floor.md`][floor] — first, and always.** The invariants. Nothing in it is overridable.
-2. **[`catalog.md`][catalog]** — when you are choosing components. Job on the left, primitive and subpath on the right.
-3. **The one or two [`reference/`](./reference/) files the task actually touches.** A settings form pulls `reference/06-forms.md`; it does not pull
+2. **[`catalog.md`][catalog]** — when you are choosing components. Each row puts the job on the left and the primitive and its subpath on the
+   right.
+3. **The one or two [`reference/`](./reference/) files the task touches.** A settings form pulls `reference/06-forms.md`; it does not pull
    `reference/13-marketing.md`.
 4. **[`preflight.md`][preflight] — before you declare the work done.** Run it and report the counts it asks for.
 
-Reading the whole corpus for one surface is the wrong move. It is routed, not sequential: `floor.md` plus `preflight.md` plus the files your task
-names is the intended read, and it is what the routing table in §2 exists to make possible.
+Reading the whole corpus for one surface is the wrong move. It is routed, not sequential: the intended read is `floor.md`, `preflight.md` and the
+files your task names, and the routing table in §2 exists to make that read possible.
 
 ---
 
@@ -59,7 +60,7 @@ This is the corpus's only routing table; nothing else carries a copy.
 | The list is empty, or loading, or it failed. | [`reference/07-states.md`][states] |
 | Where does this control live — the shell, a rail, or the page? | [`reference/08-navigation.md`][navigation] |
 | What happens on focus, on keyboard, while it is in flight? | [`reference/09-interaction.md`][interaction] |
-| Can someone reach and read this without a mouse or full colour vision? | [`reference/10-accessibility.md`][accessibility] |
+| Can someone reach and read this without a mouse or full color vision? | [`reference/10-accessibility.md`][accessibility] |
 | This region gets swapped in over the wire. | [`reference/11-htmx.md`][htmx] |
 | How tight, how plain, how much movement? | [`reference/12-density.md`][density] |
 | It is a landing page, not an app screen. | [`reference/13-marketing.md`][marketing] |
@@ -74,21 +75,21 @@ This is the corpus's only routing table; nothing else carries a copy.
 **Tier 1, the Floor, is invariant** — nothing overrides it. **Tier 2, the Defaults, are rebuttable**, and only by an explicit written brief from the
 consumer, never by your own aesthetic read of the surrounding code.
 
-Each rule's statement lives in the register, `config/rules.config.ts`, and its stable id opens the paragraph, list item or table cell that argues
-it, as a `rule:forge-ui-…` HTML comment; warden renders the statement in bold there. A finding cites the rule's id, and a section number cites the
-chunk the rule sits in.
+Each rule's statement lives in the register, `src/ui/design/rules.ts`, which `config/rules.config.ts` registers. Its stable id opens the paragraph,
+list item or table cell that argues it, as a `rule:forge-ui-…` HTML comment; warden renders the statement in bold there. A finding cites the
+rule's id, and a section number cites the chunk the rule sits in.
 
-That is the whole of what you need to read the corpus. The tiers' full definitions — the Floor's Verify/Refuse split, what makes a Default
-well-formed, and the identifier scheme's rules — are `UI_DESIGN_GUIDANCE.md` §2 and §3's, in forge's own `docs/`.
+You need nothing more to read the corpus. The tiers' full definitions — the Floor's Verify/Refuse split, what makes a Default well-formed, and
+the identifier scheme's rules — are in `UI_DESIGN_GUIDANCE.md` §2 and §3, in forge's own `docs/`.
 
 ---
 
 ## 4. The Working Contract
 
-**Before acting, you must have loaded [`floor.md`][floor]**: its obligations are verified before you report done and its prohibitions held
-throughout, on every surface and under every brief.
+**[`floor.md`][floor] is loaded before you act.** Its opening sets the rest: its obligations are verified before you report done, and its
+prohibitions hold throughout, on every surface and under every brief.
 
-**Before finishing, you must have run [`preflight.md`][preflight] and reported its countable evidence** — counts, not adjectives.
+**[`preflight.md`][preflight] runs before you finish.** Its opening sets what the report carries: countable evidence, not adjectives.
 
 Between those two, read only what the task names (§1).
 
@@ -109,7 +110,7 @@ A typical task — "add a settings screen with a notification preferences form":
    attribute.
 5. **Preflight.** Run [`preflight.md`][preflight] against what you built.
 6. **Report the counts.** State the preflight numbers and any Default you departed from, naming the brief that authorised it. A departure with no
-   brief behind it is a defect, not a judgement call.
+   brief behind it is a defect: only a written brief rebuts a Default (`UI_DESIGN_GUIDANCE.md` §2c).
 
 When the task is a review rather than a build, replace steps 2–4 with [`reference/14-review.md`][review], which owns the audit pass and the shape of
 its findings.

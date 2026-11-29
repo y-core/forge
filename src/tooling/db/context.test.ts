@@ -50,16 +50,16 @@ describe("resolveDbContext()", () => {
 
   it("styles a --json run plainly, whatever the terminal supports", async () => {
     const root = appRoot();
-    const coloured = createColorize(3);
+    const colored = createColorize(3);
     const ctx: CliContext = {
       io: { stdout: () => undefined, stderr: () => undefined, exit: (() => undefined) as unknown as (code: number) => never },
-      out: coloured,
-      err: coloured,
+      out: colored,
+      err: colored,
       width: 80,
     };
     const json = await resolveDbContext(flags({ root, json: true }), ctx, { io: fakeDbIo() });
     const report = await resolveDbContext(flags({ root, json: false }), ctx, { io: fakeDbIo() });
-    expect([json.json, json.style === PLAIN, report.json, report.style === coloured]).toEqual([true, true, false, true]);
+    expect([json.json, json.style === PLAIN, report.json, report.style === colored]).toEqual([true, true, false, true]);
   });
 
   it("styles plainly when there is no terminal context at all", async () => {

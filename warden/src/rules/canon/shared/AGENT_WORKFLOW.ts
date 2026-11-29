@@ -4,7 +4,7 @@ export default defineRules([
   {
     id: "agent-workflow-exit-suffix",
     statement:
-      'Where a command\'s exit status must be stated explicitly, append exactly `; echo "EXIT:$?"` to it, with no `&&` before it, no pipe in the statement and no variant.',
+      'Where an agent states a command\'s exit status explicitly, it shall append exactly `; echo "EXIT:$?"` to the command, with no `&&` before it, no pipe in the statement and no variant.',
     detectors: [
       {
         kind: "rg",
@@ -12,6 +12,31 @@ export default defineRules([
         paths: ["warden/claude/", "docs/"],
         level: "warn",
         triage: "A line quoting a refused form to explain why it is refused is fine; a command written to be run with one is the defect.",
+      },
+    ],
+  },
+  {
+    id: "agent-workflow-no-brace-expansion",
+    statement: "A shell command written for an agent to run shall not use brace expansion.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\{[^{}\s]+,[^{}\s]+\}|\{\d+\.\.\d+\}`,
+        paths: ["warden/claude/", "docs/", "CLAUDE.md", "AGENTS.md"],
+        level: "warn",
+        triage:
+          "A brace that is no shell word is fine — a JSON literal, a glob a config file reads, a set of subpaths in prose, or a line quoting the refused form; a command written to be run with one is the defect.",
+        examples: {
+          hits: [
+            ["docs/BUILD_TOOLING.md", "rg -n TODO src/file.{ts,tsx}"],
+            ["warden/claude/skills/shared/merge/SKILL.md", "for i in {1..9}; do bun test shard$i; done"],
+          ],
+          passes: [
+            ["docs/BUILD_TOOLING.md", "rg -n TODO src/file.ts src/file.tsx"],
+            ["docs/BUILD_TOOLING.md", "const { a, b } = value;"],
+            ["src/tooling/root/bin.ts", "rg -n TODO src/file.{ts,tsx}"],
+          ],
+        },
       },
     ],
   },

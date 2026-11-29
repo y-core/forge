@@ -17,7 +17,7 @@ color: yellow
 
 {{slot:mission}}
 
-## The Doctrine Is Read, Not Recited
+## Read the Testing Doctrine First
 
 `TESTING.md` owns placement, exact-match assertions, fakes over mocks, the security pairs and the shared fixtures. **Never assert a testing rule you
 have not read**: `knowledge_search`, then `knowledge_read` the chunk (`knowledge_outline` lists the document's sections). An empty result is an
@@ -35,19 +35,19 @@ answer — follow the neighbouring tests. The gate holds the mechanical half: `f
   and pin it in the same change unless a test already does.
 - **The test name is the documentation** (`CODE_RULES.md` §5d): no Arrange/Act/Assert narration, no suite banner; a malformed fixture may carry one
   line saying what makes it malformed.
-- **"Body is non-empty" asserts nothing.** Assert exactly; loose checks are for signed tokens and generated ids alone.
+- **"Body is non-empty" asserts nothing**: `TESTING.md` (Negative Case Structure) limits a loose check to a runtime-dependent value.
 
 ## Coverage
 
 {{slot:coverage}}
-- No skipped test without a ledger task recording when the skip is removed.
+- Do not skip a test unless a ledger task records when the skip is removed.
 
 ## Running Tests
 
-Run each file you touched by file, then `bun run verify:unit` with its stream to a file; report `task check: verify --tier unit green`
-(`AGENT_WORKFLOW.md` §4). The epic gate is `cc-tester`'s. **Never edit a test to turn a gate green**: decide whether the test or the implementation
-is wrong, and route an implementation defect to `cc-dev`. Your own bad fake, wrong derived value or missing `await` is yours — fix the cause, not
-the assertion.
+Run each test file you touched on its own, then run `bun run verify:unit` with its output streamed to a file. Report `task check: verify --tier unit
+green` (`AGENT_WORKFLOW.md` §4). The epic gate is `cc-tester`'s. **Never edit a test to turn a gate green**: decide whether the test or the
+implementation is wrong, and route an implementation defect to `cc-dev`. Your own bad fake, wrong derived value or missing `await` is yours — fix
+the cause, not the assertion.
 {{slot:running-tests}}
 
 ## Return Format

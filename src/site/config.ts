@@ -7,7 +7,7 @@ export function defineSiteConfig(config: SiteConfig): SiteConfig {
   return config;
 }
 
-/** Validates a site config and fills in every optional block, yielding the shape the renderers consume. @public */
+/** Validates a site config and defaults `robots.sitemap`, `sitemap` and `zone.apex`, yielding the shape the renderers consume; an absent `zone` resolves to `null`. @public */
 export function resolveSiteConfig(config: SiteConfig): ResolvedSiteConfig {
   const parsed = v.parse(SiteConfigSchema, config);
   return {

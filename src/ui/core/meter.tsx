@@ -46,7 +46,7 @@ const clamp = (n: number, low: number, high: number): number => Math.min(Math.ma
 
 // Computed here rather than left to the engine: no browser exposes the band to CSS in a form they
 // all agree on, and the clamping order below is HTML's own.
-/** Which band the value falls in, by HTML's meter algorithm — the fill colour follows it. @internal */
+/** Which band the value falls in, by HTML's meter algorithm — the fill color follows it. @internal */
 export function meterState(attrs: Pick<MeterTrackProps, "value" | "min" | "max" | "low" | "high" | "optimum">): MeterState {
   const min = toNumber(attrs.min, 0);
   const max = Math.max(toNumber(attrs.max, 1), min);

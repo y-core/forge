@@ -37,7 +37,7 @@ export interface DocsCheckConfig {
   packageName: string;
   /** The `exports` map, verbatim from `package.json`. */
   exports: ExportsMap;
-  /** Directory of numbered governing documents, relative to `root`. Defaults to `.decisions`. */
+  /** Directory of numbered governing documents, relative to `root`. Defaults to `.decisions`. Configured beside `kind`, it keeps `SOURCE_OF_TRUTH.md`. */
   decisionsDir?: string;
   /** The document owning the index that must register every governing doc. Defaults to `CLAUDE.md`. */
   guideIndexOwner?: string;
@@ -77,8 +77,8 @@ interface Section {
 // The tail is what closes the link around the document name — `)` inline, `][id]` by reference —
 // and neither is required, because a bare `X.md §N` in prose is a citation too.
 const INTER_DOC_CITATION =
-  /((?:[A-Za-z0-9_-]+\/)?[A-Z_]+\.md)`?(?:\]\[[^\]]+\]|\))?\s+§([0-9][A-Za-z0-9]*)((?:(?:,|\s+and|\s+or)\s+§[0-9][A-Za-z0-9]*)*)/g;
-const LINE_FINAL_DOC_LINK = /(?:\]\([^()]*[A-Z_]+\.md\)|\[[^\]]*[A-Z_]+\.md`?\]\[[^\]]+\])`?\s*$/;
+  /((?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9_-]+\.md)`?(?:\]\[[^\]]+\]|\))?\s+§([0-9][A-Za-z0-9]*)((?:(?:,|\s+and|\s+or)\s+§[0-9][A-Za-z0-9]*)*)/g;
+const LINE_FINAL_DOC_LINK = /(?:\]\([^()]*[A-Za-z0-9_-]+\.md\)|\[[^\]]*[A-Za-z0-9_-]+\.md`?\]\[[^\]]+\])`?\s*$/;
 const LEADING_SECTION = /^\s*§[0-9][A-Za-z0-9]*/;
 const BARE_SECTION = /§([0-9][A-Za-z0-9]*)/g;
 const BACKTICKED_PATH = /`((?:src|config|\.claude)\/[^`]*)`/g;
@@ -441,6 +441,48 @@ export function validateFrontmatter(
   return findings;
 }
 
+const REGISTER = "SOURCE_OF_TRUTH.md";
+
+// The register is what makes a source file authoritative over prose about it, so a `docs/` without one leaves every contradiction undecided.
+function registerFindings(root: string, decisionsDir: string): Finding[] {
+  const file = `${decisionsDir}/${REGISTER}`;
+  if (existsSync(resolve(root, file))) return [];
+  return [fail(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
+}
+
+/** An inline link into another document, which a governing document writes reference-style instead. */
+function inlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
+  return stripped.flatMap((line, i) =>
+    [...line.replace(INLINE_CODE, " ").matchAll(INLINE_HREF)]
+      .map((match) => match[1] ?? "")
+      .filter((href) => !ABSOLUTE_HREF.test(href) && (href.split("#")[0] ?? "").endsWith(".md"))
+      .map((href) => fail(`inline link to \`${href}\` — write it reference-style, defined once at the foot of the file`, { file, line: i + 1 })),
+  );
+}
+
+// One block at the foot, one definition per destination and sorted by id: a moved path is then one line to correct, found where a reader looks.
+function definitionBlockFindings(file: string, stripped: readonly string[]): Finding[] {
+  const defined = stripped.flatMap((line, i) => {
+    const match = LINK_DEFINITION.exec(line);
+    return match === null ? [] : [{ id: (match[1] ?? "").toLowerCase(), destination: match[2] ?? "", line: i + 1 }];
+  });
+  if (defined.length === 0) return [];
+  const findings: Finding[] = [];
+  const firstFor = new Map<string, string>();
+  for (const { id, destination, line } of defined) {
+    const earlier = firstFor.get(destination);
+    if (earlier === undefined) firstFor.set(destination, id);
+    else findings.push(fail(`\`[${id}]\` defines \`${destination}\` a second time — reuse \`[${earlier}]\``, { file, line }));
+  }
+  const lastText = stripped.findLastIndex((line) => line.trim() !== "") + 1;
+  const first = defined[0]?.line ?? 0;
+  const contiguous = defined.every(({ line }, k) => line === first + k) && (defined.at(-1)?.line ?? 0) === lastText;
+  if (!contiguous) findings.push(fail("link definitions are not one block at the end of the file", { file, line: first }));
+  const unsorted = defined.findIndex(({ id }, k) => k > 0 && id < (defined[k - 1]?.id ?? ""));
+  if (unsorted !== -1) findings.push(fail("link definitions are not sorted by id", { file, line: defined[unsorted]?.line ?? first }));
+  return findings;
+}
+
 /** Run every check. @public */
 export function checkDocs(config: DocsCheckConfig): CheckResult {
   const { root, packageName } = config;
@@ -483,6 +525,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     files.push(...collectFiles(root, decisionsDir, (name) => name.endsWith(".md")));
     // A directory that exists and yields nothing is a discovery bug, not a clean repository.
     if (files.length === 0) findings.push(fail(`\`${decisionsDir}/\` exists but holds no documents`, { file: decisionsDir }));
+    else if (config.decisionsDir !== undefined && config.kind !== undefined) findings.push(...registerFindings(root, decisionsDir));
   } else if (config.decisionsDir !== undefined) {
     // A configured directory that is not there validates nothing while the other roots still fill
     // `files` — a silent green, and the failure mode a mistyped `decisionsDir` lands in.
@@ -612,6 +655,18 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   // Keys are `subdir/DOC.md` once the tree nests, but a citation may name either form. A same-line
   // link resolves it exactly; a bare basename is settled by where the citing file sits.
   const docKeys = [...sectionsByDoc.keys()];
+
+  // A link into a document outside every corpus root still names one file on disk. It is keyed by
+  // its absolute path, which no corpus key can equal, after `docKeys` is taken so no bare name matches it.
+  const onDiskKey = (target: string): string | undefined => {
+    if (!target.endsWith(".md") || !existsSync(target)) return undefined;
+    if (!sectionsByDoc.has(target)) {
+      const { sections } = parseSections(target, stripFences(readFileSync(target, "utf-8")));
+      sectionsByDoc.set(target, new Set(sections.map((section) => section.number)));
+    }
+    return target;
+  };
+
   const resolveDocKey = (file: string, cited: string, line: string): { keys?: string[]; ambiguous?: string[] } => {
     for (const href of hrefsOn(file, line)) {
       if (href !== cited && !href.endsWith(`/${cited}`)) continue;
@@ -621,6 +676,8 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
         const key = `${prefix}${within}`;
         if (!within.startsWith("..") && sectionsByDoc.has(key)) return { keys: [key] };
       }
+      const onDisk = onDiskKey(target);
+      if (onDisk !== undefined) return { keys: [onDisk] };
     }
 
     // The canon names a reader's own `docs/X.md` in prose (`AGENT_GUIDE.md` §5d); the key is stored
@@ -628,7 +685,10 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     const local = cited.startsWith(`${decisionsDir}/`);
     const name = local ? cited.slice(decisionsDir.length + 1) : cited;
     const matches = docKeys.filter((key) => (local ? key === name : key === name || key.endsWith(`/${name}`)));
-    if (matches.length === 0) return {};
+    if (matches.length === 0) {
+      const sibling = onDiskKey(resolve(dirname(resolve(root, file)), cited));
+      return sibling === undefined ? {} : { keys: [sibling] };
+    }
     if (matches.length === 1) return { keys: matches };
 
     const settle = (candidates: string[]): { keys: string[] } | undefined => (candidates.length === 1 ? { keys: candidates } : undefined);
@@ -763,6 +823,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     if (!numbered) continue;
 
     findings.push(...validatePaths(file, stripped, root));
+    if (config.kind !== undefined) findings.push(...inlineDocLinks(file, stripped), ...definitionBlockFindings(file, stripped));
 
     const lineCount = source.split("\n").length;
     if (lineCount > sizeFail) findings.push(fail(`${lineCount} lines exceeds the ${sizeFail}-line hard limit — split or cut`, { file }));

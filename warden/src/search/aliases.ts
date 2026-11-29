@@ -40,7 +40,7 @@ export const SHARED: AliasTable = new Map([
   ["nonce", ["csp"]],
   ["style", ["class", "cn", "utility"]],
   ["css", ["utility", "layer", "token"]],
-  ["colour", ["scheme", "theme"]],
+  ["colour", ["color", "scheme", "theme"]],
   ["color", ["scheme", "theme"]],
   ["dark", ["scheme", "theme", "light-dark"]],
   ["spacing", ["scale", "token"]],

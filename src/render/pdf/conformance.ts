@@ -60,8 +60,8 @@ export function conformanceViolations(
       );
     }
     for (const node of page.nodes) {
-      if (node.kind !== "image" || EXPLAINED.test(node.image.colourSpace)) continue;
-      say("colour-space", `an sRGB output intent cannot explain ${node.image.colourSpace} — re-save the image as RGB`);
+      if (node.kind !== "image" || EXPLAINED.test(node.image.colorSpace)) continue;
+      say("color-space", `an sRGB output intent cannot explain ${node.image.colorSpace} — re-save the image as RGB`);
     }
   }
   return found;

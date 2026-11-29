@@ -34,9 +34,14 @@ audience: consumer
 
 **Each declared file states its schema once, as DDL, and the app generates every migration from all of them together.** A desired file is the source
 of truth a reader opens to learn what the schema is; a migration is the mechanical step from the migrations before it to what those files declare.
-`forge db migrate compose` writes the step into the app's own directory — there is one composer, and nothing about it is guessed: the migrations
-on disk are replayed through wrangler into a throwaway local D1, the desired file is loaded into another, both are read back through `sqlite_master`
-and the `pragma_*` table-valued functions, the two models are diffed, and the emitted SQL is applied to a replay seeded with one row per table (§4).
+`forge db migrate compose` writes the step into the app's own directory. There is one composer, and nothing about it is guessed:
+
+1. The migrations on disk are replayed through wrangler into a throwaway local D1.
+2. The desired file is loaded into another throwaway local D1.
+3. Both are read back through `sqlite_master` and the `pragma_*` table-valued functions.
+4. The two models are diffed.
+5. The emitted SQL is applied to a replay seeded with one row per table (§4).
+
 The file is written only when the result equals the desired model and every seeded value is still there. There is no SQL parser in the loop — a
 real SQLite decides what every statement means — and the one tokenizer forge keeps is for masking prose, normalizing DDL text for comparison, and
 splitting a `CREATE TABLE` body at its commas.
@@ -56,14 +61,14 @@ because a library is a source of DDL like any other.
 An entry may be a directory, in which case every `.sql` file inside it is concatenated in name order — one file per table, if that reads better. An
 entry whose path is absent is not an error: it declares nothing, and the schema is composed from whatever the others declare. An app that owns no
 tables of its own is the ordinary starting point — the declarations are then its libraries' alone. An empty `schemas` with no snapshot and no
-migration composes nothing and exits 0, the answer `forge db schema check` gives the same state. Compose refuses an empty `schemas` over a snapshot
-or a migration, which composing nothing would drop, and entries that are all absent; each refusal says what to write.
+migration composes nothing and exits 0, which is the answer that `forge db schema check` gives for the same state. Compose refuses an empty
+`schemas` over a snapshot or a migration, which composing nothing would drop, and entries that are all absent; each refusal says what to write.
 
 **A desired-state file is hand-written, and there is no verb that generates one.** Composition runs one way — declaration to migration — and a
 reverse verb would be a second way to author the file that is right only when it is byte-faithful. Adopting a database forge did not build is the
 case that seems to want one, and it is the case that least survives it: the declaration a team wants is the schema stated cleanly, not a transcript
-of however the accumulated migrations left it. Write the file, add it to `schemas`, and let `compose --dry-run` be the proof — it says "no changes"
-exactly when the declaration and the migrations already agree, and prints the difference when they do not.
+of however the accumulated migrations left it. `compose --dry-run` is the proof that the hand-written file matches; the steps are the README's
+[Writing a migration][db-readme-write].
 
 ## 3. Ownership
 
@@ -96,18 +101,24 @@ no exception for a migrations table: forge's history lives under the `_forge_` p
 ([`DATABASE_MANAGEMENT.md`][dm-4] §4).
 
 The same prefix covers the `_forge_new_` tables a rebuild creates (§4), so one left behind by a rebuild that was interrupted mid-migration is
-invisible to the model: compose neither plans a drop for it nor counts it as a stranger. Drop it by hand — nothing here will mention it.
+invisible to the model: compose neither plans a drop for it nor counts it as a stranger. It stays until it is dropped by hand, and nothing here
+mentions it.
 
 A declared object may be written schema-qualified — `CREATE TABLE main.users` — and is read under its last segment, `users`, which is the name
 SQLite itself records. A `REFERENCES` clause takes a bare table name: SQLite rejects a qualified one outright, so none can reach the replay.
 
 ## 4. What Compose Emits
 
-A table is **created** from the desired file's own `CREATE TABLE` text, **dropped** with `IF EXISTS`, **altered in place** when every added column
-is one SQLite's `ADD COLUMN` accepts (no `PRIMARY KEY` or `UNIQUE`, no `NOT NULL` without a `DEFAULT`, a constant `DEFAULT`, a `REFERENCES` column
-defaulting to `NULL`, no `STORED` generated column), every dropped column is one `DROP COLUMN` accepts (not a key, not indexed — a partial index's
-`WHERE` counts — not a foreign key, not named by a constraint, a generated column, a trigger or a view), and the added columns come after the
-existing ones; and **rebuilt** otherwise, with the reason named in the plan: `column-changed`, `reordered`, `constraints-changed`,
+A table is **created** from the desired file's own `CREATE TABLE` text and **dropped** with `IF EXISTS`. A table is **altered in place** when all
+of these hold:
+
+- every added column is one that SQLite's `ADD COLUMN` accepts (no `PRIMARY KEY` or `UNIQUE`, no `NOT NULL` without a `DEFAULT`, a constant
+  `DEFAULT`, a `REFERENCES` column defaulting to `NULL`, no `STORED` generated column);
+- every dropped column is one that `DROP COLUMN` accepts (not a key, not indexed — a partial index's `WHERE` counts — not a foreign key, not named
+  by a constraint, a generated column, a trigger or a view);
+- the added columns come after the existing ones.
+
+Otherwise the table is **rebuilt**, with the reason named in the plan: `column-changed`, `reordered`, `constraints-changed`,
 `options-changed`, `add-column-unsupported`, `drop-column-unsupported`. Tables are equal when their columns are equal in order by normalized
 clause, their constraint sets are equal and their `STRICT` / `WITHOUT ROWID` options agree — never by whole text, because `ADD COLUMN` splices a
 clause into the stored text in a way a file never writes.
@@ -128,24 +139,24 @@ nothing (measured on local D1).
 **The proof runs over one row per table, so a migration that loses a row is refused.** Before the composed file runs, the replay commits one
 synthetic row into each baseline table it can seed, in a transaction of its own. Each column holds a constant chosen by its type affinity, with
 these exceptions: a generated column is left out, a column with a non-`NULL` `DEFAULT` that is neither a key nor a foreign key keeps that default,
-and a foreign-key column copies its parent's value, so every row satisfies its references. Once the schema matches, every seeded table must hold the
-rows it held when the seed committed, a row a baseline trigger wrote during seeding included, with each kept column's value unchanged. A column
-renamed with `--rename` is read under its new name, and a column whose declared type changed is not compared. A vanished row or a changed value is
-refused as a forge bug, and the file is not written. This catches a failure that needs some row but no particular value: a parent rebuild that
-leaves a deferred foreign-key counter stale, a cascade or trigger that empties or rewrites a kept table, and a value the rebuild's copy loses. When
-D1 refuses the commit on a deferred foreign key, the proof is replayed once with a check after each statement, in a replay that never commits, so
-the refusal names the table that first held a row with no parent and the statement after which it did.
+and a foreign-key column copies its parent's value, so every row satisfies its references. Once the schema matches, the proof checks that every
+seeded table holds the rows it held when the seed committed, a row a baseline trigger wrote during seeding included, with each kept column's value
+unchanged. A column renamed with `--rename` is read under its new name, and a column whose declared type changed is not compared. A vanished row or
+a changed value is refused as a forge bug, and the file is not written. This catches a failure that needs some row but no particular value: a parent
+rebuild that leaves a deferred foreign-key counter stale, a cascade or trigger that empties or rewrites a kept table, and a value the rebuild's copy
+loses. When D1 refuses the commit on a deferred foreign key, the proof is replayed once with a check after each statement, in a replay that never
+commits, so the refusal names the table that first held a row with no parent and the statement after which it did.
 
 **When a constraint refuses the seed itself, the proof runs without rows.** A baseline `CHECK` the constant breaks, a trigger that aborts the
 insert, or a type the column refuses each make compose fall back to an empty replay and print one advisory line —
 `warning: the proof ran without rows — seeding <table> failed: <constraint>` — after the plan. Compose never refuses a migration because the seed
 failed, and the file is written once the empty proof passes.
 
-**A rebuild that depends on particular values is warned, not refused.** The seeded row has to be valid under both schemas, so it cannot show a step
-that one schema accepts and the other refuses. A table that gains a `CHECK`, on a column or on the table, becomes `STRICT`, or changes a column's
-type under `STRICT` is left out of the seed, as is every table whose required reference points at it. A column that becomes `NOT NULL` is proven
-only with a non-`NULL` value, and a `DEFAULT` does not fill an existing `NULL` in. Compose prints one `warning:` line per such step, naming the
-column, after the plan; it is advisory, and the file is written. The proof against real rows is `forge db migrate --rehearse`
+**A rebuild that depends on particular values is warned, not refused.** The proof seeds only a row that both schemas accept, so it cannot show a
+step that one schema accepts and the other refuses. A table that gains a `CHECK`, on a column or on the table, becomes `STRICT`, or changes a
+column's type under `STRICT` is left out of the seed, as is every table whose required reference points at it. A column that becomes `NOT NULL` is
+proven only with a non-`NULL` value, and a `DEFAULT` does not fill an existing `NULL` in. Compose prints one `warning:` line per such step, naming
+the column, after the plan; it is advisory, and the file is written. The proof against real rows is `forge db migrate --rehearse`
 ([`DATABASE_MANAGEMENT.md`][dm-6f] §6f).
 
 **Identifier case is not a change**: SQLite resolves `Email` and `email` as one name and so does every comparison compose makes, so a schema
@@ -153,26 +164,27 @@ differing only in an identifier's case composes nothing. Renaming for real is `-
 
 Every composed file opens with `PRAGMA defer_foreign_keys = true;`. A file that creates or changes an index ends with `PRAGMA optimize;`, which
 refreshes the planner's statistics in `sqlite_stat1`; that table is outside the schema fingerprint, and a backup carries it but compares no row
-count of it. Every emitted statement is one the linter (`DATABASE_MANAGEMENT.md` §5) accepts; the rebuild's `DROP TABLE` deliberately has no
-`IF EXISTS`, since the table was read a statement earlier.
+count of it. Every emitted statement is one that the linter (`DATABASE_MANAGEMENT.md` §5) accepts. The rebuild's `DROP TABLE` has no `IF EXISTS`,
+because the table was read a statement earlier.
 
 **A drop or a rename is refused until it is allowed.** A table drop or a column drop is destructive, and a view drop or a rename breaks what the
-Worker still deployed reads; compose prints the plan and stops with a twelve-character digest of it, and `--allow-destructive <digest>` on the next
+Worker still deployed reads; compose prints the plan and stops with a digest of it, and `--allow-destructive <digest>` on the next
 run says that plan, and no other, was read: if the plan has changed since — a schema edit, a snapshot change, a library upgrade — the digest does
 not match and compose refuses again with the current one. The digest covers the plan, the reason lines §3 prints _and_ the approval lines, so an
 approval carries to that plan for that cause and no other. Once it matches, compose writes one `-- forge:drops` or `-- forge:renames` line per
 change directly under the header, inside the body the stamp covers, and every verb that applies the file pairs those lines with what the file does
-([`DATABASE_MANAGEMENT.md`][dm-9b] §9b). A `NOT NULL` column with no `DEFAULT` on
-a table that already exists is refused outright, whichever route would add it — give it a constant default, or add it nullable, fill it with a seed,
-and make it `NOT NULL` in a later compose ([`DATABASE_MANAGEMENT.md`][dm-7a] §7a).
+([`DATABASE_MANAGEMENT.md`][dm-9b] §9b).
+
+A `NOT NULL` column with no `DEFAULT` on a table that already exists is refused outright, whichever route would add it — give it a constant default,
+or add it nullable, fill it with a seed, and make it `NOT NULL` in a later compose ([`DATABASE_MANAGEMENT.md`][dm-7a] §7a).
 
 ## 5. Renames
 
 A rename is never inferred from a diff; a dropped-and-added pair is exactly that. `--rename old:new` renames a table and `--rename table.old:new` a
 column, each repeatable, and each is transient by construction: once the migration is written the old name is gone from the baseline, and a repeat
-of the flag is refused with "already renamed — drop the flag". The rename runs on the replay first, so a real SQLite rewrites every index, trigger,
-view and `REFERENCES` that names the old name, and the diff is taken from there; the emitted file starts with the `ALTER TABLE … RENAME` statements.
-A rename needs `--allow-destructive <digest>` as a drop does, and compose writes it as a `-- forge:renames` line under the header (§4).
+of the flag is refused with "already renamed, so drop the flag". The rename runs on the replay first, so a real SQLite rewrites every index,
+trigger, view and `REFERENCES` that names the old name, and the diff is taken from there; the emitted file starts with the `ALTER TABLE … RENAME`
+statements. A rename needs `--allow-destructive <digest>` as a drop does, and compose writes it as a `-- forge:renames` line under the header (§4).
 
 ## 6. The Stamp, the Snapshot and the Two Checks
 
@@ -193,11 +205,8 @@ recomputed**: `desired`, a digest per declared schema; `declared`, the object na
 `migrationsDigest`, a digest of the migrations by name. It carries no model of the schema — both models a check compares are rebuilt from the files
 and the migrations on disk, and the readable artifact is the composed migration, which is the SQL about to run. `declared` is read for one purpose,
 attribution: naming the file that declared an object a later compose drops, when that file has left `schemas` (§3).
-Every compose rewrites the snapshot, a no-change compose included, so the record is always the last compose's and never a backlog.
-
-**Exclude it from the formatter.** It is generated, and `JSON.stringify(…, null, 2)` is not what a formatter that collapses short objects writes —
-left in the formatter's path, the two rewrite each other on alternate runs. `"ignorePatterns": ["**/*.snapshot.json"]` in `.oxfmtrc.json` is the
-line.
+Every compose rewrites the snapshot, a no-change compose included, so the record is always the last compose's and never a backlog. It is
+generated, so it stays out of the formatter's path ([Gotchas][db-readme-gotchas]).
 
 **`forge db schema check`** reads files only and takes no wrangler — the `db:schema:digests` gate row. It fails when:
 
@@ -217,18 +226,18 @@ declared file edited and never composed is `schema check`'s alone — it is a fa
 
 **The merge procedure.** Two branches each compose the next number, and after the merge the later file's `baseline` names a history that is not the
 one on disk — the files before it include the other branch's. `forge db migrate` refuses it as composed against a different migration history
-(`DATABASE_MANAGEMENT.md` §6d). Which repair applies depends on where it has run:
+(`DATABASE_MANAGEMENT.md` §6d). The repair depends on where it has run, and the steps are the README's [Writing a migration][db-readme-write]:
 
-- **Unapplied everywhere:** delete it and compose again. The recompose reads the merged history and proves the result on a replay, which is the only
+- **Unapplied everywhere:** it is recomposed, because the recompose reads the merged history and proves the result on a replay, which is the only
   proof there is.
-- **Already applied on some target:** `forge db migrate compose --restamp <name>`. It rewrites the named migration's stamp line to the history now
-  on disk and nothing else. A migration's identity — the checksum `_forge_migrations` holds, the migrations digest, every later baseline and the
+- **Already applied on some target:** it is restamped, which rewrites the stamp line to the history now on disk and nothing else. A migration's
+  identity — the checksum `_forge_migrations` holds, the migrations digest, every later baseline and the
   snapshot's digest — is its bytes with the stamp's JSON blanked, so a restamp moves no checksum and cascades to nothing. It makes no wrangler call,
   and it refuses a file with no compose stamp, a file edited since it was composed, and a name not on disk. `--dry-run` prints what it would restamp
   and writes nothing.
 
-**Restamp proves nothing about a file against the new baseline**, so it is only for a file already applied, where the alternative is a history
-that can never be applied again.
+**Restamp proves nothing about a file against the new baseline**, so it is the repair for a file already applied, where the alternative is a
+history that can never be applied again, and for no other file.
 
 ## 7. The Scratch Cache
 
@@ -245,6 +254,8 @@ what catches it: every verb that applies a file first applies it to a copy of th
 target is touched ([`DATABASE_MANAGEMENT.md`][dm-9b] §9b).
 
 [db-readme]: ../src/tooling/db/README.md
+[db-readme-gotchas]: ../src/tooling/db/README.md#gotchas
+[db-readme-write]: ../src/tooling/db/README.md#writing-a-migration
 [dm-4]: ./DATABASE_MANAGEMENT.md#4-the-companion-tables
 [dm-6f]: ./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows
 [dm-7a]: ./DATABASE_MANAGEMENT.md#7a-migration-or-seed

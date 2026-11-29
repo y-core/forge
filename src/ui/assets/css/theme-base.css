@@ -177,7 +177,7 @@
   --spacing-control-lg: var(--control-h-lg);
 
   /* Every size, not only those forge renders, so a consumer's `shadow-2xl` does not vanish in dark;
-     each colour slot reads the elevation families in `theme-colors.css`. */
+     each color slot reads the elevation families in `theme-colors.css`. */
   --shadow-2xs: 0 calc(1px * var(--elevation)) var(--cast-a1);
   --shadow-xs: 0 calc(1px * var(--elevation)) calc(2px * var(--elevation)) 0 var(--cast-a1);
 

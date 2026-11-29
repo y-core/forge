@@ -9,7 +9,8 @@ description: "The composition-root factory, the layer stack and its dependency r
 > dependencies reach a handler, and the order in which a feature is built.
 >
 > Defers to: [`FORGE_CONSUMPTION.md`][fc] for what to take from the shared library before writing app code; [`WORKERS_PLATFORM.md`][wp] for the
-> runtime constraints the composition root operates under; [`BOUNDARIES.md`][boundaries] for middleware ordering and guard placement.
+> runtime constraints the composition root operates under; [`BOUNDARIES.md`][boundaries] for middleware ordering and guard placement;
+> [`AGENT_GUIDE.md`][ag-8a] §8a for the normative words.
 
 ---
 
@@ -20,7 +21,7 @@ description: "The composition-root factory, the layer stack and its dependency r
 - §1b Composition Order: the fixed sequence inside the factory
 - §1c Development Relaxations Are Modules the Build Selects: making an environment difference structural
 - §2 The Layer Stack: what layers exist and what each owns
-- §2a Layer Roster: the canonical directory per layer, the `model/` ruling, and the two optional members
+- §2a Layer Roster: the canonical directory per layer, the `model/` ruling, and the optional members
 - §2b Layer Dependency Rules: which layer may import which
 - §2c No Layer Skipping: the handler-to-service boundary
 - §2d Views Are Pure: no services, no business rules
@@ -29,9 +30,9 @@ description: "The composition-root factory, the layer stack and its dependency r
 - §3b Environment and Context Type Parameters: threading bindings through the app
 - §3c Per-Request Presentation State: what a view is handed
 - §4 Concern-First Placement: deciding where a new unit belongs
-- §4a The Resolution Order: concern, then latency, then jank
+- §4a The Resolution Order: concern, then latency, then thread cost
 - §4b When Two Layers Fit: pick the one further from the request path
-- §4c What a Layer Must Never Accumulate: each layer's drift
+- §4c What Each Layer Tends to Accumulate: each layer's drift
 - §5 Feature Development Sequence: the fixed order for adding a feature
 - §5a The Ordered Steps: model through tests
 - §5b Handler Structure: parse, validate, act, respond
@@ -42,16 +43,18 @@ description: "The composition-root factory, the layer stack and its dependency r
 
 ### 1a. The Worker Factory
 
-**The application is assembled in exactly one function, and that function is exported as a factory rather than as a built app.** Every difference
-between deployments is an argument to it.
+<!-- rule:app-architecture-worker-factory --> One function holds the whole assembly, and every difference between deployments is an argument to
+it.
 
 ```ts
 export function createWorker(security: SecurityHeadersOptions) {
-  const app = createApp<AppEnv>({ config: configStore, notFound: notFoundController });
-  registerMiddleware(app, security);
-  app.map(routes, controller);
-  applyAssets(app);
-  return app;
+  return createApp<AppEnv>({
+    config: configStore,
+    notFound: notFoundController,
+    middleware: (app) => registerMiddleware(app, security),
+    routes: (app) => app.map(routes, controller),
+    assets: true,
+  });
 }
 export default createWorker(securityHeaders); // the production app
 ```
@@ -61,7 +64,7 @@ internally to decide policy, has moved the difference somewhere no reader can se
 
 ### 1b. Composition Order
 
-The steps inside the factory execute in a fixed order, and the order is load-bearing:
+`createApp` executes the steps in a fixed order, whatever order its options are written in, and the order is load-bearing:
 
 1. **Create the app** — with config integration.
 2. **Register middleware** — security headers, request identity, logging, CORS.
@@ -77,17 +80,17 @@ catches every unmatched path; anything registered after it is unreachable.
 alias, whose `forge-dev` target is the development module and whose `default` target is the strict one. Both targets are annotated with one shared
 type, and the development module checks `__FORGE_DEV__` itself, so a bundle built under the condition without the define still answers strictly.
 
-The canonical case is a content-security policy: a dev server injects a live-reload script whose hash must be allowed, and that allowance must not
-exist in production. The production build resolves the alias to the strict module, so the deployed bundle cannot contain the dev allowance,
-because no file it holds does. The guarantee is **structural**.
+The canonical case is a content-security policy: a dev server injects a live-reload script that runs only if the policy allows its hash, and
+production shall not hold that allowance. The production build resolves the alias to the strict module, so the deployed bundle cannot contain
+the dev allowance, because no file it holds does. The guarantee is **structural**.
 
 These properties follow, and both are the reason for the shape:
 
 - A build flag can be set wrongly; a module the build never resolves cannot leak its value.
 - Upgrading the tool that injects the script means editing one constant in the development module, with the production policy provably unaffected.
 
-The alias map, the shared annotation and the gate steps that hold the line are taught in the `@y-core/forge/tooling/cf` README, under _Keeping
-your own dev-only code out of the deploy_.
+The `@y-core/forge/relax` README teaches the alias map and the shared annotation. The `@y-core/forge/tooling/gate` README teaches the gate steps
+that hold the line.
 
 ---
 
@@ -106,17 +109,17 @@ your own dev-only code out of the deploy_.
     client/                ← browser-only entry, bundled for the page
     assets/                ← stylesheets and static source
 
-**The domain directory is `model/`, in every repository.** It names what the directory holds; `core/` names a location, and a location is what every
-directory in the tree has. A repository on another name renames, carrying its own architecture document and growth-rules table with it.
+<!-- rule:app-architecture-model-directory --> The name says what the directory holds; `core/` names a location, and a location is what every
+directory in the tree has. A repository that uses another name renames the directory to `model/`, and updates its own architecture document and
+growth-rules table in the same change.
 
-**Further optional members of `src/` are permitted, available to any application rather than one repository's exception:**
+**Any application may add these optional members to `src/`; neither is one repository's exception:**
 
     types/                 ← ambient or shared type declarations with no runtime
     vendor/                ← third-party code and the glue that adapts it
 
 An application carries one only when it has the content for it. Neither is a layer: `types/` holds no behaviour, and `vendor/` is code this
-repository did not write and does not hold to §2b's dependency rules — which is precisely why it is named apart from the layers that are held to
-them.
+repository did not write and does not hold to §2b's dependency rules. That is why `vendor/` is named apart from the layers that §2b holds.
 
 ### 2b. Layer Dependency Rules
 
@@ -143,7 +146,8 @@ The consumer lint base refuses each such import, so none reaches review.
 
 ### 2c. No Layer Skipping
 
-**Handlers delegate to services; services own every external call.**
+**Handlers delegate to services; services own every external call.** The rule is `apps-code-review-controller-fetch` in
+[`CODE_REVIEW.md`][cr-3b] §3b.
 
 ```ts
 // BAD — the handler owns the integration
@@ -153,13 +157,13 @@ const res = await fetch("https://api.example.com/send", { body: JSON.stringify(p
 await emailService.send(c, config, formData);
 ```
 
-What the boundary buys is lost the moment a handler calls out directly: the handler becomes testable against a fake service rather than a network,
-and the integration becomes reusable from a second route without being copied.
+The boundary makes the handler testable against a fake service rather than a network, and makes the integration reusable from a second route
+without a copy. A handler that calls out directly loses both.
 
 ### 2d. Views Are Pure
 
-**A view receives typed props and returns markup. It does not call a service, read config, or decide a business rule.** Every value a view needs was
-resolved before it was called.
+<!-- rule:app-architecture-view-reads-config --> **A view receives typed props and returns markup.** Config reaches it the way every other value
+does, resolved by the controller and passed in, so a view calls no service and decides no business rule.
 
 A page view composes its own layout, but never _fetches_ what the layout needs: the controller resolves it and passes it in.
 
@@ -179,7 +183,7 @@ const apiKey = config.services.email.apiKey;
 ```
 
 **Never read a raw binding for a configured value in a handler or a service**: a missing variable then surfaces as `undefined` deep inside a
-request rather than as a startup error naming the field.
+request rather than as a startup error naming the field. The rule is `apps-code-review-raw-env` in [`CODE_REVIEW.md`][cr-3b] §3b.
 
 Raw binding access remains correct for **binding objects themselves** — a KV namespace, a database, a rate limiter — which are resolved rather than
 validated ([`ERROR_HANDLING.md`][eh-5d] §5d).
@@ -189,17 +193,17 @@ validated ([`ERROR_HANDLING.md`][eh-5d] §5d).
 The bindings type is threaded through the app type, the context type, and the middleware type as a single parameter, so a handler's `c.env` is typed
 everywhere it is touched.
 
-**Context values set by middleware — nonce, request id, CSRF token, logger — are read through typed accessors, not through an untyped variables
-bag.** A string-keyed bag defers every error to runtime and makes "who sets this" unanswerable by the type system.
+<!-- rule:app-architecture-context-typed-accessor --> Middleware sets the nonce, the request id, the CSRF token and the logger, and handlers far
+from it read them. A string-keyed bag defers every error to runtime and makes "who sets this" unanswerable by the type system.
 
 ### 3c. Per-Request Presentation State
 
-**Materialise the per-request values a view needs once, in the controller, as one typed object** — base URL, nonce, CSRF token, public site keys —
-and pass it as a prop.
+**The controller materialises the per-request values a view needs once, as one typed object** — base URL, nonce, CSRF token, public site keys —
+and passes it as a prop.
 
 This is what keeps §2d honest: the view has no reason to reach for context because everything contextual arrived as data. It also makes the cost
 visible — minting a CSRF token, for instance, happens only for pages that declare a form target, because the controller decides rather than the view
-discovering.
+discovering it.
 
 ---
 
@@ -217,10 +221,10 @@ Resolve every new unit by **concern first, then latency, then thread cost**:
 
 ### 4b. When Two Layers Fit
 
-**Pick the one further from the request path**, since a unit that does not run per-request can neither slow one down nor leak per-request state; in
+**Pick the one further from the request path.** A unit that does not run per-request can neither slow a request down nor leak per-request state. In
 the browser, pick the layer further from the render thread.
 
-### 4c. What a Layer Must Never Accumulate
+### 4c. What Each Layer Tends to Accumulate
 
 Each layer has a characteristic drift, and naming it is cheaper than re-deriving it in review:
 
@@ -236,7 +240,7 @@ Each layer has a characteristic drift, and naming it is cheaper than re-deriving
 
 ### 5a. The Ordered Steps
 
-**Follow this sequence for every new feature, in order**: the early steps prevent work that must be undone.
+**Follow this sequence for every new feature, in order**: the early steps prevent rework.
 
 1. **Model** — define the domain types and the schema.
 2. **Service** — implement any external integration against those types.
@@ -248,7 +252,8 @@ Each layer has a characteristic drift, and naming it is cheaper than re-deriving
 
 ### 5b. Handler Structure
 
-A well-formed mutation handler is **parse → validate → act → respond**, with one early return per failure and no nesting:
+<!-- rule:app-architecture-handler-no-nesting --> A well-formed mutation handler is **parse → validate → act → respond**, and each step that can
+fail is followed by its own exit:
 
 ```ts
 export async function handleContact(c: AppContext): Promise<Response> {
@@ -268,8 +273,10 @@ rendering and the markup is testable without a request.
 **Keep handlers thin.** When validation grows branches, it belongs in the model; when the action grows steps, it belongs in the service. A handler
 long enough to need section comments has absorbed a layer below it ([`CODE_RULES.md`][cr-5b] §5b).
 
+[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words
 [boundaries]: ./BOUNDARIES.md
 [boundaries-2]: ./BOUNDARIES.md#2-middleware-ordering-and-guard-placement
+[cr-3b]: ./CODE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
 [cr-5b]: ../shared/CODE_RULES.md#5b-forbidden-outright
 [eh-5d]: ./ERROR_HANDLING.md#5d-startup-invariants--config-and-resolvers-throw
 [fc]: ./FORGE_CONSUMPTION.md

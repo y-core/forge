@@ -31,11 +31,17 @@ const messages = (...directives: DisableDirective[]): string[] => run(...directi
 const detail = (type: string, named: string): string =>
   `[forge-suppression-needs-reason] \`oxlint-${type}\` for ${named} with no reason — append \` -- <why>\`, so the next reader can judge the suppression rather than only count it.`;
 
+const unnamed = (type: string): string =>
+  `[forge-suppression-needs-reason] \`oxlint-${type}\` names no rule, so it suppresses every rule — name the rules it is for, so nothing else is silenced with them.`;
+
 describe("suppression-needs-reason — meta", () => {
   it("is a problem, and says what the rule is for", () => {
     expect(suppressionNeedsReason.meta).toEqual({
       type: "problem",
-      docs: { description: "Every `oxlint-disable` directive states why, so a suppression can be judged rather than only counted." },
+      docs: {
+        description:
+          "Every `oxlint-disable` directive names the rules it suppresses and states why, so a suppression can be judged rather than only counted.",
+      },
     });
   });
 
@@ -50,8 +56,19 @@ describe("suppression-needs-reason — reports", () => {
     expect(messages(directive("disable-next-line", "no-console", ""))).toEqual([detail("disable-next-line", "`no-console`")]);
   });
 
-  it("reports a blanket suppression as covering every rule", () => {
-    expect(messages(directive("disable", "", ""))).toEqual([detail("disable", "every rule")]);
+  it("reports a blanket suppression with no reason twice: once for the missing rules, once for the missing reason", () => {
+    expect(messages(directive("disable", "", ""))).toEqual([unnamed("disable"), detail("disable", "every rule")]);
+  });
+
+  for (const type of ["disable", "disable-line", "disable-next-line"]) {
+    it(`reports a ${type} that states why but names no rule`, () => {
+      expect(messages(directive(type, "", " generated file"))).toEqual([unnamed(type)]);
+    });
+  }
+
+  // A value of spaces alone names nothing, as an empty one does.
+  it("reports a rule list that is only whitespace as naming no rule", () => {
+    expect(messages(directive("disable-next-line", "  ", "the reason"))).toEqual([unnamed("disable-next-line")]);
   });
 
   // A justification of spaces alone: the `--` was written and nothing followed it.
@@ -80,8 +97,8 @@ describe("suppression-needs-reason — leaves alone", () => {
     expect(messages(directive("disable-next-line", "no-console", " the CLI writes to stdout by design"))).toEqual([]);
   });
 
-  it("accepts a blanket suppression that states why", () => {
-    expect(messages(directive("disable", "", "generated file"))).toEqual([]);
+  it("accepts a blanket enable that states why, since it only restores what a disable switched off", () => {
+    expect(messages(directive("enable", "", "restored"))).toEqual([]);
   });
 
   it("reports nothing for a file with no directives at all", () => {
@@ -98,7 +115,7 @@ describe("suppression-needs-reason — several directives", () => {
         directive("disable-next-line", "", ""),
         directive("enable", "no-console", "restored"),
       ),
-    ).toEqual([detail("disable-line", "`no-explicit-any`"), detail("disable-next-line", "every rule")]);
+    ).toEqual([detail("disable-line", "`no-explicit-any`"), unnamed("disable-next-line"), detail("disable-next-line", "every rule")]);
   });
 
   it("reports every one of them when none states a reason", () => {

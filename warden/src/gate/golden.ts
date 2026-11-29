@@ -79,7 +79,7 @@ export const GOLDEN: readonly GoldenQuery[] = [
   { query: "how does cn resolve conflicting utilities", expect: "project:docs/UI_CLASS_COMPOSITION.md#1a", dimension: "rationale" },
   { query: "class order is not load bearing within a literal", expect: "project:docs/UI_CLASS_COMPOSITION.md#1b", dimension: "rationale" },
   { query: "the utility recipe layer and the tone mechanism", expect: "project:docs/UI_CLASS_COMPOSITION.md#1e", dimension: "rationale" },
-  { query: "colour scheme declaration light-dark", expect: "project:docs/UI_CLASS_COMPOSITION.md#2", within: 4, dimension: "procedure" },
+  { query: "color scheme declaration light-dark", expect: "project:docs/UI_CLASS_COMPOSITION.md#2", within: 4, dimension: "procedure" },
   { query: "csp nonce for an inline script", expect: "project:docs/SECURITY_HARDENING.md#2a", within: 6, dimension: "procedure" },
   { query: "where does a new SSR component go", expect: "project:docs/NAMESPACES.md#5b", dimension: "placement" },
   { query: "exact match assertions html entities", expect: "project:docs/TEST_RUNNERS.md#3b", dimension: "prohibition" },
@@ -140,7 +140,7 @@ export const GOLDEN: readonly GoldenQuery[] = [
     dimension: "reference",
   },
   {
-    query: "svg sanitisation sprite",
+    query: "svg sanitization sprite",
     expect: "project:src/tooling/assets/README.md#~building-sprite-sheets~choosing-which-svgs-to-trust",
     within: 2,
     dimension: "reference",

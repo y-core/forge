@@ -6,56 +6,62 @@ export default defineRules([
   {
     id: "forge-sql-tag-called-directly",
     statement:
-      "Never call `sql` as a function or assemble a fragment around a name the caller sent, and map the choice onto a fixed set of literal fragments instead.",
+      "Code shall not call `sql` as a function or assemble a fragment around a name the caller sent, and shall map the choice onto a fixed set of literal fragments instead.",
     detectors: [{ kind: "lint", key: "forge/sql-tag-called-directly" }],
   },
   {
     id: "forge-sql-explicit-transaction",
     statement:
-      "Never open or close a transaction with `BEGIN`, `COMMIT` or `ROLLBACK` in a runtime `sql` fragment, because `batch()` is the boundary.",
+      "Code shall not open or close a transaction with `BEGIN`, `COMMIT` or `ROLLBACK` in a runtime `sql` fragment, because `batch()` is the boundary.",
     detectors: [{ kind: "lint", key: "forge/sql-explicit-transaction" }],
   },
   {
     id: "forge-sql-delete-authorised",
-    statement: "An application `DELETE` names who authorised it on the line before the `sql` fragment that runs it.",
+    statement: "An application `DELETE` shall name who authorised it on the line before the `sql` fragment that runs it.",
     detectors: [{ kind: "lint", key: "forge/sql-delete-authorised" }],
   },
   {
     id: "forge-sql-in-loop",
     statement:
-      "Never make a D1 call per item, and bind the items' keys as one `json_each` parameter or load them through `createRowLoader` instead.",
+      "Code shall not make a D1 call per item, and shall bind the items' keys as one `json_each` parameter or load them through `createRowLoader` instead.",
     detectors: [{ kind: "lint", key: "forge/sql-in-loop" }],
   },
   {
     id: "forge-type-import-external",
-    statement: "Every exported interface and type alias is declared in the `types.ts` of its own directory.",
+    statement: "Every exported interface and type alias shall be declared in the `types.ts` of its own directory.",
     detectors: [{ kind: "lint", key: "forge/type-import-external" }],
   },
   {
     id: "forge-type-import-separation",
-    statement: "A type is imported with `import type` as its own statement, never as an inline `type` specifier inside a value import.",
+    statement: "A type shall be imported with `import type` as its own statement, not as an inline `type` specifier inside a value import.",
     detectors: [{ kind: "lint", key: "forge/type-import-separation" }],
   },
   {
     id: "forge-data-slot-before-spread",
-    statement: "Never write a literal `data-slot` before the forwarded `{...rest}` spread, which overrides it with the caller's token.",
+    statement:
+      "A component shall not write a literal `data-slot` before the forwarded `{...rest}` spread, which overrides it with the caller's token.",
     detectors: [{ kind: "lint", key: "forge/data-slot-before-spread" }],
   },
   {
     id: "forge-suppression-needs-reason",
-    statement: "Every `oxlint-disable` directive names the rules it suppresses and states why after `--`.",
+    statement: "Every `oxlint-disable` directive shall name the rules it suppresses and state why after `--`.",
     detectors: [{ kind: "lint", key: "forge/suppression-needs-reason" }],
+  },
+  {
+    id: "forge-test-engine-skip-first",
+    statement: "A browser spec's `test.skip(browserName …)` shall be the first statement of the case it skips.",
+    detectors: [{ kind: "step", label: "validate-cross-engine-tags" }],
   },
   {
     id: "forge-test-cross-engine-tag",
     statement:
-      'A top-level block whose assertions read what the engine computes carries `{ tag: "@cross-engine" }`, and the tag is written nowhere else.',
+      'A top-level block whose assertions read what the engine computes shall carry `{ tag: "@cross-engine" }`, and the tag shall be written nowhere else.',
     detectors: [{ kind: "step", label: "validate-cross-engine-tags" }],
   },
   {
     id: "forge-ui-recipe-respelled",
     statement:
-      "A component in `src/ui` takes a focus ring or disabled paint from the `@utility` recipe `forge-ui.css` publishes, never by spelling it out.",
+      "A component in `src/ui` shall take a focus ring or disabled paint from the `@utility` recipe `forge-ui.css` publishes, not by spelling it out.",
     detectors: [
       {
         kind: "rg",
@@ -69,8 +75,33 @@ export default defineRules([
     ],
   },
   {
+    id: "forge-spelling-us-color",
+    statement: "Prose, TSDoc, identifiers and messages shall spell the word color the US way.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`colo(?:u)r`,
+        paths: ["."],
+        include: ["*.md", "*.ts", "*.tsx", "*.mjs", "*.css"],
+        exclude: ["CHANGELOG.md", "warden/src/search/aliases.ts"],
+        ignoreCase: true,
+        level: "fail",
+        examples: {
+          hits: [
+            ["docs/UI_DESIGN_GUIDANCE.md", "A status colo\u0075r never carries meaning alone."],
+            ["src/render/pdf/types.ts", "  colo\u0075rSpace: string;"],
+          ],
+          passes: [
+            ["docs/UI_DESIGN_GUIDANCE.md", "A status color never carries meaning alone."],
+            ["CHANGELOG.md", "- the glyph's colo\u0075r, in a released section"],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "forge-valibot-facade",
-    statement: "Import `v` from the `validation` facade, never `valibot` directly, in a test as in source.",
+    statement: "Code shall import `v` from the `validation` facade, not `valibot` directly, in a test as in source.",
     detectors: [
       { kind: "lint", key: "eslint/no-restricted-imports" },
       {
@@ -87,22 +118,33 @@ export default defineRules([
   {
     id: "forge-sibling-barrel-import",
     statement:
-      "Import a sibling namespace's concrete source file, never its `mod.ts` barrel, outside the `validation` and `crypto/primitives` exemptions.",
+      "A module shall import a sibling namespace's concrete source file, not its `mod.ts` barrel, outside the `validation` and `crypto/primitives` exemptions and the coverage set read off the published barrels.",
     detectors: [
       { kind: "lint", key: "eslint/no-restricted-imports" },
       {
         kind: "rg",
-        pattern: String.raw`from "\.\./(?!validation/mod|primitives/mod)[a-z-]+/mod"`,
+        pattern: String.raw`from "(?:\.\./)+(?![^"]*(?:validation|primitives)/mod")(?:[a-z-]+/)+mod"`,
         paths: ["src/", "warden/src/"],
-        exclude: ["*.test.*"],
+        exclude: ["*.test.*", "*.browser.ts", "src/testing/coverage/components.ts", "warden/src/rules/canon/**"],
         pcre: true,
         level: "fail",
+        examples: {
+          hits: [
+            ["src/session/cookie.ts", 'import { encode } from "../codec/mod";'],
+            ["src/auth/tokens/codec.ts", 'import { sha256 } from "../../crypto/hash/mod";'],
+          ],
+          passes: [
+            ["src/logging/kv-channel.ts", 'import { bytesToHex } from "../crypto/primitives/mod";'],
+            ["src/form/parse.ts", 'import { v } from "../validation/mod";'],
+            ["src/session/cookie.ts", 'import { encode } from "../codec/encode";'],
+          ],
+        },
       },
     ],
   },
   {
     id: "forge-runtime-web-apis-only",
-    statement: "Runtime source reaches neither `Bun` nor a `node:` module, outside the build-time trees and the node-only `testing` modules.",
+    statement: "Runtime source shall reach neither `Bun` nor a `node:` module, outside the build-time trees and the node-only `testing` modules.",
     detectors: [
       {
         kind: "rg",
@@ -127,7 +169,7 @@ export default defineRules([
   },
   {
     id: "forge-client-timer-cleared",
-    statement: "A browser controller clears every timer handle it starts in its disposer, and a poll's timer also when the poll succeeds.",
+    statement: "A browser controller shall clear every timer handle it starts in its disposer, and a poll's timer also when the poll succeeds.",
     detectors: [
       {
         kind: "rg",
@@ -140,7 +182,7 @@ export default defineRules([
   },
   {
     id: "forge-substring-markup",
-    statement: "Never assert on rendered HTML with a substring match.",
+    statement: "A test shall not assert on rendered HTML with a substring match.",
     detectors: [
       { kind: "lint", key: "forge/exact-markup-assertion" },
       {
@@ -155,17 +197,17 @@ export default defineRules([
   },
   {
     id: "forge-icon-prop-narrow",
-    statement: "Type an icon prop with the glyph names the component renders, never as `ForgeIcon<string>`.",
+    statement: "Code shall type an icon prop with the glyph names the component renders, not as `ForgeIcon<string>`.",
     detectors: [{ kind: "rg", pattern: String.raw`\bicon\??:\s*ForgeIcon(<string>)?\s*[;,]`, paths: ["src/"], level: "fail" }],
   },
   {
     id: "forge-remix-headers-facade",
-    statement: "Only the `http` namespace imports `@remix-run/headers`; every other module takes its header classes from `http`.",
+    statement: "Only the `http` namespace shall import `@remix-run/headers`; every other module shall take its header classes from `http`.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "forge-auth-passkey-user-verification",
-    statement: 'A passkey ceremony forge runs asks for `userVerification: "required"`, never `preferred` or `discouraged`.',
+    statement: 'A passkey ceremony forge runs shall ask for `userVerification: "required"`, not `preferred` or `discouraged`.',
     detectors: [
       {
         kind: "rg",
@@ -185,7 +227,7 @@ export default defineRules([
   },
   {
     id: "forge-auth-prf-by-output",
-    statement: "Judge PRF support by a 32-byte result, never by `prf.enabled` or `getClientCapabilities()`.",
+    statement: "Code shall judge PRF support by a 32-byte result, not by `prf.enabled` or `getClientCapabilities()`.",
     detectors: [
       {
         kind: "rg",
@@ -205,7 +247,7 @@ export default defineRules([
   },
   {
     id: "forge-auth-recovery-codes-no-file",
-    statement: "Never hand a recovery-code set over as a file, whether a download endpoint, a `data:` link or a blob the page builds.",
+    statement: "Code shall not hand a recovery-code set over as a file, whether a download endpoint, a `data:` link or a blob the page builds.",
     detectors: [
       {
         kind: "rg",
@@ -225,7 +267,7 @@ export default defineRules([
   },
   {
     id: "forge-no-cookie-header-log",
-    statement: "Never log a request's `Cookie` header.",
+    statement: "Code shall not log a request's `Cookie` header.",
     detectors: [
       {
         kind: "rg",
@@ -244,19 +286,24 @@ export default defineRules([
   },
   {
     id: "forge-db-backup-tooling-only",
-    statement: "The D1 pipeline — migrate, compose, seed, backup and restore — lives in `tooling/db`, and no Worker-reachable module imports it.",
+    statement:
+      "The D1 pipeline — migrate, compose, seed, backup and restore — shall live in `tooling/db`, and no Worker-reachable module shall import it.",
     detectors: [{ kind: "step", label: "validate-import-boundary" }],
   },
   {
     id: "forge-db-migration-composed",
-    statement: "Every migration file is one `forge db migrate compose` wrote, never one written or edited by hand.",
-    detectors: [{ kind: "step", label: "db:lint" }],
+    statement: "Every migration file shall be one `forge db migrate compose` wrote, not one written or edited by hand.",
+    detectors: [
+      { kind: "step", label: "db:lint" },
+      { kind: "db-lint", rule: "generated-edited" },
+    ],
   },
   {
     id: "forge-db-no-autoincrement",
-    statement: "No table keys its `id` with `AUTOINCREMENT`, forge's own migration history table included.",
+    statement: "No table shall key its `id` with `AUTOINCREMENT`, forge's own migration history table included.",
     detectors: [
       { kind: "step", label: "db:lint" },
+      { kind: "db-lint", rule: "autoincrement" },
       {
         kind: "rg",
         pattern: String.raw`\bAUTOINCREMENT\b`,
@@ -275,36 +322,88 @@ export default defineRules([
     ],
   },
   {
+    id: "forge-db-drop-if-exists",
+    statement: "A migration shall drop a table, index, view or trigger only with `IF EXISTS`, save the drop that ends a rebuild.",
+    detectors: [{ kind: "db-lint", rule: "drop-no-if-exists" }],
+  },
+  {
+    id: "forge-db-update-bounded",
+    statement: "A migration or seed shall not run an `UPDATE … SET` without a `WHERE`, an upsert's `DO UPDATE SET` excepted.",
+    detectors: [{ kind: "db-lint", rule: "unbounded-update" }],
+  },
+  {
+    id: "forge-db-delete-bounded",
+    statement: "A migration or seed shall not run a `DELETE FROM` without a `WHERE`.",
+    detectors: [{ kind: "db-lint", rule: "unbounded-delete" }],
+  },
+  {
+    id: "forge-db-no-virtual-table",
+    statement: "A migration shall not create a virtual table.",
+    detectors: [{ kind: "db-lint", rule: "virtual-table" }],
+  },
+  {
+    id: "forge-db-migration-no-transaction",
+    statement: "A migration shall not hold a `BEGIN`, `COMMIT`, `ROLLBACK` or `END` statement of its own.",
+    detectors: [{ kind: "db-lint", rule: "explicit-transaction" }],
+  },
+  {
+    id: "forge-db-no-attach",
+    statement: "A migration or seed shall not `ATTACH` or `DETACH` a database.",
+    detectors: [{ kind: "db-lint", rule: "attach-database" }],
+  },
+  {
+    id: "forge-db-add-column-null-or-default",
+    statement: "A column added by `ADD COLUMN` that refuses `NULL` shall carry a non-`NULL` `DEFAULT`.",
+    detectors: [{ kind: "db-lint", rule: "add-column-not-null-no-default" }],
+  },
+  {
+    id: "forge-db-add-column-constant-default",
+    statement:
+      "A column added by `ADD COLUMN` shall default to a constant, never to `CURRENT_TIME`, `CURRENT_DATE`, `CURRENT_TIMESTAMP` or an expression.",
+    detectors: [{ kind: "db-lint", rule: "add-column-non-constant-default" }],
+  },
+  {
+    id: "forge-db-add-column-unconstrained",
+    statement: "A column added by `ADD COLUMN` shall not be `PRIMARY KEY` or `UNIQUE`.",
+    detectors: [{ kind: "db-lint", rule: "add-column-constrained" }],
+  },
+  {
+    id: "forge-db-no-alter-column",
+    statement: "A migration shall not use `ALTER COLUMN`, and shall change a column by a rebuild instead.",
+    detectors: [{ kind: "db-lint", rule: "alter-column-unsupported" }],
+  },
+  {
+    id: "forge-db-pragma-supported",
+    statement: "A migration shall not set `PRAGMA foreign_keys`, nor run a `PRAGMA` outside the set D1 supports.",
+    detectors: [{ kind: "db-lint", rule: "pragma-unsupported" }],
+  },
+  {
+    id: "forge-db-table-column-limit",
+    statement: "A `CREATE TABLE` shall declare no more columns than `D1_LIMITS.columns`.",
+    detectors: [{ kind: "db-lint", rule: "table-too-wide" }],
+  },
+  {
+    id: "forge-db-auth-key-cascades",
+    statement: "A foreign key to an `auth_` table shall be `ON DELETE CASCADE`, or `ON DELETE SET NULL` on columns that can hold `NULL`.",
+    detectors: [{ kind: "db-lint", rule: "auth-key-blocks-delete" }],
+  },
+  {
+    id: "forge-db-seed-insert-idempotent",
+    statement: "A seed's `INSERT` shall carry `OR IGNORE`, `OR REPLACE` or `ON CONFLICT`.",
+    detectors: [{ kind: "db-lint", rule: "seed-insert-not-idempotent" }],
+  },
+  {
     id: "forge-sql-fragment-only",
-    statement: "Build every D1 query as a `sql` fragment, never by concatenating strings.",
+    statement: "Code shall build every D1 query as a `sql` fragment, not by concatenating strings.",
     detectors: [
       { kind: "step", label: "typecheck" },
       { kind: "lint", key: "forge/sql-tag-called-directly" },
     ],
   },
   {
-    id: "forge-result-by-helpers",
-    statement: "Build a `Result` with `ok()` or `err()`, never as an object literal.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`\{\s*ok:\s*(true|false)\s*,`,
-        paths: ["src/", "warden/src/"],
-        exclude: ["src/result/**", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
-        level: "warn",
-        triage:
-          "A shape of its own that discriminates on `ok` — an `{ ok, response }` or `{ ok, steps }` union — is not a `Result`, and a `Result` carrying a field the helpers cannot, as `D1Client`'s `meta`, is legitimate; a bare `{ ok, data }` or `{ ok, error }` literal is the defect.",
-        examples: {
-          hits: [["src/storage/kv/store.ts", "return { ok: true, data };"]],
-          passes: [["src/result/result.ts", "return { ok: true, data };"]],
-        },
-      },
-    ],
-  },
-  {
     id: "forge-validation-issue-message",
     statement:
-      "Never show a validation issue's `message` outside `validation` and build-time tooling; render the issue through `describeValidationIssue`.",
+      "Code shall not show a validation issue's `message` outside `validation` and build-time tooling, and shall render the issue through `describeValidationIssue` instead.",
     detectors: [
       {
         kind: "rg",
@@ -324,12 +423,12 @@ export default defineRules([
   },
   {
     id: "forge-vouched-message-env-key",
-    statement: "A `safeCheck` message names the requirement, never an env key.",
+    statement: "A `safeCheck` message shall name the requirement, not an env key.",
     detectors: [{ kind: "lint", key: "forge/vouched-message-env-key" }],
   },
   {
     id: "forge-turnstile-secret-server-only",
-    statement: "`secretKey` is server-side only and never appears in a browser module.",
+    statement: "`secretKey` shall be server-side only and shall not appear in a browser module.",
     detectors: [
       {
         kind: "rg",
@@ -348,7 +447,7 @@ export default defineRules([
   {
     id: "forge-csrf-config-via-store",
     statement:
-      "Parse an environment-sourced CSRF secret through `CsrfConfigSchema` in the config store, never by handing a raw `env` string to `parseKeyRingSecrets`.",
+      "Code shall parse an environment-sourced CSRF secret through `CsrfConfigSchema` in the config store, not by handing a raw `env` string to `parseKeyRingSecrets`.",
     detectors: [
       {
         kind: "rg",
@@ -368,7 +467,7 @@ export default defineRules([
   },
   {
     id: "forge-router-matcher-error-import",
-    statement: "Outside `router` and `app`, import `MatcherResourceError` and its details from `router`, never from route-pattern.",
+    statement: "Outside `router` and `app`, code shall import `MatcherResourceError` and its details from `router`, not from route-pattern.",
     detectors: [
       {
         kind: "rg",
@@ -388,12 +487,12 @@ export default defineRules([
   },
   {
     id: "forge-form-no-session-import",
-    statement: '`form` never imports `session`, so `app` resolves a CSRF policy\'s `subject: "session"`.',
+    statement: '`form` shall not import `session`, so `app` resolves a CSRF policy\'s `subject: "session"`.',
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-csrf-context-get-optional",
-    statement: "Read `csrfFieldCtx` and `csrfHeaderCtx` with `.getOptional`, never `.get`.",
+    statement: "Code shall read `csrfFieldCtx` and `csrfHeaderCtx` with `.getOptional`, not `.get`.",
     detectors: [
       {
         kind: "rg",
@@ -413,7 +512,7 @@ export default defineRules([
   },
   {
     id: "forge-view-no-io",
-    statement: "A view performs no I/O, and every value it renders comes from the loader.",
+    statement: "A view shall perform no I/O, and every value it renders shall come from the loader.",
     detectors: [
       {
         kind: "rg",
@@ -433,7 +532,7 @@ export default defineRules([
   },
   {
     id: "forge-context-typed-accessor",
-    statement: "Read and write a context slot through its typed `contextVar` accessor, never by a raw string key.",
+    statement: "Code shall read and write a context slot through its typed `contextVar` accessor, not by a raw string key.",
     detectors: [
       {
         kind: "rg",
@@ -450,12 +549,12 @@ export default defineRules([
   {
     id: "forge-dev-csp-behind-relax",
     statement:
-      "A dev-only CSP source, the live-reload hash among them, is layered only from the app's `#relax` dev module and never reaches the production policy.",
+      "A dev-only CSP source, the live-reload hash among them, shall be layered only from the app's `#relax` dev module and shall not reach the production policy.",
     detectors: [{ kind: "step", label: "validate-dev-boundary" }],
   },
   {
     id: "forge-safe-url-renderer-only",
-    statement: "A JSX view never calls `safeUrl` or `escapeAttribute`, because the renderer already applies both.",
+    statement: "A JSX view shall not call `safeUrl` or `escapeAttribute`, because the renderer already applies both.",
     detectors: [
       {
         kind: "rg",
@@ -476,7 +575,7 @@ export default defineRules([
   },
   {
     id: "forge-csp-first-party-fonts",
-    statement: "Forge's `style-src` and `font-src` defaults name no third-party origin.",
+    statement: "Forge's `style-src` and `font-src` defaults shall name no third-party origin.",
     detectors: [
       {
         kind: "rg",
@@ -493,7 +592,7 @@ export default defineRules([
   },
   {
     id: "forge-cors-per-route",
-    statement: "Mount `cors` on the routes consumed cross-origin, never on every route.",
+    statement: "An application shall mount `cors` on the routes consumed cross-origin, not on every route.",
     detectors: [
       {
         kind: "rg",
@@ -513,7 +612,7 @@ export default defineRules([
   },
   {
     id: "forge-rate-limit-window-generated",
-    statement: "Take a rate limit's window from the generated `RATELIMITS` constant, never from a second `{ limit, period }` declaration.",
+    statement: "Code shall take a rate limit's window from the generated `RATELIMITS` constant, not from a second `{ limit, period }` declaration.",
     detectors: [
       {
         kind: "rg",
@@ -530,7 +629,7 @@ export default defineRules([
   },
   {
     id: "forge-no-without-rowid",
-    statement: "Never declare a UUID-keyed table `WITHOUT ROWID`.",
+    statement: "Code shall not declare a UUID-keyed table `WITHOUT ROWID`.",
     detectors: [
       {
         kind: "rg",
@@ -548,7 +647,7 @@ export default defineRules([
   },
   {
     id: "forge-kv-codec-explicit",
-    statement: "Pass `codec` to every `createKVStore` call rather than leaning on its `jsonCodec()` fallback.",
+    statement: "Code shall pass `codec` to every `createKVStore` call rather than leaning on its `jsonCodec()` fallback.",
     detectors: [
       {
         kind: "rg",
@@ -569,7 +668,7 @@ export default defineRules([
   },
   {
     id: "forge-secret-from-binding",
-    statement: "Source every secret from a secret binding, never from a literal in source.",
+    statement: "Code shall source every secret from a secret binding, not from a literal in source.",
     detectors: [
       {
         kind: "rg",
@@ -597,7 +696,7 @@ export default defineRules([
   },
   {
     id: "forge-storage-cast-in-adapter",
-    statement: "Cast a binding to a platform type only inside a storage adapter, never in a resolver or a consumer.",
+    statement: "Code shall cast a binding to a platform type only inside a storage adapter, not in a resolver or a consumer.",
     detectors: [
       {
         kind: "rg",
@@ -616,17 +715,17 @@ export default defineRules([
   },
   {
     id: "forge-log-viewer-access",
-    statement: "Every log viewer mount passes `access`, and a public one opts out explicitly.",
+    statement: "Every log viewer mount shall pass `access`, and a public one shall opt out explicitly.",
     detectors: [{ kind: "step", label: "typecheck" }],
   },
   {
     id: "forge-controller-actions-match-routes",
-    statement: "A controller's `actions` keys are exactly its routes' names, each action built for its route's params.",
+    statement: "A controller's `actions` keys shall be exactly its routes' names, each action built for its route's params.",
     detectors: [{ kind: "step", label: "typecheck" }],
   },
   {
     id: "forge-d1-branch-on-kind",
-    statement: "Branch on a `D1Failure`'s `kind`, never on its message text.",
+    statement: "A code path shall branch on a `D1Failure`'s `kind`, not on its message text.",
     detectors: [
       {
         kind: "rg",
@@ -648,22 +747,22 @@ export default defineRules([
   },
   {
     id: "forge-build-time-not-worker-reachable",
-    statement: "No Worker-executed module imports a build-time module, whether under `src/tooling/` or `src/ui/assets/build/`.",
+    statement: "No Worker-executed module shall import a build-time module, whether under `src/tooling/` or `src/ui/assets/build/`.",
     detectors: [{ kind: "step", label: "validate-import-boundary" }],
   },
   {
     id: "forge-client-not-worker-reachable",
-    statement: "No Worker-executed module imports `ui/client`.",
+    statement: "No Worker-executed module shall import `ui/client`.",
     detectors: [{ kind: "step", label: "validate-ssr-boundary" }],
   },
   {
     id: "forge-gate-no-build-step",
-    statement: "No step of `bun run verify` builds the library, which is always consumed as raw TypeScript.",
+    statement: "No step of `bun run verify` shall build the library, which is always consumed as raw TypeScript.",
     detectors: [{ kind: "step", label: "validate-no-build" }],
   },
   {
     id: "forge-peer-file-resolved",
-    statement: "Reach a file a peer package ships through `import.meta.resolve`, never by a `node_modules/` path.",
+    statement: "Code shall reach a file a peer package ships through `import.meta.resolve`, not by a `node_modules/` path.",
     detectors: [
       {
         kind: "rg",
@@ -682,27 +781,27 @@ export default defineRules([
   },
   {
     id: "forge-css-source-coverage",
-    statement: "Every `src/ui/` directory whose files declare a utility class is scanned by `forge.css` or registered as class-free.",
+    statement: "Every `src/ui/` directory whose files declare a utility class shall be scanned by `forge.css` or registered as class-free.",
     detectors: [{ kind: "step", label: "validate-css-sources" }],
   },
   {
     id: "forge-facade-no-namespace-reexport",
-    statement: "A facade barrel never re-exports the whole namespace of the package it wraps.",
+    statement: "A facade barrel shall not re-export the whole namespace of the package it wraps.",
     detectors: [{ kind: "step", label: "validate-exports" }],
   },
   {
     id: "forge-types-file-declares-only",
-    statement: "A `types.ts` exports declarations only, never a callable.",
+    statement: "A `types.ts` shall export declarations only, not a callable.",
     detectors: [{ kind: "step", label: "validate-co-location" }],
   },
   {
     id: "forge-files-array-by-class",
-    statement: "The `files` array negates suffix classes and whole trees, never a single file.",
+    statement: "The `files` array shall negate suffix classes and whole trees, not a single file.",
     detectors: [{ kind: "step", label: "validate-packaging" }],
   },
   {
     id: "forge-test-suffix-one-list",
-    statement: "A check that must skip a test file asks `isTestSource` rather than spelling the test suffixes again.",
+    statement: "A check that skips a test file shall ask `isTestSource` rather than spelling the test suffixes again.",
     detectors: [
       {
         kind: "rg",
@@ -724,17 +823,17 @@ export default defineRules([
   },
   {
     id: "forge-css-directive-reason",
-    statement: "A stylesheet directive names its rule and gives a reason that reads on its own.",
+    statement: "A stylesheet directive shall name its rule and give a reason that reads on its own.",
     detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
     id: "forge-crypto-primitives-sealed",
-    statement: "`crypto/primitives` never gets an export subpath, so nothing outside forge imports it.",
+    statement: "`crypto/primitives` shall not get an export subpath, so nothing outside forge imports it.",
     detectors: [{ kind: "step", label: "validate-exports" }],
   },
   {
     id: "forge-published-no-oxlint-import",
-    statement: "A published module never imports `oxlint`, not even for its types.",
+    statement: "A published module shall not import `oxlint`, not even for its types.",
     detectors: [
       {
         kind: "rg",
@@ -751,38 +850,64 @@ export default defineRules([
   },
   {
     id: "forge-type-edge-declared",
-    statement: "A type-only import across namespaces is declared as an edge of kind `type`.",
+    statement: "A type-only import across namespaces shall be declared as an edge of kind `type`.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-auth-no-web-import",
-    statement: "`auth` never imports `auth/web`.",
+    statement: "`auth` shall not import `auth/web`.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-relax-dev-module",
     statement:
-      "A relaxation production must not hold lives in a dev module a build condition selects, never behind a boolean on a production option.",
+      "A relaxation that production shall not hold shall live in a dev module a build condition selects, not behind a boolean on a production option.",
     detectors: [{ kind: "step", label: "validate-dev-boundary" }],
   },
   {
+    id: "forge-relax-alias-import",
+    statement: "A production module shall reach the app's strict relaxation file through the `#app/relax` alias, never by a path import.",
+    detectors: [{ kind: "step", label: "validate-dev-boundary" }],
+  },
+  {
+    id: "forge-relax-dev-export-typeof",
+    statement:
+      "Each export of an app's `relax.dev.ts` that its `relax.strict.ts` also declares shall be a `const` annotated `typeof` that strict export.",
+    detectors: [{ kind: "step", label: "validate-dev-boundary" }],
+  },
+  {
+    id: "forge-optional-peer-dynamic",
+    statement: "A published subpath that does not exist to use an optional peer shall load that peer only through a dynamic import.",
+    detectors: [{ kind: "step", label: "validate-packaging" }],
+  },
+  {
+    id: "forge-env-optional-not-a-var",
+    statement: "A name in the env config's `optional` set shall not also be a top-level `vars` key of `wrangler.jsonc`.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/gen/cf-env-command.test.ts" }],
+  },
+  {
+    id: "forge-harness-copy-ignored",
+    statement: "A repository whose code imports `@y-core/forge/testing/harness` shall gitignore the config copies `serveWorker` writes.",
+    detectors: [{ kind: "step", label: "validate-config-files" }],
+  },
+  {
     id: "forge-child-namespace-edge",
-    statement: "A namespace reaches a child namespace through a declared edge, and the two never import each other at value.",
+    statement: "A namespace shall reach a child namespace through a declared edge, and the two shall not import each other at value.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-http-no-renderer-import",
-    statement: "`http` never imports a renderer under `render/`.",
+    statement: "`http` shall not import a renderer under `render/`.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-component-one-props",
-    statement: "A component takes one props object and never a second positional argument.",
+    statement: "A component shall take one props object and shall not take a second positional argument.",
     detectors: [{ kind: "test", path: "src/component-arity.test.ts" }],
   },
   {
     id: "forge-rule-entry-fields",
-    statement: "A register entry declares its id, its statement and its detectors, and nothing else.",
+    statement: "A register entry shall declare its id, its statement and its detectors, and nothing else.",
     detectors: [
       { kind: "step", label: "validate-rules" },
       { kind: "step", label: "typecheck" },
@@ -790,7 +915,7 @@ export default defineRules([
   },
   {
     id: "forge-worker-no-node-globals",
-    statement: "Worker source names no global `Bun`, `Buffer` or `process`, and imports neither `node:process` nor `node:buffer`.",
+    statement: "Worker source shall name no global `Bun`, `Buffer` or `process`, and shall import neither `node:process` nor `node:buffer`.",
     detectors: [
       { kind: "lint", key: "eslint/no-restricted-globals" },
       { kind: "lint", key: "eslint/no-restricted-imports" },
@@ -798,7 +923,7 @@ export default defineRules([
   },
   {
     id: "forge-release-no-remote-url",
-    statement: "Changelog promotion takes the repository URL from `package.json`, never from `git remote get-url`.",
+    statement: "Changelog promotion shall take the repository URL from `package.json`, not from `git remote get-url`.",
     detectors: [
       {
         kind: "rg",
@@ -815,7 +940,7 @@ export default defineRules([
   },
   {
     id: "forge-check-ok-derived",
-    statement: "A check takes its `ok` from `checkResult`, never from a literal.",
+    statement: "A check shall take its `ok` from `checkResult`, not from a literal.",
     detectors: [
       {
         kind: "rg",
@@ -832,17 +957,17 @@ export default defineRules([
   },
   {
     id: "forge-bundle-no-extensionless-shadow",
-    statement: "No committed `.mjs`, `.js` or `.cjs` file sits where an extensionless relative import in `src/` resolves.",
+    statement: "No committed `.mjs`, `.js` or `.cjs` file shall sit where an extensionless relative import in `src/` resolves.",
     detectors: [{ kind: "step", label: "validate-bundle-shadows" }],
   },
   {
     id: "forge-types-artifact-same-shape",
-    statement: "The types-only assets module has the built module's exports, group consts and union members, differing only in values.",
+    statement: "The types-only assets module shall have the built module's exports, group consts and union members, differing only in values.",
     detectors: [{ kind: "test", path: "src/tooling/assets/pipeline.test.ts" }],
   },
   {
     id: "forge-no-generated-assets-import",
-    statement: "Forge's own UI source never imports a consumer's generated assets module.",
+    statement: "Forge's own UI source shall not import a consumer's generated assets module.",
     detectors: [
       {
         kind: "rg",
@@ -859,12 +984,12 @@ export default defineRules([
   },
   {
     id: "forge-sw-record-beside-module",
-    statement: "The service-worker build record is written beside the generated module, never inside it.",
+    statement: "The service-worker build record shall be written beside the generated module, not inside it.",
     detectors: [{ kind: "test", path: "src/tooling/gate/checks/service-worker.test.ts" }],
   },
   {
     id: "forge-no-bun-types",
-    statement: "Neither `bun-types` nor `@types/bun` is installed or referenced from a `tsconfig.json` or `package.json`.",
+    statement: "Neither `bun-types` nor `@types/bun` shall be installed or referenced from a `tsconfig.json` or `package.json`.",
     detectors: [
       {
         kind: "rg",
@@ -884,7 +1009,7 @@ export default defineRules([
   },
   {
     id: "forge-no-dom-shim",
-    statement: "`bun test` and the browser set never share a process, and no DOM shim is registered for either.",
+    statement: "`bun test` and the browser set shall not share a process, and no DOM shim shall be registered for either.",
     detectors: [
       {
         kind: "rg",
@@ -904,7 +1029,7 @@ export default defineRules([
   },
   {
     id: "forge-ua-pseudo-from-pixels",
-    statement: "A vendor UA pseudo-element is asserted from rendered pixels, never from `getComputedStyle`.",
+    statement: "A test shall assert a vendor UA pseudo-element from rendered pixels, not from `getComputedStyle`.",
     detectors: [
       {
         kind: "rg",
@@ -921,7 +1046,7 @@ export default defineRules([
   },
   {
     id: "forge-workerd-binding-structural",
-    statement: "A workerd spec types a binding with forge's structural `D1Database` or `R2Bucket`, never a Workers global.",
+    statement: "A workerd spec shall type a binding with forge's structural `D1Database` or `R2Bucket`, not a Workers global.",
     detectors: [
       {
         kind: "rg",
@@ -938,7 +1063,7 @@ export default defineRules([
   },
   {
     id: "forge-testing-fake-not-mocked",
-    statement: "A test never mocks or spies on a `testing` fake.",
+    statement: "A test shall not mock or spy on a `testing` fake.",
     detectors: [
       {
         kind: "rg",
@@ -959,7 +1084,7 @@ export default defineRules([
   },
   {
     id: "forge-testing-d1-shared-types",
-    statement: "`d1/bun.ts` and `d1/migrations.ts` take their shared types from `d1/types.ts`, never from `d1/mod.ts`.",
+    statement: "`d1/bun.ts` and `d1/migrations.ts` shall take their shared types from `d1/types.ts`, not from `d1/mod.ts`.",
     detectors: [
       {
         kind: "rg",
@@ -977,12 +1102,12 @@ export default defineRules([
   },
   {
     id: "forge-theme-scheme-no-shape",
-    statement: "A colour scheme file declares no shape token.",
+    statement: "A color scheme file shall declare no shape token.",
     detectors: [{ kind: "test", path: "src/ui/assets/css/shape-tokens.test.ts" }],
   },
   {
     id: "forge-theme-contract-leaf",
-    statement: "`ui/contracts/theme` is a leaf that publishes the theme's type contract and its colour arithmetic, never a component.",
+    statement: "`ui/contracts/theme` shall be a leaf that publishes the theme's type contract and its color arithmetic, not a component.",
     detectors: [
       { kind: "step", label: "validate-namespace-graph" },
       {
@@ -1001,17 +1126,17 @@ export default defineRules([
   },
   {
     id: "forge-contrast-refuses-empty",
-    statement: "The contrast step fails on an empty pair list rather than passing it.",
+    statement: "The contrast step shall fail on an empty pair list rather than pass it.",
     detectors: [{ kind: "step", label: "validate-contrast" }],
   },
   {
     id: "forge-state-attr-has-producer",
-    statement: "Every name `STATE_ATTRS` declares has a producer in `src/ui/`.",
+    statement: "Every name `STATE_ATTRS` declares shall have a producer in `src/ui/`.",
     detectors: [{ kind: "test", path: "src/ui/contracts/state-attrs.test.ts" }],
   },
   {
     id: "forge-state-presence-empty",
-    statement: "A boolean state attribute is emitted present and empty, never with the value `true`.",
+    statement: "A boolean state attribute shall be emitted present and empty, not with the value `true`.",
     detectors: [
       {
         kind: "rg",
@@ -1031,7 +1156,7 @@ export default defineRules([
   },
   {
     id: "forge-island-state-attr",
-    statement: "A serialized island payload is written to `data-island-state`, never to `data-state`.",
+    statement: "A serialized island payload shall be written to `data-island-state`, not to `data-state`.",
     detectors: [
       {
         kind: "rg",
@@ -1051,7 +1176,7 @@ export default defineRules([
   },
   {
     id: "forge-attr-vocabulary-via-helper",
-    statement: "A component emits a state or presentational attribute through its declaration's helper, never as a hand-written literal.",
+    statement: "A component shall emit a state or presentational attribute through its declaration's helper, not as a hand-written literal.",
     detectors: [
       {
         kind: "rg",
@@ -1071,7 +1196,7 @@ export default defineRules([
   },
   {
     id: "forge-attr-table-no-dynamic-key",
-    statement: "`STATE_ATTRS` and `PRESENTATION_ATTRS` are never indexed by a dynamic key outside the modules declaring them.",
+    statement: "`STATE_ATTRS` and `PRESENTATION_ATTRS` shall not be indexed by a dynamic key outside the modules declaring them.",
     detectors: [
       {
         kind: "rg",
@@ -1091,17 +1216,17 @@ export default defineRules([
   },
   {
     id: "forge-state-recipe-descendant",
-    statement: "Every state recipe matches a descendant carrying its state as well as its own element.",
+    statement: "Every state recipe shall match a descendant carrying its state as well as its own element.",
     detectors: [{ kind: "test", path: "src/tooling/gate/checks/state-recipes.test.ts" }],
   },
   {
     id: "forge-state-recipe-slot-keyed",
-    statement: "A state recipe is keyed into a conflict slot of its own, so it contends with no base-scope utility.",
+    statement: "A state recipe shall be keyed into a conflict slot of its own, so it contends with no base-scope utility.",
     detectors: [{ kind: "step", label: "validate-class-groups" }],
   },
   {
     id: "forge-state-recipe-in-base-literal",
-    statement: "A state recipe travels inside the base class literal, never as a `cn` argument of its own.",
+    statement: "A state recipe shall travel inside the base class literal, not as a `cn` argument of its own.",
     detectors: [
       {
         kind: "rg",
@@ -1120,7 +1245,7 @@ export default defineRules([
   },
   {
     id: "forge-static-class-const",
-    statement: "A class string that never varies is a module-scope `const`, never a `cn` call at render.",
+    statement: "A class string that never varies shall be a module-scope `const`, not a `cn` call at render.",
     detectors: [
       {
         kind: "rg",
@@ -1138,7 +1263,7 @@ export default defineRules([
   },
   {
     id: "forge-cva-class-slot",
-    statement: "A `cva` resolver takes the caller's class in its own `class` slot, never wrapped in a second `cn`.",
+    statement: "A `cva` resolver shall take the caller's class in its own `class` slot, not wrapped in a second `cn`.",
     detectors: [
       {
         kind: "rg",
@@ -1155,7 +1280,7 @@ export default defineRules([
   },
   {
     id: "forge-caller-class-last",
-    statement: "The caller's class is the last argument of every `cn` call that takes one.",
+    statement: "The caller's class shall be the last argument of every `cn` call that takes one.",
     detectors: [
       {
         kind: "rg",
@@ -1169,17 +1294,17 @@ export default defineRules([
   },
   {
     id: "forge-theme-dark-one-site",
-    statement: "A scheme file declares each role step exactly once, and no forge stylesheet declares a custom property under `.dark`.",
+    statement: "A scheme file shall declare each role step exactly once, and no forge stylesheet shall declare a custom property under `.dark`.",
     detectors: [{ kind: "step", label: "validate-contrast" }],
   },
   {
     id: "forge-css-token-reserved-root",
-    statement: "A font-size token is named `--text-size-` and a font face `--font-face-`, never a bare `--text-` or `--font-` name.",
+    statement: "A font-size token shall be named `--text-size-` and a font face `--font-face-`, not a bare `--text-` or `--font-` name.",
     detectors: [{ kind: "step", label: "validate-css-tokens" }],
   },
   {
     id: "forge-turnstile-no-ready",
-    statement: "The Turnstile controller never calls `turnstile.ready()`.",
+    statement: "The Turnstile controller shall not call `turnstile.ready()`.",
     detectors: [
       {
         kind: "rg",
@@ -1196,8 +1321,18 @@ export default defineRules([
     ],
   },
   {
+    id: "forge-client-disposer-detached-safe",
+    statement: "A controller's disposer shall run without a throw or a report after its element has left the document.",
+    detectors: [{ kind: "test", path: "src/ui/client/disposer.browser.ts" }],
+  },
+  {
+    id: "forge-ui-coords-reset-inset-margin",
+    statement: "`forge-ui.css`'s `[popover][data-coords]` rule shall reset `inset` and `margin`.",
+    detectors: [{ kind: "test", path: "src/ui/assets/css/coords-placement.test.ts" }],
+  },
+  {
     id: "forge-contextmenu-buttons-guard",
-    statement: "A `contextmenu` open passes `afterPointerUp` as `event.buttons !== 0`, never a flat `true`.",
+    statement: "A `contextmenu` open shall pass `afterPointerUp` as `event.buttons !== 0`, not a flat `true`.",
     detectors: [
       {
         kind: "rg",
@@ -1214,7 +1349,7 @@ export default defineRules([
   },
   {
     id: "forge-announce-own-channel",
-    statement: "Code outside `ui` announces on a channel of its own, never on one of forge's `ANNOUNCE_` channel constants.",
+    statement: "Code outside `ui` shall announce on a channel of its own, not on one of forge's `ANNOUNCE_` channel constants.",
     detectors: [
       {
         kind: "rg",
@@ -1234,7 +1369,7 @@ export default defineRules([
   },
   {
     id: "forge-busy-cancel-events",
-    statement: "The htmx entry cancels the busy channel on `htmx:after:request` and `htmx:error`, never on `htmx:finally:request`.",
+    statement: "The htmx entry shall cancel the busy channel on `htmx:after:request` and `htmx:error`, not on `htmx:finally:request`.",
     detectors: [
       {
         kind: "rg",
@@ -1252,7 +1387,7 @@ export default defineRules([
   },
   {
     id: "forge-command-listener-capture",
-    statement: "The invoker-command listener is installed in the capture phase.",
+    statement: "The invoker-command listener shall be installed in the capture phase.",
     detectors: [
       {
         kind: "rg",
@@ -1270,7 +1405,7 @@ export default defineRules([
   },
   {
     id: "forge-htmx-no-cdn",
-    statement: "htmx is never loaded from a CDN, since the forge entry point is what pins its version.",
+    statement: "htmx shall not be loaded from a CDN, since the forge entry point is what pins its version.",
     detectors: [
       {
         kind: "rg",
@@ -1287,7 +1422,7 @@ export default defineRules([
   },
   {
     id: "forge-htmx-listeners-on-document",
-    statement: "Every listener the htmx entry installs is on `document`, never on `document.body`.",
+    statement: "Every listener the htmx entry installs shall be on `document`, not on `document.body`.",
     detectors: [
       {
         kind: "rg",
@@ -1304,7 +1439,7 @@ export default defineRules([
   },
   {
     id: "forge-design-marker-prefix",
-    statement: "Every rule marker in `src/ui/design/` carries a `forge-ui-` id, and no id is marked twice.",
+    statement: "Every rule marker in `src/ui/design/` shall carry a `forge-ui-` id, and no id shall be marked twice.",
     detectors: [
       { kind: "step", label: "validate-rules" },
       {
@@ -1323,7 +1458,7 @@ export default defineRules([
   },
   {
     id: "forge-design-rule-in-corpus",
-    statement: "A design rule's marker sits under `src/ui/design/`, never under `docs/`.",
+    statement: "A design rule's marker shall sit under `src/ui/design/`, not under `docs/`.",
     detectors: [
       {
         kind: "rg",
@@ -1342,37 +1477,62 @@ export default defineRules([
   },
   {
     id: "forge-design-api-exists",
-    statement: "The design corpus describes only API forge exports.",
+    statement: "The design corpus shall describe only API forge exports.",
     detectors: [{ kind: "step", label: "validate-design" }],
   },
   {
+    id: "forge-design-floor-unhedged",
+    statement: "A Floor statement in the design register shall not hedge with `should`, `prefer`, `consider` or `ideally`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*(?:statement:\s*)?(?:"(?!Default:)[^"]*\b(?:should|prefer|consider|ideally)\b|'(?!Default:)[^']*\b(?:should|prefer|consider|ideally)\b)`,
+        pcre: true,
+        ignoreCase: true,
+        paths: ["src/ui/design"],
+        include: ["rules.ts"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/ui/design/rules.ts", '      "A surface shall prefer one radius.",'],
+            ["src/ui/design/rules.ts", "    statement: 'Spacing should use the default scale.',"],
+          ],
+          passes: [
+            ["src/ui/design/rules.ts", '      "Default: a surface should keep one radius, unless a brief sets two.",'],
+            ["src/ui/design/rules.ts", '    statement: "Focus shall stay visible on every interactive element.",'],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "forge-lint-no-theme-import",
-    statement: "`tooling/lint` never imports `ui/contracts/theme`.",
+    statement: "`tooling/lint` shall not import `ui/contracts/theme`.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
   },
   {
     id: "forge-design-wrong-example-compiles",
-    statement: "A Wrong example in the design corpus compiles, so it shows a design mistake rather than an API forge lacks.",
+    statement: "A Wrong example in the design corpus shall compile, so it shows a design mistake rather than an API forge lacks.",
     detectors: [{ kind: "step", label: "validate-design" }],
   },
   {
     id: "forge-labels-from-contracts",
-    statement: "Every English name forge emits comes from `src/ui/contracts/labels.ts`, with a prop that overrides it.",
+    statement: "Every English name forge emits shall come from `src/ui/contracts/labels.ts`, with a prop that overrides it.",
     detectors: [{ kind: "test", path: "src/ui/conformance.test.tsx" }],
   },
   {
     id: "forge-data-slot-merged",
-    statement: "A component merges a caller's `data-slot` into its own token list, never replacing it.",
+    statement: "A component shall merge a caller's `data-slot` into its own token list, not replace it.",
     detectors: [{ kind: "test", path: "src/ui/conformance.test.tsx" }],
   },
   {
     id: "forge-idref-merged",
-    statement: "A component merges a caller's `aria-describedby` and `aria-labelledby` ids ahead of its own, never replacing them.",
+    statement: "A component shall merge a caller's `aria-describedby` and `aria-labelledby` ids ahead of its own, not replace them.",
     detectors: [{ kind: "test", path: "src/ui/core/field.test.tsx" }],
   },
   {
     id: "forge-data-slot-token-select",
-    statement: "A selector matches `data-slot` with `~=`, never with `=`.",
+    statement: "A selector shall match `data-slot` with `~=`, not with `=`.",
     detectors: [
       {
         kind: "rg",
@@ -1389,7 +1549,7 @@ export default defineRules([
   },
   {
     id: "forge-turnstile-sitekey-from-env",
-    statement: "`Turnstile`'s `siteKey` comes from the Worker env, never from a literal.",
+    statement: "`Turnstile`'s `siteKey` shall come from the Worker env, not from a literal.",
     detectors: [
       {
         kind: "rg",
@@ -1409,12 +1569,12 @@ export default defineRules([
   },
   {
     id: "forge-overlay-native",
-    statement: "An overlay builds on the native Popover API, `<dialog>` or `<details>`, never on a JavaScript re-creation.",
+    statement: "An overlay shall build on the native Popover API, `<dialog>` or `<details>`, not on a JavaScript re-creation.",
     detectors: [{ kind: "step", label: "validate-modern-css" }],
   },
   {
     id: "forge-otp-frame-clip",
-    statement: "`OtpInput`'s frame clips with `overflow-x: clip`, never `hidden`.",
+    statement: "`OtpInput`'s frame shall clip with `overflow-x: clip`, not `hidden`.",
     detectors: [
       {
         kind: "rg",
@@ -1432,7 +1592,7 @@ export default defineRules([
   },
   {
     id: "forge-idref-ascii-whitespace",
-    statement: "The id-token predicates test for HTML's ASCII whitespace, never JS `\\s`.",
+    statement: "The id-token predicates shall test for HTML's ASCII whitespace, not JS `\\s`.",
     detectors: [
       {
         kind: "rg",
@@ -1450,7 +1610,7 @@ export default defineRules([
   },
   {
     id: "forge-navbar-details-not-drawer",
-    statement: "`Navbar` keeps `<details>` for its collapsed nav and never imports `Drawer`.",
+    statement: "`Navbar` shall keep `<details>` for its collapsed nav and shall not import `Drawer`.",
     detectors: [
       {
         kind: "rg",
@@ -1468,12 +1628,12 @@ export default defineRules([
   },
   {
     id: "forge-no-variant-prop",
-    statement: "No component declares a prop named `variant`.",
+    statement: "No component shall declare a prop named `variant`.",
     detectors: [{ kind: "test", path: "src/ui/conformance.test.tsx" }],
   },
   {
     id: "forge-bound-control-no-data-on",
-    statement: "No bound control stamps a `data-on-` action.",
+    statement: "No bound control shall stamp a `data-on-` action.",
     detectors: [
       {
         kind: "rg",
@@ -1490,7 +1650,7 @@ export default defineRules([
   },
   {
     id: "forge-icon-shape-no-size",
-    statement: 'An icon-only trigger takes `shape="icon"`, never a `size-` or padding class.',
+    statement: 'An icon-only trigger shall take `shape="icon"`, not a `size-` or padding class.',
     detectors: [
       {
         kind: "rg",
@@ -1512,17 +1672,17 @@ export default defineRules([
   },
   {
     id: "forge-popover-content-named",
-    statement: "Every `Popover.Content` is named by `label` or `labelledby` and takes no `role`.",
+    statement: "Every `Popover.Content` shall be named by `label` or `labelledby` and shall take no `role`.",
     detectors: [{ kind: "step", label: "typecheck" }],
   },
   {
     id: "forge-derived-reference-asserted",
-    statement: "A derived reference is emitted only where the caller asserts the element it points at.",
+    statement: "A derived reference shall be emitted only where the caller asserts the element it points at.",
     detectors: [{ kind: "step", label: "typecheck" }],
   },
   {
     id: "forge-design-default-form",
-    statement: "A Tier 2 design rule's statement opens with `Default:` and ends with its `unless` override condition.",
+    statement: "A Tier 2 design rule's statement shall open with `Default:` and end with its `unless` override condition.",
     detectors: [
       { kind: "step", label: "validate-rules" },
       { kind: "step", label: "validate-design" },
@@ -1530,12 +1690,12 @@ export default defineRules([
   },
   {
     id: "forge-navbar-group-label-p",
-    statement: "A `Navbar` group is labelled by a `<p>`, never by a heading element.",
+    statement: "A `Navbar` group shall be labelled by a `<p>`, not by a heading element.",
     detectors: [{ kind: "test", path: "src/ui/chrome/navbar-items.test.tsx" }],
   },
   {
     id: "forge-navbar-no-menubar",
-    statement: 'The `Navbar` bar never takes `role="menubar"`.',
+    statement: 'The `Navbar` bar shall not take `role="menubar"`.',
     detectors: [
       {
         kind: "rg",
@@ -1553,7 +1713,7 @@ export default defineRules([
   {
     id: "forge-auth-passkey-attrs-from-contract",
     statement:
-      "A hand-rendered passkey ceremony root takes each attribute name and default from the constants `src/auth/passkey-contract.ts` exports, never a literal.",
+      "A hand-rendered passkey ceremony root shall take each attribute name and default from the constants `src/auth/passkey-contract.ts` exports, not a literal.",
     detectors: [
       {
         kind: "rg",
@@ -1573,7 +1733,7 @@ export default defineRules([
   },
   {
     id: "forge-auth-last-verified-stamp",
-    statement: "Only `FactorStore.recordVerification` and `replaceSecret` write `last_verified_at`.",
+    statement: "Only `FactorStore.recordVerification` and `replaceSecret` shall write `last_verified_at`.",
     detectors: [
       {
         kind: "rg",
@@ -1593,7 +1753,7 @@ export default defineRules([
   {
     id: "forge-webhook-signer-per-env",
     statement:
-      "Build a webhook signer through `createWebhookSigningResolver` at module scope, never by calling `createWebhookSigning` inside a handler.",
+      "Code shall build a webhook signer through `createWebhookSigningResolver` at module scope, not by calling `createWebhookSigning` inside a handler.",
     detectors: [
       {
         kind: "rg",
@@ -1615,7 +1775,8 @@ export default defineRules([
   },
   {
     id: "forge-session-memory-dev-only",
-    statement: "Call `createMemorySessionStorage` only from a test, a fixture or a dev-only module, never from code a deployed Worker runs.",
+    statement:
+      "Code shall call `createMemorySessionStorage` only from a test, a fixture or a dev-only module, not from code a deployed Worker runs.",
     detectors: [
       {
         kind: "rg",
@@ -1635,7 +1796,7 @@ export default defineRules([
   },
   {
     id: "forge-testing-clock-not-sleep",
-    statement: "A TTL test advances the clock it injects, never sleeping out a real expiry.",
+    statement: "A TTL test shall advance the clock it injects, not sleep out a real expiry.",
     detectors: [
       {
         kind: "rg",
@@ -1660,7 +1821,7 @@ export default defineRules([
   },
   {
     id: "forge-assets-test-logical-name",
-    statement: "A test asserts an asset by its logical name, never by a content-hashed path or a generated `viewBox`.",
+    statement: "A test shall assert an asset by its logical name, not by a content-hashed path or a generated `viewBox`.",
     detectors: [
       {
         kind: "rg",
@@ -1682,7 +1843,7 @@ export default defineRules([
   },
   {
     id: "forge-db-schema-by-specifier",
-    statement: "A host config names forge's own schema with `forgeSchema`, never by a `node_modules/` path.",
+    statement: "A host config shall name forge's own schema with `forgeSchema`, not by a `node_modules/` path.",
     detectors: [
       {
         kind: "rg",
@@ -1699,22 +1860,22 @@ export default defineRules([
   },
   {
     id: "forge-gate-playwright-no-watches",
-    statement: "A Playwright row in a step table declares no `watches`.",
+    statement: "A Playwright row in a step table shall declare no `watches`.",
     detectors: [{ kind: "test", path: "src/tooling/gate/builders.test.ts" }],
   },
   {
     id: "forge-gate-markdown-off-formatter",
-    statement: "A project running `validate-markdown` puts every markdown file in `.oxfmtrc.json`'s `ignorePatterns`.",
+    statement: "A project running `validate-markdown` shall put every markdown file in `.oxfmtrc.json`'s `ignorePatterns`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "forge-playwright-config-node-subpaths",
-    statement: "`playwright.config.ts` imports forge only through a subpath `forge.node` lists.",
+    statement: "`playwright.config.ts` shall import forge only through a subpath `forge.node` lists.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "forge-container-no-export",
-    statement: "A container — `storage`, `ui`, `crypto`, `render`, `tooling` — has no export subpath of its own, only its children do.",
+    statement: "A container — `storage`, `ui`, `crypto`, `render`, `tooling` — shall have no export subpath of its own, only its children do.",
     detectors: [
       {
         kind: "rg",
@@ -1727,12 +1888,12 @@ export default defineRules([
   },
   {
     id: "forge-node-shim-own-program",
-    statement: "A suite referencing the node shim compiles in a program of its own, never beside the Worker files.",
+    statement: "A suite referencing the node shim shall compile in a program of its own, not beside the Worker files.",
     detectors: [{ kind: "review" }],
   },
   {
     id: "forge-ui-server-not-in-browser",
-    statement: "No browser entry — a `…/client` namespace or a `client.ts` module — imports `ui/server`.",
+    statement: "No browser entry — a `…/client` namespace or a `client.ts` module — shall import `ui/server`.",
     detectors: [
       { kind: "step", label: "validate-namespace-graph" },
       {
@@ -1755,7 +1916,879 @@ export default defineRules([
   },
   {
     id: "forge-resumable-name-registered",
-    statement: "A `Resumable`'s `name` is a scope some client module registers with `registerScope`.",
+    statement: "A `Resumable`'s `name` shall be a scope some client module registers with `registerScope`.",
     detectors: [{ kind: "runtime" }],
+  },
+  {
+    id: "forge-bun-imported-not-global",
+    statement: "A spec or a build-time module shall import `Bun` from `bun`, not name the global.",
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-globals" }],
+  },
+  {
+    id: "forge-tooling-subpath-build-time-only",
+    statement: "An app's `src/` and `tests/` shall not import a `@y-core/forge/tooling` subpath.",
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
+  },
+  {
+    id: "forge-auth-web-redirect-helper",
+    statement: "Code in `src/auth/web/` shall redirect through `createAuthRedirect`, never `createRedirectResponse` directly.",
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
+  },
+  {
+    id: "forge-spec-no-local-browser",
+    statement: "A spec under `tests/` shall not call Playwright's `launch`, `launchPersistentContext` or `launchServer`.",
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-properties" }],
+  },
+  {
+    id: "forge-asset-sprite-refusal",
+    statement: "A sprite build shall fail on a missing local source file and on a group that yields no symbol, rather than exit 0.",
+    detectors: [{ kind: "test", path: "src/tooling/assets/sprites.test.ts" }],
+  },
+  {
+    id: "forge-auth-d1-outage-503",
+    statement: "An auth guard, redirect or account page whose D1 read fails shall answer `503` rather than act on a guess.",
+    detectors: [
+      { kind: "test", path: "src/auth/web/guards.test.ts" },
+      { kind: "test", path: "src/auth/web/loaders.test.ts" },
+    ],
+  },
+  {
+    id: "forge-auth-passkey-delete-owner-scoped",
+    statement: "Removing a passkey shall scope its `DELETE` to the owner inside the statement's own `WHERE`.",
+    detectors: [{ kind: "test", path: "src/auth/stores/credentials.test.ts" }],
+  },
+  {
+    id: "forge-auth-last-admin-atomic",
+    statement: "The last-admin guard shall sit in the demoting statement's own `WHERE`, not in a count read before the write.",
+    detectors: [{ kind: "test", path: "src/auth/admin/service.test.ts" }],
+  },
+  {
+    id: "forge-session-anonymous-on-worker",
+    statement: "A Worker shall mount `createAnonymousSession` rather than `sessionMiddleware`, unless the caller already holds a `SessionStorage`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`sessionMiddleware\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/session/**"],
+        level: "warn",
+        triage:
+          "A hit is legitimate where the caller already holds a `SessionStorage` it built itself; a Worker building one per request from a KV binding is the breach.",
+        examples: {
+          hits: [["src/app/forge-app.ts", "app.use(sessionMiddleware(storage, cookie));"]],
+          passes: [["src/session/middleware.ts", "export function sessionMiddleware(storage, cookie) {"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-worker-compat-posture",
+    statement:
+      "A forge app's wrangler config shall set `no_nodejs_compat`, `no_nodejs_compat_v2` and `new_module_registry` at the compatibility date it already carries.",
+    detectors: [{ kind: "test", path: "src/tooling/gate/checks/compatibility.test.ts" }],
+  },
+  {
+    id: "forge-node-bundle-generated",
+    statement: "A committed `.node.mjs` bundle shall be written only by `bun run gen:bundles`, never edited by hand.",
+    detectors: [
+      { kind: "step", label: "validate-result-bundle" },
+      { kind: "step", label: "validate-storage-db-bundle" },
+      { kind: "step", label: "validate-testing-d1-bundle" },
+      { kind: "step", label: "validate-testing-form-bundle" },
+      { kind: "step", label: "validate-testing-harness-bundle" },
+      { kind: "step", label: "validate-testing-markup-bundle" },
+      { kind: "step", label: "validate-testing-totp-bundle" },
+      { kind: "step", label: "validate-testing-zone-bundle" },
+      { kind: "step", label: "validate-tooling-cf-wrangler-bundle" },
+      { kind: "step", label: "validate-tooling-db-host-bundle" },
+      { kind: "step", label: "validate-tooling-lint-plugin-bundle" },
+      { kind: "step", label: "validate-tooling-playwright-bundle" },
+      { kind: "step", label: "validate-ui-contracts-bundle" },
+      { kind: "step", label: "validate-validation-bundle" },
+    ],
+  },
+  {
+    id: "forge-db-restore-target-empty",
+    statement: "A restore shall import only into a database it creates or into a standby holding no table.",
+    detectors: [{ kind: "test", path: "src/tooling/db/backup/commands.test.ts" }],
+  },
+  {
+    id: "forge-db-promote-refuses-mismatch",
+    statement: "Promotion shall refuse a restore whose report holds a mismatch or whose dump came from another database, and write nothing.",
+    detectors: [{ kind: "test", path: "src/tooling/db/backup/promote.test.ts" }],
+  },
+  {
+    id: "forge-rawhtml-escaped",
+    statement: "Every dynamic string interpolated into `rawHtml` or raw concatenation shall pass through `escapeHtml` first.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`rawHtml\(\s*\x60[^\x60]*\$\{(?!escapeHtml\()`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A hit is legitimate when every unescaped interpolation on the line is a module constant, an attribute name forge owns, or a value already `SafeHtml`; a string that came from a request or a caller is the breach.",
+        examples: {
+          hits: [["src/render/htmx/fragment.ts", "  return rawHtml(`<p>${message}</p>`);"]],
+          passes: [["src/render/htmx/fragment.ts", "  return rawHtml(`<p>${escapeHtml(message)}</p>`);"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-env-error-format",
+    statement: "Code shall throw an env or config failure through `formatEnvIssues`, not hand-roll the `Invalid environment:` text.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`Invalid environment:`,
+        paths: ["src/", "warden/src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/validation/parse-env.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/app/config.ts", "  throw new Error(`Invalid environment: ${field}`);"]],
+          passes: [["src/validation/parse-env.ts", "  throw new Error(`Invalid environment: ${formatEnvIssues(issues)}`);"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-no-deprecation-shim",
+    statement: "Forge shall mark nothing `@deprecated` before v1.0.0, because a breaking change is made outright.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`@deprecated`,
+        paths: ["src/", "warden/src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "fail",
+        examples: { hits: [["src/app/mod.ts", "/** @deprecated Use createApp. */"]], passes: [["src/app/mod.ts", "/** Builds the app. */"]] },
+      },
+    ],
+  },
+  {
+    id: "forge-htmx-trusted-selectors",
+    statement:
+      "A selector-, trigger- or JSON-valued htmx attribute that `hxAttrs` or a pattern helper produces shall come from developer-authored source, never from request input.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:target|select|include|trigger|sync|values|headers):\s*[^,}]*(?:c\.req\b|\.searchParams|\.params\b|formData)`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit is legitimate when the request value only picks between literal, developer-authored selectors; a request value that reaches the attribute itself is the breach.",
+        examples: {
+          hits: [["src/render/htmx/htmx-patterns.ts", '  target: c.req.query("target"),']],
+          passes: [["src/render/htmx/htmx-patterns.ts", '  target: "#results",']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-render-url-attrs-no-hx",
+    statement: "The renderer's URL-attribute set shall hold no `hx-` attribute name.",
+    detectors: [{ kind: "test", path: "src/render/jsx/render-to-string.test.ts" }],
+  },
+  {
+    id: "forge-htmx-evaluated-literal",
+    statement:
+      "An `hx-on:` handler body, a `js:`-prefixed htmx value or a trigger filter shall be built from literal, developer-authored source only.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`hx-on:[\w-]+=\{|hx-(?:vals|headers|confirm)=\{?["'\x60](?:js|javascript):`,
+        paths: ["src/"],
+        include: ["*.tsx"],
+        exclude: ["*.test.*"],
+        level: "warn",
+        triage:
+          "A hit is legitimate when the braced value is a literal or a module constant written by a developer; one built from props, request data or stored content is the breach.",
+        examples: {
+          hits: [["src/ui/core/button.tsx", "<button hx-on:click={handler} />"]],
+          passes: [["src/ui/core/button.tsx", "<button hx-on:click=\"htmx.trigger(this, 'go')\" />"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-jsx-no-hx-on-type",
+    statement: "`src/render/jsx/types.ts` shall not type an `hx-on:` attribute.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`hx-on`,
+        paths: ["src/render/jsx/types.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/render/jsx/types.ts", '  "hx-on:click"?: string | undefined;']],
+          passes: [["src/render/jsx/types.ts", '  "hx-get"?: string | undefined;']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-htmx-default-selector-safe",
+    statement: "A pattern helper's default shall name no selector whose absence fails silently.",
+    detectors: [
+      { kind: "test", path: "src/render/htmx/htmx-patterns.test.tsx" },
+      {
+        kind: "rg",
+        pattern: String.raw`closest `,
+        paths: ["src/render/htmx/htmx-patterns.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/render/htmx/htmx-patterns.ts", '  sync: "closest form:abort",']],
+          passes: [["src/render/htmx/htmx-patterns.ts", '  sync: "this:abort",']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-htmx-partial-by-request-type",
+    statement: "A handler that answers a page or a fragment from one route shall choose by `isPartial`, not by `isHxRequest`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`isHxRequest\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/render/htmx/**"],
+        level: "warn",
+        triage:
+          "A hit is legitimate where the branch picks an htmx mechanism for any htmx request — `HX-Redirect` in place of a 3xx, a retarget header — rather than choosing between a page and a fragment, which is the breach.",
+        examples: {
+          hits: [["src/app/page.ts", "  if (isHxRequest(c)) return fragment;"]],
+          passes: [["src/render/htmx/htmx-headers.ts", "export function isHxRequest(c) {"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-csrf-cap-matches-action",
+    statement: "A route that raises `defineAction`'s `maxBytes` shall raise the CSRF policy's cap to match.",
+    detectors: [{ kind: "test", path: "src/form/parse-form-data.test.ts" }],
+  },
+  {
+    id: "forge-body-schema-strict",
+    statement: "A `defineAction` body schema and a `definePage` `query` schema shall be a `v.strictObject` at the top level, not a `v.object`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:schema|query):\s*v\.object\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit is legitimate when the key belongs to something other than a route's body or query schema; a `v.object` nested inside a `v.strictObject` never reaches the pattern.",
+        examples: {
+          hits: [["src/app/action.ts", "  schema: v.object({ name: v.string() }),"]],
+          passes: [["src/app/action.ts", "  schema: v.strictObject({ name: v.string() }),"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-pipeline-builders-two",
+    statement:
+      "A third pipeline builder beside `definePage` and `defineAction` shall move every builder into a new `handler` namespace rather than join `app`.",
+    detectors: [{ kind: "test", path: "src/app/handler-factory.test.ts" }],
+  },
+  {
+    id: "forge-subpath-bound",
+    statement: "A new export subpath shall be bound to a governing rule before it ships.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "forge-security-no-identity-import",
+    statement: "`security` shall not import `session` or `auth`, because a transport guard reads only the HTTP envelope.",
+    detectors: [{ kind: "step", label: "validate-namespace-graph" }],
+  },
+  {
+    id: "forge-action-validation-order",
+    statement:
+      "A mutating handler shall read the body under a size limit and verify CSRF and any challenge before it parses the body against its schema.",
+    detectors: [{ kind: "test", path: "src/app/action.test.ts" }],
+  },
+  {
+    id: "forge-action-builder-steps",
+    statement:
+      "`defineAction` shall take the body limit, the challenge, the schema parse and the service hand-off from route configuration, and shall leave CSRF verification to the chain's middleware.",
+    detectors: [{ kind: "test", path: "src/app/action.test.ts" }],
+  },
+  {
+    id: "forge-security-headers-first",
+    statement: "`createSecurityHeaders` shall be registered ahead of any middleware or handler that reads the nonce or a security header.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.use\(.*createSecurityHeaders\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/app/middleware-chain.ts"],
+        level: "warn",
+        triage:
+          'A hit is a hand-written chain: legitimate when nothing registered before it calls `getNonce` or reads a security header, which would read `""` there; `applyMiddlewareChain` holds the order for every chain it builds.',
+        examples: {
+          hits: [["src/app/forge-app.ts", 'app.use("*", createSecurityHeaders(options));']],
+          passes: [["src/app/middleware-chain.ts", '  app.use("*", createSecurityHeaders(options.securityHeaders));']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-security-headers-app-wide",
+    statement:
+      "`createSecurityHeaders` shall be registered on the wildcard path, never on a narrower one, and a route that needs a wider policy shall take `createRouteSecurityHeaders`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.use\(\s*["'\x60]/[^*"'\x60][^"'\x60]*["'\x60]\s*,\s*createSecurityHeaders\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "fail",
+        examples: {
+          hits: [["src/app/forge-app.ts", 'app.use("/admin/*", createSecurityHeaders(options));']],
+          passes: [["src/app/forge-app.ts", 'app.use("*", createSecurityHeaders(options));']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-rate-limit-per-route",
+    statement: "An application shall mount `rateLimit` on its high-risk paths, not on every route.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?rateLimit\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/app/forge-app.ts", "app.use(rateLimit(options));"],
+            ["src/app/forge-app.ts", 'app.use("*", rateLimit(options));'],
+          ],
+          passes: [["src/app/forge-app.ts", 'app.use("/login", rateLimit(options));']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-form-content-type-not-api",
+    statement: "`requireFormContentType` shall not guard an API route that accepts JSON.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.use\(\s*["'\x60]/api/[^"'\x60]*["'\x60]\s*,\s*requireFormContentType\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage: "A hit is legitimate only on an `/api/` path that accepts HTML form bodies alone; a JSON API answers `415` to every client.",
+        examples: {
+          hits: [["src/app/forge-app.ts", 'app.use("/api/*", requireFormContentType());']],
+          passes: [["src/app/forge-app.ts", 'app.use("/contact", requireFormContentType());']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-state-attrs-before-caller-props",
+    statement: "A component shall spread its state attributes before the forwarded caller props, so the caller's duplicate key wins.",
+    detectors: [{ kind: "test", path: "src/ui/conformance.test.tsx" }],
+  },
+  {
+    id: "forge-client-repaint-pinned",
+    statement:
+      "Every `src/ui/client` controller that calls `applyStateAttrs` shall have a co-located test that reads an `aria-` attribute and a state attribute.",
+    detectors: [{ kind: "test", path: "src/ui/contracts/state-attrs.test.ts" }],
+  },
+  {
+    id: "forge-binding-check-app-wide",
+    statement: "Every `validateXBinding` and `validateBindings` shall be registered on the wildcard path, not on a path prefix.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.use\(\s*(?!["'\x60]\*["'\x60])[^,]+,\s*validate(?:D1|KV|R2)?Bindings?\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A hit is legitimate only for an optional binding that a single path prefix uses; any other prefix leaves the remaining paths serving with a broken binding.",
+        examples: {
+          hits: [["src/app/forge-app.ts", 'app.use("/api/*", validateD1Binding("DB"));']],
+          passes: [["src/app/forge-app.ts", 'app.use("*", validateD1Binding("DB"));']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-log-persist-stack-short",
+    statement: "`persistStack` shall be set only on a `kvLogChannel` writing to a short-retention debug namespace.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`persistStack:\s*true`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit is legitimate only where the channel's namespace or `defaultTtl` is short-retention debug storage; a production log namespace is the breach.",
+        examples: {
+          hits: [["src/logging/kv-channel.ts", "  kvLogChannel(env.LOGS_KV, { persistStack: true }),"]],
+          passes: [["src/logging/kv-channel.ts", "  kvLogChannel(env.LOGS_KV, { persistStack: false }),"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-logging-never-fails-work",
+    statement: "A logging call, its `flush` and its `onChannelError` hook shall never throw into or reject on the work the logging describes.",
+    detectors: [{ kind: "test", path: "src/logging/logger.test.ts" }],
+  },
+  {
+    id: "forge-log-newest-first",
+    statement: "A log listing shall open on the newest record.",
+    detectors: [{ kind: "test", path: "src/logging/kv-channel.test.ts" }],
+  },
+  {
+    id: "forge-request-id-before-logger",
+    statement: "`requestId` shall run before `requestLogger`.",
+    detectors: [{ kind: "test", path: "src/app/middleware-chain.test.ts" }],
+  },
+  {
+    id: "forge-log-no-debug-in-production",
+    statement: "A production channel config shall not enable the `debug` level.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`minLevel:\s*["'\x60]debug["'\x60]|withLevels\([^)]*["'\x60]debug["'\x60]|LOG_LEVEL\s*=\s*["'\x60]debug["'\x60]`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit is legitimate in a development, test or preview environment's config; a production channel or deployment variable is the breach.",
+        examples: { hits: [["src/logging/logger.ts", '  minLevel: "debug",']], passes: [["src/logging/logger.ts", '  minLevel: "info",']] },
+      },
+    ],
+  },
+  {
+    id: "forge-logging-redact-by-default",
+    statement:
+      "`createLogger` shall redact each record once, before the channel fan-out, so a channel wrapper can tighten the floor and never relax it.",
+    detectors: [{ kind: "test", path: "src/logging/logger.test.ts" }],
+  },
+  {
+    id: "forge-settle-timing-spec-only",
+    statement: "A spec shall change htmx's settle timing inside the spec, never in production configuration.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`defaultSettleDelay`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit outside a browser spec is legitimate only where the value restates htmx's own default; a production change made to suit a spec is the breach.",
+        examples: {
+          hits: [["src/ui/client/htmx.ts", "htmx.config.defaultSettleDelay = 200;"]],
+          passes: [["src/ui/client/resume.browser.ts", "htmx.config.defaultSettleDelay = 200;"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-test-leaves-no-temp",
+    statement: "`test` and `test:workerd` shall fail when their suite leaves an entry in its `TMPDIR`.",
+    detectors: [
+      { kind: "step", label: "test" },
+      { kind: "test", path: "src/tooling/gate/builders.test.ts" },
+    ],
+  },
+  {
+    id: "forge-gate-warning-fails-step",
+    statement: "A gate lint step shall run oxlint with `--deny-warnings`, so a warning fails it as an error would.",
+    detectors: [{ kind: "test", path: "src/tooling/gate/builders.test.ts" }],
+  },
+  {
+    id: "forge-contrast-exemption-reason",
+    statement: "An accepted contrast exemption shall state a non-empty reason.",
+    detectors: [{ kind: "step", label: "validate-contrast" }],
+  },
+  {
+    id: "forge-scheme-no-p3",
+    statement: "No forge scheme shall ship a `display-p3` or `color-gamut` branch.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`display-p3|color-gamut`,
+        paths: ["src/ui/assets/css/"],
+        exclude: ["*.test.*"],
+        level: "fail",
+        examples: {
+          hits: [["src/ui/assets/css/theme-slate.css", "@media (color-gamut: p3) {"]],
+          passes: [["src/ui/assets/css/theme-slate.css", "@media (prefers-color-scheme: dark) {"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-client-no-data-nonce",
+    statement: "Forge's client code shall not write or read a `data-nonce` attribute of its own.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`data-nonce`,
+        paths: ["src/ui/client/"],
+        exclude: ["*.test.*", "*.browser.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/ui/client/turnstile.ts", '  script.setAttribute("data-nonce", nonce);']],
+          passes: [["src/ui/client/turnstile.ts", '  script.setAttribute("nonce", nonce);']],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-ui-one-anchor-name",
+    statement: "`anchor-name` shall be declared on one slot only.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`anchor-name:\s*--`,
+        paths: ["src/ui/assets/css/"],
+        level: "warn",
+        triage: "One hit is legitimate: `--forge-tooltip` on the tooltip trigger slot; a second declaration names a composed element twice.",
+        examples: {
+          hits: [["src/ui/assets/css/forge-ui.css", "    anchor-name: --forge-tooltip;"]],
+          passes: [["src/ui/assets/css/forge-ui.css", "    position-anchor: --forge-tooltip;"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-no-guard-form-spread",
+    statement:
+      "A forge call site shall not satisfy an optional prop's type with a `!== undefined` guard-form spread, and shall widen the declaration instead.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\{\.\.\.\(\w+ !== undefined \? \{`,
+        paths: ["src/ui/", "src/render/jsx/"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "A hit is legitimate where the spread adds attributes that exist only together, such as `Carousel`'s `role` and `aria-roledescription` beside its label; a spread guarding one attribute is the breach.",
+        examples: {
+          hits: [["src/ui/core/button.tsx", '<button {...(label !== undefined ? { "aria-label": label } : {})} />']],
+          passes: [["src/ui/core/button.tsx", "<button aria-label={label} {...(open ? { open: true } : {})} />"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-tooltip-trigger-aria-disabled",
+    statement: "An inert tooltip trigger shall render `aria-disabled`, never the native `disabled`.",
+    detectors: [{ kind: "test", path: "src/ui/core/tooltip.test.tsx" }],
+  },
+  {
+    id: "forge-error-response-hardened",
+    statement:
+      "An error response shall carry the hardening headers a success response would, or the baseline set where the middleware chain never ran.",
+    detectors: [
+      { kind: "test", path: "src/app/app.test.ts" },
+      { kind: "test", path: "src/app/hardened-response.test.ts" },
+    ],
+  },
+  {
+    id: "forge-eval-review-finding-fields",
+    statement: "A reviewer finding the eval harness reads shall carry the impact, where, what, exploit scenario, preconditions and fix fields.",
+    detectors: [{ kind: "test", path: "src/tooling/dev/eval/review.test.ts" }],
+  },
+  {
+    id: "forge-ui-core-no-dom",
+    statement: "Source under `src/ui/core` shall not reach `document` or `window`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:document|window)\.[A-Za-z_$]`,
+        paths: ["src/ui/core"],
+        exclude: ["*.test.*", "*.browser.*", "*.md"],
+        level: "fail",
+        examples: {
+          hits: [["src/ui/core/dialog.tsx", "  const node = document.getElementById(id);"]],
+          passes: [
+            ["src/ui/core/empty-state.tsx", "  /** Heading level, from the section's position in the document. Defaults to 3. */"],
+            ["src/ui/core/dialog.browser.ts", "  const node = document.getElementById(id);"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-refusal-reason-not-sent",
+    statement:
+      "Code shall not write a guard's refusal reason into the response sent to the client, and shall keep it for the log and for branching.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\brefusal\.reason\b`,
+        paths: ["src"],
+        exclude: ["*.test.*", "*.md"],
+        level: "warn",
+        triage:
+          "A read that branches on the reason or feeds a log line is the sanctioned use, as `src/security/refusal.ts` and `src/auth/web/guards.ts` do; a reason interpolated into a body, a header or a `Response` is the leak.",
+        examples: {
+          hits: [["src/app/api.ts", "  onRefuse: (_c, refusal) => jsonResponse({ reason: refusal.reason }, refusal.status),"]],
+          passes: [
+            ["src/app/api.ts", "  onRefuse: (_c, refusal) => jsonResponse({ status: refusal.status }, refusal.status),"],
+            ["src/app/refusal.test.tsx", '    expect(refusal.reason).toBe("cross-site");'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-csrf-field-name-derived",
+    statement:
+      'Runtime source shall take the CSRF field name from `csrfFieldCtx` or `CSRF_FIELD_DEFAULT`, and shall not spell it as the literal `"_csrf"`.',
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`["']_csrf["']`,
+        paths: ["src"],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.*", "src/form/constants.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/form/drop.ts", 'const field = "_csrf";']],
+          passes: [
+            ["src/form/constants.ts", 'export const CSRF_FIELD_DEFAULT = "_csrf";'],
+            ["src/form/csrf.test.ts", '    body.set("_csrf", token);'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-jsx-over-html-tag",
+    statement:
+      "Default: server markup should be written as JSX components rather than with the `html` tagged template, unless the result is a raw fragment spliced into an existing HTML string.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`(?<![\w\x60.])html\x60`,
+        pcre: true,
+        paths: ["src"],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["src/html/**", "*.test.*", "*.md"],
+        level: "warn",
+        triage:
+          "A raw fragment spliced into an HTML string passes, and so does a whole document a fallback assembles from escaped values, as `src/app/error-page.ts` does; markup a component could render is the defect.",
+        examples: {
+          hits: [["src/app/error-page.ts", '    const doc = html`<html lang="en">']],
+          passes: [
+            ["src/render/markdown/trusted-types.ts", "/** The Trusted Types policy the viewport writes its `html` rendering through. */"],
+            ["src/html/html.ts", "export const empty = html``;"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-htmx-success-attr-literal",
+    statement: "The `successAttr` option shall be a literal written in source, never a value derived from a request.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\bsuccessAttr:\s*[^"'\s]`,
+        paths: ["src"],
+        exclude: ["src/render/htmx/fragment.ts", "*.test.*", "*.md"],
+        level: "warn",
+        triage: "An identifier bound to a string constant passes; a value from request data or a caller's parameter is the defect.",
+        examples: {
+          hits: [["src/auth/web/settings.tsx", '  renderSuccess(message, { successAttr: c.req.query("marker") })']],
+          passes: [
+            ["src/render/htmx/types.ts", "  successAttr?: string;"],
+            ["src/auth/web/settings.tsx", '  renderSuccess(message, { successAttr: "data-saved" })'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-keyring-not-auth-ring",
+    statement:
+      "Code shall seal at rest, sign a key-ring value or derive a pseudonym only under a ring `importKeyRing` built, never under the auth key ring.",
+    detectors: [
+      { kind: "test", path: "src/crypto/keyring/seal.test.ts" },
+      { kind: "test", path: "src/crypto/keyring/pseudonym.test.ts" },
+      { kind: "test", path: "src/crypto/keyring/ring.test.ts" },
+      { kind: "runtime" },
+    ],
+  },
+  {
+    id: "forge-session-regenerate-on-privilege",
+    statement: "A sign-in, a sign-out or any other privilege change shall regenerate the session id.",
+    detectors: [{ kind: "test", path: "src/auth/web/identity.test.ts" }],
+  },
+  {
+    id: "forge-session-single-mount",
+    statement: "A request shall pass through exactly one session middleware, and a handler shall not replace the session it set.",
+    detectors: [{ kind: "test", path: "src/session/anonymous.test.ts" }, { kind: "runtime" }],
+  },
+  {
+    id: "forge-signed-url-own-secret",
+    statement: "Signed object URLs shall be signed under a key ring of their own, never under the CSRF secret.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:createSignedObjectUrl|verifySignedObjectUrl|signedObjectLink)\b.*CSRF|CSRF_SECRET.*SIGNED|SIGNED\w*.*CSRF_SECRET`,
+        paths: ["src"],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.md"],
+        level: "warn",
+        triage:
+          "A CSRF name that is a coincidence passes when the ring comes from a binding of its own; a ring built from the CSRF secret is the defect.",
+        examples: {
+          hits: [["src/app/files.ts", "  const url = await createSignedObjectUrl(ringOf(c.env.CSRF_SECRET), base, key);"]],
+          passes: [["src/app/files.ts", "  const url = await createSignedObjectUrl(ringOf(c.env.SIGNED_URL_KEYS), base, key);"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-cf-no-ambient-dev-condition",
+    statement: "A shell that builds or deploys shall not export `forge-dev` in `WRANGLER_BUILD_CONDITIONS`.",
+    detectors: [{ kind: "test", path: "src/tooling/gate/checks/dev-bundle.test.ts" }],
+  },
+  {
+    id: "forge-ratelimit-one-period",
+    statement: "A rate-limit binding shall keep one `period` across every environment.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/gen/cf-env-command.test.ts" }],
+  },
+  {
+    id: "forge-cf-ring-push-create-only",
+    statement: "A plain `forge cf sync --commit` shall create a key ring missing remotely and shall never overwrite one that exists.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/account/handlers/secrets.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/commands.test.ts" },
+    ],
+  },
+  {
+    id: "forge-lint-plugin-ts-extensions",
+    statement: "Every value import the lint plugin's source reaches shall spell its `.ts` extension.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`(?:^(?:import|export)(?!\s+type\b)[^;]*|^\}\s*)from\s+["']\.{1,2}/[^"']*(?<!\.ts)["']`,
+        pcre: true,
+        paths: ["src/tooling/lint"],
+        include: ["*.ts"],
+        exclude: ["*.test.ts"],
+        level: "fail",
+        examples: {
+          hits: [["src/tooling/lint/rules/a11y-one-live-region.ts", 'import { defineLintRule } from "../report";']],
+          passes: [
+            ["src/tooling/lint/rules/a11y-one-live-region.ts", 'import { defineLintRule } from "../report.ts";'],
+            ["src/tooling/lint/modern-css-rules.ts", 'import type { ModernCssRule } from "./types";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-warden-not-imported-from-src",
+    statement: "No module under `src/` shall import from `warden/`.",
+    detectors: [{ kind: "step", label: "validate-import-boundary" }],
+  },
+  {
+    id: "forge-fleet-settings-deny-push-options",
+    statement:
+      "The fleet settings shall deny any agent `git push` that carries an option, a `+` or `:` refspec, or a `-c` or `--config-env` before `push`.",
+    detectors: [{ kind: "test", path: "warden/src/sync/sync.test.ts" }],
+  },
+  {
+    id: "forge-workflow-commit-message-clean",
+    statement:
+      "The handoff and push scripts shall refuse a commit message that carries a ledger task id, a trailer git reads, or a line naming only files.",
+    detectors: [
+      { kind: "test", path: "warden/src/workflow/message.test.ts" },
+      { kind: "test", path: "warden/src/workflow/handoff.test.ts" },
+      { kind: "test", path: "warden/src/workflow/push.test.ts" },
+    ],
+  },
+  {
+    id: "forge-handoff-scope-recorded",
+    statement:
+      "The handoff script shall record each task's scope with full shas, a base that is an ancestor of the tip and `refs/review/<id>` at the tip.",
+    detectors: [
+      { kind: "test", path: "warden/src/workflow/handoff.test.ts" },
+      { kind: "test", path: "warden/src/workflow/scope.test.ts" },
+    ],
+  },
+  {
+    id: "forge-review-drift-reopens",
+    statement:
+      "A file in a done task's scope whose content at the candidate differs from every covering task's reviewed tip shall make that task stale.",
+    detectors: [
+      { kind: "test", path: "warden/src/workflow/scope.test.ts" },
+      { kind: "test", path: "warden/src/workflow/push.test.ts" },
+    ],
+  },
+  {
+    id: "forge-handoff-resolution-opens-scope",
+    statement: "The handoff script shall print each task's resolution prefix as `scope: <scope>; check: <check> green;`.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/handoff.test.ts" }],
+  },
+  {
+    id: "forge-push-refuses-unreviewed",
+    statement: "The push script shall refuse a candidate while any file it changes over `origin/main` is stale or uncovered.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-approved-sha",
+    statement:
+      "The push script shall push only a full sha the user approved, as the one commit `commit-tree tree(X) -p origin/main` under the approved subject.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-cleanup-verified",
+    statement:
+      "After a push, the clean step shall change only the pushed tasks' review refs and scopes, the task branches the pushed commit contains, stale worktree records, a clean review worktree and stale `forge-workflow-` temp directories other than fixtures.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-squash-tree-equal",
+    statement: "The commit the push script puts on `origin/main` shall have the approved candidate's tree.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-clean-reports-attention",
+    statement:
+      "The clean step shall report, unchanged, a `main` off `origin/main`, a dirty work tree, stash entries, changed agent or eval worktrees, remote agent branches and each listed temp path present.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-ui-control-one-barrel",
+    statement: "A module shall take each control name from `ui/core` or from `ui/controls`, never from both.",
+    detectors: [{ kind: "lint", key: "forge/control-one-barrel" }],
+  },
+  {
+    id: "forge-loader-no-header-mutation",
+    statement: "A `definePage` loader shall not set, append or delete a header.",
+    detectors: [{ kind: "lint", key: "forge/loader-no-header-mutation" }],
+  },
+  {
+    id: "forge-ui-peer-from-sibling",
+    statement: "An element shall carry a `peer-` variant only where an earlier sibling carries the `peer` class.",
+    detectors: [{ kind: "lint", key: "forge/peer-from-sibling" }],
+  },
+  {
+    id: "forge-no-own-specifier",
+    statement: "Forge's own source under `src/` and `warden/src/` shall import a concrete file, never the `@y-core/forge` package specifier.",
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
 ]);

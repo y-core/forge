@@ -18,8 +18,8 @@ import { consoleChannel, createLogger } from "@y-core/forge/logging";
 
 ## Getting started
 
-`createLogger(prefix, options?)` returns a logger with one method per level — `debug`, `info`, `warn`, `error` — each taking a static message and an
-optional field bag. The `prefix` labels every record it writes.
+`createLogger` returns a logger with one method per level — `debug`, `info`, `warn`, `error` — each taking a static message and an optional field
+bag. Its first argument, the prefix, labels every record the logger writes.
 
 ```ts
 import { consoleChannel, createLogger, kvLogChannel } from "@y-core/forge/logging";
@@ -66,13 +66,13 @@ requestLogger<AppEnv>({
 ```
 
 `consoleChannel()` is write-only: one JSON line per record, with `level`, `prefix`, `message` and `timestamp` winning over anything of the same name
-in your `data`, so a caller cannot forge them. `kvLogChannel(kv, options?)` is read/write — the same object the log viewer reads back through.
+in your `data`, so a caller cannot forge them. `kvLogChannel` is read/write — the same object the log viewer reads back through.
 
 ---
 
 ## Persisting logs to KV
 
-`kvLogChannel(c.env.LOGS_KV, options?)` persists each record under a time-ordered key, newest first. The key format and what a purge deletes are
+`kvLogChannel` persists each record under a time-ordered key, newest first. The key format and what a purge deletes are
 [`STRUCTURED_LOGGING.md`][sl-2g] §2g's.
 
 ```ts
@@ -89,7 +89,8 @@ passes `highWater`. Raising `maxLogs` buys history at the cost of a longer listi
 _guarantees_ an entry is gone.
 
 **Which key space it is.** `prefix` is captured once and used for **both** write and read, so a channel built with `prefix: "app-logs"` never reads
-the default space. Apps sharing one KV namespace need a prefix each.
+the default space. Apps that share one KV namespace and one prefix share one key space: each lists the others' records, and a
+purge trims them all.
 
 `persistStack` is the one option whose default reverses what you might expect: it is `false`, so `stack` is stripped from a _clone_ of `record.data`
 before the put — a stack embeds argument values and file paths, and a persisted log outlives a console line. Your record is untouched, so the
@@ -113,7 +114,7 @@ import { consoleChannel, kvLogChannel, withMinLevel } from "@y-core/forge/loggin
 const channels = [consoleChannel(), withMinLevel(kvLogChannel(c.env.LOGS_KV), "warn")];
 ```
 
-`withMinLevel(channel, min)` names a floor. `withLevels(channel, levels)` names the set outright, which buys two things a floor cannot express — a
+`withMinLevel` names a floor. `withLevels` names the set outright, which buys two things a floor cannot express — a
 non-contiguous selection, and silence from an empty array. Why "off" is a _value_ here rather than a different config shape is
 [`STRUCTURED_LOGGING.md`][sl-4c] §4c's.
 
@@ -127,7 +128,7 @@ const channels = [withLevels(consoleChannel(), ["warn", "error"]), kvLogChannel(
 const fromEnv = [withLevels(consoleChannel(), parseLogLevels(c.env.LOG_LEVEL, LOG_LEVELS))];
 ```
 
-`parseLogLevel(value, fallback)` is the single-level form, for a `minLevel` driven by a `LOG_LEVEL` variable. Both parsers are case-insensitive and
+`parseLogLevel` is the single-level form, for a `minLevel` driven by a `LOG_LEVEL` variable. Both parsers are case-insensitive and
 fall back rather than failing, so a typo degrades to the configured default instead of to silence.
 
 Both wrappers pass `read` and `readEntry` through untouched — writes go quiet, history stays readable.
@@ -182,7 +183,7 @@ separately on the same per-request logger, as an `error` record with the message
 Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
 
 **Forge's own handler records ride the same logger.** `definePage`, `defineAction`, the Turnstile screen and `rateLimit` look up the request logger
-when they log and tag each record with `data.source`. Without `requestLogger` they write to the console, as before
+when they log and tag each record with `data.source`. Without `requestLogger` they write to the console
 ([`STRUCTURED_LOGGING.md`][sl-3d] §3d).
 
 **To log requests without the ids in their URLs, mask `path` and read `routePattern`.** `routePattern` is the pattern of the route the request
@@ -222,7 +223,7 @@ try {
 
 ## Keeping sensitive data out of logs
 
-The field classes that must never reach a record, and why console output counts as a retained log exactly as KV does, are
+The field classes that shall never reach a record, and why console output counts as a retained log exactly as KV does, are
 [`BOUNDARIES.md`][boundaries-4] §4's. **You get most of it by writing nothing.**
 
 **Every logger redacts every record, on every channel, with no configuration.** A key is matched by normalized substring — lowercased, `_` and `-`
@@ -283,11 +284,11 @@ function reportFailure(err: Error, userId: string, requestId: string) {
 
 ## Knowing when a log write failed
 
-`flush()` **never rejects**, and that is deliberate: logging describes work and must not fail the work it describes. The consequence is that
+`flush()` **never rejects**, and that is deliberate: logging describes work and shall not fail the work it describes. The consequence is that
 `onChannelError` is the only thing that ever sees a failed write — the full contract is [`STRUCTURED_LOGGING.md`][sl-2f] §2f's.
 
-You get one for free. With no hook configured, a failed write prints a single structured `console.error` line, so a `LOGS_KV` outage shows up in
-`wrangler tail` with no setup at all. Pass a hook when you want it somewhere else — a counter, a health route, an alerting channel:
+A default hook is built in. With no hook configured, a failed write prints a single structured `console.error` line, so a `LOGS_KV` outage shows up
+in `wrangler tail` with no setup at all. Pass a hook when you want it somewhere else — a counter, a health route, an alerting channel:
 
 ```ts
 import { consoleChannel, createLogger, kvLogChannel, serializeError } from "@y-core/forge/logging";
@@ -348,7 +349,7 @@ The viewer renders into the shell you registered with `createApp({ shell })` ([`
 own, so it sits inside your nav and your theme. Its root is a `<div>`: the shell supplies the `<main>` landmark around it, and the skip link's
 target with it. With no shell registered it renders bare and unstyled.
 
-For the table to fill the viewport instead of growing the page, the shell's content must be a direct child of a flex column that goes _definite_:
+The table fills the viewport instead of growing the page only when the shell's content is a direct child of a flex column that goes _definite_:
 
 ```html
 <body class="flex min-h-dvh flex-col has-[[data-fill-viewport]]:h-dvh has-[[data-fill-viewport]]:overflow-hidden"></body>
@@ -356,14 +357,14 @@ For the table to fill the viewport instead of growing the page, the shell's cont
 
 A `<main>` between the body and the viewer is an item of that column and a column itself, as `<main class="flex min-h-0 flex-1 flex-col">`.
 `min-h-dvh` alone is not enough — an indefinite column takes its height from its content, so a long table grows the document. Any other layout still
-renders correctly; the table just falls back to a `max-h-dvh` box.
+renders correctly; the table falls back to a `max-h-dvh` box.
 
-The viewer's markup is Tailwind-classed and `forge.css` does not scan it, so an app that mounts it must import the namespace's `@source` lines
-with `@import "@y-core/forge/logging/sources.css";` in its own stylesheet, or every class renders unstyled.
+The viewer's markup is Tailwind-classed and `forge.css` does not scan it. Import the namespace's `@source` lines in your own stylesheet with
+`@import "@y-core/forge/logging/sources.css";`. Without them every class renders unstyled.
 
-A failed request's alert is spoken through `announce()`, so **the shell must render `<Announcer />` from `@y-core/forge/ui/core`**, and the client
-entry must import `@y-core/forge/ui/client/htmx` and `@y-core/forge/ui/core/client` before `resume()`. Without them the alert still renders and
-says nothing to a screen reader.
+A failed request's alert is spoken through `announce()`. It reaches a screen reader only when **the shell renders `<Announcer />` from
+`@y-core/forge/ui/core`** and the client entry imports `@y-core/forge/ui/client/htmx` and `@y-core/forge/ui/core/client` before `resume()`.
+Without them the alert still renders and says nothing.
 
 ---
 
@@ -373,7 +374,7 @@ A channel is an object, not a function. `write` is the only required member; imp
 you want the viewer to show it. The full contract is [`STRUCTURED_LOGGING.md`][sl-2a] §2a's.
 
 **The `record.data` you receive is already redacted and already a JSON-stable clone** — never the caller's live object, in the forms
-[`STRUCTURED_LOGGING.md`][sl-2h] §2h gives each value. Do not write a channel that expects a live instance, and do not mutate what you are handed:
+[`STRUCTURED_LOGGING.md`][sl-2h] §2h gives each value. Do not write a channel that expects a live instance. Do not mutate what you are handed:
 every channel gets the same object.
 
 ```ts
@@ -386,9 +387,9 @@ const channel: LogChannel = {
 };
 ```
 
-Returning a promise carries obligations. **It must cover every operation the write started**, maintenance included — `flush()` awaits what it
-is handed and nothing else, so anything left outside it can be cancelled when the isolate suspends. And **only a failure of the record write itself
-may reject**: a maintenance failure stays inside the channel.
+**Return a promise that covers every operation the write started**, maintenance included. `flush()` awaits that promise and nothing else, so an
+operation left outside it can be cancelled when the isolate suspends. A rejection reaches `onChannelError` as a failed write, which is how
+`kvLogChannel` reports a failed purge.
 
 `LogRow`, `LogQuery` and `LogReadResult` describe the read side and are exported from `@y-core/forge/logging`, not from `logging/viewer`. A read
 lists a page, applies `level` and `q` to that page, and returns `complete` plus a `cursor` when more remain.
@@ -398,7 +399,7 @@ lists a page, applies `level` and `q` to that page, and returns `complete` plus 
 ## Gotchas
 
 **A filtered read can come back short, or empty, with matches still ahead.** Filtering happens per listed page, not across the store, so a narrow
-`level` or `q` may match nothing on page one. Follow the cursor. The viewer's empty state says exactly this rather than claiming there were no
+`level` or `q` may match nothing on page one. Follow the cursor. The viewer's empty state says this rather than claiming there were no
 matches.
 
 **`flush()` settles the writes already started — it is not a barrier.** Anything dispatched after it belongs to the next flush.
@@ -414,8 +415,7 @@ named field. [`STRUCTURED_LOGGING.md`][sl] §2h owns both rules.
 **Row metadata is bounded by KV's limit, not by your message.** A long message is truncated, then the prefix, then the request id is dropped — the
 list view degrades, the full record in the value does not.
 
-**`readEntry` refuses a key outside the channel's prefix.** Without that, a viewer mounted on a shared namespace would be a read oracle for any key
-in it.
+**`readEntry` refuses a key outside the channel's prefix** and returns `null` for it ([`STRUCTURED_LOGGING.md`][sl-2a] §2a).
 
 ---
 

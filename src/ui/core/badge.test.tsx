@@ -51,7 +51,7 @@ describe("Badge", () => {
     });
   });
 
-  it("gives the outline appearance a border in the tone's own text colour and no fill", async () => {
+  it("gives the outline appearance a border in the tone's own text color and no fill", async () => {
     const { added } = variantClasses(await chip({ appearance: "outline" }), await chip());
 
     expect(added).toEqual(["border-(--tone-text)", "bg-transparent", "text-(--tone-text)"]);

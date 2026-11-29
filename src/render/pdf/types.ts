@@ -75,7 +75,7 @@ export interface PdfField {
 export type PdfArchival = "a-2b" | "a-2u" | "a-2a" | "a-3b" | "a-3u" | "a-3a";
 
 /** One thing PDF/A forbids that this engine can otherwise do. @public */
-export type PdfConformanceRule = "attachment" | "colour-space" | "date" | "font-embedded" | "font-supplied" | "link-scheme" | "metadata" | "tagged";
+export type PdfConformanceRule = "attachment" | "color-space" | "date" | "font-embedded" | "font-supplied" | "link-scheme" | "metadata" | "tagged";
 
 /** How an attached file stands to the document, as PDF/A-3's `/AFRelationship` names it. @public */
 export type PdfAttachmentRelationship = "Source" | "Data" | "Alternative" | "Supplement" | "Unspecified";
@@ -102,8 +102,8 @@ export interface PdfConformanceViolation {
 export interface PdfRenderError {
   kind:
     | "max-pages"
-    | "colour-name"
-    | "colour-notation"
+    | "color-name"
+    | "color-notation"
     | "compress"
     | "image"
     | "link"
@@ -299,7 +299,7 @@ export interface PdfImage {
   bytes: Uint8Array;
   bitsPerComponent: number;
   /** `/DeviceGray`, `/DeviceRGB`, `/DeviceCMYK`, or an `/Indexed` array carrying its own palette. */
-  colourSpace: string;
+  colorSpace: string;
   filter: "DCTDecode" | "FlateDecode";
   /** What the filter is parameterised by, as PNG's own filtering is by a predictor. */
   decodeParms?: string | undefined;
@@ -414,11 +414,11 @@ export interface PdfPage {
   links?: PdfLink[] | undefined;
 }
 
-/** Every ink the engine paints with. A palette naming anything else holds a colour nothing reads. @public */
+/** Every ink the engine paints with. A palette naming anything else holds a color nothing reads. @public */
 export type PdfInkName = "heading" | "rule" | "letterhead" | "intro";
 
 // Mapped over `PdfInkName` rather than spelled out, so the names a palette may carry and the names a
-// page reads are one list — two that can disagree is how a colour came to be accepted and ignored.
+// page reads are one list — two that can disagree is how a color came to be accepted and ignored.
 /** What a channel decides about the page it draws; an unset ink emits nothing at all, not black. @internal */
 export type PdfChannel = { readonly [name in PdfInkName]?: Ink | undefined };
 
@@ -472,7 +472,7 @@ export interface PdfCursor {
   /** Records an annotation over what `draw` paints, and marks everything it paints as a link. */
   linked(target: PdfDestination, box: { x: number; width: number }, draw: () => void): void;
   image(of: PdfImage, x: number, y: number, width: number, height: number, alpha?: number): void;
-  ink(colour: Ink, onto?: "fill" | "stroke"): void;
+  ink(color: Ink, onto?: "fill" | "stroke"): void;
   painted(ink: Ink | undefined, draw: () => void): void;
   stroked(ink: Ink | undefined, draw: () => void): void;
   newPage(): void;
@@ -736,7 +736,7 @@ export interface PdfDocument {
 /** What a document may be written as: elements, JSX descriptors, fragments, arrays, or nothing. @public */
 export type PdfContent = PdfElement | readonly PdfContent[] | { type: unknown; props: Record<string, unknown> } | null | undefined | boolean;
 
-/** A document's named colours, which the display list references rather than carrying values. @public */
+/** A document's named colors, which the display list references rather than carrying values. @public */
 export interface PdfPalette {
   ink(name: string): Ink | undefined;
 }
@@ -753,7 +753,7 @@ export interface PdfRendererOptions {
   tagged?: boolean | undefined;
   /** The natural language a tagged document declares, as a BCP 47 tag; `DEFAULT_PDF_LANG` where unset. */
   lang?: string | undefined;
-  /** The colour scheme the document draws in; unnamed colours emit no ink operator at all. */
+  /** The color scheme the document draws in; unnamed colors emit no ink operator at all. */
   palette?: PdfPalette | undefined;
   // Rejected: a `role` or `weight` field on a `fonts` entry. It is a pure name-to-face lookup, and
   // overloading it would make a face supplied for one `Text({ font })` run the document default.

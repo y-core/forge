@@ -286,3 +286,9 @@ describe("createHandlerFactory — an optional-segment route's context reaches A
     expect(await dated.text()).toBe("2025");
   });
 });
+
+describe("createHandlerFactory — the builders it offers", () => {
+  it("offers exactly definePage and defineAction, so a third builder starts the handler namespace instead", () => {
+    expect(Object.keys(createHandlerFactory()).toSorted()).toEqual(["defineAction", "definePage"]);
+  });
+});

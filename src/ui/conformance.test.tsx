@@ -372,7 +372,7 @@ const RATIFIED: Record<string, RegExp> = {
 };
 
 /** Presentational-sounding prop names that are not the ratified axes and never may be. */
-const BANNED_PROP_NAMES = ["variant", "intent", "colour", "emphasis", "look"];
+const BANNED_PROP_NAMES = ["variant", "intent", "color", "emphasis", "look"];
 
 describe("ui conformance — the prop vocabulary (UI_SSR_COMPONENTS.md §1m)", () => {
   const sources = componentSources();

@@ -56,7 +56,7 @@ export type { RuleSourcesOptions } from "./rules/load";
 export { loadRuleSources, registerTrees, ruleDocuments } from "./rules/load";
 export { collectMarkers } from "./rules/markers";
 export { buildRegister } from "./rules/resolve";
-export { corpusWords, countWords, detectorClass, ownedDocuments, ruleStats } from "./rules/stats";
+export { detectorClass, ruleStats } from "./rules/stats";
 export type {
   DetectorClass,
   DetectorKind,
@@ -74,7 +74,7 @@ export type {
   RuleStats,
   SplitRuleMarker,
 } from "./rules/types";
-export { check, checkAgents, checkBoundary, checkFiles, checkGit, checkTree, MUST_IGNORE } from "./sync/check";
+export { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkTree, MUST_IGNORE } from "./sync/check";
 export { type KindSource, readKind, resolveKind, resolveKindSource } from "./sync/kind";
 export { seed, seedFiles } from "./sync/seed";
 export { layerTree, mergeOverlay, render, sync, syncFiles, syncPlan, syncTrees, walk, writeTree } from "./sync/sync";
@@ -85,6 +85,8 @@ export type { WorkflowEnv } from "./workflow/git";
 export { TASK_CHECK } from "./workflow/git";
 export type { HandedOff, HandoffReport, HandoffTask } from "./workflow/handoff";
 export { handoff } from "./workflow/handoff";
-export type { MergedTask, PushOptions, PushReport, ReviewedTask } from "./workflow/merge";
-export { mergeReviewed, preparePush } from "./workflow/merge";
-export { handoffScript, mergeScript } from "./workflow/script";
+export type { CleanItem, CleanOptions, CleanReport, PushOptions, PushReport, PushStatus, StatusOptions } from "./workflow/push";
+export { clean, PUSH_ARGV, push, pushStatus } from "./workflow/push";
+export { handoffScript, pushScript } from "./workflow/script";
+export type { Coverage, FileCoverage, RecordedScope, ReviewedTask, Scope, StaleTask } from "./workflow/scope";
+export { coverage, formatScope, loadScope, parseScope, recordScope, scopeFiles } from "./workflow/scope";

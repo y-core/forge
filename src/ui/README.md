@@ -13,19 +13,19 @@ Which component to reach for, and what good looks like once it is composed, is t
 [`@y-core/forge/ui/design/*.md`](#y-coreforgeuidesignmd). The rulings behind the surface are the documents under [See also](#see-also). What a
 subpath exports is its own `mod.ts`.
 
-| Sub-path | What it is |
+| Subpath | What it is |
 | --- | --- |
 | [`ui/core`](#y-coreforgeuicore) | Server-rendered JSX component library |
 | [`ui/core/client`](#y-coreforgeuicoreclient) | The scopes `ui/core` markup names (side-effect import) |
 | [`ui/controls`](#y-coreforgeuicontrols) | Pre-bound signal-binding wrappers over `ui/core` |
 | [`ui/contracts`](#y-coreforgeuicontracts) | The DOM contract both halves write, as pure data |
-| [`ui/contracts/theme`](#y-coreforgeuicontractstheme) | Colour-scheme generation and the audited contrast pairs |
+| [`ui/contracts/theme`](#y-coreforgeuicontractstheme) | Color-scheme generation and the audited contrast pairs |
 | [`ui/assets`](#y-coreforgeuiassets) | Forge's self-owned icon asset manifest |
 | [`ui/assets/build`](#y-coreforgeuiassetsbuild) | The build-time computation behind those assets |
 | [`ui/assets/glyphs`](#y-coreforgeuiassetsglyphs) | Browser-safe sprite glyph parser |
 | [`ui/assets/css/*.css`](#y-coreforgeuiassetscsscss) | The entry stylesheet, the optional themes and the markdown sheet (a subpath **pattern**) |
 | [`ui/client`](#y-coreforgeuiclient) | Browser controllers, signals, and the island runtime |
-| [`ui/client/htmx`](#y-coreforgeuiclienthtmx) | The pinned HTMX bundle (side-effect import) |
+| [`ui/client/htmx`](#y-coreforgeuiclienthtmx) | The pinned htmx bundle (side-effect import) |
 | [`ui/server`](#y-coreforgeuiserver) | SSR-only flash messages and island roots |
 | [`ui/chrome`](#y-coreforgeuichrome) | SSR navigation chrome and the theme toggle |
 | [`ui/chrome/client`](#y-coreforgeuichromeclient) | The chrome scopes island (side-effect import) |
@@ -33,20 +33,50 @@ subpath exports is its own `mod.ts`.
 
 ---
 
-## Prerequisites
+## Getting started
 
 forge ships TypeScript/TSX **source** — no build step, no emitted `.d.ts`. Consuming any component needs a TypeScript-aware bundler (esbuild, Bun,
 Vite, or Wrangler) configured with `"jsx": "react-jsx"` and `"jsxImportSource": "@y-core/forge/render/jsx"`. Each forge `.tsx` file also
 self-declares the runtime with a `/** @jsxImportSource @y-core/forge/render/jsx */` pragma, so per-file overrides are unnecessary.
 
+The common case is a server-rendered page that forge's stylesheet paints and its client runtime makes respond to the keyboard. It takes one line
+in each of three files. Import the stylesheet in your app's own stylesheet, and name your source directories for Tailwind to scan:
+
+```css
+@import "@y-core/forge/ui/assets/css/tailwind.css";
+@source "../src";
+```
+
+Render a component in a route handler:
+
+```tsx
+import { fragmentResponse } from "@y-core/forge/http";
+import { renderToString } from "@y-core/forge/render/jsx";
+import { Button } from "@y-core/forge/ui/core";
+
+const response = fragmentResponse(await renderToString(<Button type='submit'>Save</Button>));
+```
+
+Register the scopes and start the runtime in your client esbuild entry:
+
+```ts
+import "@y-core/forge/ui/core/client";
+import { resume } from "@y-core/forge/ui/client";
+
+resume();
+```
+
+Each step has its own section: [the stylesheet](#import-forges-stylesheet-one-way-only), [the scan](#tell-tailwind-which-directories-to-scan),
+[`ui/core`](#y-coreforgeuicore) and [`ui/core/client`](#register-the-scopes-uicore-markup-names).
+
 ---
 
 ## `@y-core/forge/ui/assets/css/*.css`
 
-The stylesheet forge's components are painted by, the scheme and shape files that re-point their colours, and the sheet that styles rendered
+The stylesheet forge's components are painted by, the scheme and shape files that re-point their colors, and the sheet that styles rendered
 markdown. Every file here is CSS a consuming stylesheet `@import`s; nothing is imported from TypeScript.
 
-### Import one stylesheet, and take one path only
+### Import forge's stylesheet one way only
 
 Components are Tailwind utilities over semantic tokens, so an app needs both the tokens and the generated rules for the classes those components
 emit. One import supplies both:
@@ -59,7 +89,7 @@ That file is `@import "tailwindcss" source(none)` followed by `forge.css`, and i
 stylesheet, its Tailwind build, and the class sorter in `.oxfmtrc.json` all read it. Import it from anywhere in the tree: `@import "tailwindcss"`
 resolves from the file's own location, which reaches forge's peer dependency under pnpm's strict layout and the app's own copy under a hoisted one.
 
-**Take the second path only if you must pass Tailwind import options of your own** — a prefix — since an option cannot be added to an import
+**Take the second path only if you pass Tailwind import options of your own** — a prefix — since an option cannot be added to an import
 nested inside a file you do not control:
 
 ```css
@@ -80,7 +110,7 @@ in your stylesheet, relative to it:
 @source not "../src/**/*.test.ts";
 ```
 
-`forge.css` carries its own `@source` paths for `src/ui/`, resolved relative to itself — nothing is required of you for the `ui` components.
+`forge.css` carries its own `@source` paths for `src/ui/`, resolved relative to itself — you add no `@source` line for the `ui` components.
 
 **`forge.css` scans `ui/` and nothing else.** Other namespaces ship server-rendered markup whose classes are the app's to scan. Each of those
 ships a `sources.css` for your stylesheet to import, and says so in its own README where it applies:
@@ -94,38 +124,39 @@ ships a `sources.css` for your stylesheet to import, and says so in its own READ
 that declares utility classes no `@source` covers. The failure names the `@source` line to add. A test file is never required to be covered.
 The row also warns on a scanned directory where no file declares a class, which is scan breadth you can cut.
 
-### Pick a colour scheme, and a shape independently of it
+### Pick a color scheme and a shape
 
 `theme-neutral.css` is the default scheme and `forge.css` imports it, so forge renders correctly with no theme file of your own. Others ship beside
 it — `theme-stone.css` (warm), `theme-gray.css` (cool) and `theme-slate.css` (strongly cool) — each `@import`ed _after_ `forge.css`.
 Tailwind's ramp named `gray` is blue-tinted, so `theme-gray.css` is the cool scheme and `theme-neutral.css` the achromatic one; the names invite the
 opposite reading.
 
-**Shape is a second, independent set**, declared in `theme-base.css`. A colour scheme never declares a shape token, so any scheme composes with any
-shape; `shape-compact.css` is the alternate, imported after `forge.css` exactly as a scheme is. A flat theme is one line in a shape file,
-`:root { --elevation: 0; }`; the focus ring is not a shadow and survives it. The ruling is [`THEME_GENERATION.md`][tg-1d] §1d.
+**Shape is a second, independent set**, declared in `theme-base.css`. A color scheme never declares a shape token, so any scheme composes with any
+shape; `shape-compact.css` is the alternate, imported after `forge.css` exactly as a scheme is. Your own shape file takes the same form: one
+`:root` block that re-declares the shape tokens and nothing else. A flat theme is one line in that file, `:root { --elevation: 0; }`; the focus
+ring is not a shadow and survives it. The ruling is [`THEME_GENERATION.md`][tg-1d] §1d.
 
-### Write a scheme of your own, or re-point one token
+### Write a scheme or re-point a token
 
 A scheme file re-declares the gray scale's steps in one `:root` block and **nothing else** — every semantic token resolves through those
 steps. A step whose value differs by mode is written with `light-dark()` and the branch is selected by `color-scheme`, which `theme-base.css` sets;
-a step that is the same colour in both modes is written bare. Author your own the same way, after the forge imports.
+a step that is the same color in both modes is written bare. Author your own the same way, after the forge imports.
 
 To re-point a single token instead — a brand hue is `--primary`, not `--accent` — declare it a single time, and it applies in **both** modes. So
-anything that must differ by mode is a _step_ override, and steps carrying text or a control boundary have measured contrast behind them. The
+anything that differs by mode is a _step_ override, and steps carrying text or a control boundary have measured contrast behind them. The
 one-declaration-site rule is [`UI_CLASS_COMPOSITION.md`][ucc-2] §2; the ramps, dials and audited pairs belong to
 [`ui/contracts/theme`](#y-coreforgeuicontractstheme).
 
-**Status colours are tokens, not palette utilities.** `Alert`, `Toast`, `Badge` and the banners `@y-core/forge/http` renders take their colour from
+**Status colors are tokens, not palette utilities.** `Alert`, `Toast`, `Badge` and the banners `@y-core/forge/http` renders take their color from
 a `--status-*` family — each intent (`danger`, `warning`, `success`, `info`) crossed with a role, and each bridged to a Tailwind utility such as
 `bg-status-danger-subtle`. They are deliberately separate from `--destructive` / `--success` / `--warning`, which are fills your app owns
 ([`UI_CLASS_COMPOSITION.md`][ucc-2c] §2c). Each intent also carries a `--X-text` sibling — the tone read as text on a page surface — because the
 fill is held across modes and the text step is not ([`THEME_GENERATION.md`][tg-4] §4).
 
-### Add a scale step or a font face without colliding with colour
+### Name a new scale step or font face
 
-**A scale token you add is namespaced away from colour.** A font size is `@theme { --text-size-hero: 3.5rem; }`, giving `text-size-hero` — not
-`--text-hero`. Tailwind's `--text-*` namespace carries font size while the `text-*` utility also carries colour, so `text-hero` reads as a colour to
+**A scale token you add is namespaced away from color.** A font size is `@theme { --text-size-hero: 3.5rem; }`, giving `text-size-hero` — not
+`--text-hero`. Tailwind's `--text-*` namespace carries font size while the `text-*` utility also carries color, so `text-hero` reads as a color to
 anything working from the class name, `cn` included: `cn("text-hero text-red-500")` returns `text-red-500` alone, with no error. Under the reserved
 spelling the class merges against `text-2xl` and coexists with `text-red-500`. The reasoning is [`UI_CLASS_COMPOSITION.md`][ucc-2f] §2f.
 
@@ -137,7 +168,7 @@ weight, so `font-display` reads as one and `cn("font-display", "font-semibold")`
 ### Style rendered markdown
 
 `markdown.css` styles the HTML [`render/markdown`][markdown-readme] writes — headings, lists, code, tables with their alignment, task boxes and
-footnotes — inside an element with the `markdown` class, and nothing outside one. Import it after forge, in the same stylesheet: its colours fall
+footnotes — inside an element with the `markdown` class, and nothing outside one. Import it after forge, in the same stylesheet: its colors fall
 back to forge's theme variables, and Tailwind only emits those for a sheet it compiles.
 
 ```css
@@ -149,7 +180,7 @@ back to forge's theme variables, and Tailwind only emits those for a sheet it co
 <article class="markdown"><!-- renderMarkdownHtml output --></article>
 ```
 
-Its colours, code font and corner radius are `--markdown-*` properties `markdown.css` reads, each falling back to a theme variable. Set one on the
+Its colors, code font and corner radius are `--markdown-*` properties `markdown.css` reads, each falling back to a theme variable. Set one on the
 wrapper or on `:root`:
 
 ```css
@@ -172,7 +203,7 @@ also matched by their `data-footnote*` attributes, so those rules survive.
 narrows the dialog, as it reads. Declare `@layer app;` _after_ the forge imports and put your own chrome rules there; why the remedy is a layer and
 never specificity is [`UI_CLASS_COMPOSITION.md`][ucc-2e] §2e.
 
-### Retime or remove the open and close motion
+### Retime or remove open and close motion
 
 A modal `Dialog`, a `Popover`, a `Menu`, a `Tooltip` and a `Toolbar` flyout fade and scale as they open and close, a `Drawer` slides in from its
 edge, and a `Toast` fades in as it arrives. A dismissed toast or alert fades out before it is removed. A `Dialog` or `Drawer` rendered with
@@ -214,7 +245,7 @@ function open(rows: Node[]) {
 
 ### Get dark mode
 
-Forge's colours are custom properties whose mode `.dark` on `<html>` selects, so **every forge component works in dark mode with no extra setup**
+Forge's colors are custom properties whose mode `.dark` on `<html>` selects, so **every forge component works in dark mode with no extra setup**
 and forge's own source contains no `dark:` utility. `forge.css` redefines the `dark:` variant to follow that class rather than
 `prefers-color-scheme` — a takeover that reconfigures **your** `dark:` utilities too. To get the media query back, re-declare `@custom-variant dark`
 yourself _after_ the forge imports — `@custom-variant` is last-declaration-wins. The ruling is [`UI_CLASS_COMPOSITION.md`][ucc-2d] §2d.
@@ -262,7 +293,7 @@ Render trees inside a route handler with `renderToString` (`@y-core/forge/render
 the app's CSRF policy renamed the header, because on some forms the header is the only copy that arrives.
 
 **A form htmx or the browser submits by GET or DELETE gets no hidden field**, only the header. Those verbs send the form's fields in the URL,
-and a token in a URL reaches every log that records one. A DELETE form that must also work without JavaScript keeps the plain form and moves the
+and a token in a URL reaches every log that records one. A DELETE form that also works without JavaScript keeps the plain form and moves the
 verb onto its button. A button reads no `hx-headers` from its form, so give it the header too:
 
 ```tsx
@@ -278,7 +309,7 @@ import { Button, Form } from "@y-core/forge/ui/core";
 Without JavaScript the form POSTs the hidden field to `action`, so that route needs a POST handler as well as the DELETE one. With htmx the button
 sends the DELETE, which carries none of the form's fields. Both requests go to one path, so one token covers them.
 
-### Wire a label, a description and an error to one control
+### Wire a field's label, description and error
 
 `FormField.Label`, `.Description` and `.Error` derive `for` and `id` from a `name`, and the control derives its `id` and `aria-describedby` from the
 same `name` in its `field` descriptor, so **pass one `name` to every member and to the control's `field`** and the wiring happens. Reach for `Field`
@@ -290,25 +321,25 @@ The decisions below are yours, and both default to the quiet answer:
 - **`scope`** separates two fields that share a `name` on one page. It is caller-opt-in because deriving one automatically would need module-level
   mutable state ([`CODE_RULES.md`][cr-1] §1). Repeat it on every member, and on every `.Item` of a `CheckboxGroup` or `RadioGroup` — each item
   derives its own id from `name`, `scope` and its `value`.
-- **`description`** declares that a description element actually renders, and defaults to `false`, so `aria-describedby` is emitted only when
-  something really describes the field.
+- **`description`** declares that a description element renders, and defaults to `false`, so `aria-describedby` is emitted only when
+  something describes the field.
 
 A blank or whitespace-bearing `name` or `scope` derives no wiring at all, while the `name` **attribute** still renders exactly as given
 ([`UI_SSR_COMPONENTS.md`][usc-1j] §1j). `FormField.Error` renders nothing when its message is blank (`null`, `false`, `""`, an empty array or
 whitespace only), so an error slot costs nothing on the happy path. **Pass the message to the control as `field={{ name, error }}`.** A non-blank
 `error` emits `aria-invalid` and adds the error id to `aria-describedby`, by the same test that decides whether `FormField.Error` renders, so the
 control never names an error that did not render. A `CheckboxGroup` or `RadioGroup` takes the same message as its own `error`, which marks and
-describes the fieldset by the same test. `FormField`'s own `invalid` only recolours its fieldset and reaches no control.
+describes the fieldset by the same test. `FormField`'s own `invalid` only recolors its fieldset and reaches no control.
 
 When you are building the same wiring by hand — a control forge does not ship, inside a `FormField` — the id helpers exported beside `FormField`
 derive the same strings the components use, and `fieldControlProps` is the merge `Input` / `Select` / `Textarea` perform internally.
 An `aria-describedby` you pass yourself, to a control, a group root, a `Tooltip.Trigger`, a `Dialog` or a `Drawer`, is kept ahead of the ids forge
 adds, never replaced by them.
 
-### Choose a tone, an appearance and a size
+### Choose tone, appearance and size
 
 Presentational props are drawn from one vocabulary, so a value means the same thing on every component that takes it. **No component takes a prop
-named `variant`** — colour is `tone` and emphasis is `appearance`, asked separately ([`UI_SSR_COMPONENTS.md`][usc-1m] §1m). The values are
+named `variant`** — color is `tone` and emphasis is `appearance`, asked separately ([`UI_SSR_COMPONENTS.md`][usc-1m] §1m). The values are
 declared in [`ui/contracts`](#y-coreforgeuicontracts).
 
 The values are `TONES` and `APPEARANCES` in `src/ui/contracts/vocabulary.ts`, and `Size`, `Shape` and `Orientation` in `src/ui/contracts/types.ts`;
@@ -320,12 +351,24 @@ paint — `Badge` takes `solid`/`soft`/`outline` — and the type is the record 
 Some props deliberately sit outside it: `Switch`'s label side is `labelPlacement`, and `FormField`'s width-driven collapse is `responsive` — neither
 is an axis, so neither rides `orientation`. `Turnstile`'s `size` is Cloudflare's, passed through verbatim.
 
+**`Select`'s `size` is the scale token, as on every other control, and the native `size` attribute is spelled `rows`.** The type removes the
+DOM's `size`, so spreading a wider object onto `Select` cannot set a row count through it.
+
+**Destructive text takes a different token from the destructive fill.** The fill is held across modes, so read as text on a dark page it is
+unreadable:
+
+| You want | Do |
+| --- | --- |
+| Destructive text on a normal surface | `text-destructive-text` on `--background`, `--card` or `--muted` |
+| A filled destructive button | `Button tone='destructive'` |
+| A destructive badge or alert | `Badge tone='destructive'` or `Alert tone='destructive'`, and set no colors yourself |
+
 **`loading` marks a button unavailable as well as busy** — `aria-busy` and `aria-disabled` together, which keeps the reader's focus where it is
 where a native `disabled` would drop it, and refuses the button's own scope action. **On a `type="submit"` button, pair it with `disabled`**:
 `aria-disabled` is advisory, and the platform submits the form on Enter regardless, so a second press during the request dispatches a second submit.
 The `challenge="submit"` controller already does both to the submitter it holds.
 
-### Set orientation, type or size once on the root
+### Set a shared prop on the root
 
 A compound root passes its own setting down to the parts that depend on it. You set the prop on the root rather than on each part:
 
@@ -352,10 +395,10 @@ yourself.
 Every component forwards **unrecognized props** onto its root (or designated inner) element, so a client-side binding convention attaches without
 re-wrapping anything. The renderer applies its own rules ([`src/render/jsx/render-to-string.ts`](../render/jsx/render-to-string.ts)): values are
 HTML-escaped and URL-bearing attributes additionally scheme-sanitized via `safeUrl`; `style` is **dropped**, because forge's CSP carries no
-`style-src 'unsafe-inline'` ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Anything you need to position or colour at runtime is therefore a class or a
+`style-src 'unsafe-inline'` ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Anything you position or color at runtime is therefore a class or a
 custom property written through CSSOM, never a generated `style` string.
 
-### Open a dialog, menu, popover or tab panel with no JavaScript
+### Open overlays and tab panels without JavaScript
 
 Overlays and disclosures are native: `<dialog>`, the Popover and Invoker Commands APIs, and `<details>`. Open, close, light-dismiss, Escape, the top
 layer and the backdrop are the platform's, and forge publishes no open state of its own — assert on `[open]` and `:popover-open`, not on a forge
@@ -369,8 +412,18 @@ Following a tab's link shows its panel, and so does a find-in-page match inside 
 An engine without `until-found` treats the panel as plain hidden. A disabled tab's panel is `hidden=""` once mounted, which find-in-page never
 reveals. So a test expects `hidden="until-found"` and `tabindex="-1"` on an unselected panel, with or without the controller.
 
-**A `Dialog` or `Drawer` must be named, and the type says so**: pass `titled` when you compose a `.Title`, and the root points `aria-labelledby` at
-that heading, so the overlay is named by what the reader sees; pass `label` or `labelledby` instead when there is no heading to point at. Naming
+**Without script, the cue follows the panel on screen and the announced selection does not.** Following another tab's fragment, or a
+find-in-page match in a hidden panel, shows that panel, hides the selected one and takes the cue off the server's tab, so no tab looks selected.
+`aria-selected` still names the server's tab to assistive technology until `mountTabs` runs, and no stylesheet can change it.
+
+**Without script, a set reads only its own parts, by position: each `Tabs.Content` written directly inside `Tabs`, and each `Tabs.Tab` directly
+inside `Tabs.List`.** So a nested set's reveal leaves the outer panel that holds it on screen, and following an outer tab leaves the inner set's
+selected panel in place. A `Tabs.Content` you wrap in an element of your own switches once `mountTabs` runs, but without script a wrapped panel
+that is revealed shows beside the selected one instead of replacing it.
+
+**A `Dialog` or `Drawer` is always named, and the type enforces it**: pass `titled` when you compose a `.Title`, and the root points
+`aria-labelledby` at that heading, so the overlay is named by what the reader sees; pass `label` or `labelledby` instead when there is no heading
+to point at. Naming
 none of the three does not compile — single-pass SSR cannot see whether you wrote a `.Title`, so an unconditional reference would dangle and the
 overlay would open unnamed.
 
@@ -401,14 +454,14 @@ import { Popover } from "@y-core/forge/ui/core";
 The pair needs no shared parent: `for` and `id` link them, and the panel is placed against its trigger's implicit anchor. Only the open-state
 highlight on the trigger is keyed on the root, so a trigger outside one goes without it. `Menu.Trigger` and `Menu.Popup` split the same way.
 
-### Make a keyboard-driven component actually respond
+### Make a keyboard-driven component respond
 
 `Toolbar`, `Menu`, `Tabs`, `Tooltip`, `NumberField`, `ToggleGroup`, a modal `Dialog`, a `Popover.Content` and an unbound readout `Slider` render a
 `data-scope` and are **inert until `@y-core/forge/ui/core/client` is imported**: the markup stays valid and accessible, but the arrow keys are
 missing. That import is [the next section](#y-coreforgeuicoreclient). `Filter` is scoped too, and without the import its `×` falls back to a
 native reset: that empties a choice made on the page but restores one the server rendered, and inside your own form it resets the whole form.
 
-### Render a button as something that is not a `<button>`
+### Render a button as another element
 
 `asChild` merges the button's classes and forwarded props onto a single JSX element child via `cloneElement` instead of rendering a `<button>`:
 
@@ -485,9 +538,9 @@ reaches for a glyph you did not hand it. Bind the sprite once with `createIcon("
 An icon is decorative by default (`aria-hidden="true"`). Pass `aria-label` and the `<svg>` emits `role="img"` with that label instead — which is
 what an icon-only control needs, since the name has nowhere else to come from.
 
-### Compose a class string, and let the caller's class win
+### Compose classes so the caller's class wins
 
-**Reach for what the class expression actually needs — a `const`, `cva`, or `cn`:**
+**Reach for what the class expression needs — a `const`, `cva`, or `cn`:**
 
 | What you are building | Reach for | Why |
 | --- | --- | --- |
@@ -514,7 +567,7 @@ const className = buttonVariants({ tone, appearance, size, shape, class: cls });
 <button aria-busy={isLoading} class={buttonVariants({ tone: "primary", class: cn(isLoading && "cursor-wait", cls) })}>Click</button>;
 ```
 
-The `tone` × `appearance` paint every toned control composes over is published as `toneVariants`, for markup of your own that must sit in the
+The `tone` × `appearance` paint every toned control composes over is published as `toneVariants`, for markup of your own that sits in the
 same palette. It carries a hover fill, so put it on something the pointer acts on. A static panel takes `toneSurface`, the same paint without the
 hover fill ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e):
 
@@ -548,7 +601,7 @@ const AppIcon = createIcon("/assets/icons.svg");
 `pointer-events-none` is what keeps the glyph from swallowing the click that opens the file picker, and `aria-hidden` keeps it out of a name the
 control's own label already carries.
 
-### Keep a table's header in view while its rows scroll
+### Pin a table's header while rows scroll
 
 Set `pinRows` and put the `Table` directly inside an element with a `max-height`. The table's scroll wrapper copies its direct parent's
 `max-height`, so that limit is what turns the wrapper into a scroller and the header into a sticky one:
@@ -593,11 +646,11 @@ With `@y-core/forge/ui/core/client` imported, a typed or pasted code is reduced 
 both read `123456`. Without it the code posts as typed and the schema reduces it, so the server gets the same value either way. `OtpInput` does
 not accept `pattern` or `maxlength`: either one blocks a code pasted as `123 456`.
 
-### Group a card or phone number as the reader leaves the field
+### Group a card or phone number
 
 `Input`'s `format` is a template whose `#` are the slots the value fills and whose every other character is a literal:
 `format='#### #### #### ####'` groups a card number, `format='(###) ###-####'` a phone number. Reach for it only after the native affordances, which
-need no script: `inputmode`, `pattern`, `autocomplete` and `maxlength` are Tier 0, and CSS is Tier 1. Nothing regroups **as** the user types — that
+need no script: first the `inputmode`, `pattern`, `autocomplete` and `maxlength` attributes, then CSS. Nothing regroups **as** the user types — that
 is a caret-bug generator forge does not ship — so the value is regrouped only when focus leaves the field.
 
 **A literal is removed only where the template places it, so a leading literal may be typed fully, partly or not at all.** With
@@ -610,7 +663,7 @@ reduces the value to its digits whether or not the script ran. A digit literal's
 so size the schema for them, or reduce the value with `stripFormat(format, value)` from [`@y-core/forge/ui/contracts`](#y-coreforgeuicontracts).
 `format` is never validation.
 
-**The server paints the formatted value itself**, so a first paint without JS already reads grouped; nothing is required of the app.
+**The server paints the formatted value itself**, so a first paint without JavaScript already reads grouped; the app adds nothing.
 
 **`format` and `bind` do not compose**, because a bound control's signal is its state and re-spacing it would break every reader that parses it back
 (`Number("1,234.50")` is `NaN`); the `ui/controls` `Input` rejects `format` at the type level.
@@ -674,7 +727,7 @@ import { resume } from "@y-core/forge/ui/client";
 resume();
 ```
 
-**This import is not optional if the app renders any scoped component**: without it the components render but never behave, and `resume()` warns
+**If the app renders any scoped component, this import is not optional**: without it the components render but never behave, and `resume()` warns
 about each unregistered `data-scope` ([`UI_SSR_COMPONENTS.md`][usc-2d] §2d).
 
 One import registers every scope `ui/core` markup names; `src/ui/core/client.ts` is the list, and what each one does is
@@ -691,7 +744,7 @@ Pre-bound wrappers over the `ui/core` primitives — the "bound decoration" laye
 on import when a bound control and its primitive are both in scope. This static barrel is the **only** bound-control API; there is no runtime
 factory ([`UI_SSR_COMPONENTS.md`][usc-2c] §2c).
 
-### Bind a control to a signal without wiring each field
+### Bind a control to a signal
 
 ```tsx
 import { Slider, Switch } from "@y-core/forge/ui/controls";
@@ -710,7 +763,8 @@ import { Resumable } from "@y-core/forge/ui/server";
 registerScope("chrome", { eager: true, setup: ({ root, state }) => bindControls(root, state) });
 ```
 
-The required `bind` prop names the signal. **The scope must be `eager: true`**, because a bound control stamps no `data-on-*` action of its own.
+The required `bind` prop names the signal. **Register the scope `eager: true`**, because a bound control stamps no `data-on-*` action of its own
+([`UI_SSR_COMPONENTS.md`][usc-2c] §2c).
 
 **Where `bind` lands differs for a compound**, and that is the only thing to remember about this barrel: a plain control binds on itself, while
 `CheckboxGroup`, `RadioGroup` and `ToggleGroup` pass their root through unchanged and bind on `.Item` — whose required `value` is stamped alongside,
@@ -778,9 +832,8 @@ detects.
 `Carousel`'s role descriptions, `carouselRoleDescription` and `carouselSlideRoleDescription`, have no prop of their own: pass the translation as
 `aria-roledescription` on `Carousel` or `Carousel.Item`, together with the `label` without which no role description reaches a reader.
 
-One name has no default and takes none: `Navbar`'s `<nav>` landmark. An unnamed `<nav>` already announces as "navigation", so a constant default
-would replace a correct platform default with a guess — and give two Navbars on one page the same name. Pass `aria-label` or `aria-labelledby`
-yourself wherever a page renders more than one `<nav>`, counting a `Dock`, `Breadcrumbs` and a `Pagination` with `landmark`.
+One name has no default and takes none: `Navbar`'s `<nav>` landmark ([`UI_SSR_COMPONENTS.md`][usc-1] §1 says why). Pass `aria-label` or
+`aria-labelledby` yourself wherever a page renders more than one `<nav>`, counting a `Dock`, `Breadcrumbs` and a `Pagination` with `landmark`.
 
 ### Assert on forge's markup in your own tests
 
@@ -791,7 +844,7 @@ state, and the platform's own `[open]` / `:popover-open` for anything native, si
 The full table of state names, `data-state` among them, and the presentational enums (`data-tone`, `data-appearance`, `data-size`) that sit
 beside them, are declared in this subpath rather than restated anywhere — a component emitting a state outside the table fails a conformance test.
 
-### Build markup in the browser that forge's controllers will drive
+### Build controller-ready markup in the browser
 
 A row you create at runtime needs the same attributes the server would have stamped, and this subpath is where they come from rather than a string
 literal of your own. The helpers cover it in both directions: `stateAttrs` / `presentationAttrs` build the SSR attribute bags, and `applyStateAttrs`
@@ -800,7 +853,7 @@ is the browser half — only keys present in the state object are touched, and a
 Selectors and scope names follow the same rule. Forge's `menu` scope finds its rows **by ARIA role** rather than a forge marker, so a `<button>` you
 build with `menuItemAttrs` and the published class is navigable the moment it is correctly roled. It is painted the same way too: a checkable row
 draws its tick from `data-checked`, so write the state with `applyStateAttrs` beside `aria-checked`. `Toolbar`, by contrast, uses an explicit item
-marker, because `Toolbar.Group` and `Toolbar.Separator` are toolbar slots that must **not** be focus stops.
+marker, because `Toolbar.Group` and `Toolbar.Separator` are toolbar slots that are **not** focus stops.
 
 ### Share one action namespace between server and client
 
@@ -816,11 +869,11 @@ composite controller owns keyboard at its own widget root.
 
 **Runtime-neutral.** Pure data and pure functions — safe in a Worker, a browser bundle, or a build script.
 
-The colour model a forge scheme is generated from, and the contrast audit the gate, a customiser page and the scheme files share. Forge ships the
+The color model a forge scheme is generated from, and the contrast audit the gate, a customiser page and the scheme files share. Forge ships the
 generator and no customiser page; the demonstrator, forge-starter, carries the customiser that consumes it. The generation pipeline is
 [`THEME_GENERATION.md`][tg]'s.
 
-### Generate a scheme file from a set of dials
+### Generate a scheme file from dials
 
 ```ts
 const theme = buildTheme(dials); // both families, both modes
@@ -829,15 +882,15 @@ const ratios = liveRatios(theme); // every audited pair, measured
 ```
 
 `schemeCss` output is standalone-complete: paste it beside `forge.css` and import it after, exactly as a shipped scheme is imported. It adds a
-shape block only when the shape dials differ from forge's default shape. `dialQuery`
-turns the same dials into a query string, which is how a customiser makes a scheme shareable as a link with no storage of its own.
+shape block only when the shape dials differ from forge's default shape. `dialQuery` turns the same dials into a query string, which is how a
+customiser makes a scheme shareable as a link with no storage of its own.
 
 **Chroma travels in thousandths** through the dial declarations, and `buildTheme` converts. Each dial carries its own range on its declaration, so a
 UI driving them clamps against the declaration rather than a number you copied.
 
 ### Measure a pair yourself
 
-`contrastRatio` takes two opaque `#rrggbb` colours and is order-independent; `relativeLuminance` is the WCAG figure behind it. The pairs forge
+`contrastRatio` takes two opaque `#rrggbb` colors and is order-independent; `relativeLuminance` is the WCAG figure behind it. The pairs forge
 itself audits, and the criterion binding each, are declared here — so a check of your own measures the same set the gate does rather than a list
 that drifts from it. The decorative pairs WCAG 1.4.11 does not bind are declared separately, each pinned at its measured value with a mandatory
 reason.
@@ -876,10 +929,10 @@ Every glyph forge's own chrome needs ships in `forgeUiSpriteSources()`, so a `Fo
 The build-time computation behind the artifacts `ui/assets` owns. Why it lives beside the artifact rather than in the asset pipeline is
 [`ASSET_PIPELINE.md`][ap-2c] §2c's.
 
-### Assemble a sprite, read a theme token, bake a cursor
+### Assemble a sprite or bake a cursor
 
 Reach here from a build script, not from a route. **`sanitizeSVG`, and the same pass inside `svgToSymbol` and `splitSvgRoot`, is an allowlist
-sanitizer:** it keeps what it recognises and drops everything else, under the rules in [Choosing which SVGs to trust][assets-trust]. That makes an
+sanitizer:** it keeps what it recognizes and drops everything else, under the rules in [Choosing which SVGs to trust][assets-trust]. That makes an
 SVG from a designer safe to inline; it is defence in depth for a source you already trust, not a substitute for a DOM sanitizer on one you do not.
 To bake a themed cursor, `readThemeTokens` reads the per-theme custom properties out of compiled CSS, `resolveToken` follows a `var()` chain to a
 literal, and `buildCursors` turns each cursor × theme into a CSS `cursor` value.
@@ -893,7 +946,7 @@ literal, and `buildCursors` turns each cursor × theme into a CSS `cursor` value
 ### Read a glyph's markup at runtime
 
 Some uses cannot go through the `<use href="#icon-…">` indirection a `ForgeIcon<Name>` renders — a CSS custom cursor, an inline `<svg>` you
-recolour, a canvas draw. Parse the build-generated sprite instead and read the glyph directly:
+recolor, a canvas draw. Parse the build-generated sprite instead and read the glyph directly:
 
 ```ts
 const glyphs = await loadSpriteGlyphs("/assets/icons.svg"); // { [name]: { viewBox, markup } }
@@ -1031,7 +1084,7 @@ renderer drops under the shipped `style-src 'self'` — is refused outright, rep
 bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with one warning, until a safe
 value arrives ([`HTMX.md`][htmx-7a] §7a). No other `hx-*` value is sanitized, for the reason that section gives.
 
-### Write a controller that survives an iframe, a shadow root or a foreign realm
+### Write a shadow- and realm-safe controller
 
 If you write your own controller, reach for this subpath's DOM helpers rather than the global reflex. Each reflex has a failure mode that is
 invisible in the common case and total in the uncommon one:
@@ -1041,7 +1094,7 @@ invisible in the common case and total in the uncommon one:
 | bare `document` / `window` | they name the **top-level** realm — a controller mounted in an iframe installs its listeners on a document its element is not in, and reads its platform constructors off a realm that need not have them |
 | `event.target` | retargeted at a shadow boundary: for an event that crossed one it reports the **host**, not the element hit |
 | `document.activeElement` | the same problem in reverse — it stops at the host and never reports the focused item inside an open shadow root |
-| `instanceof HTMLElement` | `false` for an element from another realm, because every realm has its own constructor. It compiles, it type-narrows, and it rejects a perfectly good element |
+| `instanceof HTMLElement` | `false` for an element from another realm, because every realm has its own constructor. It compiles, it type-narrows, and it rejects a valid element |
 | `document.getElementById` | searches the document only, and an id inside a shadow root is not in it — a `commandfor` or `aria-controls` naming a sibling in the same shadow tree resolves to `null` |
 | bare `getComputedStyle` | the top-level window's again, and a _global_ direction read cannot see that one subtree of an LTR page is RTL |
 
@@ -1084,7 +1137,7 @@ Each option type's fields and defaults are declared beside its controller under 
 
 `mountScrollSpy` stamps `aria-current="location"` — never `"page"`, since the page did not change — on exactly one link, and emits no `data-*`
 state, so the visible cue is the stylesheet's alone. `mountCarouselDots` marks the current dot the same way, for the same reason: a dot is a
-fragment link within the page it sits on. `Pagination` proper keeps `"page"`, which is what its links actually change.
+fragment link within the page it sits on. `Pagination` proper keeps `"page"`, which is what its links change.
 **Entries are ordered by the targets' document position, not by link order**, because a nav may list its links in any order while "which section am
 I reading" is a question about the page.
 
@@ -1108,7 +1161,7 @@ nested composite keeps the key it consumed; `disabled` leaves the ring while `ar
 stop with the attribute `ui/contracts` publishes for it. Forge's own composites mount it through their scopes, and a `RadioGroup` has the whole
 contract from the platform, so this is for a composite **you** render.
 
-### Defer a module until it scrolls into view
+### Defer a module until near the viewport
 
 ```ts
 lazy({ ref: "map-section", load: () => import("./map"), init: (mod, el) => mod.initMap(el) });
@@ -1156,7 +1209,7 @@ app.use(
 ```
 
 Under enforcement, keep your `<script src>` tags in `<head>` — `pageShell` already does — and write no `hx-on:*` handler and no `js:` value.
-If you set htmx's `extensions` config, it must name the policy too. What each constraint protects is
+If you set htmx's `extensions` config, name the policy in it too. What each constraint protects is
 [`SECURITY_HARDENING.md`][sh-2g] §2g.
 
 ### Answer a request that failed
@@ -1176,7 +1229,7 @@ the element that sends the request, as in `hx-status:403='swap:innerHTML'`. An e
 
 **SSR-only** — never bundle these into the browser ([`UI_CLIENT_RUNTIME.md`][ucr-5] §5).
 
-### Show a message on the page after a redirect
+### Show a message after a redirect
 
 ```tsx
 import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
@@ -1188,24 +1241,24 @@ await flash.success(c, "Profile saved.");   // in a POST handler, then redirect
 const messages = await flash.get(c);         // in the next loader; clears as it reads
 
 <FlashContainer messages={messages} position="bottom-right" />; // full page render
-<FlashOob messages={messages} />; // HTMX out-of-band swap
+<FlashOob messages={messages} />; // htmx out-of-band swap
 ```
 
 `createFlash` takes a key-ring resolver, as the session does, and returns a flasher over a cookie signed under the ring it resolves once per
-env — so build the flasher once at module scope. The session's resolver serves,
-because each cookie name signs under a subkey of its own. The cookie's name, path, max-age and `sameSite` all have defaults, so pass one only when
-the app needs it to differ. `success` / `info` / `warning` / `error` are conveniences over `set`, and `get` clears as it reads.
+env — so build the flasher once at module scope. The session's resolver serves, because each cookie name signs under a subkey of its own. The
+cookie's name, path, max-age and `sameSite` all have defaults, so pass one only when the app needs it to differ. `success` / `info` /
+`warning` / `error` are conveniences over `set`, and `get` clears as it reads.
 
 **Every flash call in one request reaches the next page**, in the order the calls were made — calls started together, as in `Promise.all`,
 count in the order they were started, and a call that throws leaves the others' messages in place. Past the cookie's 4096-byte limit the oldest
 messages are dropped first, and a single message too large to fit on its own throws.
 
 **Choose the renderer by how the page is arriving.** `FlashContainer` is the full-page render — a toast container wrapping the messages.
-`FlashOob` wraps each toast in an HTMX out-of-band swap targeting the container already on the page, which is what a fragment response needs.
+`FlashOob` wraps each toast in an htmx out-of-band swap targeting the container already on the page, which is what a fragment response needs.
 `Flash` alone renders the messages without a container, for a container you place yourself.
 
 > **Flash toasts are scoped components.** All three render `Toast`, which drives dismiss and timed auto-close through the `toast` resumable scope.
-> The app's client entry must `import "@y-core/forge/ui/core/client"` **before** calling `resume()` ([`UI_SSR_COMPONENTS.md`][usc-2d] §2d).
+> In the app's client entry, `import "@y-core/forge/ui/core/client"` **before** calling `resume()` ([`UI_SSR_COMPONENTS.md`][usc-2d] §2d).
 
 ### Mark an island the client will resume
 
@@ -1218,7 +1271,7 @@ root is a real box in its parent's layout, so width, `shrink` and border belong 
 `fieldAttr(name)` stamps the `data-field` attribute `bindControls` reads, for a control that is not a [`ui/controls`](#y-coreforgeuicontrols)
 wrapper.
 
-### Route a native Invoker command into a scope
+### Route an Invoker command into a scope
 
 `commandAttrs(action, commandfor)` builds the `command` / `commandfor` pair that routes a custom `--action` into a resumable scope, and accepts the
 sink's id with or without its `#`. Reach for it when the invoker is outside the scope root — the delegated listener only sees events inside it — or
@@ -1251,7 +1304,7 @@ const nav: NavDefinition = {
 
 ### Describe a navigation bar as data
 
-A `NavDefinition` is a list of sections, each a list of items; an item is a link, a menu (which recurses), a mega menu, a slot, or a group. Sibling
+A `NavDefinition` is a list of sections, each a list of items; an item is a link, a menu (which recurses), a megamenu, a slot, or a group. Sibling
 sections spread across the bar via `justify-between`.
 
 The type does not express these rules, and both bite silently:
@@ -1264,23 +1317,22 @@ The type does not express these rules, and both bite silently:
   encloses the bar-level or collapsed copy.
 
 **A group renders a heading over destinations that stay visible** — a `role="group"` wrapper with a `<p>` heading, since `Navbar` cannot know which
-heading level it is nested under. Only a section's items and a mega menu's groups accept one, so a group nested inside a menu is a compile error
+heading level it is nested under. Only a section's items and a megamenu's groups accept one, so a group nested inside a menu is a compile error
 rather than a runtime degradation.
 
 **Below `md`, and always on a rail, a menu or megamenu renders as an inline disclosure of its items; above `md` it is the popover.** The
 disclosure is a native `<details>` that opens in the flow and pushes the items below it down, a nested menu nests as an indented disclosure, and
 one holding the current page renders open. Both copies carry the item's `filters`.
 
-**A mega menu is `Navbar` growth, not a new export.** At bar level it renders a `Popover` whose panel is a grid of its groups, capped at four
+**A megamenu is `Navbar` growth, not a new export.** At bar level it renders a `Popover` whose panel is a grid of its groups, capped at four
 columns. There is no `role="menu"` — a block of links is navigation, Tab walks it, and light-dismiss and Escape are the platform's. Inside a menu
 it degrades to a submenu of groups. Its `align` is `Popover`'s physical alignment — pass `"end"` on the last bar item so a wide panel stays inside
 the viewport.
 
 **`filters` shows an item only when one of its tokens is in the active set.** `activeFilters` seeds the set server-side for a flash-free paint, and
 at runtime the app dispatches `NAVBAR_FILTERS_EVENT` (from `ui/contracts`) with the new tokens, a `string[]`, as `detail` — any other `detail` is
-ignored. Dispatched on `document`, it re-syncs every bar. Dispatched
-on a bar, or on anything inside one, it re-syncs that bar only, so a demo or a preview never repaints the site's own navigation. `Dock` takes the
-same prop but is server-hidden only: there is no runtime re-sync for it.
+ignored. Dispatched on `document`, it re-syncs every bar. Dispatched on a bar, or on anything inside one, it re-syncs that bar only, so a demo
+or a preview never repaints the site's own navigation. `Dock` takes the same prop but is server-hidden only: there is no runtime re-sync for it.
 
 **`filters` is presentation, not access control.** A filtered item's markup — its label and its `href` — is rendered and sent to every viewer;
 `hidden` only stops it being painted, and the filters event is one any script on the page can dispatch. Gate the route itself. An empty list
@@ -1319,8 +1371,8 @@ export const nav = createPrimaryNav<NavKey, AppContext, Viewer>([homeNav, notebo
 <Navbar config={nav.definition()} resolveHref={nav.resolveHref} icon={AppIcon} />;
 ```
 
-**A key a contribution's links name must be in its own `hrefs`.** A misspelled key in `items`, `hrefs` or `footer` fails `bun check` when the
-contribution is annotated `NavContribution<…>`. Written `as const` or inline at the call site, it is checked only against the app's key set.
+**Annotated `NavContribution<K, …>`, a contribution's links name only the keys its own `hrefs` gives**, so a misspelled key in `items`, `hrefs`
+or `footer` fails `bun check`. Written `as const` or inline at the call site, it is checked only against the app's key set.
 
 **An `hrefs` key two contributions both carry throws** when `createPrimaryNav` builds the bar. The bar renders in list order.
 
@@ -1431,7 +1483,7 @@ The whole rail is **one tab stop**: every action and popover trigger carries the
 ([`UI_SSR_COMPONENTS.md`][usc-1l] §1l). The rail carrying a scope means an app action fired inside it passes through a scope on its way up, which is
 safe: action routing continues to the enclosing scope when the inner table lacks the action.
 
-### Add a theme toggle that does not flash
+### Add a flash-free theme toggle
 
 In this order:
 
@@ -1444,7 +1496,7 @@ In this order:
    one and the toggle renders all three glyphs at once. The same mechanism supplies the accessible name: each span carries an `sr-only` label, and
    `display: none` removes the other two from the accessible-name computation.
 
-The attribute, the storage key, the `<html>` class and the server default are all exported beside `FOUC_SCRIPT`, so a page that must read or seed
+The attribute, the storage key, the `<html>` class and the server default are all exported beside `FOUC_SCRIPT`, so a page that reads or seeds
 the preference does so by name, never by literal. Why the pre-paint script is earned here and nowhere else is [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b.
 
 ---
@@ -1456,13 +1508,13 @@ the preference does so by name, never by literal. Why the pre-paint script is ea
 ### Register the theme and navbar scopes
 
 Registration happens at module load; no DOM is touched until a scope resumes. It also **side-effect-imports `@y-core/forge/ui/core/client`**,
-because chrome's markup names the `menu` and `toolbar` scopes and a component whose markup names a scope has to guarantee the scope exists. Import
+because chrome's markup names the `menu` and `toolbar` scopes, so one import registers every scope that markup names. Import
 it in the client entry **before** `resume()`, since the eager pass only hydrates scopes registered by then; registration is idempotent, so importing
 both entries is harmless.
 
 The theme toggle cycles `light → dark → system → light`.
 
-### Read the resolved theme from your own code
+### Read the resolved theme in code
 
 ```ts
 import { isDark } from "@y-core/forge/ui/chrome/client";
@@ -1475,9 +1527,9 @@ effect(() => renderer.setBackground(isDark.value ? "#111" : "#fff"));
 live — so it is safe to capture before `resume()` runs. It reads `false` until a theme scope resumes, and an effect that read it earlier re-runs
 then.
 
-**The preference belongs to the document, not to a toggle:** every `theme` scope in a document shares one preference signal, and the media listener
-plus the two effects that paint `<html>` are installed once per document by whichever scope resumes first. A navbar toggle beside a settings one is
-a supported composition. **`resume()` owns teardown** for every scope, so there is nothing for the caller to unmount and no handle to hold.
+**The preference belongs to the document, not to a toggle**, so a navbar toggle beside a settings one is a supported composition
+([`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b).
+**`resume()` owns teardown** for every scope, so there is nothing for the caller to unmount and no handle to hold.
 
 ---
 
@@ -1507,7 +1559,7 @@ a supported composition. **`resume()` owns teardown** for every scope, so there 
 [ucc]: ../../docs/UI_CLASS_COMPOSITION.md
 [ucc-1a]: ../../docs/UI_CLASS_COMPOSITION.md#1a-conflict-resolution-the-fail-open-boundary-and-the-memo
 [ucc-1e]: ../../docs/UI_CLASS_COMPOSITION.md#1e-the-utility-recipe-layer
-[ucc-2]: ../../docs/UI_CLASS_COMPOSITION.md#2-colour-scheme-declaration-contract
+[ucc-2]: ../../docs/UI_CLASS_COMPOSITION.md#2-color-scheme-declaration-contract
 [ucc-2c]: ../../docs/UI_CLASS_COMPOSITION.md#2c-status-hues-are-forges-brand-fills-are-the-apps
 [ucc-2d]: ../../docs/UI_CLASS_COMPOSITION.md#2d-the-dark-variant-is-class-driven-and-that-is-a-takeover
 [ucc-2e]: ../../docs/UI_CLASS_COMPOSITION.md#2e-a-consumer-rule-loses-by-layer-not-by-selector
@@ -1530,9 +1582,10 @@ a supported composition. **`resume()` owns teardown** for every scope, so there 
 [udg]: ../../docs/UI_DESIGN_GUIDANCE.md
 [udg-2]: ../../docs/UI_DESIGN_GUIDANCE.md#2-rule-tiers--floor-and-defaults
 [usc]: ../../docs/UI_SSR_COMPONENTS.md
+[usc-1]: ../../docs/UI_SSR_COMPONENTS.md#1-uicore-component-contract
 [usc-1a]: ../../docs/UI_SSR_COMPONENTS.md#1a-dropped-and-unsanitized-pass-through-attributes
 [usc-1c]: ../../docs/UI_SSR_COMPONENTS.md#1c-button-and-the-aschild-invariant
-[usc-1j]: ../../docs/UI_SSR_COMPONENTS.md#1j-derived-ids-must-be-id-tokens
+[usc-1j]: ../../docs/UI_SSR_COMPONENTS.md#1j-derived-ids-are-id-tokens
 [usc-1l]: ../../docs/UI_SSR_COMPONENTS.md#1l-chrome-navigation-announces-only-what-it-implements
 [usc-1m]: ../../docs/UI_SSR_COMPONENTS.md#1m-the-prop-vocabulary
 [usc-2a]: ../../docs/UI_SSR_COMPONENTS.md#2a-the-binding-ownership-boundary

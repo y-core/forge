@@ -76,8 +76,8 @@ not disclosure.
 must use https` sends an operator whose repo supplies it under another key looking for a variable that does not exist. The `<field>:` prefix already
 locates it.
 
-**Omit `abortEarly` only where a response must enumerate every failing field**, as an API's may: a caller can lengthen such a refusal by adding
-fields.
+**Omit `abortEarly` only where a response is meant to enumerate every failing field**, as an API's may: a caller can lengthen such a refusal by
+adding fields.
 
 ### 1d. `defineAction` — The Schema Contract
 
@@ -85,36 +85,35 @@ fields.
 delegates to `handle`; `ActionDefinition` (`src/app/types.ts`) holds the options.
 
 **The schema is the only way in.** `handle` is unreachable except through a passing `v.safeParse` of `schema`, and it receives the schema's
-_output_, so a transform arrives as the type it actually is. A `parse`/`validate` callback pair is refused because it guarantees only the order the
+_output_, so a transform arrives as the type it produces. A `parse`/`validate` callback pair is refused because it guarantees only the order the
 two run in, and a `validate` returning its argument would pass.
 
-**forge reads the body, so no named-field reader is needed or offered.** Every entry the caller sent reaches the schema, which is what gives
+**forge reads the body, so it offers no named-field reader.** Every entry the caller sent reaches the schema, which is what gives
 `v.strictObject` something to refuse; an **absent field stays absent** rather than becoming `""`, which is what keeps `v.optional` reachable and
 required-ness a presence check; a **repeated key arrives as an array**, so a scalar schema refuses it and a route that accepts many declares
 `v.array`; and a **`File` passes through unchanged**.
 
-**A guard that consumes a field is what removes it.** A form carries entries the request itself does not assert — a CSRF token, a CAPTCHA token —
+**A guard that consumes a field removes it.** A form carries entries the request itself does not assert — a CSRF token, a CAPTCHA token —
 and a strict schema has no reason to declare either of them, so each is dropped before validation. **Nothing is dropped on a guess.** The Turnstile
 field is dropped because this pipeline checked it (§4a); the CSRF field is dropped because the CSRF policy recorded which field it took the token
 from (§3a). That derive-only rule, and a renamed field's one declaration, are [`ROUTING_AND_MIDDLEWARE.md`][ram-2b] §2b's.
 
-**Declare a body schema with `v.strictObject`, not `v.object`.** An undeclared field is then _refused_ rather than silently stripped, and the
+<!-- rule:forge-body-schema-strict --> Under `v.strictObject` an undeclared field is _refused_ rather than silently stripped, and the
 guarantee holds for every key a caller can send — a key colliding with an `Object.prototype` name (`__proto__`, `constructor`, `toString`) among
 them, nested inside a `v.object` and behind a `v.union` alike. `src/validation/validation.test.ts` is where that guarantee is pinned.
 
-**Normalizing form text is the schema's job, not the reader's** — `formText()` for a single-line control, `formMultilineText()` for a `<textarea>`
-(§1a). The reader hands the schema exactly what was submitted: `" "` must stay representable for a schema that refuses whitespace-only input, a
+**Normalizing form text is the schema's job, not the reader's**; `src/validation/README.md` shows which helper (§1a) fits which control. The
+reader hands the schema exactly what was submitted: `" "` stays representable for a schema that refuses whitespace-only input, a
 normalization the schema cannot see is written down nowhere, and the reader never sees which control produced a value, so it cannot tell a
 `<textarea>` from an `<input>`.
 
-**`formMultilineText()` folds CRLF, and that is what makes a length check mean one thing:** under `v.pipe(formMultilineText(), v.maxLength(500))`
+**`formMultilineText()` folds CRLF, so a length check means one thing:** under `v.pipe(formMultilineText(), v.maxLength(500))`
 each line break counts once, so the limit means the same whether the newline arrived as LF or CRLF rather than silently halving the budget.
 **`formDigits()` removes every non-digit, for the same reason and with a sharper edge:** under `v.pipe(formDigits(), v.length(16))` a card number
 means one string however the user grouped it, so the length counts digits rather than the separators a rendering happened to carry. It only
 _removes_ — it never throws, never coerces, and never refuses, because a throwing pipe action is a route defect answered `500` rather than the `422`
 a bad value has earned, so refusing stays the job of a `v.length` or `v.minLength` composed after it. Only ASCII digits survive, so a length check
-never passes on characters a payment processor refuses. Unlike its siblings it discards significant characters, a leading `+` among them, so it is
-the wrong shape for a field that must preserve one.
+never passes on characters a payment processor refuses.
 
 **`defineAction` calls `parseFormData(c)` internally**, so it enforces the body cap and surfaces `413` on oversized bodies (§2c). A refused body
 answers **`422`** — a well-formed request the server understood and declined — carrying one `<li>` that names the failing field and nothing else
@@ -151,19 +150,21 @@ body-content guard is expressible as middleware. A rate limit keyed by identity 
 
 `parseFormData` takes the request context and **memoizes the parse per request**, so CSRF verification and the action handler share one body read.
 
-**The cap is enforced two ways, and both matter:**
+**`parseFormData` enforces the cap in two ways, and neither replaces the other:**
 
 1. a `Content-Length` fast path that rejects an over-declared body before reading it, and
 2. a **streaming byte counter** that aborts mid-parse once the running total exceeds the limit.
 
-The streaming counter is what closes the header-only bypass — a request with an absent or lying `Content-Length` (chunked transfer) is still capped.
+The streaming counter closes the header-only bypass — a request with an absent or lying `Content-Length` (chunked transfer) is still capped.
 **Either path rejects with a `413`-carrying error before any field extraction occurs**, which `defineAction` translates into a `413` fragment.
 
 `FORM_MAX_BYTES_DEFAULT` applies when `maxBytes` is omitted; `src/form/config.ts` owns its value.
 
 **The first call for a request meters the stream; every later call re-checks the bytes actually read against its own `maxBytes`.** A body is
-readable once, so a stricter caller gets its own `413` off the shared parse rather than a re-read. **A route that raises `defineAction`'s `maxBytes`
-must raise the CSRF policy's to match**, since the policy parses first; that cap is app-wide (§3a).
+readable once, so a stricter caller gets its own `413` off the shared parse rather than a re-read.
+
+<!-- rule:forge-csrf-cap-matches-action --> The CSRF policy parses first, and its cap is app-wide (§3a), so a route cap above it is a strict-first,
+generous-second ordering that the shared parse reports as a wiring conflict naming both caps.
 
 Forgetting that rule reports itself. When the cached parse **rejected** at a smaller cap and a later caller asks for a larger one, the stream is
 already gone and no cap can serve it — so `parseFormData` throws a distinct wiring error naming both caps and the remedy, rather than replaying the
@@ -187,6 +188,9 @@ and through which hook it refuses are the guard policy table's ([`ROUTING_AND_MI
 The token is read from the `X-CSRF-Token` header, falling back to the `_csrf` form field (`CSRF_FIELD_DEFAULT`; override with `tokenField` /
 `headerName`). **The policy answers `403` when the token is absent, malformed, expired, path-mismatched, subject-mismatched, or badly signed.**
 
+<!-- rule:forge-csrf-field-name-derived --> `tokenField` renames the field per policy, so a module that spells the default reads a field the policy
+may not write. `csrfFieldCtx` carries the name the policy in force chose ([`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a).
+
 **An oversized body returns `413`, not `403`** — the policy's form parse is capped by its own `maxBytes` (§2c), and a size failure reported as a
 token failure sends the client after a problem that does not exist.
 
@@ -194,18 +198,19 @@ token failure sends the client after a problem that does not exist.
 may well be there, and RFC 9110 section 15.5.1 makes `400` the honest status for a request the server cannot read. The cap conflict of §2c is still
 rethrown rather than answered.
 
-**A token lives as long as the policy's `maxAgeMs`, which defaults to 24 hours.** A visitor who spends longer on a form than the token lives gets a
-`403` with no warning, and WCAG 2.2.1 Timing Adjustable exempts only limits over 20 hours. The default also equals the auth session's idle bound, so
-a form left open in a session that is still alive is not refused for its age alone. The token stays bound to its path and, through `subject`, to the
-session, which is where its protection comes from, so the longer life adds little risk. An app that lowers `maxAgeMs` below 20 hours owes the
-visitor a warning before expiry and a way to extend it.
+**A token lives as long as the policy's `maxAgeMs`, which defaults to `CSRF_MAX_AGE_MS_DEFAULT` (`src/form/config.ts`).** A visitor who spends
+longer on a form than the token lives gets a `403` with no warning, and WCAG 2.2.1 Timing Adjustable exempts only limits over 20 hours, so the
+default sits above that. The default also equals the auth session's idle bound, `AUTH_SESSION_IDLE_MS`, so a form left open in a session that is
+still alive is not refused for its age alone. The token stays bound to its path and, through `subject`, to the session, which is where its
+protection comes from, so the longer life adds little risk. Below 20 hours the exemption does not apply, and meeting WCAG 2.2.1 falls to the app:
+a warning before expiry and a way to extend the token's life.
 
-**`subject` is required — the literal `"session"`, the literal `false`, or a per-request resolver. Omitting it is a compile error.** This forces
-a deliberate decision about token binding instead of silently defaulting to a path-only token. **`"session"` binds every token to the chain
-session's id** and is the idiom for an app with a session; a chain given it with no session slot throws at registration
+**The type makes `subject` mandatory — the literal `"session"`, the literal `false`, or a per-request resolver. Omitting it is a compile error.**
+This forces a deliberate decision about token binding instead of silently defaulting to a path-only token. **`"session"` binds every token to the
+chain session's id** and is the idiom for an app with a session; a chain given it with no session slot throws at registration
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). A resolver remains for a subject that is not the session id.
 
-**Why `subject` binding matters — the fixation risk it closes.** A token bound to the path alone is valid for that path regardless of who submits
+**`subject` binding closes a fixation risk.** A token bound to the path alone is valid for that path regardless of who submits
 it. An attacker can obtain a valid path-scoped token — it is minted on the public `GET` — and plant it in a victim's request, a CSRF-token fixation
 / cross-user replay against the same path. Binding to the session subject scopes the token to one identity: a token minted under session A fails
 under session B with reason `subject-mismatch` → `403`.
@@ -217,7 +222,7 @@ imports the other: the chain, in `app`, resolves `"session"` to the session id a
 
 **A resolver returning `undefined` is a refusal.** The mutation answers `403` and the policy logs one `[csrf]` warning naming the likely cause
 (session middleware absent, or registered after the mint stage). It does not degrade to a path-only token: silently dropping the binding is
-exactly the fixation risk above, and a wiring error must not buy an attacker the opt-out.
+exactly the fixation risk above, and a wiring error shall not buy an attacker the opt-out.
 
 **`subject: false` is the only policy-wide path-only opt-out**, for an app with no session identity to bind to. Being a literal makes every
 deliberately unbound policy greppable and so auditable.
@@ -225,14 +230,14 @@ deliberately unbound policy greppable and so auditable.
 **`unboundPaths` leaves the tokens of the paths it names path-only, beside a bound subject.** It is decided by the token's target path: the
 path a token is minted for, and the path a mutation is verified on. So a sign-out token minted on an unbound page is still bound, and an unbound
 contact form posts with no session to read. A path there is verified without a subject, so the `unbound-subject` refusal never applies to it.
-The patterns take `app.use`'s syntax and compile when the chain is built, so a malformed one throws at registration. A path that must take a
+The patterns take `app.use`'s syntax and compile when the chain is built, so a malformed one throws at registration. A path that takes a
 mutation with no token at all stays on `exclude` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 ### 3b. The CSRF Key Ring — Import and Rotation
 
 CSRF tokens are signed under a `KeyRing` from `@y-core/forge/crypto/keyring`. Its secrets are hex-encoded strings held to
 [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, comma-joined newest first in one variable. **Build the ring with
-`importKeyRing(parseKeyRingSecrets(value))` and hand it to the middleware or token functions; never the auth key ring, which both refuse.**
+`importKeyRing(parseKeyRingSecrets(value))` and hand it to the middleware or token functions; both refuse the auth key ring.**
 
 The first secret signs and every one verifies, and the token carries the signing key's id. **Rotate by prepending the new secret and removing the
 oldest once the token lifetime has elapsed.**
@@ -243,7 +248,8 @@ shares no key with them.
 ### 3c. `mintCsrf` — Token Minting for Form Injection
 
 **`mintCsrf(c, path)` scopes a token to one action URL** — `c.url.pathname` when the form posts back to where it was rendered — and throws on a
-route the policy installed no minter for (§3a). **Mint one token per form render; never cache one across requests.**
+route the policy installed no minter for (§3a). **Each form render mints its own token:** the token carries the minting request's timestamp and
+subject, so a token cached across requests ages from the first render and fails `subject-mismatch` under another session.
 
 ### 3d. `createCsrfToken` and `verifyCsrfToken` — Lower-Level API
 
@@ -262,7 +268,7 @@ route the policy installed no minter for (§3a). **Mint one token per form rende
 **A `defineAction` route does not call it — it names `turnstile`,** and the pipeline verifies the token and drops the token field in one step (§1d).
 The split inside that option is deliberate: `tokenField` is fixed when the route is defined, because the field is dropped whether or not
 verification ever reaches the network, while the secret and the verification constraints resolve per request, because a secret lives in a binding
-and the hostname a token must have been minted on is usually the request's own.
+and the hostname a valid token was minted on is usually the request's own.
 
 **`turnstile: {}` is the whole opt-in, and forge supplies every per-request piece.** The secret is `readTurnstileKey(c, "secretKey")`, read from
 `TURNSTILE_SECRET_KEY` alone and failing closed as §5b states; `expectedHostname` is `c.url.hostname`; `remoteIp` is `CF-Connecting-IP` when the
@@ -272,8 +278,9 @@ only source of one**, so a relaxation is never threaded by hand and never passed
 **`auth`'s anonymous forms reach the same verification step through `AuthWebOptions.turnstile`**, which binds each form's action and token field
 itself ([`AUTH_MOUNTING.md`][am-8] §8).
 
-**`expectedHostname` is required, and an empty one is a refusal.** It is the anti-replay pin: a token minted on an attacker-controlled site carries
-that site's hostname. Called directly with an empty `expectedHostname`, `verifyTurnstile` answers `hostname-mismatch` without calling siteverify.
+**The type makes `expectedHostname` mandatory, and an empty one is a refusal.** It is the anti-replay pin: a token minted on an attacker-controlled
+site carries that site's hostname. Called directly with an empty `expectedHostname`, `verifyTurnstile` answers `hostname-mismatch` without calling
+siteverify.
 
 **Cloudflare's testing secrets are accepted only in a Worker run by `forge cf dev`, and only those literals.** They make siteverify answer a fixed
 `hostname` and no `action` or `cdata`, so an app pinning its own hostname would refuse **every** local submission. Under `forge cf dev`,
@@ -287,13 +294,13 @@ secret, so a deployed bundle holds neither the list nor the skip ([`NAMESPACES.m
 have ([`SECURITY_HARDENING.md`][sh-3f] §3f): a relaxation computed from an env check in the shared path is ruled out, and the build that deploys
 cannot select the module that holds it.
 
-**`expectedAction` is only usable when the widget minted the token with one.** The action rides on the token, so `<Turnstile action='…'>`
+**`expectedAction` works only when the widget minted the token with one.** The action rides on the token, so `<Turnstile action='…'>`
 ([`UI_CLIENT_RUNTIME.md`][ucr-2f] §2f) is the other half of this option — set one without the other and every token is either refused or unscoped,
 which lets a token minted on one form verify at another endpoint on the same host.
 
 **`expectedCData` and `tokenField` each have a widget half too.** `<Turnstile cData='…'>` mints the customer data `expectedCData` compares against —
 the only way to tie a challenge to an app-side record — and `<Turnstile responseFieldName='…'>` renames the hidden token input `tokenField` reads,
-which is what lets two widgets live in one form. Both are named in [`UI_CLIENT_RUNTIME.md`][ucr-2f] §2f.
+which lets two widgets live in one form. Both are named in [`UI_CLIENT_RUNTIME.md`][ucr-2f] §2f.
 
 **An unverifiable CAPTCHA fails closed.** A siteverify call that timed out or never landed says nothing about the caller, so the submission is
 refused anyway, and `onBotDetected` receives the reason so an app can tell an outage from an attack.
@@ -327,7 +334,7 @@ It holds a key ring to the length half of [`SECURITY_HARDENING.md`][sh-8] §8 at
 
 ### 5b. `TurnstileConfigSchema` — Turnstile Credentials Validation
 
-The shape an `AuthTurnstileOptions.keys` override returns. **The default reads each key per request through
+It is the shape an `AuthTurnstileOptions.keys` override returns. **The default reads each key per request through
 `requiredGroup`, and only where it is used**, so a missing or blank key throws `Invalid environment: <KEY>: missing` and the guarded page or
 submission answers 500 — never an unguarded form.
 
@@ -351,6 +358,7 @@ surface each step calls.
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [ram-3h]: ./ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
+[ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor
 [sh]: ./SECURITY_HARDENING.md
 [sh-3f]: ./SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

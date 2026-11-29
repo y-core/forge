@@ -1234,14 +1234,14 @@ var CUSTOM_PROPERTY = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-[[(](-
 var colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
   meta: {
     type: "problem",
-    docs: { description: "A colour is resolved through a semantic token, so the theme \u2014 and every mode it has \u2014 decides what is painted." }
+    docs: { description: "A color is resolved through a semantic token, so the theme \u2014 and every mode it has \u2014 decides what is painted." }
   },
   create(_context, report) {
     return classLiteralVisitor((found) => {
       const literals = /* @__PURE__ */ new Set();
       for (const match of found.text.matchAll(COLOR_LITERAL)) literals.add(match[0]);
       for (const literal of literals) {
-        report(`raw colour literal \`${literal}\` in a class string \u2014 resolve the colour through a semantic token`, found.loc);
+        report(`raw color literal \`${literal}\` in a class string \u2014 resolve the color through a semantic token`, found.loc);
       }
       const undeclared = /* @__PURE__ */ new Set();
       for (const match of found.text.matchAll(CUSTOM_PROPERTY)) {
@@ -1254,9 +1254,50 @@ var colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
       }
       for (const hit of undeclared) {
         const [root = "", property = ""] = hit.split("|");
-        report(`\`${root}-(${property})\` names a property the theme declares no colour token for`, found.loc);
+        report(`\`${root}-(${property})\` names a property the theme declares no color token for`, found.loc);
       }
     });
+  }
+});
+
+// src/tooling/lint/rules/control-one-barrel.ts
+function barrelOf(specifier) {
+  if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
+  if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
+  return void 0;
+}
+function importedName(specifier) {
+  if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") return void 0;
+  const imported = specifier.imported;
+  return imported?.name ?? (typeof imported?.value === "string" ? imported.value : void 0);
+}
+var controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
+  meta: {
+    type: "problem",
+    docs: { description: "`ui/controls` shadows the `ui/core` control names, so a module takes each name from one of the two barrels." }
+  },
+  create(_context, report) {
+    const firstSeen = /* @__PURE__ */ new Map();
+    return {
+      ImportDeclaration(node) {
+        const declaration = node;
+        const source = declaration.source?.value;
+        if (declaration.importKind === "type" || typeof source !== "string") return;
+        const barrel = barrelOf(source);
+        if (barrel === void 0) return;
+        for (const specifier of declaration.specifiers ?? []) {
+          const name = importedName(specifier);
+          if (name === void 0) continue;
+          const earlier = firstSeen.get(name);
+          if (earlier === void 0) firstSeen.set(name, barrel);
+          else if (earlier !== barrel)
+            report(
+              `\`${name}\` is imported from both \`${earlier}\` and \`${barrel}\` \u2014 take it from one, the bound or the unbound variant.`,
+              specifier.loc
+            );
+        }
+      }
+    };
   }
 });
 
@@ -1573,6 +1614,88 @@ var focusRing = defineLintRule("forge-ui-focus-ring", {
   }
 });
 
+// src/tooling/lint/rules/form-scope-consistent.ts
+var MEMBERS = {
+  FormField: /* @__PURE__ */ new Set(["Label", "Description", "Error"]),
+  CheckboxGroup: /* @__PURE__ */ new Set(["Item", "Description", "Error"]),
+  RadioGroup: /* @__PURE__ */ new Set(["Item", "Description", "Error"])
+};
+var ROOT_TAKES_SCOPE = /* @__PURE__ */ new Set(["CheckboxGroup", "RadioGroup"]);
+function scopeKey(value) {
+  const stated = statedString(value);
+  if (stated !== void 0) return `"${stated}"`;
+  const inner = value?.type === "JSXExpressionContainer" ? value.expression : value;
+  if (inner?.type === "Literal" && typeof inner.value === "string") return `"${String(inner.value)}"`;
+  return inner?.type === "Identifier" ? inner.name : "?";
+}
+function attributeScope(opening) {
+  const attribute = attributeNamed(opening, "scope");
+  return attribute === void 0 ? null : scopeKey(attribute.value);
+}
+function descriptorScope(opening) {
+  const value = attributeNamed(opening, "field")?.value;
+  const object = value?.type === "JSXExpressionContainer" ? value.expression : void 0;
+  if (object?.type !== "ObjectExpression") return void 0;
+  for (const property of object.properties ?? []) {
+    const key = property.key;
+    if (property.type === "Property" && (key?.name ?? key?.value) === "scope") return scopeKey(property.value);
+  }
+  return null;
+}
+function openingsWithin(node, own, out = /* @__PURE__ */ new Set()) {
+  for (const child of childrenOf(node)) {
+    if (child === own || out.has(child)) continue;
+    if (child.type === "JSXOpeningElement") {
+      if (openingTag(child) in MEMBERS) continue;
+      out.add(child);
+    }
+    const nested = child.openingElement;
+    if (nested !== void 0 && openingTag(nested) in MEMBERS) continue;
+    openingsWithin(child, own, out);
+  }
+  return out;
+}
+function participants(root, opening, element) {
+  const found = ROOT_TAKES_SCOPE.has(root) ? [{ node: opening, label: `<${root}>`, scope: attributeScope(opening) }] : [];
+  const members = MEMBERS[root] ?? /* @__PURE__ */ new Set();
+  for (const inner of openingsWithin(element, opening)) {
+    const tag = openingTag(inner);
+    const [owner, part] = tag.split(".");
+    if (owner === root && part !== void 0 && members.has(part)) found.push({ node: inner, label: `<${tag}>`, scope: attributeScope(inner) });
+    else if (root === "FormField") {
+      const scope = descriptorScope(inner);
+      if (scope !== void 0) found.push({ node: inner, label: `<${tag}>`, scope });
+    }
+  }
+  return found;
+}
+var formScopeConsistent = defineLintRule("forge-ui-form-scope-consistent", {
+  meta: {
+    type: "problem",
+    docs: { description: "Each compound form member derives its id from its own `scope`, so every member and the control state the same one." }
+  },
+  create(_context, report) {
+    return {
+      JSXOpeningElement(node) {
+        const root = openingTag(node);
+        const element = enclosingElement(node);
+        if (!(root in MEMBERS) || element === void 0) return;
+        const all = participants(root, node, element);
+        const reference = all.find((participant) => participant.scope !== null);
+        if (reference === void 0 || reference.scope === "?") return;
+        for (const participant of all) {
+          if (participant === reference || participant.scope === reference.scope || participant.scope === "?") continue;
+          const stated = participant.scope === null ? "states no `scope`" : `states \`scope\` ${participant.scope}`;
+          report(
+            `\`${participant.label}\` ${stated}, but \`${reference.label}\` states ${reference.scope} \u2014 its id no longer matches the one the rest of the field points at.`,
+            participant.node.loc
+          );
+        }
+      }
+    };
+  }
+});
+
 // src/tooling/lint/rules/interaction-filter-group-required.ts
 function enclosingFilterTag(node) {
   for (let current = node.parent ?? void 0; current !== void 0; current = current.parent ?? void 0) {
@@ -1611,6 +1734,51 @@ var interactionFocusVisible = defineLintRule("forge-ui-interaction-focus-visible
       for (const match of found.text.matchAll(BARE_FOCUS)) hits.add(match[0]);
       for (const hit of hits) report(`\`${hit}\` styles every focus including pointer focus \u2014 use \`focus-visible:\``, found.loc);
     });
+  }
+});
+
+// src/tooling/lint/rules/loader-no-header-mutation.ts
+var MUTATORS = /* @__PURE__ */ new Set(["set", "append", "delete"]);
+var FUNCTION = /* @__PURE__ */ new Set(["FunctionExpression", "ArrowFunctionExpression"]);
+function headerMutation(call) {
+  const callee = call.callee;
+  if (callee.type !== "MemberExpression" || !MUTATORS.has(callee.property?.name ?? "")) return void 0;
+  const owner = callee.object;
+  return owner?.type === "MemberExpression" && owner.property?.name === "headers" ? callee.property?.name : void 0;
+}
+function isDefinePage(call) {
+  if (call?.type !== "CallExpression") return false;
+  const callee = call.callee;
+  return callee.type === "Identifier" ? callee.name === "definePage" : callee.property?.name === "definePage";
+}
+function insideLoader(node) {
+  for (let child = node, current = node.parent; current != null; child = current, current = current.parent) {
+    if (current.type !== "Property" || !FUNCTION.has(child.type)) continue;
+    const property = current;
+    if (property.value !== child || property.key?.name !== "loader") continue;
+    const definition = current.parent;
+    if (definition?.type === "ObjectExpression" && isDefinePage(definition.parent)) return true;
+  }
+  return false;
+}
+var loaderNoHeaderMutation = defineLintRule("forge-loader-no-header-mutation", {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "A loader returns data; per-page headers belong in the definition's `headers` and `cache`, security headers in middleware."
+    }
+  },
+  create(_context, report) {
+    return {
+      CallExpression(node) {
+        const method = headerMutation(node);
+        if (method === void 0 || !insideLoader(node)) return;
+        report(
+          `\`.headers.${method}(\u2026)\` inside a \`definePage\` loader \u2014 declare the header in the page's \`headers\` or \`cache\`, or set it in \`app.use\` middleware.`,
+          node.loc
+        );
+      }
+    };
   }
 });
 
@@ -1664,6 +1832,64 @@ var optionalPropUndefined = defineLintRule("forge-ui-optional-prop-undefined", {
         if (admitsUndefined(property.typeAnnotation?.typeAnnotation)) return;
         const name = property.key?.name ?? "this property";
         report(`\`${name}?:\` omits \`| undefined\` \u2014 a consumer must then spread it conditionally, which no a11y rule can see through`, node.loc);
+      }
+    };
+  }
+});
+
+// src/tooling/lint/rules/peer-from-sibling.ts
+var JSX_CONTAINER = /* @__PURE__ */ new Set(["JSXElement", "JSXFragment"]);
+var PASS_THROUGH = /* @__PURE__ */ new Set(["JSXExpressionContainer", "LogicalExpression", "ConditionalExpression"]);
+var usesPeerVariant = (text) => text.split(/\s+/).some(
+  (token) => token.split(":").slice(0, -1).some((variant) => variant.startsWith("peer-"))
+);
+var marksPeer = (text) => text.split(/\s+/).some((token) => token === "peer" || token.startsWith("peer/"));
+function siblingOpenings(node, out = []) {
+  if (node.type === "JSXElement") {
+    const opening = node.openingElement;
+    if (opening !== void 0) out.push(opening);
+    return out;
+  }
+  if (node.type === "JSXText") return out;
+  for (const child of childrenOf(node)) siblingOpenings(child, out);
+  return out;
+}
+function placeInParent(element) {
+  let self = element;
+  let parent = element.parent ?? void 0;
+  while (parent !== void 0 && PASS_THROUGH.has(parent.type)) {
+    self = parent;
+    parent = parent.parent ?? void 0;
+  }
+  return parent !== void 0 && JSX_CONTAINER.has(parent.type) ? { self, parent } : void 0;
+}
+var peerFromSibling = defineLintRule("forge-ui-peer-from-sibling", {
+  meta: {
+    type: "problem",
+    docs: { description: "`peer-*` compiles to a general-sibling combinator, so it matches only an element whose earlier sibling carries `peer`." }
+  },
+  create(_context, report) {
+    const classOf = /* @__PURE__ */ new Map();
+    const visitor = classExpressionVisitor((found) => {
+      if (found.node.type !== "JSXAttribute" || found.node.parent == null) return;
+      const opening = found.node.parent;
+      classOf.set(opening, `${classOf.get(opening) ?? ""} ${found.text}`);
+    });
+    return {
+      ...visitor,
+      "Program:exit"() {
+        for (const [opening, text] of classOf) {
+          if (!usesPeerVariant(text) || opening.parent == null) continue;
+          const place = placeInParent(opening.parent);
+          if (place === void 0) continue;
+          const siblings = (place.parent.children ?? []).filter((child) => child !== place.parent.openingElement);
+          const earlier = siblings.slice(0, Math.max(0, siblings.indexOf(place.self)));
+          if (earlier.flatMap((sibling) => siblingOpenings(sibling)).some((candidate) => marksPeer(classOf.get(candidate) ?? ""))) continue;
+          report(
+            "`peer-*` on an element with no earlier sibling marked `peer` \u2014 it matches nothing; key off a `data-slot`-anchored selector or `group-*` instead.",
+            opening.loc
+          );
+        }
       }
     };
   }
@@ -1931,7 +2157,7 @@ var sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
 // src/tooling/lint/rules/sql-in-loop.ts
 var D1_CALL = /* @__PURE__ */ new Set(["query", "queryOne", "execute"]);
 var LOOP = /* @__PURE__ */ new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"]);
-var FUNCTION = /* @__PURE__ */ new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+var FUNCTION2 = /* @__PURE__ */ new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 var PER_ITEM = /* @__PURE__ */ new Set(["map", "flatMap", "forEach"]);
 function methodOf(call) {
   const callee = call.callee;
@@ -1944,7 +2170,7 @@ function repeatingScope(call) {
       const once = child === current.init || child === current.right;
       return awaited && !once ? "loop" : void 0;
     }
-    if (!FUNCTION.has(current.type)) continue;
+    if (!FUNCTION2.has(current.type)) continue;
     const host = current.parent;
     const isCallback = host?.type === "CallExpression" && host.callee !== child && PER_ITEM.has(methodOf(host) ?? "");
     return isCallback ? "callback" : void 0;
@@ -1996,17 +2222,70 @@ var sqlTagCalledDirectly = defineLintRule("forge-sql-tag-called-directly", {
   }
 });
 
+// src/tooling/lint/rules/suite-nesting.ts
+var MAX_DEPTH = 2;
+function calleePath(callee) {
+  const path = [];
+  let current = callee;
+  while (current !== void 0) {
+    if (current.type === "CallExpression") current = current.callee;
+    else if (current.type === "MemberExpression") {
+      path.unshift(current.property?.name ?? "");
+      current = current.object;
+    } else {
+      if (current.type === "Identifier") path.unshift(current.name ?? "");
+      return path;
+    }
+  }
+  return path;
+}
+function opensSuite(node) {
+  if (node.type !== "CallExpression") return false;
+  if (node.parent?.type === "CallExpression" && node.parent.callee === node) return false;
+  const [root, member] = calleePath(node.callee);
+  return root === "describe" || root === "test" && member === "describe";
+}
+var suiteNesting = defineLintRule("libs-testing-suite-nesting", {
+  meta: {
+    type: "suggestion",
+    docs: { description: "A suite nests at most two levels deep, since deeper nesting costs more readability than the grouping buys." }
+  },
+  create(_context, report) {
+    return {
+      CallExpression(node) {
+        if (!opensSuite(node)) return;
+        let depth = 1;
+        for (let current = node.parent; current != null; current = current.parent) if (opensSuite(current)) depth += 1;
+        if (depth <= MAX_DEPTH) return;
+        report(
+          `\`describe\` nested ${depth} levels deep \u2014 lift the inner group to its own top-level \`describe\`, or fold its name into the cases.`,
+          node.loc
+        );
+      }
+    };
+  }
+});
+
 // src/tooling/lint/rules/suppression-needs-reason.ts
 var named = (directive) => directive.value === "" ? "every rule" : `\`${directive.value}\``;
+var suppresses = (directive) => directive.type.startsWith("disable");
 var suppressionNeedsReason = defineLintRule("forge-suppression-needs-reason", {
   meta: {
     type: "problem",
-    docs: { description: "Every `oxlint-disable` directive states why, so a suppression can be judged rather than only counted." }
+    docs: {
+      description: "Every `oxlint-disable` directive names the rules it suppresses and states why, so a suppression can be judged rather than only counted."
+    }
   },
   create(context, report) {
     return {
       Program() {
         for (const directive of context.sourceCode.getDisableDirectives().directives) {
+          if (suppresses(directive) && directive.value.trim() === "") {
+            report(
+              `\`oxlint-${directive.type}\` names no rule, so it suppresses every rule \u2014 name the rules it is for, so nothing else is silenced with them.`,
+              { node: directive.node }
+            );
+          }
           if (directive.justification.trim() !== "") continue;
           report(
             `\`oxlint-${directive.type}\` for ${named(directive)} with no reason \u2014 append \` -- <why>\`, so the next reader can judge the suppression rather than only count it.`,
@@ -2115,14 +2394,18 @@ var lintPlugin = {
     "catalog-wrong-raw-input": catalogWrongRawInput,
     "color-theme-no-raw-utility": colorThemeNoRawUtility,
     "color-token-only": colorTokenOnly,
+    "control-one-barrel": controlOneBarrel,
     "data-slot-before-spread": dataSlotBeforeSpread,
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
+    "form-scope-consistent": formScopeConsistent,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,
+    "loader-no-header-mutation": loaderNoHeaderMutation,
     "no-inline-style": noInlineStyle,
     "no-nested-card": noNestedCard,
     "optional-prop-undefined": optionalPropUndefined,
+    "peer-from-sibling": peerFromSibling,
     "platform-entry-motion": platformEntryMotion,
     "platform-logical-spacing": platformLogicalSpacing,
     "platform-text-balance": platformTextBalance,
@@ -2133,6 +2416,7 @@ var lintPlugin = {
     "sql-explicit-transaction": sqlExplicitTransaction,
     "sql-in-loop": sqlInLoop,
     "sql-tag-called-directly": sqlTagCalledDirectly,
+    "suite-nesting": suiteNesting,
     "suppression-needs-reason": suppressionNeedsReason,
     "type-import-external": typeImportExternal,
     "type-import-separation": typeImportSeparation,

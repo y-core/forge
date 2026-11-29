@@ -1,5 +1,6 @@
 /** What `validate-rules` holds forge's register against. */
 
+import { MIGRATION_LINT_RULES } from "../src/tooling/db/migrate/lint";
 import { MODERN_CSS_CITED_RULES, MODERN_CSS_RULES } from "../src/tooling/lint/modern-css-rules";
 import { lintPlugin } from "../src/tooling/lint/plugin";
 import type { RulesStepConfig } from "../warden/src/steps";
@@ -11,8 +12,33 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "library-architecture-web-apis-only":
     "Warden is build-time tooling run by Bun, so a `node:` module is its runtime and no Worker entry point reaches it.",
   "forge-ui-recipe-respelled": "Warden ships no UI component.",
+  "forge-session-anonymous-on-worker": "Warden mounts no session middleware.",
+  "forge-rawhtml-escaped": "Warden renders no HTML through `rawHtml`.",
+  "forge-htmx-trusted-selectors": "Warden emits no htmx attribute.",
+  "forge-htmx-evaluated-literal": "Warden renders no JSX.",
+  "forge-jsx-no-hx-on-type": "The pattern reads forge's JSX attribute types, which warden does not declare.",
+  "forge-htmx-default-selector-safe": "The pattern reads forge's htmx pattern helpers, which warden does not ship.",
+  "forge-htmx-partial-by-request-type": "Warden answers no htmx request.",
+  "forge-body-schema-strict": "Warden declares no route schema.",
+  "forge-security-headers-first": "Warden mounts no middleware.",
+  "forge-security-headers-app-wide": "Warden mounts no middleware.",
+  "forge-rate-limit-per-route": "Warden mounts no middleware.",
+  "forge-form-content-type-not-api": "Warden mounts no middleware.",
+  "forge-binding-check-app-wide": "Warden holds no platform binding.",
+  "forge-log-persist-stack-short": "Warden opens no KV log channel.",
+  "forge-log-no-debug-in-production": "Warden configures no log channel.",
+  "forge-settle-timing-spec-only": "Warden configures no htmx settle timing.",
+  "forge-scheme-no-p3": "Warden publishes no theme stylesheet.",
+  "forge-client-no-data-nonce": "Warden ships no browser module.",
+  "forge-ui-one-anchor-name": "Warden ships no stylesheet.",
+  "forge-no-guard-form-spread": "Warden ships no UI component.",
+  "library-architecture-semantic-color-token": "Warden ships no UI component.",
+  "library-architecture-no-aggregator": "The pattern reads the package manifest, which warden shares with the repository.",
+  "library-architecture-module-scope-inert": "Warden is build-time tooling run by Bun, so no Worker isolate evaluates its module scope.",
+  "library-architecture-waituntil-covers-work": "Warden is build-time tooling run by Bun, so it hands no promise to `waitUntil`.",
   "forge-client-timer-cleared": "Warden ships no browser controller.",
   "forge-icon-prop-narrow": "Warden renders no icon.",
+  "forge-design-floor-unhedged": "The pattern reads the design register, which warden does not keep.",
   "forge-auth-passkey-user-verification": "Warden runs no passkey ceremony.",
   "forge-auth-prf-by-output": "Warden runs no passkey ceremony.",
   "forge-auth-recovery-codes-no-file": "Warden renders no recovery codes.",
@@ -35,6 +61,7 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-d1-branch-on-kind": "Warden makes no D1 call.",
   "agent-guide-governance-links-one-way": "The pattern reads the canon's own documents, which are prose rather than warden's source.",
   "agent-workflow-exit-suffix": "The pattern reads agent prompts and documents, where a command is written for an agent to run.",
+  "agent-workflow-no-brace-expansion": "The pattern reads agent prompts and documents, where a command is written for an agent to run.",
   "code-rules-module-state": "Warden is build-time tooling run once per process, so it holds no request a module-level binding could leak.",
   "libs-testing-no-runtime-types": "The pattern reads the package manifest and the lock, which warden shares with the repository.",
   "libs-testing-no-dom-shim": "The pattern reads the package manifest and the lock, which warden shares with the repository.",
@@ -75,8 +102,16 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-bound-control-no-data-on": "Warden ships no bound control.",
   "forge-icon-shape-no-size": "Warden renders no trigger.",
   "forge-ui-no-h-screen": "Warden styles no surface.",
+  "forge-ui-one-radius": "Warden styles no surface.",
+  "forge-ui-color-alpha-swap-step": "Warden ships no stylesheet.",
+  "forge-ui-color-no-dark-utility": "Warden styles no surface.",
+  "forge-ui-depth-hairline-width": "Warden styles no surface.",
+  "forge-ui-depth-radius-role": "Warden styles no surface.",
+  "forge-ui-state-spinner-label": "Warden renders no component.",
+  "forge-ui-nav-rail-wide-base": "Warden renders no navigation.",
+  "forge-ui-platform-field-sizing-bound": "Warden renders no form control.",
   "forge-ui-label-classes-spelled-once": "Warden renders no label.",
-  "forge-ui-no-colour-package": "Warden has no `package.json` of its own; forge's is the one searched.",
+  "forge-ui-no-color-package": "Warden has no `package.json` of its own; forge's is the one searched.",
   "forge-navbar-no-menubar": "Warden renders no `Navbar`.",
   "forge-auth-passkey-attrs-from-contract": "Warden renders no passkey ceremony.",
   "forge-auth-last-verified-stamp": "Warden keeps no factor store.",
@@ -86,6 +121,13 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-db-schema-by-specifier": "The pattern reads host configs under `config/` and `tests/`, and warden declares no database.",
   "forge-ui-server-not-in-browser": "Warden ships no browser entry.",
   "forge-container-no-export": "The pattern reads the package manifest, which warden shares with the repository.",
+  "forge-ui-core-no-dom": "Warden ships no `ui/core` component.",
+  "forge-refusal-reason-not-sent": "Warden answers no guard refusal.",
+  "forge-csrf-field-name-derived": "Warden reads no CSRF field.",
+  "forge-jsx-over-html-tag": "Warden renders no server markup.",
+  "forge-htmx-success-attr-literal": "Warden renders no htmx fragment.",
+  "forge-signed-url-own-secret": "Warden signs no object URL.",
+  "forge-lint-plugin-ts-extensions": "The pattern reads the lint plugin's source, which warden does not hold.",
 };
 
 export const RULES_CHECK: Omit<RulesStepConfig, "stepLabels"> = {
@@ -98,4 +140,5 @@ export const RULES_CHECK: Omit<RulesStepConfig, "stepLabels"> = {
   findingSources: ["src/tooling/lint/rules", "src/tooling/gate/checks", "warden/src/checks"],
   reportedIds: [...Object.keys(MODERN_CSS_RULES), ...Object.keys(MODERN_CSS_CITED_RULES)],
   sourceReach: { dir: "warden/src/", exempt: WARDEN_SOURCE_EXEMPT },
+  dbLintRules: MIGRATION_LINT_RULES,
 };

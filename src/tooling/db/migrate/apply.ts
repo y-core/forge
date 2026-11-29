@@ -156,7 +156,7 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
 
   const discovered = readMigrations(run);
 
-  // Taken before the first read and against the app's own home, because `lock.ts` keys on
+  // Taken before the first read and against this database's own home, because `lock.ts` keys on
   // `home.dir` and a lock under `.forge/scratch/` would exclude nothing. A dry run takes none.
   const release = options.dryRun ? () => {} : acquireApplyLock(io, home);
   try {

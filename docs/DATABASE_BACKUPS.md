@@ -51,8 +51,8 @@ every index, trigger and view, so a line count is exact at the export's bookmark
 
 **A dump can leave Cloudflare and come back, checked by sha256 both ways.** `forge db backup pull <key>` streams the dump and its sidecar to disk
 and keeps neither unless the bytes match the sidecar's size and sha256. `forge db backup push <file>` checks the file against its sidecar the same
-way, then uploads both under the dump's own key, refusing a key the bucket already holds. A dump over the REST object endpoint's 300 MiB
-upload cap (§3) goes back through R2's S3 API.
+way, then uploads both under the dump's own key, refusing a key the bucket already holds. A dump over the REST object endpoint's upload cap
+(§3) goes back through R2's S3 API.
 
 ---
 
@@ -73,8 +73,8 @@ it.
 **A virtual table refuses the backup before the export starts.** D1's dumper throws on `CREATE VIRTUAL TABLE`, so the census refuses it first,
 naming the table.
 
-**No exact backup remains, and this is accepted.** Within Time Travel's window, the dump's bookmark restores the database exactly, hazards
-included (§4). Past it, a dump with hazards restores with those values changed, and its sidecar says which.
+**Past Time Travel's window, no exact backup remains, and this is accepted.** Within Time Travel's window, the dump's bookmark restores the database
+exactly, hazards included (§4). Past it, a dump with hazards restores with those values changed, and its sidecar says which.
 
 ---
 
@@ -90,24 +90,24 @@ target's place picks it, and nothing else does:
 
 The local bindings are the ones `wrangler`'s `getPlatformProxy` opens over the app's local state, so no dev session has to be running. On
 `--target standby` the bucket is still opened through the app's own config, because the standby's generated one binds no R2 bucket; the database
-is the standby's. Every other
-step runs the same code in both places.
+is the standby's. Every other step runs the same code in both places.
 
 <!-- rule:forge-db-backup-tooling-only --> A backup or restore needs a token holding D1 Edit on the account ([`NAMESPACES.md`][namespaces-5g] §5g).
 Kept in the CLI, that token lives with the operator or the CI secret store, and never becomes a Worker secret that a compromised Worker could read.
 `storage/backup` keeps only what reads a dump: the listing, the sidecar and the types.
 
 **A dump goes into R2 as one put of known length.** Deployed, the download streams straight into the upload under the length its `Content-Length`
-announced. A download that announces no length, or more than the REST object endpoint's 300 MiB cap, is refused before any upload. Locally, the
-proxy's R2 binding refuses a stream of unknown length, so the dump is read whole first; a local database is dev-sized.
+announced. A download that announces no length, or more than the REST object endpoint's cap (`R2_REST_PUT_MAX_BYTES` in
+`src/tooling/db/backup/rest-bucket.ts`), is refused before any upload. Locally, the proxy's R2 binding refuses a stream of unknown length, so
+the dump is read whole first; a local database is dev-sized.
 
 **A local dump is named `local-<epoch ms>` in place of a bookmark**, since local D1 keeps no Time Travel.
 
 ### 3a. Scheduled Backups Run From CI or Cron
 
 **A backup on a schedule is `forge db backup --target remote` run by a CI schedule or a cron job,** with the account id and the API token
-passed as flags from that runner's secrets. No Worker starts a backup, and nothing in the app's own wrangler config is involved. Age
-dumps out with `--keep`, or with an R2 lifecycle rule set by `forge cf sync lifecycle`, which R2 applies on its own.
+passed as flags from that runner's secrets. No Worker starts a backup, and nothing in the app's own wrangler config is involved. Old dumps
+age out with `--keep`, or with an R2 lifecycle rule set by `forge cf sync lifecycle`, which R2 applies on its own.
 
 ### 3b. A Failed Run Is Run Again
 
@@ -117,9 +117,9 @@ safe to leave:
 - **A failed backup** leaves nothing, or a dump with no sidecar. Listing marks that dump incomplete, and nothing that reads dumps relies on it.
 - **A failed restore** leaves a database that is not the live one (§4a), so the next run goes into a new or empty database.
 
-A refusal of the request itself, such as a bad flag or a dump too large to upload, is not a failed run, and says what to change instead. Nor is a
-backup whose prune past `--keep` fails: its dump and sidecar are stored, so it exits 1 saying so, and the next backup with the same `--keep`
-prunes again rather than this one being repeated.
+A refusal of the request itself, such as a bad flag or a dump too large to upload, is not a failed run, and says what to change instead. A backup
+whose prune past `--keep` fails is not a failed run either. Its dump and sidecar are stored, so it exits 1 and says so. The next backup with the
+same `--keep` prunes again, and this backup is not repeated.
 
 ---
 
@@ -130,22 +130,23 @@ prunes again rather than this one being repeated.
 2. **Past the window, or to check before going live, import the dump into a new database** with `forge db restore --from`. The report names every
    way the result differs from the sidecar (§4b). A restore reads only from the bucket, so a dump kept off R2 is pushed back first with
    `forge db backup push` (§1).
-3. **Promotion is a separate, deliberate step.** Pointing the app's binding at the restored database changes what every request reads, so nothing in
-   a restore does it. `forge db promote --restored <database id>` reads the restore's report from R2, refuses one with a mismatch or one restored
-   from another database's dump, and rewrites the binding's `database_id` and `database_name` in the wrangler config once you confirm. It prints the
-   swap-back command, keeps the old database as the fallback, and leaves the deploy to you, since forge drives no deploy.
+3. <!-- rule:forge-db-promote-refuses-mismatch --> **Promotion is a separate, deliberate step.** Pointing the app's binding at the restored database
+   changes what every request reads, so nothing in a restore does it. `forge db promote --restored <database id>` reads the restore's report from
+   R2, and a promotion it refuses leaves the binding untouched. Once you confirm, it rewrites the binding's `database_id` and `database_name` in the
+   wrangler config. It prints the swap-back command, keeps the old database as the fallback, and leaves the deploy to you, since forge drives no
+   deploy.
 
 ### 4a. A Restore Never Targets the Live Database
 
-**A restore imports into a database it creates, or into an empty standby.** D1's import needs an empty target, and D1 cannot copy one database into
+<!-- rule:forge-db-restore-target-empty --> D1's import needs an empty target, and D1 cannot copy one database into
 another. So `--into fresh` creates a database, and `--into standby:<id>` takes an existing one and refuses it if it already holds a table. A
 database of the same name that a lost reply already created is adopted, and it is held to the same emptiness check. Local D1 cannot create a
 database, so locally only a standby binding is accepted. `forge db standby reset --empty` leaves the standby database with no table, ready for
 `--target standby --into standby:<binding>`.
 
-**A fresh database is named `<database>-restore-<epoch ms>`, and a name D1 would refuse is refused before anything is sent.** D1 caps a database
-name at 64 characters, and promotion refuses a name past it. So restore builds the name first and refuses it while nothing has been created; the
-standby route has no such limit.
+**A fresh database is named `<database>-restore-<epoch ms>`, and a name D1 would refuse is refused before anything is sent.** D1 caps the length of
+a database name (`D1_NAME_LIMIT` in `src/tooling/db/backup/commands.ts`), and promotion refuses a name past it. So restore builds the name first and
+refuses it while nothing has been created; the standby route has no such limit.
 
 **A restore is never retried in place** (§3b). D1 begins importing at `init` when it already holds a file with the dump's md5, so a second start
 against the same target could import the dump twice. The target is disposable, so the remedy for a failed restore is a new run into a new or
@@ -154,7 +155,7 @@ empty database.
 ### 4b. What a Restore Checks
 
 The restored database is read back and held to the sidecar. Its schema digest is computed over the same objects in the same way
-(`schemaDigest` in `src/tooling/db/backup/census.ts`). Each table must hold the rows the dump holds. And the last row of `_forge_migrations` must be
+(`schemaDigest` in `src/tooling/db/backup/census.ts`). Each table shall hold the rows the dump holds. The last row of `_forge_migrations` shall be
 the migration head the census recorded. Each difference is a line in the report's `mismatches`, and `forge db restore` exits non-zero on any.
 `num_queries`, the statement count D1's import answers, is reported and never compared, since what it counts is not documented.
 
@@ -168,13 +169,13 @@ never listed or pruned as a dump.
 ## 5. Reset and Rehearse Rely on a Local Dump
 
 **`forge db reset` refuses a database holding rows unless a dump still describes them, not merely because a dump exists.** It reads the newest
-complete dump in the local R2 bucket (`BACKUPS`, or `--bucket`), which on `standby` is the app's own. The dump must be under 24 hours old, and each
-table's live row count must equal the rows its sidecar recorded. Otherwise the reset is refused, naming each table that moved. A count cannot see an
-update that leaves it unchanged; that is the price of a dump forge does not read row by row. `--dump <key>` names the dump to rely on, a dump of
-another database is refused, and `--allow-unbacked` skips all of it.
+complete dump in the local R2 bucket (`BACKUPS`, or `--bucket`), which on `standby` is the app's own. The dump shall be younger than
+`RESET_DUMP_MAX_AGE_MS` in `src/tooling/db/backup/reset.ts`. Each table's live row count shall equal the rows its sidecar recorded. Otherwise the
+reset is refused, naming each table that moved. A count cannot see an update that leaves it unchanged; that is the price of a dump forge does not
+read row by row. `--dump <key>` names the dump to rely on. A dump of another database is refused. `--allow-unbacked` skips all of it.
 
 **`forge db migrate --rehearse` loads a dump into a scratch database before it applies anything** ([`DATABASE_MANAGEMENT.md`][dm-6f] §6f). The load
-is held to the sidecar as a restore is (§4b), and the dump must have been taken at the migration the target is at.
+is held to the sidecar as a restore is (§4b), and the dump shall have been taken at the migration the target is at.
 
 ---
 

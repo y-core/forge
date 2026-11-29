@@ -6,10 +6,20 @@ import {
   findEnumerations,
   namespaceOf,
   parseImports,
+  parseStaticImports,
   publishedSubpaths,
   resolveSpecifier,
 } from "./namespace-graph-parse";
 import type { DeclaredGraph, EdgeKind, PackageImports, SourceFile } from "./types";
+
+describe("parseStaticImports", () => {
+  it("reads static imports and re-exports, and leaves out a dynamic `import()`", () => {
+    const source = 'import { a } from "./a";\nexport { b } from "./b";\nconst c = await import("./c");\nimport "./d";\n';
+
+    expect(parseStaticImports(source).map((ref) => ref.specifier)).toEqual(["./a", "./b", "./d"]);
+    expect(parseImports(source).map((ref) => ref.specifier)).toEqual(["./a", "./b", "./c", "./d"]);
+  });
+});
 
 function sites(source: string): [string, EdgeKind][] {
   return parseImports(source).map((ref) => [ref.specifier, ref.kind]);

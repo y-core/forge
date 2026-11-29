@@ -325,7 +325,7 @@ describe("formatNothingAffected()", () => {
   });
 });
 
-describe("report colour", () => {
+describe("report color", () => {
   const style = createColorize(1);
 
   it("greens the tick on a passing step", () => {

@@ -6,29 +6,13 @@ audience: consumer
 
 # `@y-core/forge/crypto/keyring`
 
-Your app's root secrets live here as one key ring. From it you seal a value your app stores and reads back later — a webhook signing secret, a
-third-party API token — derive a pseudonym, a keyed stand-in for an id that nobody without the secret can reverse, and sign a value so a later
-request can tell it was yours and unaltered. Forge's CSRF tokens, signed cookies and R2 signed URLs sign under the same ring, each with a subkey of
-its own.
+This namespace holds your app's root secrets as one key ring. Use the ring to seal a value your app stores and reads back later, such as a webhook
+signing secret or a third-party API token. Use it to derive a pseudonym: a keyed stand-in for an id that nobody without the secret can reverse. Use
+it to sign a value, so that a later request can tell the value was yours and unaltered. Forge's CSRF tokens, signed cookies and R2 signed URLs sign
+under the same ring, each with a subkey of its own.
 
 ```ts
-import {
-  atRestKeyId,
-  createKeyRingResolver,
-  derivePseudonym,
-  importKeyRing,
-  KeyRingSecretSchema,
-  openAtRest,
-  parseKeyRingSecrets,
-  sealAtRest,
-  signKeyRingValue,
-  verifyKeyRingValue,
-  type AtRestBinding,
-  type KeyRing,
-  type KeyRingSigningRequest,
-  type KeyRingVerdict,
-  type PseudonymRequest,
-} from "@y-core/forge/crypto/keyring";
+import { importKeyRing, openAtRest, parseKeyRingSecrets, sealAtRest } from "@y-core/forge/crypto/keyring";
 ```
 
 ---
@@ -44,8 +28,8 @@ import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring
 const ring = await importKeyRing(parseKeyRingSecrets(c.env.APP_SEAL_KEY_RING));
 ```
 
-Make `KeyRingSecretSchema` the variable's field in your app's env schema. It accepts the comma-joined rotation form, each secret at least 32
-bytes of hex, and a short or mistyped secret fails validation with `Invalid environment: APP_SEAL_KEY_RING: <reason>`:
+Make `KeyRingSecretSchema` the variable's field in your app's env schema. It accepts the comma-joined rotation form, with each secret at least 32
+bytes of hex. A short or mistyped secret fails validation with `Invalid environment: APP_SEAL_KEY_RING: <reason>`:
 
 ```ts
 import { KeyRingSecretSchema } from "@y-core/forge/crypto/keyring";
@@ -57,7 +41,7 @@ const EnvSchema = v.object({ APP_SEAL_KEY_RING: KeyRingSecretSchema /* , …the 
 Pass that schema to `validateBindings` or `validateEnv` — [Validating bindings before anything reads them][app-readme-bindings] shows where
 each one goes.
 
-Import the ring once per `env` and hand the same one to everything below — [Resolving the ring once per env](#resolving-the-ring-once-per-env)
+Import the ring once per `env`, and pass the same ring to every function below. [Resolving the ring once per env](#resolving-the-ring-once-per-env)
 shows how.
 
 ---
@@ -77,18 +61,18 @@ const ring = await appRing(c);
 ```
 
 The resolver keeps one ring for each `env` object, and every request a Worker isolate serves shares that object. A secret change is a new
-deployment, so it arrives with a new `env`, and a new ring is resolved for it. Calls racing on a cold `env` share one resolve, and a resolve that
-throws is retried by the next request rather than cached.
+deployment: it arrives with a new `env`, and the resolver resolves a new ring for it. Concurrent calls on a cold `env` share one resolve. If a
+resolve throws, the resolver does not cache the failure, and the next request retries it.
 
-Anywhere forge takes a `KeyRingResolver` — the CSRF policy's `ring`, `defineApproval`'s, `createAnonymousSession`'s — you can pass the plain
-function. Forge caches its ring per `env` for you.
+Anywhere forge takes a `KeyRingResolver` — the CSRF policy's `ring`, `defineApproval`'s, `createAnonymousSession`'s — pass the plain function,
+and forge caches its ring per `env` for you. Those options throw on the wrapper `createKeyRingResolver` returns, so never pass `appRing` there.
 
 ---
 
 ## Sealing a stored secret
 
-Seal the value and store the frame as a blob. Each frame is AES-256-GCM under a subkey derived for the purpose you name, bound to the row it is
-stored in:
+Seal the value, and store the result, a frame, as a blob. Each frame is AES-256-GCM under a subkey derived for the purpose you name, bound to the
+row it is stored in:
 
 ```ts
 import { sealAtRest } from "@y-core/forge/crypto/keyring";
@@ -99,7 +83,7 @@ const frame = await sealAtRest(ring, binding, new TextEncoder().encode(secret));
 await db.execute(sql`UPDATE webhooks SET secret = ${frame} WHERE id = ${webhookId}`);
 ```
 
-Open it with the same binding. A refusal is a `Result`, never a throw:
+Open the frame with the same binding. `openAtRest` answers a refusal as a `Result`, never as a throw:
 
 ```ts
 import { openAtRest } from "@y-core/forge/crypto/keyring";
@@ -127,7 +111,7 @@ blob.
 
 **The frame carries no version byte, and it never will.** A version byte would be a second frame format for every reader to accept. A new
 derivation arrives as a new domain string inside forge instead, so a frame you store today opens under every later release. `auth` seals its TOTP
-secrets in this same frame format under its own domain, `y-core/forge/auth/v1`, so `openAtRest` never opens one.
+secrets in this same frame format. It seals them under its own domain, `y-core/forge/auth/v1`, so `openAtRest` never opens one.
 
 ### Re-sealing on open
 
@@ -165,13 +149,13 @@ is keyed as its UTF-8 bytes, and a `Uint8Array` as given.
 
 **Give every use its own purpose**, as with sealing: two purposes answer unrelated pseudonyms for one id, so a store name cannot be joined against
 an analytics key. Pseudonyms are derived under subkeys of their own, so a purpose name you also seal under shares nothing with it. `derivePseudonym`
-throws on an empty purpose, and refuses a ring `importKeyRing` did not build.
+throws on an empty purpose and on a ring that `importKeyRing` did not build.
 
 ---
 
 ## Signing a value
 
-When your app hands out bytes and must later know they came back unaltered — an export a user uploads again, a payload attached to a PDF — sign
+When your app hands out bytes and later checks that they came back unaltered — an export a user uploads again, a payload attached to a PDF — sign
 them, and check the signature when they return:
 
 ```ts
@@ -197,11 +181,11 @@ holds before the old secret leaves the ring.
 
 **Signatures are derived under subkeys of their own.** No purpose you choose — `csrf` included — reaches the subkeys forge signs its CSRF tokens
 or cookies under, so a signature from your app is never one of forge's. Give every use its own purpose, as with sealing. Both functions throw on
-an empty purpose, and refuse a ring `importKeyRing` did not build.
+an empty purpose and on a ring that `importKeyRing` did not build.
 
 ---
 
-## What else signs under this ring
+## Sharing the ring with CSRF, cookies and URLs
 
 **CSRF tokens, signed cookies and R2 signed URLs take this ring too.** Pass the same `KeyRing` to the CSRF policy, `createSignedCookie` and
 `createSignedObjectUrl`: each derives an HMAC subkey for a purpose of its own, so none of them shares a key with a sealed frame, a pseudonym, a
@@ -222,9 +206,10 @@ and every one opens:
 APP_SEAL_KEY_RING=9c1e…,ab3f…
 ```
 
-`parseKeyRingSecrets` trims each entry and throws on an empty value or an empty entry. Replacing the secret instead makes every stored row
-unopenable, so **mark the ring `# forge:ring`** in `.dev.vars`: `forge cf sync --commit --local --rotate APP_SEAL_KEY_RING` then prepends a new key
-there and keeps the old ones. The deployed ring is rotated by hand, never pushed from `.dev.vars`. The mechanism for both is
+`parseKeyRingSecrets` trims each entry and throws on an empty value or an empty entry. If you replace the secret instead of prepending one,
+every stored row becomes unopenable. **Mark the ring `# forge:ring`** in `.dev.vars`: then
+`forge cf sync --commit --local --rotate APP_SEAL_KEY_RING` prepends a new key there and keeps the old ones. The deployed ring is rotated by hand,
+never pushed from `.dev.vars`. The mechanism for both is
 [`src/tooling/cf/README.md`][cf-readme-rotate]'s "Rotating a key ring".
 
 **Rotate on a schedule, not only on suspicion.** Every seal spends the random-nonce budget of its `(key, purpose)` subkey. The bound, the
@@ -286,15 +271,15 @@ a lookup by the old pseudonym finds nothing. To keep the old value, derive it wi
 `derivePseudonym({ ...ring, activeKeyId: oldKeyId }, request)`. Keep that pin until you have moved what the old pseudonym names, and only then
 drop it.
 
-**One ring per root secret: never seal under the auth key ring or its secret.** `authKeysRetirable` counts only TOTP factors, so it answers true
-while your rows are still sealed under the auth secret — and retiring that secret on its word destroys them. `sealAtRest` refuses a ring
-`importKeyRing` did not build, so passing it the auth key ring throws. It cannot tell that the hex you gave `importKeyRing` is the auth secret, so
-keeping the two secrets apart is still yours.
+**Import the ring you seal under from a secret of its own** ([`NAMESPACES.md`][namespaces-5k] §5k). `authKeysRetirable` counts only TOTP factors, so
+it answers true while your rows are still sealed under the auth secret — and retiring that secret on its word destroys them. `sealAtRest` refuses a
+ring `importKeyRing` did not build, so passing it the auth key ring throws. It cannot tell that the hex you gave `importKeyRing` is the auth secret,
+so keeping the two secrets apart is still yours.
 
 **Never use `encodeAuthToken` with a long TTL as an at-rest cipher.** A token is built to expire, and its key is retired on the auth schedule, not
 on yours.
 
-**`atRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else; use it to count rows, never to decide whether one
+**`atRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else. Use it to count rows, never to decide whether one
 is genuine.
 
 ---

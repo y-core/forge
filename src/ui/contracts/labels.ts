@@ -24,5 +24,5 @@ export const LABEL_DEFAULTS = {
   turnstileUnsupported: "This browser cannot run the security challenge. Please try again in a current version of Chrome, Edge, Firefox or Safari.",
 } as const;
 
-/** The word a screen reader gets for each step or timeline state, since the marker differs only in colour. @public */
+/** The word a screen reader gets for each step or timeline state, since the marker differs only in color. @public */
 export const STEP_STATE_LABELS = { complete: "Completed", current: "Current", upcoming: "Not started" } as const;

@@ -116,11 +116,11 @@ describe("findModernCssSourceViolations() — Tier B behaviour", () => {
     expect(ids("if (item) item.tabIndex = i === index ? 0 : -1;", TS)).toEqual([]);
   });
 
-  it("flags a colour-scheme media query read from script", () => {
+  it("flags a color-scheme media query read from script", () => {
     expect(ids('const mql = win.matchMedia("(prefers-color-scheme: dark)");', TS)).toEqual(["forge-ui-platform-theme-detection"]);
   });
 
-  it("honours a suppression comment on the colour-scheme query", () => {
+  it("honours a suppression comment on the color-scheme query", () => {
     const source = [
       "/* modern-css-allow: forge-ui-platform-theme-detection — the theme is class-driven */",
       'const mql = win.matchMedia("(prefers-color-scheme: dark)");',
@@ -626,7 +626,7 @@ describe("findModernCssSourceViolations() — open-state geometry", () => {
     expect(exit(source)).toEqual([]);
   });
 
-  it("does not flag a colour keyed on `[open]`", () => {
+  it("does not flag a color keyed on `[open]`", () => {
     expect(exit(["@layer base;", "details[open] {", "  color: red;", "}"].join("\n"))).toEqual([]);
   });
 

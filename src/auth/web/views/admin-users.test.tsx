@@ -49,12 +49,12 @@ describe("AdminUsersView listing", () => {
     expect(textOf(html, "td", 'data-ref="admin-user-email"')).toBe(HOSTILE_TEXT_ESCAPED);
   });
 
-  it("names the role rather than leaving it to a colour", async () => {
+  it("names the role rather than leaving it to a color", async () => {
     expect(textOf(await users(), "span", 'data-ref="admin-user-role"')).toBe("Member");
     expect(textOf(await users({ users: [user({ isAdmin: true })] }), "span", 'data-ref="admin-user-role"')).toBe("Admin");
   });
 
-  it("names the status rather than leaving it to a colour", async () => {
+  it("names the status rather than leaving it to a color", async () => {
     expect(textOf(await users(), "span", 'data-ref="admin-user-status"')).toBe("Active");
     expect(textOf(await users({ users: [user({ deactivatedAt: CREATED_AT })] }), "span", 'data-ref="admin-user-status"')).toBe("Deactivated");
   });

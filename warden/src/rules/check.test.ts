@@ -117,6 +117,15 @@ describe("detectorReaches", () => {
     expect(detectorReaches(detector, "warden/src/rules/check.ts")).toBe(false);
     expect(detectorReaches({ ...detector, paths: ["src/", "warden/src/"] }, "warden/src/rules/check.ts")).toBe(true);
   });
+
+  it("reaches a hidden entry its path names, and skips one only a walk below the path reaches, as rg does", () => {
+    const detector: RgDetector = { kind: "rg", pattern: "x", paths: [".oxlintrc.json", ".github/"], level: "warn" };
+    expect(detectorReaches(detector, ".oxlintrc.json")).toBe(true);
+    expect(detectorReaches(detector, ".github/workflows/ci.yml")).toBe(true);
+    expect(detectorReaches(detector, ".github/.cache/x.yml")).toBe(false);
+    expect(detectorReaches({ ...detector, paths: ["."] }, ".oxlintrc.json")).toBe(false);
+    expect(detectorReaches({ ...detector, paths: ["src/"] }, "src/.hidden/a.ts")).toBe(false);
+  });
 });
 
 describe("sweepRules", () => {
@@ -219,6 +228,8 @@ const PLANTS = [
   "expect(list.includes(3)).toBe(true);",
   'const origin = request.headers.get("X-Forwarded-Host");',
   'const next = url.searchParams.get("next");',
+  'return Response.redirect(url.searchParams.get("next") ?? "/", 303);',
+  'headers.set("Location", `https://${request.headers.get("Host")}/`);',
   'const method = form.get("_method");',
   'const cls = "focus-visible:ring-2 disabled:opacity-50";',
   'import * as v from "valibot";',
@@ -230,6 +241,7 @@ const PLANTS = [
   "const handle = setTimeout(tick, 10);",
   "  icon: ForgeIcon<string>;",
   "  icon?: ForgeIcon;",
+  '    statement: "A surface shall prefer one radius.",',
   '  icon: ForgeIcon<"chevron-down">;',
   'authenticatorSelection: { userVerification: "preferred" },',
   "if (results.prf.enabled) return true;",
@@ -331,6 +343,79 @@ const PLANTS = [
   '"./storage": "./src/storage/mod.ts",',
   'expect(href).toBe("/assets/main.3f9a2b1c.css");',
   'import { Resumable } from "../server/mod";',
+  "A status colo\u0075r carries no meaning alone.",
+  "app.use(sessionMiddleware(storage, cookie));",
+  "  return rawHtml(`<p>${message}</p>`);",
+  "  throw new Error(`Invalid environment: ${field}`);",
+  "/** @deprecated Use createApp. */",
+  '  target: c.req.query("target"),',
+  "<button hx-on:click={handler} />",
+  '  "hx-on:click"?: string | undefined;',
+  '  sync: "closest form:abort",',
+  "  if (isHxRequest(c)) return fragment;",
+  "  schema: v.object({ name: v.string() }),",
+  'app.use("*", createSecurityHeaders(options));',
+  'app.use("/admin/*", createSecurityHeaders(options));',
+  "app.use(rateLimit(options));",
+  'app.use("*", rateLimit(options));',
+  'app.use("/api/*", requireFormContentType());',
+  'app.use("/api/*", validateD1Binding("DB"));',
+  "  kvLogChannel(env.LOGS_KV, { persistStack: true }),",
+  '  minLevel: "debug",',
+  "htmx.config.defaultSettleDelay = 200;",
+  "@media (color-gamut: p3) {",
+  '  script.setAttribute("data-nonce", nonce);',
+  "    anchor-name: --forge-tooltip;",
+  '<button {...(label !== undefined ? { "aria-label": label } : {})} />',
+  "export default createApp<Bindings>({ config: appConfig });",
+  'import { appConfig } from "../app/config";',
+  '  "overrides": [',
+  '    "oxlint": "^1.94.0",',
+  '    "wrangler": "4.164.0",',
+  'return { ok: false, reason: "timeout" };',
+  "const contact = parsed.data as Contact;",
+  'return fragmentResponse(renderError("Please try again later."), 500);',
+  '<section class="bg-(--color-blue-50) py-16">',
+  '<div style="color: rgb(12, 34, 56)">',
+  "export type FieldResult = { ok: true; data: string } | { ok: false; errors: string[] };",
+  "  constructor(options: ClientOptions) {",
+  'import { Select as CoreSelect } from "../core/select";',
+  "export default function respond() {}",
+  'logger.error("request failed", { requestId, stack: error.stack });',
+  'const log = createLogger("app", { redact: "allow-unredacted-logs" });',
+  "rg -n TODO src/file.{ts,tsx}",
+  "const readout = root.querySelector(\"[data-slot~='slider-output']\");",
+  "export async function saveContact(db: D1Database, form: FormData): Promise<void> {}",
+  "if (signingKey) await verifyRequest(c);",
+  'const tone = "bg-blue-500 text-white";',
+  '    ".": "./src/mod.ts",',
+  "    void flush(batch).catch(() => undefined);",
+  'import steps from "../config/steps.config";',
+  'await mock.module("./csrf", () => ({ verifyCsrfToken: () => true }));',
+  'spyOn(crypto.subtle, "verify").mockResolvedValue(true);',
+  'const BROWSER_SET = { testDir: "tests/e2e", testMatch: "**/*.browser.ts" };',
+  'import { expect, test } from "@playwright/test";',
+  'expect(html).toBe("<td>O\'Brien & Associates</td>");',
+  "reuseExistingServer: !process.env.CI,",
+  'import { env } from "cloudflare:workers";',
+  'url.protocol = "https:";',
+  'secure: env.ENVIRONMENT === "production",',
+  '"run_worker_first": true,',
+  'const CARD = "rounded-[10px] border bg-card";',
+  "  box-shadow: 0 1px 2px light-dark(var(--black-a3), var(--white-a2));",
+  'const PANEL = "bg-red-50 dark:bg-red-950";',
+  'const HEADER = "border-b border-field border-border px-4";',
+  'const CARD = "rounded-lg border bg-card shadow-sm";',
+  '<Spinner icon={AppIcon} size="sm" />',
+  '<div class="w-14 shrink-0 has-[[data-slot~=navbar][open]]:w-64">',
+  'const TEXTAREA_BASE = "field-sizing-content h-auto min-h-16 resize-y";',
+  "  const node = document.getElementById(id);",
+  "  onRefuse: (_c, refusal) => jsonResponse({ reason: refusal.reason }, refusal.status),",
+  'const field = "_csrf";',
+  '    const doc = html`<html lang="en">',
+  '  renderSuccess(message, { successAttr: c.req.query("marker") })',
+  "  const url = await createSignedObjectUrl(ringOf(c.env.CSRF_SECRET), base, key);",
+  'import { defineLintRule } from "../report";',
 ].join("\n");
 
 function materialise(glob: string): string {
@@ -374,6 +459,7 @@ describe("parity with rg", () => {
   });
 
   it("finds, for every registered rg detector, exactly the lines rg finds over the same tree", () => {
+    // One rg spawn per registered detector, several hundred of them, which outlasts the 5 s default under a parallel run.
     const detectors = rules.flatMap((entry) => entry.detectors.filter((detector): detector is RgDetector => detector.kind === "rg"));
     const root = fixture(parityTree(detectors));
     mkdirSync(dirname(resolve(root, "src/bin/x")), { recursive: true });
@@ -392,7 +478,8 @@ describe("parity with rg", () => {
           .filter((line) => line !== "")
           .map((line) => line.split(":").slice(0, 2).join(":").replace(/^\.\//, "").replaceAll("//", "/"))
           .sort();
-        const swept = sweepRules({ root, rules: [entry] });
+        // One detector at a time: a rule carrying a warn and a fail pattern is two comparisons, not one union.
+        const swept = sweepRules({ root, rules: [{ ...entry, detectors: [detector] }] });
         const actual = swept.ok ? swept.data.findings.map((finding) => `${finding.file}:${finding.line}`).sort() : [];
         if (expected.length === 0) mismatches.push(`${entry.id}: the fixture plants nothing rg finds, so parity proves nothing`);
         compared += expected.length;
@@ -402,5 +489,5 @@ describe("parity with rg", () => {
     }
     expect(mismatches).toEqual([]);
     expect(compared).toBeGreaterThan(0);
-  });
+  }, 30_000);
 });

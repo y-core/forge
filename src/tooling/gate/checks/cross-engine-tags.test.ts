@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { fail } from "../finding";
-import { checkCrossEngineTags, findCrossEngineUnits, findEngineReaders, resolveFixtureReaders, validateCrossEngineTags } from "./cross-engine-tags";
+import {
+  checkCrossEngineTags,
+  findCrossEngineUnits,
+  findEngineReaders,
+  resolveFixtureReaders,
+  validateCrossEngineTags,
+  validateEngineSkips,
+} from "./cross-engine-tags";
 
 const roots: string[] = [];
 
@@ -337,7 +344,7 @@ describe("checkCrossEngineTags", () => {
           rule: "forge-test-cross-engine-tag",
         }),
       ],
-      summary: "1 browser specs tag every top-level block that reads what the engine computes.",
+      summary: "1 browser specs tag every top-level block that reads what the engine computes, and skip an engine only on a case's first line.",
     });
   });
 
@@ -348,11 +355,43 @@ describe("checkCrossEngineTags", () => {
     expect(checkCrossEngineTags({ root })).toEqual({
       ok: true,
       findings: [],
-      summary: "1 browser specs tag every top-level block that reads what the engine computes.",
+      summary: "1 browser specs tag every top-level block that reads what the engine computes, and skip an engine only on a case's first line.",
     });
   });
 
   it("passes over this repository's own src", () => {
     expect(checkCrossEngineTags({ root: process.cwd() }).findings).toEqual([]);
+  });
+});
+
+describe("validateEngineSkips", () => {
+  const SKIP = 'test.skip(browserName === "webkit", "WebKit does not implement overlay");';
+  const lines = (...body: string[]): string => ['test("closes", async ({ page, browserName }) => {', ...body, "});"].join("\n");
+
+  it("passes a skip on the first line of its case, and a run of skips opening it", () => {
+    expect(validateEngineSkips("a.browser.ts", lines(`  ${SKIP}`, '  await page.goto("/");'))).toEqual([]);
+    expect(validateEngineSkips("a.browser.ts", lines(`  ${SKIP}`, `  ${SKIP.replace("webkit", "firefox")}`, '  await page.goto("/");'))).toEqual(
+      [],
+    );
+  });
+
+  it("passes a skip opening a case after a comment", () => {
+    expect(validateEngineSkips("a.browser.ts", lines("  // engine gap", `  ${SKIP}`))).toEqual([]);
+  });
+
+  it("fails a skip after setup, at its line", () => {
+    expect(validateEngineSkips("a.browser.ts", lines('  await page.goto("/");', `  ${SKIP}`))).toEqual([
+      fail("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
+        file: "a.browser.ts",
+        line: 3,
+      }),
+    ]);
+  });
+
+  it("closes a run's findings with the rule", () => {
+    const root = tempRoot({ "src/a.browser.ts": spec(lines('  await page.goto("/");', `  ${SKIP}`)) });
+    expect(checkCrossEngineTags({ root }).findings.at(-1)).toEqual(
+      fail("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }),
+    );
   });
 });

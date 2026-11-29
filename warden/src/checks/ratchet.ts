@@ -5,14 +5,13 @@ import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { checkResult, fail } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
-import { corpusWords, ruleStats } from "../rules/stats";
+import { ruleStats } from "../rules/stats";
 import type { RegisteredRule } from "../rules/types";
 
-/** What the ratchet holds a repository to: its rule counts and each owned document's word budget. @public */
+/** What the ratchet holds a repository to: its rule counts. @public */
 export interface RatchetBaseline {
+  /** `total` is the rules the share counts, guidance excluded. */
   readonly rules: { readonly total: number; readonly reviewOnly: number };
-  /** Keyed by repository-relative path. */
-  readonly words: Readonly<Record<string, number>>;
 }
 
 /** What the ratchet check measures against its baseline. @public */
@@ -21,8 +20,6 @@ export interface RatchetCheckConfig {
   /** Relative to `root`. Defaults to `config/rules-baseline.json`. */
   baseline?: string;
   rules: readonly RegisteredRule[];
-  /** Repository-relative; every document the baseline must budget. */
-  documents: readonly string[];
 }
 
 const DEFAULT_BASELINE = "config/rules-baseline.json";
@@ -36,10 +33,9 @@ function parseBaseline(text: string): RatchetBaseline | undefined {
   } catch {
     return undefined;
   }
-  const { rules, words } = (parsed ?? {}) as { rules?: { total?: unknown; reviewOnly?: unknown }; words?: unknown };
+  const { rules } = (parsed ?? {}) as { rules?: { total?: unknown; reviewOnly?: unknown } };
   if (typeof rules !== "object" || rules === null || !isCount(rules.total) || !isCount(rules.reviewOnly)) return undefined;
-  if (typeof words !== "object" || words === null || Array.isArray(words) || !Object.values(words).every(isCount)) return undefined;
-  return { rules: { total: rules.total, reviewOnly: rules.reviewOnly }, words: words as Record<string, number> };
+  return { rules: { total: rules.total, reviewOnly: rules.reviewOnly } };
 }
 
 /** The baseline at `path` under `root`: `undefined` when no file is there, err when the file is not a baseline. @internal */
@@ -52,7 +48,7 @@ export function readRatchetBaseline(root: string, path = DEFAULT_BASELINE): Resu
 
 function reviewOnlyCounts(rules: readonly RegisteredRule[]): RatchetBaseline["rules"] {
   const stats = ruleStats(rules);
-  return { total: stats.total, reviewOnly: stats.byClass["review-only"] };
+  return { total: stats.total - stats.byClass.guidance, reviewOnly: stats.byClass["review-only"] };
 }
 
 function shareRose(from: RatchetBaseline["rules"], to: RatchetBaseline["rules"]): boolean {
@@ -65,7 +61,7 @@ function percent({ total, reviewOnly }: RatchetBaseline["rules"]): string {
   return `${total === 0 ? "0.0" : ((reviewOnly / total) * 100).toFixed(1)}% (${reviewOnly}/${total})`;
 }
 
-/** Fails where the review-only share rose or a document outgrew its word budget, and where the baseline does not budget exactly the owned documents. @public */
+/** Fails where the review-only share rose above the baseline's. @public */
 export function checkRatchet(config: RatchetCheckConfig): CheckResult {
   const path = config.baseline ?? DEFAULT_BASELINE;
   const read = readRatchetBaseline(config.root, path);
@@ -91,42 +87,14 @@ export function checkRatchet(config: RatchetCheckConfig): CheckResult {
     );
   }
 
-  const words = corpusWords(config.root, config.documents);
-  let slack = 0;
-  let slackDocuments = 0;
-  for (const [document, count] of words) {
-    const budget = baseline.words[document];
-    if (budget === undefined) findings.push(fail(`has no word budget in ${path}`, { file: document }));
-    else if (count > budget) findings.push(fail(`holds ${count} words, over its budget of ${budget}`, { file: document }));
-    else if (count < budget) {
-      slack += budget - count;
-      slackDocuments++;
-    }
-  }
-  for (const document of Object.keys(baseline.words)) {
-    if (!words.has(document)) findings.push(fail(`budgets \`${document}\`, which is no longer an owned document`, { file: path }));
-  }
-
-  const within = `${counts.total} rules, ${percent(counts)} review-only; ${words.size} documents within budget`;
-  const tail = slack === 0 ? "" : `, ${slack} words of slack in ${slackDocuments} — the fixer lowers their budgets`;
-  return checkResult(findings, `${within}${tail}`);
+  return checkResult(findings, `${counts.total} rules, ${percent(counts)} review-only`);
 }
 
-/** The baseline with every budget lowered to the current count, new documents added and deleted ones dropped; err where the review-only share rose. @public */
-export function tightenRatchet(
-  baseline: RatchetBaseline | undefined,
-  rules: readonly RegisteredRule[],
-  words: ReadonlyMap<string, number>,
-): Result<RatchetBaseline, string> {
+/** The baseline at the current rule counts; err where the review-only share rose. @public */
+export function tightenRatchet(baseline: RatchetBaseline | undefined, rules: readonly RegisteredRule[]): Result<RatchetBaseline, string> {
   const counts = reviewOnlyCounts(rules);
   if (baseline !== undefined && shareRose(baseline.rules, counts)) {
     return err(`the review-only share rose to ${percent(counts)}, above the baseline's ${percent(baseline.rules)}; the ratchet only tightens`);
   }
-  const budgets: Record<string, number> = {};
-  for (const document of [...words.keys()].sort()) {
-    const count = words.get(document) ?? 0;
-    const budget = baseline?.words[document];
-    budgets[document] = budget === undefined ? count : Math.min(budget, count);
-  }
-  return ok({ rules: counts, words: budgets });
+  return ok({ rules: counts });
 }

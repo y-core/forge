@@ -6,11 +6,13 @@ audience: internal
 
 # `@y-core/forge/tooling/cf`
 
-Bindings drift. A `wrangler.jsonc` declares a KV namespace, a D1 database and three secrets; what is actually on the account is whatever a sequence
-of half-remembered dashboard clicks left behind. This namespace reconciles the two, in both scopes Cloudflare divides on — account resources and
-zone rules — and generates the env schema from the same config. It also runs the app locally with forge's development relaxations switched on.
+This namespace reconciles a Worker's config with what exists on Cloudflare, in both scopes Cloudflare divides on: account resources and zone
+rules. It generates the env schema from the same config, and it runs the app locally with forge's development relaxations switched on.
 
-Reach for it before a deploy, in the gate, and as your `dev` script.
+Bindings drift. A `wrangler.jsonc` declares a KV namespace, a D1 database and three secrets. What is actually on the account is whatever a
+sequence of half-remembered dashboard clicks left behind.
+
+This README is for the developer who deploys a forge app to Workers. Use it before a deploy, in the gate, and as your `dev` script.
 
 ```bash
 forge cf sync                 # status for the account scope. Writes nothing
@@ -25,12 +27,12 @@ forge cf dev                  # wrangler dev, with forge's development relaxatio
 
 ## Getting started
 
-**Every verb here reports by default and changes nothing.** Run it bare, read the table, then decide; `--commit` is the same run, permitted to
+**Every verb here reports by default and changes nothing.** Run it bare, read the table, then decide. `--commit` is the same run, permitted to
 write.
 
 `--commit` is the single switch that permits change, and it covers **both** kinds: creating resources on Cloudflare and editing your
-`wrangler.jsonc`. No combination of other flags mutates anything — `--force` without `--commit` is an error rather than a no-op, since a flag about
-_how_ to write should not be silently ignored on a run that cannot write.
+`wrangler.jsonc`. No combination of other flags mutates anything. `--force` without `--commit` is an error rather than a no-op, because a run
+that cannot write does not silently ignore a flag about _how_ to write.
 
 There is no separate `status` command and no `--dry-run`: both are spellings of the default.
 
@@ -38,8 +40,8 @@ There is no separate `status` command and no `--dry-run`: both are spellings of 
 
 ## Knowing what to type
 
-The grammar is `cf · verb · object`, and the object is always nameable. `verify`, `release` and `assets` stay at forge's top level because they act
-on the repository; **a bare verb takes the repo as its object, a noun opens a domain where the verb and the object are both spelled out.**
+The grammar is `cf · verb · object`, and the object is always nameable. `verify`, `release` and `curate` stay at forge's top level because they act
+on the repository. **A bare verb takes the repo as its object, a noun opens a domain where the verb and the object are both spelled out.**
 
 **`account` and `zone` are Cloudflare's scopes**, the axis both the API paths (`/accounts/{id}` versus `/zones/{id}`) and API-token permissions
 divide on.
@@ -73,7 +75,7 @@ What the vocabulary is precise about, because each has been misread:
   present without having looked.
 - **`created` and `updated` are per-row claims about that row.** A `sync zone` phase the commit loop skipped because it was already in step reads
   `in-sync`, even on a run where another phase was written.
-- **`Remote` is presence, not success.** A write that failed against a name the listing already proved was there still says `Remote: yes` — the old
+- **`Remote` is presence, not success.** A write that failed against a name the listing already proved was there still says `Remote: yes`. The old
   value is untouched, and sending an operator to look for a secret that is there is the worse error.
 
 ---
@@ -93,7 +95,7 @@ Naming follows what the resource is:
 - A value that lives **under** the project — a var, a secret — is created with its local name. It is not a binding: nothing assigns it an id, so
   there is nothing to write back.
 - A binding created **independently and then linked** — D1, KV, R2, a queue — is created as `PROJECT_BINDINGNAME`, e.g. `MYAPP_MAIN_LIMITER`.
-  Resource types whose names must be DNS-shaped (R2 buckets, queues) get the lowercase, hyphenated form of the same name.
+  Resource types that take only DNS-shaped names (R2 buckets, queues) get the lowercase, hyphenated form of the same name.
 
 A project name is not an identifier, so every character that is not a word character becomes `_` before it is used as a prefix: `my.app` yields
 `MY_APP_CACHE`, and `my-app-assets` in DNS form.
@@ -102,7 +104,7 @@ A project name is not an identifier, so every character that is not a word chara
 
 ## Setting up a D1 database
 
-`cf sync` creates a missing D1 database with its name alone. A database that has to live in a jurisdiction, or start near a region, is created with
+`cf sync` creates a missing D1 database with its name alone. A database that lives in a jurisdiction, or starts near a region, is created with
 `wrangler d1 create` before the first sync, under the name `cf sync` would give it, and `cf sync` then adopts it as its own:
 
 ```bash
@@ -114,14 +116,19 @@ An entry with an explicit `database_name` is matched by that name instead, so a 
 says it. `--location` passes a location hint the same way.
 
 **A jurisdiction is fixed when the database is created.** Moving an existing database into one means a new database and a data move, which is
-yours to make; `cf sync` neither checks a jurisdiction nor changes one.
+yours to make. `cf sync` neither checks a jurisdiction nor changes one.
 
 **A jurisdiction restricts where the database runs and stores data, not who can reach it.** A Worker anywhere in the world can still query a
 database in `eu`. Under a jurisdiction the location hint is ignored, and replicas stay inside it.
 
 **Each environment restates its D1 entries, because wrangler gives an `env.<name>` block no binding it does not declare itself.** `cf sync` reports
-as `drift` an environment with no `d1_databases`, one missing a binding the top level declares, and an entry whose `database_id` and `database_name`
-name two different databases. Which database an environment should use is yours to choose, so it is never written for you. What it does fix on
+these as `drift`:
+
+- an environment with no `d1_databases`;
+- an environment missing a binding the top level declares;
+- an entry whose `database_id` and `database_name` name two different databases.
+
+Which database an environment uses is yours to choose, so it is never written for you. What it does fix on
 `--commit` is an id it can resolve without guessing: a missing or stale `database_id` from the entry's own `database_name`, and a stale
 `preview_database_id` from a `<name>-preview` database. An id that resolves to nothing is reported `unavailable`.
 
@@ -195,8 +202,9 @@ under the new key on the next request that carries it. The two-deploy sequence t
 [`src/session/README.md`][session-readme].
 
 `--local --rotate` on a ring with no value yet seeds it with one key, and `--local --rotate all` includes every ring. **A plain `--commit` creates a
-ring that is missing remotely from `.dev.vars`, and never overwrites one that exists.** Cloudflare's copy cannot be read, so forge cannot prove a
-push keeps the keys every sealed row still needs: `--commit --rotate` on a ring is refused, and `--rotate all` without `--local` leaves rings out.
+ring that is missing remotely from `.dev.vars`, and never overwrites one that exists** ([`AUTH_MOUNTING.md`][am-7] §7). Cloudflare's copy cannot be
+read, so forge cannot prove a push keeps the keys every sealed row still needs. For that reason `--commit --rotate` on a ring is refused, and
+`--rotate all` without `--local` leaves rings out.
 
 Rotate the deployed ring by hand. Take the current production ring from wherever you keep it, prepend a fresh key, and put the result:
 
@@ -227,9 +235,9 @@ an exact `bun@X.Y.Z` is refused. With no `bun@` entry there is no row, and a Wor
 
 ## Setting up credentials
 
-`--account-id` and `--api-token`, and nothing else: an exported `CLOUDFLARE_*` variable is not read. Pass the token as `--api-token "$VAR"` so
-it stays out of shell history. The token needs one account permission per resource type it
-touches — **Read** for a status run, **Edit** for `--commit`:
+The account scope reads its credentials from `--account-id` and `--api-token` only. An exported `CLOUDFLARE_*` variable is not read. Pass the
+token as `--api-token "$VAR"` so it stays out of shell history. The token needs one account permission per resource type it touches: **Read**
+for a status run, **Edit** for `--commit`:
 
 | touching | permission |
 | --- | --- |
@@ -253,8 +261,8 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 
 A `success: false` there is the token; a `success: true` alongside a failing sync is a missing permission.
 
-This is a **CLI credential, not a Worker secret.** Nothing here is a `.dev.vars` key: `forge cf sync` pushes marked keys from that file to
-Cloudflare, and a token with edit rights is the last thing that should sit in a file with that machinery pointed at it.
+This is a **CLI credential, not a Worker secret.** Nothing here is a `.dev.vars` key. `forge cf sync` pushes marked keys from that file to
+Cloudflare, so a token with edit rights does not belong in that file.
 
 ---
 
@@ -270,7 +278,7 @@ It reads the `zone` block of a [`@y-core/forge/site`][site-readme] config and re
 `http_request_firewall_custom` for the route-derived allow-list, and `http_request_dynamic_redirect` for a host-to-apex redirect.
 
 **A `PUT` replaces the phase's whole rule list.** A rule this config does not describe does not survive a `--commit` — including one authored by
-hand in the dashboard. That is the point of one source of truth, and it is the thing to know before the first commit.
+hand in the dashboard. That is the point of one source of truth, so know it before the first commit.
 
 **Sync before you push.** The order is always `forge cf sync zone --commit` → push → deploy; the asymmetry that makes it one-directional is
 [`@y-core/forge/site`][site-readme]'s. `--check` in the gate turns "you forgot" into a local failure, which is the only place it is cheap to catch.
@@ -329,7 +337,7 @@ script and the header of the module it writes name the same command:
 
 A typical generated module, written by that script:
 
-```ts
+```ts nocheck
 /** GENERATED — do not edit; run `forge cf gen env --out src/app/env-schema.ts`. */
 
 import { v } from "@y-core/forge/validation";
@@ -360,13 +368,13 @@ top-level counterpart is emitted `v.optional(...)` — `SITE_ORIGIN` above — b
 
 **A var set only in the dashboard is declared in `optional`.** A top-level `vars` entry would overwrite the dashboard value on every deploy, so
 leave it out of `wrangler.jsonc` and list its name in `config/env.config.ts`; a name in `optional` that nothing else declares is emitted as an
-optional string var.
+optional string var. A name that is also a top-level `vars` key makes the command throw, naming it.
 
 The command formats the module with `bun fmt` under your own formatter config before writing it, so the generated file passes the lint gate. A
 failed format pass writes the file unformatted and logs a warning.
 
 **The gate holds the committed file to `wrangler.jsonc`.** `cloudflareWorkerSteps` runs `validate-env-schema`, which renders the module as this
-command would and fails when the file is missing or differs, naming the command to run; `forge verify --fix` rewrites it. A script that moves a
+command would and fails when the file is missing or differs, naming the command to run. `forge verify --fix` rewrites it. A script that moves a
 path states the same path to the row, as `envSchema: { out: "src/app/env-schema.ts" }`. The row also fails a `wrangler.jsonc` that declares no
 `secrets`: `.dev.vars` is gitignored, so names read from it would differ between your machine and CI. Declare them in `secrets.required`.
 
@@ -381,19 +389,20 @@ export const RATELIMITS = {
 } as const;
 ```
 
-**A binding has one `period` across environments, because `Retry-After` reports it.** Generation fails, naming the binding and the environment,
-when an `env.<name>` block changes it; give the other period its own binding name. An environment may set its own `limit`, and `RATELIMITS`
-carries the top-level one.
+**A binding keeps one `period` across environments** ([`SECURITY_HARDENING.md`][sh-4e] §4e). Generation fails, naming the binding and the
+environment, when an `env.<name>` block changes it; give the other period its own binding name. An environment may set its own `limit`, and
+`RATELIMITS` carries the top-level one.
 
 **A `simple.period` other than 10 or 60 fails generation, naming the binding**, as a missing one does, because Cloudflare enforces no other.
 `validate-env-schema` holds the table to `wrangler.jsonc` like the rest of the module, so a changed period fails the gate until you regenerate.
 
-### Typing a binding gen env leaves out
+### Typing a binding `gen env` leaves out
 
 An `unsafe.bindings` or `logfwdr` binding gets no `EnvSchema` entry, so `validateBindings` does not check it. The binding is still on `env`; only
 its type is missing, so add it to the generated type yourself:
 
 ```ts
+import type { RateLimit } from "@y-core/forge/security";
 import type { Env as GeneratedEnv } from "./env.schema";
 export type Env = GeneratedEnv & { LIMITER: RateLimit };
 ```
@@ -431,7 +440,7 @@ Under `forge cf dev`, and under nothing else:
 
 A plain `wrangler dev` gets none of these, and neither does `wrangler deploy`, so a local run that behaves like production is one command away.
 
-Code of your own that should behave differently under `forge cf dev` goes on your app's `#app/relax` pair ([`src/relax/README.md`][relax-readme]).
+To make code of your own behave differently under `forge cf dev`, put it on your app's `#app/relax` pair ([`src/relax/README.md`][relax-readme]).
 
 **With several `-c` configs, put the app's first.** Only the first config's Worker is armed:
 
@@ -439,9 +448,9 @@ Code of your own that should behave differently under `forge cf dev` goes on you
 forge cf dev -- -c wrangler.jsonc -c ../auth-worker/wrangler.jsonc
 ```
 
-**Never export `forge-dev` in `WRANGLER_BUILD_CONDITIONS` yourself.** `forge cf dev` sets it in wrangler's own process and leaves your shell
-alone. A deploy from a shell that carries it bundles every development module, and `validate-dev-bundle` fails on the variable before that can
-happen ([`src/tooling/gate/README.md`][gate-readme]).
+**`forge cf dev` sets `forge-dev` in `WRANGLER_BUILD_CONDITIONS` for wrangler's own process and leaves your shell alone** ([`NAMESPACES.md`][ns-5i]
+§5i). A deploy from a shell that carries it bundles every development module, and `validate-dev-bundle` fails on the variable before that can happen
+([`src/tooling/gate/README.md`][gate-readme]).
 
 ---
 
@@ -462,22 +471,23 @@ curl -X POST "http://localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?w
   -H "Content-Type: application/json" --data '{"cron":"0 * * * *"}'
 ```
 
-`worker` must match the Worker's name exactly, and a `GET` on `/cdn-cgi/local/explorer/api/local/workers` lists the names. **A request that
-succeeds does not mean the handler did**: read `result.outcome` in the response. The request fields are on
+The `worker` value is the Worker's name, matched exactly, and a `GET` on `/cdn-cgi/local/explorer/api/local/workers` lists the names.
+**A request that succeeds does not mean the handler did**: read `result.outcome` in the response. The request fields are on
 [Cloudflare's Cron Triggers page](https://developers.cloudflare.com/workers/configuration/cron-triggers/#use-the-local-explorer-api).
 
-### Letting an agent read and change local data
+### Giving an agent local data access
 
 Local Explorer is also an API at `/cdn-cgi/local/explorer/api`, and a `GET` on that path returns the OpenAPI spec for every endpoint. When wrangler
 detects that an AI agent started it, it prints that URL at start-up. Send an agent there to seed KV or D1, inspect a Durable Object, retry a
 Workflow run, or query traces and logs, so it does not write throwaway code to reach the bindings.
 
-### Writing local data where the app reads it
+### Writing local data the app reads
 
-**Do not seed the app's development data with Cloudflare's `cf` CLI and `--local`**: `cf` keeps local data in one directory every project on the
-machine shares ([Cloudflare's `cf` local data](https://developers.cloudflare.com/cf/projects/#local-resource-data)), while `forge cf dev` runs
-`wrangler dev`, which keeps the app's data in the project's `.wrangler/state`
-([Cloudflare's local data guide](https://developers.cloudflare.com/workers/local-development/local-data/)), so a row one writes the other never sees.
+**Do not seed the app's development data with Cloudflare's `cf` CLI and `--local`.** `cf` keeps local data in one directory that every
+project on the machine shares ([Cloudflare's `cf` local data](https://developers.cloudflare.com/cf/projects/#local-resource-data)).
+`forge cf dev` runs `wrangler dev`, which keeps the app's data in the project's `.wrangler/state`
+([Cloudflare's local data guide](https://developers.cloudflare.com/workers/local-development/local-data/)). A row that one writes, the other
+never sees.
 
 Write local data through Local Explorer, or through a `wrangler` command run with `--local`, which uses `.wrangler/state` too.
 
@@ -485,7 +495,7 @@ This warning is about Cloudflare's `cf` binary. `forge cf sync --local` is forge
 
 ---
 
-## Reading wrangler.jsonc from a Playwright config
+## Reading `wrangler.jsonc` from a Playwright config
 
 A `playwright.config.ts` runs under node, and node cannot load this namespace's barrel. Import the parser from its own subpath instead:
 
@@ -537,7 +547,7 @@ supports Workers only.
 
 **A config write-back is a surgical splice.** Comments, blank lines, key order, indentation and line endings survive byte-for-byte, so a `git diff`
 after a successful `sync --commit` shows inserted `"id"` lines and nothing else. An **inexpressible edit refuses** (an added array, a removed key, a
-changed type), naming the exact paths and how many comments are at risk; `--force` takes the destructive whole-file rewrite and reports what it
+changed type), naming the exact paths and how many comments are at risk. `--force` takes the destructive whole-file rewrite and reports what it
 destroyed. A splice that fails its own verification writes nothing, `--force` included.
 
 ---
@@ -550,6 +560,7 @@ destroyed. A splice that fails its own verification writes nothing, `--force` in
 - [`docs/NAMESPACES.md`][ns-5i] §5i — why a development relaxation is a module the build selects, never an option
 - [`docs/SOURCE_OF_TRUTH.md`][sot-2f] §2f — why this README, and not a `docs/` document, owns the rulings above
 
+[am-7]: ../../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
 [app-readme]: ../../app/README.md
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [config-readme]: ../../config/README.md
@@ -560,5 +571,6 @@ destroyed. A splice that fails its own verification writes nothing, `--force` in
 [relax-readme]: ../../relax/README.md
 [security-origins]: ../../security/README.md#deriving-allowed-origins-from-site_origin
 [session-readme]: ../../session/README.md#rotating-a-signing-secret
+[sh-4e]: ../../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [site-readme]: ../../site/README.md
 [sot-2f]: ../../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows

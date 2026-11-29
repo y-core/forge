@@ -1,5 +1,5 @@
 import type { PresentationAttrsProps } from "./types";
-/** Every colour intent a forge surface can carry; `neutral` is the un-toned default. @public */
+/** Every color intent a forge surface can carry; `neutral` is the un-toned default. @public */
 export const TONES = ["neutral", "primary", "secondary", "destructive", "info", "success", "warning"] as const;
 
 /** How a tone is painted — the emphasis levels every toned surface chooses from. @public */
@@ -7,7 +7,7 @@ export const APPEARANCES = ["solid", "soft", "outline", "ghost", "link"] as cons
 
 /** Every presentational attribute forge emits — the enum half of the vocabulary. @public */
 export const PRESENTATION_ATTRS = {
-  /** The colour intent the surface carries — one of {@link TONES}. */
+  /** The color intent the surface carries — one of {@link TONES}. */
   tone: "data-tone",
   /** How that tone is painted — one of {@link APPEARANCES}. */
   appearance: "data-appearance",

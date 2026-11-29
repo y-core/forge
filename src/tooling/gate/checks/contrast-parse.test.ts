@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkDarkHoldsOnlySteps, parseThemeDeclarations, resolveStep } from "./contrast-parse";
+import { checkAccepted, checkDarkHoldsOnlySteps, parseThemeDeclarations, resolveStep } from "./contrast-parse";
 
 describe("parseThemeDeclarations", () => {
   const css = `:root {
@@ -59,5 +59,20 @@ describe("checkDarkHoldsOnlySteps", () => {
     const findings = checkDarkHoldsOnlySteps(parseThemeDeclarations(":root { --border: light-dark(#fff, #000); }"), "theme.css");
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("`--border` is written with `light-dark()`");
+  });
+});
+
+describe("checkAccepted", () => {
+  const parsed = parseThemeDeclarations(":root { --gray-9: #777777; --muted: var(--gray-9); }");
+  const row = { token: "--muted", step: "--gray-9", value: { light: "#777777", dark: "#777777" }, measured: "4.2:1" };
+
+  it("passes an accepted row whose step, value and reason all hold", () => {
+    expect(checkAccepted(parsed, [{ ...row, reason: "decorative only" }], "theme.css")).toEqual([]);
+  });
+
+  it("fails an accepted row whose reason is blank, naming its token", () => {
+    expect(checkAccepted(parsed, [{ ...row, reason: "  " }], "theme.css").map(({ message }) => message)).toEqual([
+      "`--muted` is an accepted exemption with an empty reason — an exemption without a stated reason does not hold",
+    ]);
   });
 });

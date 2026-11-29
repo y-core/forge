@@ -1,9 +1,12 @@
 ---
 title: States
-description: "Empty, loading, error and success: the states a surface must design for, not the one happy path it usually gets."
+description: "Empty, loading, error and success: the states a surface shall design for, beyond the one happy path it usually gets."
 ---
 
 # States
+
+This file says what a surface renders while it waits, when it has nothing to show, when it fails and when it succeeds. Read it when you author a
+surface that fetches data or performs a mutation.
 
 Everything here is a **Default** — rebuttable only by an explicit written brief. The Floor rules cited below are not.
 
@@ -14,7 +17,7 @@ Everything here is a **Default** — rebuttable only by an explicit written brie
 - §1 Loading: `Skeleton` or `Spinner`: the choice is the known shape, not the duration
 - §1a Before / after: a centred spinner collapsing a card, against skeletons in the answer's shape
 - §2 Empty: a sentence saying what would be here, one control that puts it here, and hiding the rest
-- §3 Error: in place or as a toast, always with the retry, and why status colour is not `--destructive`
+- §3 Error: in place or as a toast, always with the retry, and why status color is not `--destructive`
 - §4 Success: the toast that confirms a mutation, the flash that survives a redirect, and naming what happened
 - §5 Progress and measurement: `Progress` for a known total, `Meter` for a value in a range
 - §6 The states a surface owes: empty, loading, error and success, each designed before the surface ships
@@ -23,7 +26,7 @@ Everything here is a **Default** — rebuttable only by an explicit written brie
 
 ## 1. Loading: `Skeleton` or `Spinner`
 
-<!-- rule:forge-ui-state-skeleton-shape --> The choice is not about duration. It is about whether you already know the shape of what is arriving.
+<!-- rule:forge-ui-state-skeleton-shape --> The choice turns on whether you already know the shape of what is arriving, not on how long the wait is.
 
 | Given | Choose |
 | --- | --- |
@@ -32,15 +35,18 @@ Everything here is a **Default** — rebuttable only by an explicit written brie
 | The wait lives inside a control rather than a region | `Spinner` |
 | The work is measurable and the total is known | `Progress` |
 
-`Skeleton` is `animate-pulse rounded-md bg-muted` and is `aria-hidden`, so it is a visual placeholder only.
+`Skeleton` is `aria-hidden`, so it is a visual placeholder only. Its classes live in `src/ui/core/skeleton.tsx`.
 
-<!-- rule:forge-ui-state-spinner-scope --> `Spinner` requires an `icon` (`ForgeIcon<"spinner">`) and renders an `sr-only` label with no role — the
-label is what the busy channel announces, so give it a real one.
+<!-- rule:forge-ui-state-spinner-scope --> `Spinner` requires an `icon` (`ForgeIcon<"spinner">`) and renders an `sr-only` label with no role. The
+label defaults to `LABEL_DEFAULTS.spinner` (`src/ui/contracts/labels.ts`), and under reduced motion it is shown in place of the spin.
 
-<!-- rule:forge-ui-state-preserve-layout --> A skeleton shorter than its content makes the page jump when the content lands, which costs a click
+<!-- rule:forge-ui-state-spinner-label --> The busy channel announces that label, and the default names no wait: a reader hears that something
+loads, not what.
+
+<!-- rule:forge-ui-state-preserve-layout --> A skeleton shorter than its content makes the page jump when the content lands. The jump costs a click
 more often than the wait did.
 
-<!-- rule:forge-ui-state-one-indicator --> A `Spinner` in the submit button _and_ a skeleton over the table means two claims about one wait.
+<!-- rule:forge-ui-state-one-indicator --> A `Spinner` in the submit button _and_ a skeleton over the table make two claims about one wait.
 
 ### 1a. Before / after
 
@@ -71,21 +77,22 @@ import { Card, Skeleton } from "@y-core/forge/ui/core";
 
 <!-- rule:forge-ui-state-submit-spinner --> A button whose text changes to "Loading…" loses its width and its meaning at once.
 
-<!-- rule:forge-ui-busy-vs-indicator --> `busy` renders `aria-busy` and `data-busy`, so it is true for exactly as long as the markup carrying it.
-`htmx-indicator` is revealed and hidden by htmx around the request. A control wearing both announces one wait twice and stops announcing it at two
+<!-- rule:forge-ui-busy-vs-indicator --> `busy` renders `aria-busy` and `data-busy`, so it is true for exactly as long as the markup that carries
+it. htmx reveals and hides `htmx-indicator` around the request. A control that carries both announces one wait twice, and stops announcing it at
 different moments.
 
 ---
 
 ## 2. Empty
 
-An empty collection is a state to compose, not markup to omit. The pattern is a sentence saying what would be here, and the one control that puts
-something here.
+An empty collection is a state to compose, not markup to omit. The pattern is a sentence that says what would be here, and the one control that
+puts something here.
 
-<!-- rule:forge-ui-state-empty-composed --> It satisfies `forge-ui-empty-state`; this rule fixes the _composition_.
+<!-- rule:forge-ui-state-empty-composed --> The Floor rule [`forge-ui-empty-state`][floor-1g] requires the empty state; this rule fixes
+its _composition_.
 
-<!-- rule:forge-ui-state-hide-empty-controls --> `Tabs`, filter `Select`s, sort `ToggleGroup`s and bulk-action `Toolbar`s all render happily over
-zero rows and all mislead.
+<!-- rule:forge-ui-state-hide-empty-controls --> `Tabs`, filter `Select`s, sort `ToggleGroup`s and bulk-action `Toolbar`s all render over zero rows,
+and all of them mislead.
 
 ```tsx
 // Wrong — the absence of rows rendered as the absence of markup.
@@ -94,23 +101,23 @@ zero rows and all mislead.
 }
 ```
 
-Costs: a user who has just signed up sees a heading, a filter bar, and nothing — indistinguishable from a failed load.
+Costs: a user who has just signed up sees a heading, a filter bar, and nothing. The page cannot be told apart from a failed load.
 
 ```tsx
 // Right — a state, with the one action that resolves it.
-import { Alert, Button, Card } from "@y-core/forge/ui/core";
+import { Button, EmptyState } from "@y-core/forge/ui/core";
 
 {
   projects.length > 0 ? (
     <ProjectTable projects={projects} />
   ) : (
-    <Card.Content class='flex flex-col items-start gap-3'>
-      <Alert>
-        <Alert.Title>No projects yet</Alert.Title>
-        <Alert.Description class='max-w-prose'>A project holds your deployments and their settings.</Alert.Description>
-      </Alert>
-      <Button>Create a project</Button>
-    </Card.Content>
+    <EmptyState>
+      <EmptyState.Title>No projects yet</EmptyState.Title>
+      <EmptyState.Description>A project holds your deployments and their settings.</EmptyState.Description>
+      <EmptyState.Actions>
+        <Button>Create a project</Button>
+      </EmptyState.Actions>
+    </EmptyState>
   );
 }
 ```
@@ -121,16 +128,17 @@ import { Alert, Button, Card } from "@y-core/forge/ui/core";
 
 <!-- rule:forge-ui-state-error-inline --> Replacing a table with an error message destroys the data the user was reading.
 
-<!-- rule:forge-ui-state-error-toast --> Background saves, long uploads, anything the user navigated away from.
+<!-- rule:forge-ui-state-error-toast --> The cases are background saves, long uploads, and anything the user navigated away from.
 
-<!-- rule:forge-ui-state-error-retry --> A `tone='neutral' appearance='outline'` `Button` in the same `Alert`.
+<!-- rule:forge-ui-state-error-retry --> The retry is a `Button` with `tone='neutral' appearance='outline'`, in the same `Alert`.
 
-Note on tokens: `Alert` and `Toast` take their non-`neutral` colours from the `--status-*` family rather than from `--destructive` / `--success` /
-`--warning`, through the soft appearance each tone resolves to. That is the shipped behaviour, and it is why `forge-ui-foreground-pairing` has
-nothing to pair here: the surface, its foreground and its border are one audited triple, chosen inside the tone. Do not "fix" it by passing
-`class="bg-destructive"` — the ownership split in [`04-color.md`][color-7a] is the objection, not the pairing. `--destructive` is also a _fill_,
-held across modes so a near-white foreground clears it; error **text** is `text-destructive-text`, which is the step that flips
-([`THEME_GENERATION.md`][tg-4] §4).
+`Alert` and `Toast` take the colors of their status tones from the `--status-*` family, not from `--destructive` / `--success` / `--warning`.
+They take them through the soft appearance that each tone resolves to. That is the shipped behaviour. It is also why `forge-ui-foreground-pairing`
+has nothing to pair here: the surface, its foreground and its border are one audited triple, chosen inside the tone.
+
+Do not "fix" it by passing `class="bg-destructive"`. The objection is the ownership split in [`04-color.md`][color-7a] §7a, not the pairing.
+`--destructive` is also a _fill_, held across modes so that a near-white foreground clears it. Error **text** is `text-destructive-text`, which is
+the step that flips ([`THEME_GENERATION.md`][tg-4] §4).
 
 ---
 
@@ -138,17 +146,18 @@ held across modes so a near-white foreground clears it; error **text** is `text-
 
 <!-- rule:forge-ui-state-success-toast --> An `Alert` is a persistent property of a surface; a success is an event about an action.
 
-<!-- rule:forge-ui-state-flash-redirect --> `createFlash` sets the signed cookie server-side; `FlashContainer` renders the queue into a positioned
-`Toast.Container`; `Flash` renders the toasts alone inside a container you already have; `FlashOob` renders them as htmx out-of-band swaps into
-`#flash-container`.
+<!-- rule:forge-ui-state-flash-redirect --> Each flash primitive does one part of the work:
 
-```tsx
-import { FlashContainer } from "@y-core/forge/ui/server";
+| Primitive | What it does |
+| --- | --- |
+| `createFlash` | Sets the signed cookie on the server |
+| `FlashContainer` | Renders the queue into a positioned `Toast.Container` |
+| `Flash` | Renders the toasts alone, inside a container you already have |
+| `FlashOob` | Renders the toasts as htmx out-of-band swaps into `#flash-container` |
 
-<FlashContainer messages={messages} position='bottom-right' />;
-```
+The `ui` README shows the calls, in [Show a message after a redirect][ui-flash].
 
-<!-- rule:forge-ui-state-success-specific --> `Toast.Title` carries the object, `Toast.Description` the consequence.
+<!-- rule:forge-ui-state-success-specific --> `Toast.Title` carries the object, and `Toast.Description` carries the consequence.
 
 ---
 
@@ -162,11 +171,11 @@ import { FlashContainer } from "@y-core/forge/ui/server";
 | A quantity within a known range — disk used, quota, score | `Meter` |
 | A task with no known total | `Spinner` |
 
-When `Progress` may render at all is Floor: `forge-ui-state-progress-determinate`, in `floor.md`.
+When `Progress` may render at all is a Floor rule: `forge-ui-state-progress-determinate`, in [`floor.md`][floor-2j] §2j.
 
-<!-- rule:forge-ui-state-meter-composed --> `Meter.Label` requires `for`, because an unassociated label is decoration; the bar is drawn from `low` /
-`high` / `optimum` and needs no indicator element — forge paints it in the theme's own `--success` / `--warning` / `--destructive`, on the quiet
-track `Progress` uses.
+<!-- rule:forge-ui-state-meter-composed --> `Meter.Label` requires `for`, because an unassociated label is decoration. The bar is drawn from `low` /
+`high` / `optimum` and needs no indicator element. Forge paints it in the theme's own `--success` / `--warning` / `--destructive`, on the same
+quiet track that `Progress` uses.
 
 ```tsx
 import { Meter } from "@y-core/forge/ui/core";
@@ -182,18 +191,21 @@ import { Meter } from "@y-core/forge/ui/core";
 
 ## 6. The states a surface owes
 
-Every surface that displays data owes four states, not one. The success path is the one that gets designed; the other three are the ones a user
-actually meets on a slow network, a cold cache, or a first login.
+Every surface that displays data owes four states, not one. The success path is the one that gets designed. The other three are the ones a user
+meets on a slow network, a cold cache, or a first login.
 
 | State | Owed on | Forge primitives |
 | --- | --- | --- |
-| Empty | any collection | `Alert`, `Button`, `Card` |
+| Empty | any collection | `EmptyState`, `Button` |
 | Loading | anything fetched | `Skeleton`, `Spinner`, `Progress` |
 | Error | anything that can fail | `Alert` `destructive`, `Toast` `destructive` |
 | Success | any mutation | `Toast` `success`, `Flash` |
 
-<!-- rule:forge-ui-state-four --> `forge-ui-empty-state` makes the empty one a Floor obligation; the other three are Defaults because a surface that
-cannot fail — a static footer — genuinely owes only the first.
+<!-- rule:forge-ui-state-four --> [`forge-ui-empty-state`][floor-1g] makes the empty state a Floor obligation. The other three are Defaults,
+because a surface with no data and no mutation — a static footer — owes none of them.
 
 [color-7a]: ./04-color.md#7a-the-ownership-split
+[floor-1g]: ../floor.md#1g-the-designed-empty-state
+[floor-2j]: ../floor.md#2j-a-control-chosen-for-what-it-claims
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
+[ui-flash]: ../../README.md#show-a-message-after-a-redirect

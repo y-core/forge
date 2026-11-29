@@ -22,7 +22,7 @@ const BASE_FILES: Record<string, string> = {
   "src/a.test.ts": "",
 };
 
-const ENTRY_A: RuleEntry = { id: "forge-a", statement: "Never do a.", detectors: [{ kind: "lint", key: "forge/a-rule" }] };
+const ENTRY_A: RuleEntry = { id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "lint", key: "forge/a-rule" }] };
 
 function repo(...entries: RuleEntry[]): RuleSource {
   return { origin: "repo", file: "config/rules.config.ts", entries };
@@ -64,6 +64,11 @@ function withEntry(entry: Partial<RuleEntry>): Partial<RulesCheckConfig> {
   return { sources: [repo({ ...ENTRY_A, ...entry })] };
 }
 
+// A guidance entry carries no lint detector, so no plugin rule reports under it.
+function guided(entry: Partial<RuleEntry>): Partial<RulesCheckConfig> {
+  return { ...withEntry(entry), plugin: { file: "src/plugin.ts", prefix: "forge/", rules: {} } };
+}
+
 describe("checkRules() — the clean case", () => {
   it("passes, naming the rule, marker, document and plugin-rule counts", () => {
     const result = run();
@@ -89,7 +94,7 @@ describe("checkRules() — the four required failures", () => {
   });
 
   it("fails an entry with no marker, at its rule file", () => {
-    const orphan: RuleEntry = { id: "forge-c", statement: "Never do c.", detectors: [{ kind: "review" }] };
+    const orphan: RuleEntry = { id: "forge-c", statement: "The author shall not do c.", detectors: [{ kind: "review" }] };
     const result = run({}, { sources: [repo(ENTRY_A, orphan)] });
 
     expect(result.ok).toBe(false);
@@ -165,14 +170,14 @@ describe("checkRules() — markers", () => {
 });
 
 describe("checkRules() — prose that restates its statement", () => {
-  const statement = "Never let a raw `#hex` colour reach a component's class list.";
+  const statement = "The author shall not let a raw `#hex` color reach a component's class list.";
   const doc = (block: string): Record<string, string> => ({ "docs/RULES.md": `## 1. Rules\n\n<!-- rule:forge-a --> ${block}\n` });
 
   it("fails a block holding six consecutive words of the statement, naming the rule and the run", () => {
-    const result = run(doc("Letting a Raw `#hex` colour reach a theme-less\ncomponent sidesteps the theme."), withEntry({ statement }));
+    const result = run(doc("Letting a Raw `#hex` color reach a theme-less\ncomponent sidesteps the theme."), withEntry({ statement }));
 
     expect(reported(result)).toEqual([
-      'fail docs/RULES.md:3: rule marker `forge-a` opens prose that restates its statement — "a raw hex colour reach a"; the register holds that sentence, so delete it',
+      'fail docs/RULES.md:3: rule marker `forge-a` opens prose that restates its statement — "a raw hex color reach a"; the register holds that sentence, so delete it',
     ]);
   });
 
@@ -189,7 +194,7 @@ describe("checkRules() — entries", () => {
   });
 
   it("fails a canon entry marked in a repository document", () => {
-    const entry: RuleEntry = { id: "agent-guide-a", statement: "Never do a.", detectors: [{ kind: "review" }] };
+    const entry: RuleEntry = { id: "agent-guide-a", statement: "The author shall not do a.", detectors: [{ kind: "review" }] };
     const source: RuleSource = { origin: "canon", file: "rules/shared/AGENT_GUIDE.ts", tree: "shared", doc: "AGENT_GUIDE.md", entries: [entry] };
     const result = run({ "docs/RULES.md": `${RULES_DOC}\n<!-- rule:agent-guide-a --> Here.\n` }, { sources: [repo(ENTRY_A), source] });
 
@@ -208,7 +213,7 @@ describe("checkRules() — entries", () => {
   });
 
   it("requires a canon entry to carry its tree where both canon trees hold its document", () => {
-    const entry: RuleEntry = { id: "testing-x", statement: "Never do x.", detectors: [{ kind: "review" }] };
+    const entry: RuleEntry = { id: "testing-x", statement: "The author shall not do x.", detectors: [{ kind: "review" }] };
     const source: RuleSource = { origin: "canon", file: "rules/libs/TESTING.ts", tree: "libs", doc: "TESTING.md", entries: [entry] };
     const files = { "canon/libs/TESTING.md": "## 3. Tests\n\n<!-- rule:testing-x --> Because.\n", "canon/apps/TESTING.md": "## 1. Tests\n" };
 
@@ -218,11 +223,11 @@ describe("checkRules() — entries", () => {
   });
 
   const statements = [
-    { name: "two sentences", statement: "Never do a. Do b instead.", fault: "is more than one sentence" },
+    { name: "two sentences", statement: "The author shall not do a. Do b instead.", fault: "is more than one sentence" },
     { name: "an empty statement", statement: " ", fault: "is empty" },
-    { name: "a statement on two lines", statement: "Never do\na.", fault: "spans more than one line" },
-    { name: "a statement with no closing period", statement: "Never do a", fault: "does not end in `.`" },
-    { name: "a statement with emphasis", statement: "Never do *a*.", fault: "contains `*`" },
+    { name: "a statement on two lines", statement: "The author shall not do\na.", fault: "spans more than one line" },
+    { name: "a statement with no closing period", statement: "The author shall not do a", fault: "does not end in `.`" },
+    { name: "a statement with emphasis", statement: "The author shall not do *a*.", fault: "contains `*`" },
   ];
   for (const { name, statement, fault } of statements) {
     it(`fails ${name}`, () => {
@@ -233,10 +238,10 @@ describe("checkRules() — entries", () => {
   }
 
   it("reads a sentence break inside backticks as code, not a second sentence", () => {
-    expect(run({}, withEntry({ statement: "Never call `a. B` directly." })).ok).toBe(true);
+    expect(run({}, withEntry({ statement: "The author shall not call `a. B` directly." })).ok).toBe(true);
   });
 
-  for (const statement of ["Default: do a.", "Default: do a, with no override."]) {
+  for (const statement of ["Default: the author should do a.", "Default: the author should do a, with no override."]) {
     it(`fails the \`Default:\` statement ${JSON.stringify(statement)}, which has no \`unless …\` clause`, () => {
       expect(reported(run({}, withEntry({ statement })))).toEqual([
         "fail config/rules.config.ts: rule `forge-a`'s statement opens `Default:` with no override condition — end it with an `unless …` clause, or drop `Default:` and refile it as Floor",
@@ -244,12 +249,101 @@ describe("checkRules() — entries", () => {
     });
   }
 
+  const vocabulary = [
+    { name: "a statement using `must`", statement: "The author must do a.", fault: "uses `must` — write `shall`, or `should` in a Default rule" },
+    {
+      name: "a statement using `need to`, even beside `shall`",
+      statement: "The author shall do a when they need to.",
+      fault: "uses `need to` — write `shall`, or `should` in a Default rule",
+    },
+    {
+      name: "a statement using `has to`",
+      statement: "The author has to do a.",
+      fault: "uses `has to` — write `shall`, or `should` in a Default rule",
+    },
+    {
+      name: "a statement using `is required`",
+      statement: "A review is required before a merge.",
+      fault: "uses `is required` — write `shall`, or `should` in a Default rule",
+    },
+    {
+      name: "a Floor statement with no `shall`",
+      statement: "Never do a.",
+      fault: "has no `shall` — a Floor rule states its requirement with `shall` or `shall not`",
+    },
+    {
+      name: "a Default statement using `shall`",
+      statement: "Default: the author shall do a, unless b.",
+      fault: "is a Default rule but says `shall` — a Default rule states its goal with `should`",
+    },
+    {
+      name: "a Default statement with no `should`",
+      statement: "Default: do a, unless b.",
+      fault: "is a Default rule with no `should` — a Default rule states its goal with `should`",
+    },
+  ];
+  for (const { name, statement, fault } of vocabulary) {
+    it(`fails ${name}`, () => {
+      expect(reported(run({}, withEntry({ statement })))).toEqual([`fail config/rules.config.ts: rule \`forge-a\`'s statement ${fault}`]);
+    });
+  }
+
+  it("reads the normative words outside code spans alone", () => {
+    expect(run({}, withEntry({ statement: "The author shall not call `mustFail` or `must`." })).ok).toBe(true);
+    expect(reported(run({}, withEntry({ statement: "The author does `shall`." })))).toHaveLength(1);
+  });
+
   it("passes a `Default:` statement that ends in `unless …`", () => {
-    expect(run({}, withEntry({ statement: "Default: do a, unless b." })).ok).toBe(true);
+    expect(run({}, withEntry({ statement: "Default: the author should do a, unless b." })).ok).toBe(true);
+  });
+
+  it("passes guidance as the sole detector of a `Default:` statement", () => {
+    expect(reported(run({}, guided({ statement: "Default: the author should do a, unless b.", detectors: [{ kind: "guidance" }] })))).toEqual([]);
+  });
+
+  it("fails guidance on a Floor statement, so an unenforced invariant cannot hide as guidance", () => {
+    expect(reported(run({}, guided({ statement: "The author shall not do a.", detectors: [{ kind: "guidance" }] })))).toEqual([
+      "fail config/rules.config.ts: rule `forge-a` is guidance, but its statement does not open `Default:` — a Floor rule is enforced or reviewed, never guidance",
+    ]);
+  });
+
+  it("fails guidance beside another detector", () => {
+    const detectors: RuleEntry["detectors"] = [{ kind: "guidance" }, { kind: "review" }];
+    expect(reported(run({}, guided({ statement: "Default: the author should do a, unless b.", detectors })))).toEqual([
+      "fail config/rules.config.ts: rule `forge-a` lists guidance beside another detector — guidance is a rule's only detector, so drop it or the others",
+    ]);
   });
 });
 
 describe("checkRules() — detectors", () => {
+  const dbLinted = withEntry({
+    detectors: [
+      { kind: "lint", key: "forge/a-rule" },
+      { kind: "db-lint", rule: "drop-no-if-exists" },
+    ],
+  });
+
+  it("passes a db-lint rule whose findings print the entry's id", () => {
+    expect(reported(run({}, { ...dbLinted, dbLintRules: { "drop-no-if-exists": "forge-a" } }))).toEqual([]);
+  });
+
+  it("fails a db-lint rule the migration lint does not declare", () => {
+    expect(reported(run({}, { ...dbLinted, dbLintRules: { autoincrement: "forge-a" } }))).toEqual([
+      "fail config/rules.config.ts: rule `forge-a` names db-lint rule `drop-no-if-exists`, which the migration lint does not declare",
+    ]);
+  });
+
+  it("fails a db-lint rule whose findings print another id", () => {
+    expect(reported(run({}, { ...dbLinted, dbLintRules: { "drop-no-if-exists": "forge-b" } }))).toEqual([
+      "fail config/rules.config.ts: rule `forge-a` names db-lint rule `drop-no-if-exists`, whose findings print `[forge-b]` — register it under that id",
+      "fail -: db-lint rule `drop-no-if-exists` prints `[forge-b]`, but no rule file declares it",
+    ]);
+  });
+
+  it("leaves a db-lint rule unchecked when the config names no migration lint", () => {
+    expect(reported(run({}, dbLinted))).toEqual([]);
+  });
+
   it("fails a step the gate does not declare", () => {
     const result = run(
       {},
@@ -517,7 +611,7 @@ describe("checkRules() — finding sources", () => {
 
 describe("rulesStep()", () => {
   const files = {
-    "config/rules.config.ts": `export default [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
+    "config/rules.config.ts": `export default [{ id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
   };
 
   it("is labelled validate-rules, and touches no disk when built", () => {
@@ -549,6 +643,51 @@ describe("rulesStep()", () => {
     expect(result.ok).toBe(false);
     expect(reported(result)).toEqual([
       "fail -: config/rules.config.ts: the default export is not an array of rule entries — export `defineRules([...])`",
+    ]);
+  });
+});
+
+describe("checkRules() — restricted-rule messages", () => {
+  const restricted = (key: string, option: unknown, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ rules: { "forge/a-rule": "error", [key]: ["error", option], ...extra } });
+  const tagged: Partial<RulesCheckConfig> = withEntry({
+    detectors: [
+      { kind: "lint", key: "forge/a-rule" },
+      { kind: "lint", key: "eslint/no-restricted-imports" },
+    ],
+  });
+
+  it("passes a message that opens with the id of a rule detected by its key", () => {
+    const oxlint = restricted("eslint/no-restricted-imports", { patterns: [{ group: ["valibot"], message: "[forge-a] Import the facade." }] });
+
+    expect(reported(run({ ".oxlintrc.json": oxlint }, tagged))).toEqual([]);
+  });
+
+  it("fails an untagged message and a restriction with no message, in an override as at the top level", () => {
+    const oxlint = JSON.stringify({
+      rules: { "forge/a-rule": "error", "eslint/no-restricted-globals": ["error", { globals: [{ name: "Bun", message: "Import from bun." }] }] },
+      overrides: [{ files: ["src/**"], rules: { "eslint/no-restricted-imports": ["error", { paths: ["node:fs"] }] } }],
+    });
+
+    expect(reported(run({ ".oxlintrc.json": oxlint }, tagged))).toEqual([
+      "fail .oxlintrc.json:1: `eslint/no-restricted-globals` refuses `Bun` with a message that opens with no `[id]` — prefix it with the register id of the rule it enforces",
+      "fail .oxlintrc.json: `eslint/no-restricted-imports` refuses `node:fs` with a message that opens with no `[id]` — prefix it with the register id of the rule it enforces",
+    ]);
+  });
+
+  it("fails an id no rule file declares", () => {
+    const oxlint = restricted("eslint/no-restricted-properties", { property: "launch", message: "[forge-gone] Never launch one." });
+
+    expect(reported(run({ ".oxlintrc.json": oxlint }))).toEqual([
+      "fail .oxlintrc.json:1: `eslint/no-restricted-properties` refuses `launch` under `forge-gone`, which no rule file declares",
+    ]);
+  });
+
+  it("fails a message tagged with a rule that does not name the key as a lint detector", () => {
+    const oxlint = restricted("eslint/no-restricted-imports", { patterns: [{ group: ["valibot"], message: "[forge-a] Import the facade." }] });
+
+    expect(reported(run({ ".oxlintrc.json": oxlint }))).toEqual([
+      "fail config/rules.config.ts: rule `forge-a` has no lint detector naming `eslint/no-restricted-imports`, whose message for `valibot` is tagged with it",
     ]);
   });
 });

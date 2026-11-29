@@ -2,7 +2,7 @@ import { oklabToLinearSrgb, srgbGamma } from "../../../ui/contracts/theme/color"
 
 // The 0.03928 threshold is WCAG SC 1.4.3's own, not sRGB's 0.04045; this is a conformance number,
 // so the stated procedure is reproduced rather than corrected.
-/** WCAG relative luminance of a `#rrggbb` colour. @public */
+/** WCAG relative luminance of a `#rrggbb` color. @public */
 export function relativeLuminance(hex: string): number {
   const channel = (index: number): number => {
     const value = Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
@@ -11,7 +11,7 @@ export function relativeLuminance(hex: string): number {
   return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
 }
 
-/** The order-independent WCAG contrast ratio between two opaque `#rrggbb` colours, 1–21. @public */
+/** The order-independent WCAG contrast ratio between two opaque `#rrggbb` colors, 1–21. @public */
 export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
@@ -30,7 +30,7 @@ export function compositeOver(foreground: string, background: string, alpha: num
   return `#${channel(0)}${channel(1)}${channel(2)}`;
 }
 
-// An alpha component is rejected rather than dropped: a translucent colour has no single contrast
+// An alpha component is rejected rather than dropped: a translucent color has no single contrast
 // ratio, and measuring it at full opacity reports a number wrong in the safe-looking direction.
 /** Parses `oklch(50.5% 0.213 27.518)` into its three numbers, or `null` when the value is not one. @public */
 export function parseOklch(value: string): { l: number; c: number; h: number } | null {

@@ -13,7 +13,6 @@ afterAll(() => {
 
 const FILES = {
   "docs/RULES.md": ["## 1. Rules", "", "<!-- rule:forge-a --> Because tokens theme.", ""].join("\n"),
-  "docs/LONGER.md": "Six words of prose live here.\n",
   "config/rules.config.ts": `export default [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
 };
 
@@ -50,13 +49,18 @@ describe("warden rules", () => {
     expect(lines.at(-1)).toBe(`${(lines.length - 1) / 2} rules`);
   });
 
-  it("with --stats, counts rules by class and the words of each document, most first, with a total", async () => {
+  it("with --stats, counts rules by class and prints the review share, and no words section", async () => {
     const { out } = await warden("rules", "--stats");
     const lines = out.split("\n");
     const count = (label: string): number => Number(lines.find((line) => line.startsWith(`${label} `))?.slice(12));
 
     expect(count("review-only")).toBe(1);
-    expect(count("automated") + count("test") + count("triaged") + count("runtime") + count("review-only")).toBe(count("rules"));
-    expect(lines.slice(lines.indexOf("words"))).toEqual(["words", " 6  docs/LONGER.md", " 5  docs/RULES.md", "11  total, 2 documents"]);
+    expect(count("automated") + count("test") + count("triaged") + count("runtime") + count("review-only") + count("guidance")).toBe(
+      count("rules"),
+    );
+    const counted = count("rules") - count("guidance");
+    expect(lines).toContain(`review share ${((count("review-only") / counted) * 100).toFixed(1)}% (${count("review-only")}/${counted})`);
+    expect(lines.at(-1)).toStartWith("review share ");
+    expect(lines).not.toContain("words");
   });
 });

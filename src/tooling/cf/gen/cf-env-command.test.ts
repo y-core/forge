@@ -251,6 +251,22 @@ describe("createGenEnv — run handler end-to-end", () => {
     );
   });
 
+  it("refuses an optional name that wrangler.jsonc's top-level vars also set, naming it", async () => {
+    const dir = tempDir();
+    const flags = {
+      wrangler: join(dir, "wrangler.jsonc"),
+      "dev-vars": join(dir, "none"),
+      out: join(dir, "env.schema.ts"),
+      config: join(dir, "env.config.ts"),
+    };
+    writeFileSync(flags.wrangler, `{ "name": "app", "vars": { "ANALYTICS_ID": "placeholder" } }`);
+    writeFileSync(flags.config, `export default { optional: new Set(["ANALYTICS_ID"]) };`);
+
+    await expect(renderEnvSchema(dir, flags, mockSpawnSync)).rejects.toThrow(
+      `optional "ANALYTICS_ID" also in wrangler.jsonc's top-level vars — every deploy writes that value over the one set in the dashboard`,
+    );
+  });
+
   it("invokes bun fmt through the spawner it was given", async () => {
     const dir = tempDir();
     const wranglerPath = join(dir, "wrangler.jsonc");

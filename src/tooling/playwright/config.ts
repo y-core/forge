@@ -15,7 +15,7 @@ function parseHeaders(raw: string): Record<string, string> {
   return parsed as Record<string, string>;
 }
 
-/** Reads the primary and compat Playwright servers off `env`, throwing when the primary is unnamed or its client limit is not a positive integer. @public */
+/** Reads the primary and compat Playwright servers off `env`, throwing when the primary is unnamed, its client limit is not a positive integer, or a compat server is named with a `PW_TEST_CONNECT_HEADERS` that is not a JSON object of string values. @public */
 export function playwrightServers(env: PlaywrightEnv): PlaywrightServers {
   if (!env["PW_TEST_CONNECT_WS_ENDPOINT"]) {
     throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");

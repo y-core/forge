@@ -16,6 +16,7 @@ import {
   collectVars,
   declaresSecrets,
   emit,
+  refuseOptionalVars,
 } from "./cf-env-gen";
 import { DEFAULT_OPTIONS } from "./cf-env-registry";
 import type { Entry, GenOptions } from "./types";
@@ -327,6 +328,20 @@ describe("collectPolicyVars", () => {
 
   it("returns nothing when the policy names no optional", () => {
     expect(collectPolicyVars(new Set(), DEFAULT_OPTIONS)).toEqual([]);
+  });
+});
+
+describe("refuseOptionalVars", () => {
+  const policy = (optional: string[]): GenOptions => ({ ...OPTIONS, optional: new Set(optional) });
+
+  it("throws on every optional name a top-level var also sets, naming each", () => {
+    expect(() => refuseOptionalVars({ ANALYTICS_ID: "x", HOST: "y", LOG_LEVEL: "info" }, policy(["ANALYTICS_ID", "HOST", "RATE_LIMITER"]))).toThrow(
+      `optional "ANALYTICS_ID", "HOST" also in wrangler.jsonc's top-level vars`,
+    );
+  });
+
+  it("passes an optional binding or dashboard-only name that no top-level var sets", () => {
+    expect(() => refuseOptionalVars({ LOG_LEVEL: "info" }, policy(["RATE_LIMITER", "ANALYTICS_ID"]))).not.toThrow();
   });
 });
 

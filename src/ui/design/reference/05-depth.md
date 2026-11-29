@@ -5,7 +5,8 @@ description: "When a surface may lift off the page, and what shadow, border and 
 
 # Depth and Elevation
 
-Everything here is a **Default** — rebuttable only by an explicit written brief, never by preference. The Floor rules cited below are not.
+This reference is for an author who decides how a surface separates from the page. Everything here is a **Default** — rebuttable only by an
+explicit written brief, never by preference. The Floor rules that this document cites are not Defaults.
 
 Depth in forge is not decoration. It is a claim about distance: a raised surface is asserting that it sits _closer to the user_ than what it covers.
 Forge's primitives already occupy each level of the ladder below, so the design work is choosing a level rather than inventing one.
@@ -30,32 +31,35 @@ Forge's primitives already occupy each level of the ladder below, so the design 
 | Level | Surface | Primitive | What it means |
 | --- | --- | --- | --- |
 | 0 | Flat on `--background` | any `<div>` | Part of the page. Nothing sits above it. |
-| 1 | A hairline | `Separator`, `border-border` | Regions of one surface, told apart. A hairline, including a one-sided `border-b` / `border-t` / `border-s` divider, stays independent of `--border-width`; `border-field` is for the edge of a bordered surface. |
+| 1 | A hairline | `Separator`, `border-border` | Regions of one surface, told apart. |
 | 2 | `shadow-sm` on `--card` | `Card` | A grouped object you can point at. |
 | 3 | `shadow-md` on `--popover` | `Popover.Content`, `Menu.Popup` | Transient, tied to a trigger, dismissible. |
-| 4 | `shadow-lg` on `--popover` | `Dialog`, `Toast` | Above everything; blocks or interrupts. |
+| 4 | `shadow-lg` on `--popover` | `Dialog`, `Drawer`, `Toast` | Above everything; blocks or interrupts. |
 
-Every one of those shadow classes is what the primitive already renders, so reaching for the right level means reaching for the right component.
+Each primitive already renders its shadow class, so reaching for the right level means reaching for the right component.
+
+<!-- rule:forge-ui-depth-hairline-width --> `border-field` sets `border-width: var(--border-width)`, the one value a brief turns to weigh every
+bordered surface at once. A divider that took it would thicken with them, and a level-1 seam would start to read as the edge of a level-2 object.
 
 ### 1a. The two modes spell a level differently
 
-The shadow token does the switching, so a component does not. In light a level is a cast shadow. In dark black ink over a near-black surface would
-render nothing, so the same value drops the cast layers and carries the level with a 1px inset rim plus a soft outer falloff whose radius is the
-level — a clean edge transition, not a glow, and the falloff is the fainter of the two for exactly that reason. Both spellings come out of the
-`--cast-*` and `--rim-*` families in `src/ui/assets/css/theme-colors.css`; the geometry is Tailwind's, unchanged, in `theme-base.css`. Choosing a
-level does not change.
+The shadow token switches between the modes, so a component does not. In light mode a level is a cast shadow. In dark mode, black ink over a
+near-black surface would render nothing. The same shadow value therefore drops the cast layers and carries the level with a 1px inset rim plus a
+soft outer falloff whose blur grows with the level. The result is a clean edge transition, not a glow, and for that reason the falloff is the
+fainter of the two. Both spellings come from the `--cast-*` and `--rim-*` families in `src/ui/assets/css/theme-colors.css`; the geometry is
+Tailwind's, unchanged, in `src/ui/assets/css/theme-base.css`. The choice of level is the same in both modes.
 
 ### 1b. Claiming a level
 
 <!-- rule:forge-ui-depth-primitive-first -->
 
-<!-- rule:forge-ui-depth-earn-raise --> Closer means: it covers content, it can be dismissed, or it is a discrete object among peers. A region that
-is merely _important_ is not closer, and takes weight or spacing instead.
+<!-- rule:forge-ui-depth-earn-raise --> A surface is closer when it covers content, when a user can dismiss it, or when it is a discrete object
+among peers. A region that is only _important_ is not closer; it takes weight or spacing instead.
 
-<!-- rule:forge-ui-depth-flat-body --> `bg-background text-foreground`, no border, no shadow.
+<!-- rule:forge-ui-depth-flat-body --> Level 0 is `bg-background text-foreground`, with no border and no shadow.
 
-<!-- rule:forge-ui-depth-dialog-last --> Destructive confirmation, a required decision. Anything a user can reasonably ignore is a `Popover` at
-level 3 or a `Toast` they can dismiss.
+<!-- rule:forge-ui-depth-dialog-last --> Such work is a destructive confirmation or a required decision. Anything that a user can reasonably ignore
+is a `Popover` at level 3 or a `Toast` that the user can dismiss.
 
 ---
 
@@ -70,19 +74,19 @@ The devices that separate two regions are not interchangeable.
 | A region on a differently-shaded ground | `bg-muted` with `text-muted-foreground` | A background change reads as a different _kind_ of region |
 | A surface that covers something | `Card`, `Popover.Content`, `Dialog` | Only a covering surface earns a shadow |
 
-<!-- rule:forge-ui-depth-separator-order --> The order runs cheapest-first: each step adds one more visual claim.
+<!-- rule:forge-ui-depth-separator-order --> The order runs cheapest first, because each step adds one more visual claim.
 
-<!-- rule:forge-ui-depth-popover-token --> `Popover.Content`, `Menu.Popup` and `Dialog` already do; a hand-built panel at level 3 or 4 pairs the
-same two tokens (`forge-ui-foreground-pairing`).
+<!-- rule:forge-ui-depth-popover-token --> `Popover.Content`, `Menu.Popup` and `Dialog` already take this pair. A hand-built panel at level 3 or 4
+pairs the same two tokens (`forge-ui-foreground-pairing`).
 
 ---
 
 ## 3. Shadows describe a light source
 
-<!-- rule:forge-ui-depth-soft-shadow --> A shadow in forge is soft and offset downward, because it is standing in for a light above the interface. A
-hard shadow with no blur is not a smaller version of that — it is a second shape, and it reads as a graphic border, not as height.
+<!-- rule:forge-ui-depth-soft-shadow --> A shadow in forge is soft and offset downward, because it stands in for a light above the interface. A hard
+shadow with no blur is not a smaller version of a soft shadow. It is a second shape, and it reads as a graphic border, not as height.
 
-`shadow-sm` / `shadow-md` / `shadow-lg` are the ones forge uses. Under a flat, illustrative brief the offset shadow is the aesthetic.
+Forge uses `shadow-sm`, `shadow-md` and `shadow-lg`. Under a flat, illustrative brief, the offset shadow is the aesthetic.
 
 <!-- rule:forge-ui-depth-no-shadow-stack --> `<Card class="shadow-lg">` is a `Card` claiming a `Dialog`'s distance while sitting in the page flow.
 
@@ -100,7 +104,7 @@ import { Card } from "@y-core/forge/ui/core";
 </Card>;
 ```
 
-Costs: the card now sits at the same distance as a modal, so when a real `Dialog` opens over it the two read as coplanar and the modal stops feeling
+Costs: the card now sits at the same distance as a modal. When a real `Dialog` opens over it, the two read as coplanar, and the modal stops feeling
 modal.
 
 ```tsx
@@ -120,8 +124,8 @@ import { Card } from "@y-core/forge/ui/core";
 
 ## 4. Nesting
 
-`forge-ui-no-nested-card` forbids a `Card` inside `Card.Content` outright: two borders and two shadows that encode one object. The design question
-it leaves open is what to do instead, and there are exactly two answers.
+`forge-ui-no-nested-card` forbids a `Card` inside `Card.Content` outright: the nesting gives one object two borders and two shadows. The rule leaves
+open what to do instead, and there are exactly two answers.
 
 ```tsx
 // Wrong — inner regions promoted to their own elevation.
@@ -139,7 +143,7 @@ import { Card } from "@y-core/forge/ui/core";
 </Card>;
 ```
 
-Costs: three surfaces, one object, and the inner shadows sit under the outer one — depth reading backwards.
+Costs: three surfaces encode one object, and the inner shadows sit under the outer one, so depth reads backwards.
 
 ```tsx
 // Right — one elevation, regions separated at level 1.
@@ -154,18 +158,19 @@ import { Card, Separator } from "@y-core/forge/ui/core";
 </Card>;
 ```
 
-The other answer is promotion: if the inner regions are genuinely peer objects, make them siblings of the outer `Card` rather than children of it.
+The second answer is promotion. If the inner regions are genuinely peer objects, make them siblings of the outer `Card`, not children of it.
 
-<!-- rule:forge-ui-depth-one-step --> A `Dialog` may hold a `Card`-free body with a `Menu` opening above it; it may not hold a `Card` holding a
-`Popover` holding a bordered panel.
+<!-- rule:forge-ui-depth-one-step --> A `Dialog` may hold a `Card`-free body with a `Menu` opening above it. A `Dialog` should not hold a `Card`
+that holds a `Popover` that holds a bordered panel.
 
 ---
 
 ## 5. Radius
 
-Forge has one radius: `--radius`, declared in `src/ui/assets/css/theme-base.css`. A control takes `--radius-field` and a surface `--radius-box`,
-both computed from it, and a selector takes the pill `--radius-selector`; the `--radius-sm` to `--radius-xl` steps are computed from it too.
-`forge-ui-one-radius` holds as long as you take a step from the family rather than an arbitrary value.
+<!-- rule:forge-ui-depth-radius-role --> Forge has one radius, `--radius`, declared in `src/ui/assets/css/theme-base.css`. `--radius-field`,
+`--radius-box` and the `--radius-sm` to `--radius-xl` steps are computed from it, and `--radius-selector` is the pill. `forge-ui-one-radius`
+holds while each component takes a step from this family, not an arbitrary value. Taking the step by role is what lets a theme set a squarer
+field or a rounder box once, rather than in every component.
 
 <!-- rule:forge-ui-depth-radius-tracks-level --> Level 2 and above take the box step (`Card`, `Dialog` and `Menu.Popup` are `rounded-box`); controls
 inside them take the field step (`Button` and `Input` are `rounded-field`).

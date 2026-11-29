@@ -6,7 +6,7 @@ audience: consumer
 
 # `@y-core/forge/form`
 
-A form submission arrives as bytes you must cap before reading, a token you must verify before trusting, and a body a schema must see whole. This
+A form submission arrives as bytes to cap before reading, a token to verify before trusting, and a body that a schema sees whole. This
 namespace does all three, and each is a separate function so a route composes only what it needs.
 
 ```ts
@@ -14,8 +14,8 @@ import { mintCsrf, parseFormData, formToObject, verifyTurnstile } from "@y-core/
 ```
 
 **Most routes call almost none of it.** `defineAction` (`@y-core/forge/app`) runs the read, the bot guard and the parse itself, so a route names a
-schema and the guard's options and writes no plumbing. What is here are the primitives that pipeline is built from, kept public for the handlers
-that sit outside it. CSRF is configured once for the whole app, as the `csrf` policy on `applyMiddlewareChain` (`@y-core/forge/app`), which
+schema and the guard's options and writes no plumbing. This namespace holds the primitives that pipeline is built from. They stay public for the
+handlers that sit outside it. CSRF is configured once for the whole app, as the `csrf` policy on `applyMiddlewareChain` (`@y-core/forge/app`), which
 takes this namespace's `CsrfPolicyOptions`.
 
 ---
@@ -65,7 +65,7 @@ missing or blank key answers 500 naming it.
 
 A form that posts back to its own page renders `await mintCsrf(c, c.url.pathname)` into `<Form csrfToken={…}>` from `@y-core/forge/ui/core`,
 which writes both the hidden `_csrf` input and the `hx-headers` entry htmx submits it on. A form htmx or the browser submits by GET or DELETE gets
-the header alone, because those verbs put the form's fields in the URL. For a DELETE form that must also work without JavaScript, see
+the header alone, because those verbs put the form's fields in the URL. For a DELETE form that also works without JavaScript, see
 [`ui/core`'s form section][ui-form].
 
 ```tsx
@@ -81,8 +81,8 @@ A token is bound to **the path passed to it**, so `c.url.pathname` is the right 
 on. Anything else needs a token minted for its own path — see [Minting a token for another path][mint-section] below.
 
 Neither the CSRF field nor the Turnstile field appears in `ContactSchema`: a guard that consumed a field is what removes it before validation
-([`INPUT_VALIDATION.md`][iv-1d] §1d). Validate the
-credentials themselves at startup with `CsrfConfigSchema` and `TurnstileConfigSchema` ([`INPUT_VALIDATION.md`][iv-5] §5).
+([`INPUT_VALIDATION.md`][iv-1d] §1d). Validate the credentials themselves at startup with `CsrfConfigSchema` and `TurnstileConfigSchema`
+([`INPUT_VALIDATION.md`][iv-5] §5).
 
 ---
 
@@ -120,7 +120,7 @@ open, and why `subject` has no default, are [`INPUT_VALIDATION.md`][iv-3a] §3a'
 
 ## Choosing which paths the policy covers
 
-The policy covers every path unless you say otherwise. `paths` narrows it, and `exclude` carves out a path that must take a mutation with no
+The policy covers every path unless you say otherwise. `paths` narrows it, and `exclude` carves out a path that takes a mutation with no
 token, such as a webhook that proves itself with a signature instead. Which endpoints need it is the guard policy table's
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e):
 
@@ -145,7 +145,7 @@ applyMiddlewareChain<AppEnv>(app, {
 
 Nothing is minted on an excluded path either, so `mintCsrf` throws in a handler there.
 
-**`unboundPaths` names paths whose tokens carry no subject**, for a form that must work without a session, such as a contact form beside a
+**`unboundPaths` names paths whose tokens carry no subject**, for a form that works without a session, such as a contact form beside a
 bound sign-out control. The token's target path decides, at mint and at verify, so one page can carry both. A malformed pattern throws at
 registration:
 
@@ -218,7 +218,7 @@ import { mintCsrf } from "@y-core/forge/form";
 const token = await mintCsrf(c, "/api/contact"); // throws if the CSRF policy does not cover this request
 ```
 
-**The policy must cover the request rendering the form**, so shared chrome such as a sign-out control renders only on paths outside its
+**`mintCsrf` throws on a request that the policy does not cover**, so shared chrome such as a sign-out control renders only on paths outside its
 `exclude`. The token's target path decides its subject, so a token minted on an unbound page for a bound path is still bound
 ([`INPUT_VALIDATION.md`][iv-3a] §3a). For the auth navbar, `authNav` (`@y-core/forge/auth/web`) mints its sign-out token this way.
 
@@ -283,9 +283,8 @@ The hook receives a `Refusal` whose `guard` is `"csrf"`. Its statuses, which hoo
 
 ## How long a token lives
 
-A token verifies for the policy's `maxAgeMs`, which defaults to `CSRF_MAX_AGE_MS_DEFAULT`: 24 hours. That is past the 20 hours WCAG 2.2.1
-Timing Adjustable exempts, and equal to the auth session's idle bound, so a form left open in a live session is not refused for its age alone.
-`verifyCsrfToken` takes the same default.
+A token verifies for the policy's `maxAgeMs`, which defaults to `CSRF_MAX_AGE_MS_DEFAULT` (`src/form/config.ts`). `verifyCsrfToken` takes
+the same default.
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
@@ -296,9 +295,8 @@ applyMiddlewareChain(app, {
 });
 ```
 
-**An app that lowers `maxAgeMs` below 20 hours owes the visitor a warning before the token expires and a way to extend it** — a way to reload
-the form and keep what they typed. A `maxAgeMs` that is not a whole number of at least one millisecond throws at registration. Why the default
-is what it is, is [`INPUT_VALIDATION.md`][iv-3a] §3a's.
+A `maxAgeMs` that is not a whole number of at least one millisecond throws at registration. Why the default is what it is, and what an app that
+sets `maxAgeMs` below 20 hours takes on under WCAG 2.2.1, are [`INPUT_VALIDATION.md`][iv-3a] §3a's.
 
 ---
 
@@ -343,12 +341,12 @@ async function contactAction(c) {
 ```
 
 **Under the CSRF policy, that `drop` is not optional.** Without it a strict schema refuses `_csrf` and the route rejects every legitimate request.
-Derive the name from `csrfFieldCtx` rather than writing `"_csrf"`, so renaming `tokenField` stays a one-place change.
+Read the name from `csrfFieldCtx`, which carries the policy's `tokenField` ([`INPUT_VALIDATION.md`][iv-3a] §3a).
 
 `formToObject` carries **every** entry through: an absent field stays absent rather than becoming `""`, a repeated key arrives as an array rather
-than last-wins, a `File` survives, and the result has no prototype — so reach for `Object.hasOwn(body, name)`, since `body.hasOwnProperty` is
-`undefined` and calling it throws. Text normalization is the schema's job, via
-`formText()`, `formMultilineText()` and `formDigits()` ([`INPUT_VALIDATION.md`][iv-1d] §1d).
+than last-wins, a `File` survives, and the result has no prototype. Call `Object.hasOwn(body, name)` instead: `body.hasOwnProperty` is `undefined`,
+and calling it throws. Text normalization is the schema's job, via `formText()`, `formMultilineText()` and `formDigits()`
+([`INPUT_VALIDATION.md`][iv-1d] §1d).
 
 `parseFormData` caps the body at `FORM_MAX_BYTES_DEFAULT` and takes `{ maxBytes }` to raise it; an oversized body rejects with an `Error`
 carrying `{ status: 413 }`.
@@ -410,12 +408,13 @@ production Worker can ship them by accident.
 
 ## Gotchas
 
-**A raised `maxBytes` must be raised in both places.** The CSRF policy parses before the handler does, so the policy's app-wide cap must be at least
-the largest route's, or the policy rejects first. Forgetting it throws a wiring error that `isFormCapConflict` identifies, not a `413`
+**A raised `maxBytes` shall be raised in both places.** The CSRF policy parses before the handler does, so the policy's app-wide cap shall be at
+least the largest route's, or the policy rejects first. Forgetting it throws a wiring error that `isFormCapConflict` identifies, not a `413`
 ([`INPUT_VALIDATION.md`][iv-2c] §2c).
 
 **A token is bound to a path, so a token minted for `c.url.pathname` is wrong the moment the form posts elsewhere** — verification fails with
-`path-mismatch`. Mint one token per render and never cache one across requests.
+`path-mismatch`. A token also carries the timestamp and subject of the render that minted it, so one cached across requests ages from that render
+and fails `subject-mismatch` under another session ([`INPUT_VALIDATION.md`][iv-3c] §3c).
 
 **The `ring` resolver runs once per distinct `env` object, not once per request.** The ring is cached against it, so a secret change is picked up
 when a fresh isolate starts rather than mid-life.
@@ -438,6 +437,7 @@ when a fresh isolate starts rather than mid-life.
 [iv-2c]: ../../docs/INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
 [iv-3a]: ../../docs/INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
 [iv-3b]: ../../docs/INPUT_VALIDATION.md#3b-the-csrf-key-ring--import-and-rotation
+[iv-3c]: ../../docs/INPUT_VALIDATION.md#3c-mintcsrf--token-minting-for-form-injection
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ../../docs/INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
 [iv-5]: ../../docs/INPUT_VALIDATION.md#5-config-schemas

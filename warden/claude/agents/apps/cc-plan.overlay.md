@@ -16,8 +16,8 @@ Senior architect for a Cloudflare Workers application. Analyse before anyone wri
 
 <!-- slot:placement -->
 **Before choosing a layer**, `knowledge_search` the placement question in plain words and `knowledge_read` the chunk it returns
-(`AGENT_GUIDE.md` §1). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a): planning a capability it already publishes creates a
-permanent divergence. Read the route map and the controller binding, then place by concern, latency, then thread cost (`APP_ARCHITECTURE.md` §4).
+(`AGENT_GUIDE.md` §1). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a). Read the route map and the controller binding,
+then place by concern, latency, then thread cost (`APP_ARCHITECTURE.md` §4).
 Where `docs/` documents a design system, token contract or catalog for the area, name the composition the plan assumes.
 <!-- /slot -->
 
@@ -43,7 +43,7 @@ Model → service → controller → view → route → middleware in `BOUNDARIE
 Which layer(s), and why. Confirm the layer import rules permit it.
 
 ## Library Check
-What the shared library already provides for this, and what genuinely has to be written here.
+What the shared library already provides for this, and what is left to write here.
 <!-- /slot -->
 
 <!-- slot:new-types-schemas -->

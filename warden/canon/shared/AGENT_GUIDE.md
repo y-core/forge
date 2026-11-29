@@ -5,13 +5,16 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 
 # Governing Document Guide
 
-> This guide is the authoritative source for how `docs/` documents are written and structured. It governs form — numbering, frontmatter, size,
-> cross-references, and where a rule is allowed to live. It does not govern any domain; every domain rule belongs to the document that owns it.
+> This guide is the authoritative source for how `docs/` documents are written and structured, for whoever writes or reviews one. It governs form —
+> numbering, frontmatter, size, cross-references, and where a rule is allowed to live. It does not govern any domain; every domain rule belongs to
+> the document that owns it.
 >
-> Every canon and `docs/` document follows these rules: a repository's documentation check enforces what it can mechanically, and review the rest.
+> Every canon and `docs/` document follows these rules: a repository's documentation check enforces what it can mechanically, and review enforces
+> the rest.
 >
 > Defers to: [`PLAIN_LANGUAGE.md`][pl] for the quality of the prose inside that form — whether a heading says what is beneath it, and whether the
-> reader can act on what they find. This guide decides that a `## 0. Quick Reference` exists; that one decides that it orients.
+> reader can act on what they find. The `doc-standard` skill applies it to a document. This guide decides that a `## 0. Quick Reference` exists;
+> that one decides that it orients.
 
 ---
 
@@ -23,7 +26,7 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 - §2b Forbidden Heading Patterns: dot-notation, unnumbered headings, column-1 samples
 - §2c Renumbering Is Atomic: renumber only in a commit that fixes every referrer
 - §3 Section Title Guidelines: domain noun plus mechanism, 3–8 words
-- §4 Frontmatter Requirements: the two mandatory fields
+- §4 Frontmatter Requirements: the two mandatory fields, and `audience` where a repository requires it
 - §4a Title Field: 2–5 words, title-cased
 - §4b Description Field: one prose sentence, ≤200 characters
 - §5 Cross-Reference Format: how documents point at each other
@@ -39,6 +42,7 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 - §6e No Two Governing Documents Share a Filename: per-index uniqueness, and which side renames
 - §7 Quick Reference Convention: one line per `##` and `###`
 - §8 Single Home Rule and the Source-of-Truth Register: where each fact is allowed to live, and the rule register that holds a rule's sentence
+- §8a Normative Words: `shall`, `shall not`, `will`, `should` and `may`, each with one meaning
 - §9 Content That Rots: the present state only — neither the history nor the inventory
 - §9a No Dated or Ticketed Content: no dates, task IDs, or changelog notes
 - §9b No Inventory Counts: write the list or name its owner, never the tally
@@ -73,9 +77,9 @@ cannot be amended from a consumer (§6d).
 and this repository's own — each with the sentence its own frontmatter uses. A host can pin it at session start, so picking a document costs no
 turn.
 
-**Where no warden MCP is configured**, the same two steps run from a terminal: `warden search` ranks the corpus and `warden outline <path>` lists a
-document's sections with their one-line summaries. The fallback is the same path through the same index, reached by a different transport — not a
-hand-maintained table in another file.
+**Where no warden MCP is configured**, the same path runs from a terminal: `warden search` ranks the corpus, `warden read <id>` prints one section,
+and `warden outline <path>` lists a document's sections with their one-line summaries. The fallback is the same path through the same index, reached
+by a different transport — not a hand-maintained table in another file.
 
 Reading a full document is legitimate when the whole document is the subject — a review pass, a rewrite, or a first encounter with an unfamiliar
 domain. Prefer search when hunting one rule.
@@ -149,15 +153,21 @@ scannable.
 
 ## 4. Frontmatter Requirements
 
-Every `docs/` document opens with YAML frontmatter carrying exactly two fields:
+Every `docs/` document opens with YAML frontmatter:
 
     ---
     title: Short Human-Readable Title
     description: "One sentence describing what this document governs."
     ---
 
-**Exactly two.** A field no tool reads and no reader acts on is drift waiting to happen — and both of these are read: the title and the description
-are what the catalogue lists a document by (§1).
+<!-- rule:agent-guide-frontmatter-fields --> A field no tool reads and no reader acts on is drift waiting to happen — and both fields the sample
+carries are read: the title and the description are what the catalogue lists a document by (§1). A third key is a per-directory setting of the
+repository, never a choice one document makes.
+
+**`audience` is the third field, and its value is `consumer` or `internal`.** Warden reads it from a library's documents and namespace READMEs.
+When another repository installs the library, only a `consumer` document joins that repository's index, so an `internal` one never reaches a
+consumer's search. A library that serves documents to its consumers requires the field on them. A repository that serves documents to no one
+leaves it out.
 
 ### 4a. Title Field
 
@@ -165,7 +175,8 @@ Short (2–5 words), title-cased, matching the document's primary concern.
 
 ### 4b. Description Field
 
-**One prose sentence, at most 200 characters**, describing what the document governs. It is read by a human deciding whether to open the file.
+<!-- rule:agent-guide-description-length --> It is read by a human deciding whether to open the file, so it is one prose sentence saying what the
+document governs, and the limit is what keeps it to one.
 
 Good:
 
@@ -185,16 +196,16 @@ Reference another document by a **reference-style** relative link, with the sect
 of the file:
 
 ```markdown
-See [`ERROR_HANDLING.md`][eh-2] §2 for the Result primitive.
+See [`ERROR_HANDLING.md`][eh-1] §1 for the Result primitive.
 
-[eh-2]: ./ERROR_HANDLING.md#2-the-result-primitive
+[eh-1]: ./ERROR_HANDLING.md#1-result-monad
 ```
 
-**One definition per target per file**, sorted by id, in one block at the end of the document with a single blank line before it. A path named nine
+<!-- rule:agent-guide-reference-style-links --> The block takes a single blank line before it. A path named nine
 times in one file is nine places to correct when it moves and nine lines of prose carrying a directory path a reader did not ask for; a definition
 makes it one of each. The prose line is shorter than the inline form it replaces.
 
-**An id names its target, not its position** — the document's initials and the cited section, so `eh-2` is `ERROR_HANDLING.md` §2 and `sb-1g` is
+**An id names its target, not its position** — the document's initials and the cited section, so `eh-1` is `ERROR_HANDLING.md` §1 and `sb-1g` is
 `STORAGE_BINDINGS.md` §1g. A second citation of the same section reuses the id rather than minting another, which is what makes one definition per
 target per file the natural outcome rather than a rule to remember.
 
@@ -202,16 +213,16 @@ target per file the natural outcome rather than a rule to remember.
 slug, computed from the live heading. Without it a reader following a citation into a four-hundred-line document lands at the top and hunts for the
 section the citation already named.
 
-A citation therefore resolves three things — the path, the cited section, and the anchor against the target's headings — and each is a failing check
-wherever one runs. A definition nothing uses, and a `[id]` nothing defines, fail with them: both are silent, and both mean a link and the prose
-around it have come apart.
+<!-- rule:agent-guide-links-resolve --> A citation names a path, a section and a heading, and each rots on its own: a document moves, a section is
+renumbered, a heading is reworded. A definition nothing uses and a `[id]` nothing defines are both silent, and both mean a link and the
+prose around it have come apart.
 
 **A two-letter `PREFIX §N` citation form is still not adopted here.** A prefix form is path-independent, so it survives a document moving between
-directories where a relative link does not. It is declined for two reasons. Prefixes must be unique across both directories, and `docs/` differs per
-repository, so nothing shipped here can prove two documents are not claiming one prefix. And a prefix buys path-independence at the cost of the
-thing the anchor just delivered. Warden resolves a citation, so the objection that the corpus ships no resolver is answered — but a relative
-reference link needs no resolver at all: it opens in any editor and any markdown viewer, and lands on the section, where a prefix is inert for every
-reader not running one.
+directories where a relative link does not. It is declined for two reasons. A prefix form holds only if every prefix is unique across both
+directories, and `docs/` differs per repository, so nothing shipped here can prove two documents are not claiming one prefix. And a prefix buys
+path-independence at the cost of the thing the anchor delivers. Warden resolves a citation, so the objection that the corpus ships no resolver is
+answered. But a relative reference link needs no resolver at all: it opens in any editor and any markdown viewer, and lands on the section, where a
+prefix is inert for every reader not running one.
 
 ### 5b. Intra-Document Section References
 
@@ -233,7 +244,7 @@ boundaries.
 
 **A code review starts at the `warden-review` skill, and `CLAUDE.md` says so.** The skill is the entry point that reaches `CODE_REVIEW.md` through
 the index — the blocking invariants, the tiered detection commands, the severity calibration — and holds a finding to the shape that document sets.
-It ships to `.claude/skills/` by the same sync that writes the roster, so it is present in every repository and named in none of them unless
+It ships to `.claude/skills/` by the same sync that writes the roster. So it is present in every repository and named in none of them unless
 `CLAUDE.md` names it, which `warden sync --check` therefore requires. A review begun without it is a review against whatever the reviewing agent
 happened to remember.
 
@@ -247,7 +258,7 @@ citation may carry a relative link; where it is not, the name and the section ar
 
     See `DOC.md` §N for the rule this section specialises.
 
-Where a governance document genuinely must name a local artifact — a register, a schema, a config file — it **names the path in prose and does not
+Where a governance document cannot avoid naming a local artifact — a register, a schema, a config file — it **names the path in prose and does not
 link it** (§8 is the standing case). Prose survives a repository that has not written that file yet; a link does not.
 
 `warden sync --check` enforces the direction: it reports any markdown link in the canon whose target reaches into `docs/`. A boundary with nothing
@@ -261,7 +272,8 @@ checking it is the failure this corpus refuses, and the check is what makes this
 
 - **Target:** 200–600 lines.
 - **Warn:** over 600 lines — review for a split or a cut.
-- **Fail:** over 800 lines — split or cut it; this is not advisory.
+- <!-- rule:agent-guide-size-limit --> **Fail:** past the warn band a document has outgrown one subject, so the docs check fails it rather than
+  advising.
 
 Split along a boundary the codebase already uses — a runtime tier, a namespace or layer, a lifecycle stage. Splitting a long document down the
 middle produces two documents nobody can predict the contents of.
@@ -269,7 +281,8 @@ middle produces two documents nobody can predict the contents of.
 Prefer cutting to splitting. Most oversized documents are oversized because they restate things that live elsewhere (§8), not because they govern
 too much.
 
-**These bands govern `docs/` and the canon, not a `README.md`**, whose length tracks the number of tasks it teaches, never of symbols (§6c).
+**These bands govern the numbered documents — `docs/`, the canon and the numbered design corpus — not a `README.md`.** A README has no line limit:
+its length tracks the number of tasks it teaches, never of symbols (§6c).
 
 ### 6b. Subsection Citability Test
 
@@ -306,14 +319,14 @@ repository of the same kind?**
 
 | Home | Holds | Where it is |
 | --- | --- | --- |
-| The canon | Portable rules, postures, and boundaries | Warden, in the installed package — never on disk here |
+| The canon | Portable rules, postures, and boundaries | Warden, in the installed package — on disk only in the repository that houses warden |
 | `docs/` | Local rulings | This repository, and only this one |
 | A `README.md` beside the code | What that code does and how to use it (§6c) | Beside the barrel or module it describes |
 
 A rule that names a real subpath, binding, table, or route belongs in `docs/` by construction, however principled it sounds. An inventory of them
 belongs in no document, because the code owns it (§8). A rule that would survive being pasted into a different repository belongs in the canon.
 
-**A local amendment to a canon rule is written in `docs/`**, because the canon is served from warden: a rule that must change is changed there and
+**A local amendment to a canon rule is written in `docs/`**, because the canon is served from warden: a canon rule changes there and the change is
 released everywhere at once.
 
 **Cite a canon document by whatever resolves where the citation lives.** A repository reading the canon from the installed package cites it by name
@@ -345,8 +358,8 @@ that names the old filename.
 
 ## 7. Quick Reference Convention
 
-Every document begins with a `## 0. Quick Reference` immediately after the opening blockquote, containing **one line per `##` and per `###`
-section**, in document order:
+<!-- rule:agent-guide-quick-reference --> The map sits immediately after the opening blockquote, in document order, so a reader orients before
+opening any section:
 
     ## 0. Quick Reference
 
@@ -355,8 +368,8 @@ section**, in document order:
     - §2 Topic Two: what this section decides
 
 Each line orients; none restates. If a reader can act on the `## 0.` line without opening the section, the line has absorbed the section's content
-and the duplication will drift. Add sections here as they are written — a stale map is worse than none, because it is trusted by a reader following
-§1's fallback path, and because the gloss is also a ranked column in the knowledge index, so a stale one misdirects search as well.
+and the duplication will drift. Add sections here as they are written. A stale map is worse than none: a reader following §1's fallback path trusts
+it, and the gloss is also a ranked column in the knowledge index, so a stale one misdirects search as well.
 
 ---
 
@@ -365,24 +378,25 @@ and the duplication will drift. Add sections here as they are written — a stal
 **A rule lives in exactly one file. Everywhere else is a link.** When the content you are about to write already exists in another document, in
 `CLAUDE.md`, or in a source file, cite it and stop. Prefer deleting a duplicate over syncing it.
 
-**Never put in prose what drifts** — signatures, constant values, step counts, file inventories — but name the file that owns it.
+**Never put in prose what drifts** — signatures, constant values, step counts, file inventories. Name the file that owns it; §9b is the count
+half, held by the docs check.
 
-**Each repository keeps a source-of-truth register at `docs/SOURCE_OF_TRUTH.md`**: a two-column table of _fact owned_ against _file that owns it_. A
+<!-- rule:agent-guide-source-of-truth-register --> The register is a two-column table of _fact owned_ against _file that owns it_. A
 source file named there is authoritative over any prose about it anywhere in `docs/` or `CLAUDE.md`, and a governing document contradicting one is
 wrong by default.
 
 The register is implementation, not governance — its rows name real paths — so this section carries the rule and not the rows (§5d). These
-properties of a good row are worth stating, because both are routinely got wrong:
+properties of a good row are routinely got wrong:
 
-- **A row may name more than one file when the concern genuinely spans them.** Splitting policy from the matchers it decides on is more honest than
+- **A row may name more than one file when the concern spans them.** Splitting policy from the matchers it decides on is more honest than
   naming an entry point and sending half of its readers to the wrong place.
 - **A row may name a _data_ file as authoritative over prose.** Where a config declares a graph, a table, or a set, the governing document cites it
   and enumerates none of it — a second copy of a list is indistinguishable from an amendment the moment the two disagree.
 
-<!-- rule:agent-guide-rule-in-register --> `RuleEntry`'s types and TSDoc own an entry's shape; its statement is a must or a never, and a rebuttable
-one keeps its `Default: … unless …` form. The prose opens the paragraph, list item or table cell arguing the rule with `<!-- rule:<id> -->` and the
-rationale after it. Nothing else is declared: the marker's section is the rule's rationale, and the canon tree or repository holding it the rule's
-scope. Warden serves each section with the statement in bold at its marker, so it reads whole. Canon rules live in
+<!-- rule:agent-guide-rule-in-register --> `RuleEntry`'s types and TSDoc own an entry's shape; its statement is a `shall` or a `shall not`, and a
+rebuttable one keeps its `Default: … unless …` form with `should` (§8a). The prose opens the paragraph, list item or table cell arguing the rule
+with `<!-- rule:<id> -->` and the rationale after it. Nothing else is declared: the marker's section is the rule's rationale, and the canon tree or
+repository holding it the rule's scope. Warden serves each section with the statement in bold at its marker, so it reads whole. Canon rules live in
 `warden/src/rules/canon/<tree>/<DOC>.ts`, a repository's own in its `config/rules.config.ts`. A finding names its rule by id, never by `§`, and an
 id is permanent.
 
@@ -393,6 +407,22 @@ to find, so `rg` answers it. For the same reason, any local ruling the canon req
 homes fits it: a budgeted comment at the code it governs, or a `CLAUDE.md` line where the ruling is about the repository rather than about one file
 (§6d, §10). Stating the absence is what makes it a decision rather than an omission.
 
+### 8a. Normative Words
+
+<!-- rule:agent-guide-normative-words --> One word per strength of obligation makes a rule readable the same way by a person and an agent, and
+lets a check find the requirement in a sentence. The words and their meanings, from the `doc-standard` skill (`DOC-010`, `DOC-011`):
+
+| Word | Meaning |
+| --- | --- |
+| `shall` | A mandatory requirement. |
+| `shall not` | A prohibition. |
+| `will` | A statement of fact or intent. It is not a requirement. |
+| `should` | A goal or a recommendation: a Default rule, which a brief may rebut. |
+| `may` | A permitted option. |
+
+`must`, `need to`, `has to` and `is required` carry no meaning of their own here, so a requirement does not use them. A document cites this
+section rather than defining the words again (§8).
+
 ---
 
 ## 9. Content That Rots
@@ -401,10 +431,8 @@ A governing document describes the current state of the system. It carries neith
 
 ### 9a. No Dated or Ticketed Content
 
-**A governing document carries no history.** Forbidden: calendar dates in `YYYY-MM-DD` form, "as of" qualifiers, task or ticket identifiers, and
-changelog notes (`renamed from…`, `fixed by…`, `previously…`).
-
-A rule that needs a date to make sense is not a rule yet. `CHANGELOG.md` and git history own the past; a governing document owns only the present.
+<!-- rule:agent-guide-no-history --> A rule that needs a date to make sense is not a rule yet. `CHANGELOG.md` and git history own the past; a
+governing document owns only the present. A changelog note reads as `renamed from…`, `fixed by…` or `previously…`, and a date as `YYYY-MM-DD`.
 
 ### 9b. No Inventory Counts
 
@@ -416,23 +444,23 @@ Forbidden: a spelled-out count standing in for the things counted — "five agen
 below the split" — and the "there are N" and "one of the N" constructions. Write the list, or name the file that owns it.
 
 A number stays when it **is** the rule: a limit, a protocol or format constant, a version, a section number, an ordinal identifying one item, a
-bound the reader must supply, or a closed set the document argues is closed ("exactly two", "one of exactly four things"). The test: would the
+bound the reader supplies, or a closed set the document argues is closed ("exactly two", "one of exactly four things"). The test: would the
 sentence be _wrong_ if the number changed, or merely _out of date_? Out of date means delete it.
 
 ---
 
 ## 10. `CLAUDE.md` — What Belongs In It
 
-`CLAUDE.md` is loaded into every agent's context, on every task, before anything is asked. **The context window is finite, so every line has to earn
-its place** — the same argument `CODE_RULES.md` §5 makes about a comment, one level up and with a larger bill, because a `CLAUDE.md` line is read on
-every turn in the repository rather than on every read of one file.
+`CLAUDE.md` is loaded into every agent's context, on every task, before anything is asked. **The context window is finite, so a line stays only if
+it earns its place.** This is the argument `CODE_RULES.md` §5 makes about a comment, one level up and with a larger bill: a `CLAUDE.md` line is read
+on every turn in the repository rather than on every read of one file.
 
-**What earns a line — the non-obvious:**
+**What earns a line — the non-obvious** (`DOC-052` for an agent context file):
 
 - A command not findable from `package.json`, or whose obvious spelling is wrong.
 - A convention a competent reader would otherwise violate, because nothing in the tree signals it.
 - A gotcha with a real cost — a thing that looks safe, is not, and fails in a way that is expensive to discover.
-- The placement rules for new code: the first question an agent asks, and one the tree cannot answer.
+- <!-- rule:agent-guide-placement-recipe --> The placement rules for new code: the first question an agent asks, and one the tree cannot answer.
 
 **What does not:**
 

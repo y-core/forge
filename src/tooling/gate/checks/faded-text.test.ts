@@ -22,7 +22,7 @@ const ALERT = readFileSync(resolve(import.meta.dir, "../../../ui/core/alert.tsx"
 const DESCRIPTION = "text-sm leading-relaxed text-pretty";
 
 const fadedAt = (token: string, percent: number, alpha: number): string =>
-  `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the colour beside it and audit a pair whose foreground carries \`alpha: ${alpha}\``;
+  `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the color beside it and audit a pair whose foreground carries \`alpha: ${alpha}\``;
 
 const unmeasurable = (token: string): string =>
   `\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`;
@@ -31,7 +31,7 @@ const messagesFor = (classes: string, pairs: readonly ContrastPairInput[] = []):
   fadedText("src/ui/x.tsx", `const a = "${classes}";\n`, pairs).map((finding) => finding.message);
 
 const modifiedAt = (token: string, percent: number, alpha: number): string =>
-  `\`${token}\` paints its colour at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this colour at \`alpha: ${alpha}\``;
+  `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${alpha}\``;
 
 const openAtEnd = (quote: string, line: number): string =>
   `a \`${quote}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`;
@@ -145,7 +145,7 @@ describe("fadedText — which fades it judges", () => {
 
 describe("fadedText — a fade an audited alpha pair holds", () => {
   for (const classes of ["text-destructive-text opacity-70", "text-(--destructive-text) opacity-70"]) {
-    it(`passes ${classes} beside a pair auditing that colour at that alpha`, () => {
+    it(`passes ${classes} beside a pair auditing that color at that alpha`, () => {
       expect(messagesFor(classes, [DESTRUCTIVE_AT_70])).toEqual([]);
     });
   }
@@ -159,7 +159,7 @@ describe("fadedText — a fade an audited alpha pair holds", () => {
       expected: [fadedAt("opacity-70", 70, 0.7)],
     },
     { input: "text-destructive-text opacity-70", pairs: [], why: "no pair is audited", expected: [fadedAt("opacity-70", 70, 0.7)] },
-    { input: "text-sm opacity-70", pairs: [SM_AT_70], why: "text-sm sets a font size, not a colour", expected: [fadedAt("opacity-70", 70, 0.7)] },
+    { input: "text-sm opacity-70", pairs: [SM_AT_70], why: "text-sm sets a font size, not a color", expected: [fadedAt("opacity-70", 70, 0.7)] },
   ]) {
     it(`fails ${input} when ${why}`, () => {
       expect(messagesFor(input, pairs)).toEqual(expected);
@@ -167,14 +167,14 @@ describe("fadedText — a fade an audited alpha pair holds", () => {
   }
 });
 
-describe("fadedText — a text colour's alpha modifier", () => {
+describe("fadedText — a text color's alpha modifier", () => {
   for (const { input, expected } of [
     { input: "text-foreground/70", expected: [modifiedAt("text-foreground/70", 70, 0.7)] },
     { input: "hover:text-muted-foreground/[0.7]", expected: [modifiedAt("hover:text-muted-foreground/[0.7]", 70, 0.7)] },
     { input: "text-(--destructive-text)/[70%]", expected: [modifiedAt("text-(--destructive-text)/[70%]", 70, 0.7)] },
     { input: "text-foreground/(--fade)", expected: [unmeasurable("text-foreground/(--fade)")] },
   ]) {
-    it(`fails the faded text colour ${input}`, () => {
+    it(`fails the faded text color ${input}`, () => {
       expect(messagesFor(`text-sm ${input}`)).toEqual(expected);
     });
   }
@@ -192,12 +192,12 @@ describe("fadedText — a text colour's alpha modifier", () => {
   }
 
   for (const classes of ["text-sm/6", "text-base/loose", "text-[14px]/6", "bg-muted/40", "ring-destructive-text/20", "text-shadow-md/20"]) {
-    it(`passes ${classes}, which is not a text colour`, () => {
+    it(`passes ${classes}, which is not a text color`, () => {
       expect(messagesFor(classes)).toEqual([]);
     });
   }
 
-  it("passes a modifier an audited pair carries at that colour and alpha", () => {
+  it("passes a modifier an audited pair carries at that color and alpha", () => {
     expect(messagesFor("text-foreground/70", [FOREGROUND_AT_70])).toEqual([]);
   });
 
@@ -213,7 +213,7 @@ describe("fadedText — an `@apply` in a stylesheet", () => {
     expect(findings.map((finding) => [finding.message, finding.line])).toEqual([[fadedAt("opacity-90", 90, 0.9), 2]]);
   });
 
-  it("fails a text colour's modifier it applies", () => {
+  it("fails a text color's modifier it applies", () => {
     expect(stylesheet(".note {\n  @apply text-foreground/70;\n}\n")).toEqual([modifiedAt("text-foreground/70", 70, 0.7)]);
   });
 

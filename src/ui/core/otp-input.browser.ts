@@ -125,7 +125,7 @@ test.describe("OtpInput", { tag: "@cross-engine" }, () => {
     expect(await frameWidth(page)).toBe(intrinsic);
   });
 
-  test("rules each interior cell boundary in the field's border colour, and neither outer edge", async ({ page }) => {
+  test("rules each interior cell boundary in the field's border color, and neither outer edge", async ({ page }) => {
     await mountOtp(page);
     const { runs, expected } = await ruleRuns(page);
     expect(runs).toEqual(expected);

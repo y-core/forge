@@ -43,6 +43,13 @@ const MISSING_MODULE = 2307;
 const QUOTED_NAME = /'([^']+)'/;
 const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.\.?\/[^"']*)\2/g;
 const APP_MODULE_PREFIX = "app:";
+const TYPES_REFERENCE = /^(\s*\/\/\/\s*<reference\s+)types=(["'])([^"']+)\2/gm;
+const STATIC_IMPORT = /\b(?:import|export)\s+(?:type\s+)?([\w$*{},\s]*?)\s*from\s*(["'])([^"']+)\2/g;
+const AUGMENTATION = /\bdeclare\s+module\s+(["'])([^"']+)\1\s*\{/g;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'])([^"']+)\1/g;
+
+/** What the fences take from one untyped module: the names they import, or `undefined` once one reads the module whole. */
+type ModuleUse = Set<string> | undefined;
 
 /** The step tsconfig's own `include` entries that are ambient declarations, resolved against its directory. */
 function ambientIncludes(tsconfig: string): Result<string[], string> {
@@ -69,6 +76,71 @@ function nearestNodeModules(dir: string): string | undefined {
   }
 }
 
+/** The fence's body with a `types` reference to a mapped specifier pointed at its file, which a `types` lookup would seek under `node_modules`. */
+function mappedReferences(body: string, paths: FenceProject["paths"]): string {
+  return body.replace(TYPES_REFERENCE, (whole, head: string, quote: string, name: string) => {
+    const target = paths[name]?.[0];
+    return target === undefined ? whole : `${head}path=${quote}${target}${quote}`;
+  });
+}
+
+// An augmentation resolves only a module already in the program, so a mapped module that a fence augments without importing it is included by path.
+function augmentedFiles(fences: readonly FenceSource[], paths: FenceProject["paths"]): string[] {
+  const files = fences.flatMap(({ body }) => [...body.matchAll(AUGMENTATION)].map((match) => paths[match[2] ?? ""]?.[0]));
+  return [...new Set(files.filter((path): path is string => path !== undefined))];
+}
+
+/** The names an import or re-export clause takes, or `undefined` for a namespace import, which reads the module whole. */
+function clauseNames(clause: string): string[] | undefined {
+  if (clause.includes("*")) return undefined;
+  const braced = /\{([^}]*)\}/.exec(clause)?.[1] ?? "";
+  const named = braced
+    .split(",")
+    .map(
+      (specifier) =>
+        specifier
+          .trim()
+          .replace(/^type\s+/, "")
+          .split(/\s+as\s+/)[0] ?? "",
+    )
+    .filter((name) => /^[A-Za-z_$][\w$]*$/.test(name));
+  const bare = clause
+    .replace(/\{[^}]*\}/, "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  return bare.length > 0 ? [...named, "default"] : named;
+}
+
+/** What every fence takes from each untyped module. */
+function moduleUses(fences: readonly FenceSource[], modules: readonly string[]): Map<string, ModuleUse> {
+  const uses = new Map<string, ModuleUse>(modules.map((name) => [name, new Set<string>()]));
+  const take = (name: string, names: string[] | undefined): void => {
+    if (!uses.has(name)) return;
+    const held = uses.get(name);
+    if (held === undefined || names === undefined) uses.set(name, undefined);
+    else for (const each of names) held.add(each);
+  };
+  for (const { body } of fences) {
+    for (const match of body.matchAll(STATIC_IMPORT)) take(match[3] ?? "", clauseNames(match[1] ?? ""));
+    for (const match of body.matchAll(DYNAMIC_IMPORT)) take(match[2] ?? "", undefined);
+  }
+  return uses;
+}
+
+// A shorthand declaration types every import as a value, so a name the fences use as a type fails TS2709; naming each export as both keeps it `any`.
+function moduleDeclaration(name: string, use: ModuleUse): string {
+  if (use === undefined || use.size === 0) return `declare module ${JSON.stringify(name)};\n`;
+  const exported = [...use]
+    .sort()
+    .map((each) =>
+      each === "default"
+        ? "  const __default: any;\n  type __default = any;\n  export default __default;\n"
+        : `  export const ${each}: any;\n  export type ${each} = any;\n`,
+    );
+  return `declare module ${JSON.stringify(name)} {\n${exported.join("")}}\n`;
+}
+
 /** Compiles each fence as its own module, declaring each fence's `ambient` names and every one of `modules` as `any`. @internal */
 export function compileFences(
   fences: readonly FenceSource[],
@@ -85,13 +157,19 @@ export function compileFences(
     if (installed !== undefined) symlinkSync(installed, join(dir, "node_modules"), "dir");
     fences.forEach((fence, index) => {
       const declarations = (ambient.get(index) ?? []).map((name) => `declare const ${name}: any; type ${name} = any;\n`);
-      writeFileSync(join(dir, `f${index}.${fence.lang ?? "tsx"}`), `${fence.body}\nexport {};\n${declarations.join("")}`);
+      writeFileSync(
+        join(dir, `f${index}.${fence.lang ?? "tsx"}`),
+        `${mappedReferences(fence.body, project.paths)}\nexport {};\n${declarations.join("")}`,
+      );
     });
-    if (modules.length > 0) writeFileSync(join(dir, "modules.d.ts"), modules.map((name) => `declare module ${JSON.stringify(name)};\n`).join(""));
+    if (modules.length > 0) {
+      const uses = moduleUses(fences, modules);
+      writeFileSync(join(dir, "modules.d.ts"), modules.map((name) => moduleDeclaration(name, uses.get(name))).join(""));
+    }
     const tsconfig = {
       extends: project.tsconfig,
       compilerOptions: { noEmit: true, noImplicitAny: false, noUnusedLocals: false, noUnusedParameters: false, paths: project.paths },
-      include: ["*.ts", "*.tsx", ...ambientFiles.data],
+      include: ["*.ts", "*.tsx", ...ambientFiles.data, ...augmentedFiles(fences, project.paths)],
     };
     writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(tsconfig));
     const run = spawnSync(process.execPath, ["check", "--no-script", "--no-pretty", "-p", "tsconfig.json"], { cwd: dir, encoding: "utf-8" });

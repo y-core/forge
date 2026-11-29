@@ -1,16 +1,16 @@
 ---
 title: The Release Workflow
-description: "Resolves the next version from git history, guards the public export surface against a silent shrink, promotes the changelog, commits and tags."
+description: "Resolves the next version from git history, promotes the changelog, commits and tags."
 audience: internal
 ---
 
 # `@y-core/forge/tooling/release`
 
 `forge release` cuts a release from what git already knows. It resolves the next version from the commit subjects since the latest tag, refuses a
-few things that should not ship, promotes `CHANGELOG.md`, updates `package.json`, commits both, and creates the tag. It pushes nothing but the
+few states it guards against, promotes `CHANGELOG.md`, updates `package.json`, commits both, and creates the tag. It pushes nothing but the
 release tag, and that only under `tagOn: "pushed"`.
 
-It stages exactly what it wrote, so the common project configures nothing at all.
+It stages exactly what it wrote, so most projects configure nothing.
 
 **Node.js / Bun only.** This namespace shells out to `git` and reads and writes `package.json` and the changelog. Do not import it into a Cloudflare
 Worker or a client bundle.
@@ -18,10 +18,10 @@ Worker or a client bundle.
 ```bash
 forge release --dry     # resolve the version and print what would happen; write nothing
 forge release           # bump, promote, commit, tag
-forge release 2.1.0     # force the version, which must be greater than the latest tag
+forge release 2.1.0     # force the version; refused unless it is greater than the latest tag
 ```
 
-The release path, its refusals and the surface it compares are [`BUILD_TOOLING.md`][bt-2a] §2a and §2b's; this file teaches the use.
+The release path and its refusals are [`BUILD_TOOLING.md`][bt-2a] §2a's; this file teaches the use.
 
 ---
 
@@ -41,7 +41,7 @@ bun run release
 `forge release --help` lists the flags. Each `--allow-*` flag gets past one refusal, and [Getting past a refusal](#getting-past-a-refusal) says
 when that is right.
 
-**Commit before you dry-run.** The resolution reads `<latest-tag>..HEAD`, so a preview taken with the work still uncommitted reports "nothing to
+**Commit before you dry-run.** The resolution reads `<latest-tag>..HEAD`. If the work is still uncommitted, a preview reports "nothing to
 release" rather than the version a real release would produce.
 
 ---
@@ -56,7 +56,7 @@ git commit -m "minor: add export panel"      # → next minor
 git commit -m "fix snapping tolerance"       # → next patch, the default
 ```
 
-A range holding both a `major:` and a later `fix …` releases as a major — every subject in the range is read, not just the tip. The run prints the
+A range holding both a `major:` and a later `fix …` releases as a major — every subject in the range is read, not only the tip. The run prints the
 commit that won as a `because:` row beside the version, so the bump traces to one commit instead of to a rule you have to reapply by hand.
 
 Pass a version explicitly when the derivation would be wrong — a `1.0.0` that no subject prefix can ask for, say. An explicit version is rejected
@@ -69,9 +69,9 @@ stops, and **a tag that already exists** stops before any write.
 
 ## Writing the changelog entry
 
-Write entries under `[Unreleased]` as you go; the release promotes that section in place, retitles it with the resolved version and the releaser's
-local date, inserts a fresh empty `[Unreleased]` above it, and appends a compare link built from `package.json`'s `repository` URL. The heading
-grammar and the round-trip guarantees are [`BUILD_TOOLING.md`][bt-2d] §2d's.
+Write entries under `[Unreleased]` as you go. The release promotes that section in place and retitles it with the resolved version and the
+releaser's local date. It inserts a fresh empty `[Unreleased]` above it and appends a compare link built from `package.json`'s `repository`
+URL. The heading grammar and the round-trip guarantees are [`BUILD_TOOLING.md`][bt-2d] §2d's.
 
 **The promoted changelog ships in the release commit with the bump**, because `stageFiles` defaults to exactly what the release writes. A file
 you have already committed yourself is left out of it, since the release commits only what still differs from HEAD.
@@ -141,6 +141,8 @@ A clone whose push flow may give the release commit a new sha says so in its rel
 
 ```ts
 // config/release.config.ts
+import { defineReleaseConfig } from "@y-core/forge/tooling/release";
+
 export default defineReleaseConfig({ tagOn: "pushed" });
 ```
 
@@ -148,8 +150,8 @@ The release then runs in this order:
 
 1. Run `bun run release` in the clone. It runs the gate, writes and commits the release, and cuts no tag. The summary's `commit:` row reads
    `here; tagged once pushed to the publishing branch`.
-2. Push the release commit to the publishing branch through the repository's push flow. In an agent clone, the `merge` skill pushes it as its own
-   unit and keeps its subject, `chore: release <version>`.
+2. Push the release commit to the publishing branch through the repository's push flow. In an agent clone, the `push` skill pushes it alone
+   and keeps its subject, `chore: release <version>`.
 3. Run `bun run release` in the clone again. It fetches `origin`, checks the publishing branch's tip, tags that tip and pushes only the tag.
 4. Run `git push && git push --tags` on the host.
 
@@ -157,7 +159,7 @@ The first run prints:
 
 ```text
 Committed "chore: release <version>" here; v<version> is cut once it reaches <publishing>.
-Push it to <publishing> through the repository's push flow (in an agent clone, the `merge` skill), keeping its subject, then run `bun run release` here again.
+Push it to <publishing> through the repository's push flow (in an agent clone, the `push` skill), keeping its subject, then run `bun run release` here again.
 ```
 
 A run before the push has landed prints `The release commit has not reached <publishing> yet, so v<version> was not cut.` and the same second line.
@@ -190,13 +192,12 @@ v<version> is already on the remote. Run `git fetch --tags` and `bun run release
 
 ## Getting past a refusal
 
-Each refusal has a flag or it has none, and the ones with none are the ones worth reading twice.
+Some refusals have an `--allow-*` flag and some have none. Read the ones with none twice.
 
-| Refused because | Say instead |
+| Refused because | Do instead |
 | --- | --- |
 | The working tree is dirty | Commit or stash; `--allow-dirty` defeats the guard's only purpose |
-| `[Unreleased]` is empty and commits exist | Write the entry; `--allow-empty-changelog` is for a genuinely entry-free tooling release |
-| A patch release drops a public export | Give the removing commit a `minor:` subject prefix (`major:` from 1.0); `--allow-semver` if a patch is genuinely right |
+| `[Unreleased]` is empty and commits exist | Write the entry; `--allow-empty-changelog` is for a tooling release with no entry |
 | The changelog does not parse | Fix the document — no flag reaches this one |
 | The previous tag is not an ancestor of HEAD | Recover the rewritten commits with `git reflog` and rebuild HEAD on the tag — no flag reaches this one |
 | A reachable remote does not carry the previous tag | `git push --tags`, then release |
@@ -215,9 +216,8 @@ Each refusal has a flag or it has none, and the ones with none are the ones wort
 **Run the release again after any failure**: every run re-derives the release from the working tree and never promotes the changelog twice
 ([Finishing a release over several runs](#finishing-a-release-over-several-runs)).
 
-**Every refusal except the clean-tree check, the branch check and the gate fires under `--dry` too**, so a preview never hides the refusal it is
-previewing, since they protect writes a dry run never
-makes.
+**Every refusal except the clean-tree check, the branch check and the gate fires under `--dry` too**, so a preview never hides the refusal it
+previews. Those three are skipped because they protect writes that a dry run never makes.
 
 **A gate that could not be run is refused differently from a gate that failed**, because every package runner reports a missing script the same way
 a failing one exits. The refusal names `gateCommand` rather than telling you to fix what nothing reported.
@@ -226,15 +226,13 @@ a failing one exits. The refusal names `gateCommand` rather than telling you to 
 and by `git remote set-head`, so a repository created locally and pushed has none. **A detached HEAD is refused either way**: the printed
 `git push` would push nothing while `git push --tags` published a tag no branch carries.
 
-The surface guard compares the exports the previous tag published against the working tree's and names each entry that has gone. It runs only on an
-auto-patch with a previous tag — an explicit version and a `minor:`/`major:` bump have already said what they are
-([`BUILD_TOOLING.md`][bt-2b] §2b). The ancestry and tag-push checks enforce the tag floor ([`BUILD_TOOLING.md`][bt-2j] §2j).
+The ancestry and tag-push checks enforce the tag floor ([`BUILD_TOOLING.md`][bt-2j] §2j).
 
 ---
 
 ## Staging files the release did not write
 
-Add a config module only when a release has to touch something beyond `package.json` and the changelog — a lockfile, a monorepo's sibling manifests,
+A config module is for a release that touches something beyond `package.json` and the changelog — a lockfile, a monorepo's sibling manifests,
 a version constant in source:
 
 ```ts
@@ -270,6 +268,8 @@ The gate is `bun run verify` unless the release config names another, so a proje
 
 ```ts
 // config/release.config.ts
+import { defineReleaseConfig } from "@y-core/forge/tooling/release";
+
 export default defineReleaseConfig({ gateCommand: ["bun", "run", "check"] });
 ```
 
@@ -315,9 +315,6 @@ config-module lookup and the `--config` and `--root` flags.
 
 ## Gotchas
 
-**A refusal throws; it does not exit.** `execute` renders the error and exits 1, so the operator sees the same output while the guard stays
-reachable from a test that mocks no process.
-
 **The changelog parser and the semver primitives are imported from [`@y-core/forge/tooling/gate`][gate-readme], not from here**, because the gate's
 own changelog and export-surface checks read them too.
 
@@ -332,12 +329,11 @@ gate record covers that commit.
 
 ## See also
 
-- [`@y-core/forge/tooling/gate`][gate-readme] — the changelog parser, the semver primitives and the barrel parser this namespace builds on
+- [`@y-core/forge/tooling/gate`][gate-readme] — the changelog parser and the semver primitives this namespace builds on
 - [`@y-core/forge/tooling/cli`][cli-readme] — the command framework `createReleaseCommand` returns a `Command` of
-- [`BUILD_TOOLING.md`][bt-2a] §2a–§2e — the rulings behind the release workflow
+- [`BUILD_TOOLING.md`][bt-2a] §2a–§2e and [§2j][bt-2j] — the rulings behind the release workflow
 
 [bt-2a]: ../../../docs/BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
-[bt-2b]: ../../../docs/BUILD_TOOLING.md#2b-the-export-surface-a-release-compares
 [bt-2c]: ../../../docs/BUILD_TOOLING.md#2c-git-and-manifest-internals
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
 [bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-task-branches-and-the-amend-floor

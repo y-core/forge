@@ -1,12 +1,12 @@
 ---
 title: Code Rules
-description: "The non-negotiable coding rules: zero global state, explicit errors, validation first, testability, the comment budget, declarative style, and name distinctiveness."
+description: "The coding rules: zero global state, explicit errors, validation first, testability, the comment budget, declarative style, and name distinctiveness."
 ---
 
 # Code Rules
 
-> The non-negotiable rules for every TypeScript file in the repository, keeping it testable, predictable, and safe in the Cloudflare Workers
-> runtime.
+> The rules that keep every TypeScript file in the repository testable, predictable, and safe in the Cloudflare Workers runtime, for anyone who
+> writes or reviews that code.
 >
 > Defers to: `ERROR_HANDLING.md` §1 for the `Result` primitive; `TESTING.md` for test placement and fake patterns; `BOUNDARIES.md` for the
 > boundaries these rules serve.
@@ -41,8 +41,8 @@ description: "The non-negotiable coding rules: zero global state, explicit error
 - §5g A Count Is Not a Comment: no tally of the things a reader can already see
 - §6 Declarative Over Imperative Rule: expression over statement
 - §7 Name Distinctiveness Rule: a name is the only index from a question to the code
-- §7a The Name Is the First Hop: discovery is name-shaped, understanding is LSP-shaped
-- §7b One Domain Word — and No More Than the Domain Needs: the floor, and the ceiling beside it
+- §7a The Name Is the First Hop: discovery is name-shaped, understanding is tool-shaped
+- §7b One Domain Word, and No More: the floor, and the ceiling beside it
 - §7c One Spelling Per Concept: two words for one entity get built twice
 - §7d Parameters Distinguished by Type, Not Order: make the compiler reject the transposition
 - §7e Casing, Prefixes and Exports: the spelling every symbol takes, and named exports only
@@ -78,7 +78,7 @@ export function createSecurityHeaders(options?: SecurityHeadersOptions): Middlew
 
 ### 1c. Constants Are Acceptable
 
-Module-level **immutable** constants are fine — a default field name, a size cap, a header name.
+Module-level **immutable** constants are permitted — a default field name, a size cap, a header name.
 
 ```ts
 export const CSRF_FIELD_DEFAULT = "_csrf";
@@ -98,12 +98,11 @@ One file owns each such value, and it is named in the source-of-truth register (
 A library corpus refines these verbs against its own layering — [`NAMESPACE_DESIGN.md`][nd-4a] §4a owns the value-constructor exception class and
 the suffix rules that sit beside it.
 
-**A class holding configuration exposes a `create*` factory rather than a public constructor.** Where a class is unavoidable, pair a
-`private constructor` with a `static create`. The rule targets _configuration holders_ — objects that would otherwise expose partially-initialised
-state to a caller who has no way to tell.
+<!-- rule:code-rules-config-class-factory --> Where a class is unavoidable, pair a `private constructor` with a `static create`. The rule targets
+_configuration holders_ — objects that would otherwise expose partially-initialised state to a caller who has no way to tell.
 
-**A carve-out is written down or it does not exist.** Where a public constructor is genuinely correct — an app object whose constructor takes only
-optional collaborators, for instance — the exception is recorded in the repository's `docs/` docs and in `CODE_REVIEW.md` §6, so a reviewer does
+**A carve-out is written down or it does not exist.** Where a public constructor is correct — an app object whose constructor takes only
+optional collaborators, for instance — the exception is recorded in the repository's `docs/` and in `CODE_REVIEW.md` §6, so a reviewer does
 not re-litigate it every pass.
 
 ### 1e. Browser-Only Modules Are Exempt
@@ -118,7 +117,10 @@ per-document caches. Rewriting them as factories would buy nothing: there is one
 **It is stated explicitly** because otherwise browser-only files, which carry no exemption marker and need none, draw a recurring review finding.
 
 **§4a still applies in full**: where page-scoped module state is observable, ship the seam that drains it — a disposer, a registry keyed on
-`Document`, an explicit reset — and where there is none, tests must not depend on their order.
+`Document`, an explicit reset.
+
+<!-- rule:code-rules-order-independent-tests --> Where no such seam exists, nothing clears that state between tests, so a suite green in one
+order hides a test reading another's leftovers; the unit step runs its files in a random order to surface one.
 
 ---
 
@@ -171,8 +173,8 @@ loader. `BOUNDARIES.md` §3 owns the rule and the ordered pipeline.
 <!-- rule:code-rules-validation-facade --> Schemas are built from the facade's re-exported combinators, so a version bump to the library reaches
 every schema through one file.
 
-The facade is reached by the spelling the repository publishes it under — a relative path to the namespace inside the library that owns it, the
-published subpath from an application consuming that library:
+Code reaches the facade by the spelling the repository publishes it under. Inside the library that owns the facade, that is a relative path to the
+namespace; from an application that consumes the library, it is the published subpath:
 
 ```ts
 import { v } from "../validation"; // inside the library that owns the facade
@@ -180,12 +182,13 @@ import { v } from "@y-core/forge/validation"; // from an application consuming i
 const Schema = v.object({ name: v.string(), email: v.pipe(v.string(), v.email()) });
 ```
 
-A direct import bypasses the facade exactly as production code would and will not follow a version bump; that is why the ban reaches test files too.
+A direct import in a test bypasses the facade as it would in production code, and does not follow a version bump. That is why the ban reaches test
+files too.
 
 ### 3c. Abort-Early Validation
 
-**Use `{ abortEarly: true }` in the facade's `v.safeParse` call for form validation** so the first failing field is reported immediately, and omit
-it when a response must enumerate every error.
+**Use `{ abortEarly: true }` in the facade's `v.safeParse` call for form validation** so the first failing field is reported immediately. Omit it
+when a response lists every error.
 
 ---
 
@@ -201,8 +204,9 @@ needs a mock should take its dependency as an argument.
 
 ### 4b. Capturing Arguments in Fakes
 
-**Use a capture variable at the top of the test block**, and reset it in a lifecycle hook when the fake is shared across cases. The fake's method
-assigns the argument; the assertion is an exact `toBe` on the captured value, not a claim about how many times it was called.
+<!-- rule:code-rules-fake-capture --> **Use a capture variable at the top of the test block**, and reset it in a lifecycle hook when the fake is
+shared across cases; the fake's method assigns the argument to it. A call count says the fake was reached, not what it was handed, so it passes
+on the wrong argument.
 
 ```ts
 let capturedKey = "";
@@ -222,25 +226,24 @@ expect(capturedKey).toBe("session:abc123");
 
 **Code is the documentation; the tests are the use cases.** The code states the feature and its purpose. The tests state the use cases. A comment is
 what is left when neither could be made to say it, and most of the time that is nothing. This rule is a _ceiling_, not a floor: §5a is the entire
-permitted budget, and anything not named there is a defect to be deleted — not a judgement call, not a matter of taste, not something to leave
-because it is already written.
+permitted budget. Anything not named there is a defect to be deleted. Deleting it is not a judgement call, not a matter of taste, and not something
+to skip because the text is already written.
 
 Prose does not compile, is not typechecked, is not tested, and is not reachable by any gate. It therefore goes stale silently and asserts things no
-one can verify. Every line of it is read — by a human or an agent — on every single pass over the file, and then discarded. That cost is paid
+one can verify. Every line of it is read — by a human or an agent — on every pass over the file, and then discarded. That cost is paid
 continuously; the comment's value is paid once, at most.
 
 **A name is the alternative to a comment, and it is the better one.** The first fix for an unclear line is a better name, a smaller function, or a
-named intermediate. Naming and convention done well leave no compelling reason for prose that regurgitates what is already evident. §7 is what makes
+named intermediate. Naming and convention done well leave no compelling reason for prose that repeats what is already evident. §7 is what makes
 that possible, and §7a states the pairing from the naming end.
 
 **A restatement goes**: prose saying what the code or another comment already says is deleted unless it clarifies what nothing else can express.
 
 ### 5a. The Entire Permitted Budget
 
-<!-- rule:code-rules-comment-budget -->
-
-**Machine-readable directives are not comments and are outside this budget entirely** — they are compiler or tooling _input_ that happens to use
-comment syntax: `@jsx*` pragmas, `biome-ignore`, lint suppressions, and project-specific allow markers. Never delete one.
+<!-- rule:code-rules-comment-budget --> **Machine-readable directives are not comments and are outside this budget entirely** — they are
+compiler or tooling _input_ that happens to use comment syntax: `@jsx*` pragmas, `biome-ignore`, lint suppressions, and project-specific allow
+markers. Never delete one.
 
 <!-- rule:code-rules-directive-reason --> A reason reading "see the note above" breaks the moment the note it points at is deleted.
 
@@ -263,7 +266,7 @@ export function createApp<Bindings extends object = Record<string, unknown>>(opt
 **2. The visibility tags `@public` and `@internal`**, machine-readable markers appended to the TSDoc line without earning it extra lines.
 `@internal` keeps a symbol off the published surface without keeping it out of cross-module use.
 
-**3. A rare inline comment carrying a genuinely non-obvious _why_.** This is the exceptional case, and it is exceptional in the literal sense — most
+**3. A rare inline comment carrying a non-obvious _why_.** This is the exceptional case, and it is exceptional in the literal sense — most
 files contain zero. It is permitted only when all four hold:
 
 - the _what_ is already plain from the code, and only the _why_ is missing;
@@ -295,7 +298,7 @@ passing (`AGENT_WORKFLOW.md` §1b).
 - **Self-referential meta-commentary** — why a comment exists, or what an earlier attempt at it got wrong.
 - **Justifying a decision the code cannot observe.** A choice provably indistinguishable to every caller needs no defence in the source; one that
   matters is asserted by a _test_.
-- **TODO / FIXME / XXX.** Unactionable in-band. Open a ledger task.
+- **TODO / FIXME / XXX.** A reader cannot act on it in the source. Open a ledger task.
 
 ### 5c. Where Rationale Belongs Instead
 
@@ -322,14 +325,14 @@ a one-line note saying what makes it malformed, when that is not visible from th
 
 ### 5e. A Behavioural Claim Is an Assertion
 
-**A behavioural claim is an assertion, not a sentence**, because a claim nothing asserts is one no reader can falsify and every reader must
-re-read.
+**A behavioural claim is an assertion, not a sentence**, because a claim nothing asserts is one no reader can falsify and that every reader
+re-reads.
 
 The procedure, in order:
 
 1. **Read the claim as a proposition.** "Returns the cached value when the entry has not expired" is a proposition about behaviour; "this is the
    cache module" is not, and is deleted under §5b without further work.
-2. **Find the test that pins it.** A reference lookup on the symbol, then the co-located test file.
+2. **Find the test that pins it.** Run a reference lookup on the symbol, then read the co-located test file.
 3. **Where none does, the assertion is the missing work** — not a reason to keep the comment. Write the test.
 4. **Then delete the prose.** The claim now lives where it is executed, and a change that breaks it fails rather than lies.
 
@@ -365,7 +368,7 @@ and §7b is the fix — not the gloss. A field-gloss rule in a comment-budget ga
 
 ### 5g. A Count Is Not a Comment
 
-**A comment counts nothing.** `AGENT_GUIDE.md` §9b owns the reasoning and the test; it binds a TSDoc line and an inline comment exactly as it binds
+**A comment counts nothing.** `AGENT_GUIDE.md` §9b owns the reasoning and the test. It binds a TSDoc line and an inline comment exactly as it binds
 a governing document, so a tally of the exports below, the branches handled, or the callers affected is deleted on sight. §5b already names
 `"for four reasons"` and `"two earlier attempts"` among the forbidden spellings — this extends that list rather than opening a new one.
 
@@ -380,7 +383,7 @@ tally.
 - **Prefer object spread over mutation** — `{ ...defaults, ...overrides }`, not assign-then-patch.
 - **Prefer nullish coalescing and optional chaining** — `input ?? fallback`, `user?.profile?.displayName`.
 
-The rule is about expressing intent, not about avoiding loops on principle: reach for a loop when the operation genuinely is sequential or
+The rule is about expressing intent, not about avoiding loops on principle: reach for a loop when the operation is sequential or
 early-exiting.
 
 ---
@@ -390,7 +393,7 @@ early-exiting.
 ### 7a. The Name Is the First Hop
 
 **A symbol you cannot name, you cannot navigate to — by any tool.** Once in hand, its definition, references and type each cost one exact lookup,
-but nothing supplies the symbol itself: a question arrives as words — _where is the retry delay computed_ — and the only index from them to the
+but nothing supplies the symbol itself. A question arrives as words — _where is the retry delay computed_ — and the only index from them to the
 code is the words already in it.
 
 This is the division of labour `AGENT_WORKFLOW.md` §2 states, seen from the other end: **discovery is name-shaped, understanding is
@@ -400,7 +403,7 @@ it, and stays unreachable until someone happens on it while reading something el
 **This is also the other half of §5.** A name is what §5 reaches for before a comment, and §7 is what makes that reach succeed: the budget can be a
 ceiling only because naming is expected to carry the weight prose would otherwise be asked to.
 
-### 7b. One Domain Word — and No More Than the Domain Needs
+### 7b. One Domain Word, and No More
 
 **Every exported symbol carries at least one word naming its domain, not only its shape.** The verb rule fixes the prefix and the suffix rules fix
 the tail: `create*` says a factory is being called, `*Options` says a bag of knobs is being passed. Neither says _what of_. A name assembled only
@@ -413,7 +416,7 @@ export function createMiddleware(options?: SecurityHeadersOptions): Middleware; 
 ```
 
 **The floor is one domain word. It is also, near enough, the ceiling.** Past that word, added words buy nothing a reader or a tool did not already
-have: references resolve exactly whichever name is chosen, so a longer name purchases precision that is already supplied and charges it to every
+have. References resolve exactly whichever name is chosen, so a longer name purchases precision that is already supplied and charges it to every
 call site that has to read and retype it. `createStripeApiClientFactory` is a defect in the same way `createClient` is — one name says nothing, the
 other says one thing four times. **This is a floor of one domain word, not a target to exceed.** The terseness §6 asks for applies here unchanged.
 
@@ -425,8 +428,8 @@ one thing and no way to say so.
 The cost is comprehension, not retrieval: a reader holding two words for one entity cannot tell whether the code models one thing or two, assumes
 two, and writes a second helper beside the first, so the synonym pair becomes a real duplicate.
 
-**An import alias is the same defect at smaller scale**, swapping the agreed name for one only that file knows: alias to resolve a genuine
-collision, never for taste.
+<!-- rule:code-rules-import-alias --> **An import alias is the same defect at smaller scale**: it swaps the agreed name for one only that file
+knows, so its reader meets a second word for one concept.
 
 ### 7d. Parameters Distinguished by Type, Not Order
 
@@ -458,7 +461,7 @@ values are trusted and whose whole risk is positional.
 - **A private field** takes a `_` prefix.
 - **A test fake** takes a `fake` prefix (`fakeKV`, `fakeContext`).
 
-**Exports are named.** A default export is reserved for a Worker entry and a config module, the two places a loader
-reads one by convention.
+<!-- rule:code-rules-named-exports --> A named export is the name §7a makes the first hop: every importer spells it alike, where a default export
+takes whatever name each importer gives it.
 
 [nd-4a]: ../libs/NAMESPACE_DESIGN.md#4a-factory-and-accessor-verbs

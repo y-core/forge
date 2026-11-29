@@ -26,15 +26,8 @@ export type EnvVarName<E> = [keyof E] extends [never]
 /** A name `env()` may reference in a config mapping: a var or secret of {@link DeclaredEnv}, or any string while nothing declares one. @public */
 export type DeclaredEnvName = EnvVarName<DeclaredEnv>;
 
-/** Environment-conditional config override: `detect` selects, and `patch`'s output is used unvalidated, so `detect` must never match in production. @public */
-export interface ConfigOverrides<ConfigData> {
-  detect: (env: Record<string, unknown>) => boolean;
-  patch: (config: ConfigData) => ConfigData;
-}
-
-/** Describes how to build a config: env mapping, validation schema, and optional overrides. @public */
+/** Describes how to build a config: env mapping and validation schema. @public */
 export interface ConfigDescriptor<ConfigData, Keys extends string = string> {
   map: EnvMapping<Keys>;
   schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>;
-  overrides?: ConfigOverrides<ConfigData>;
 }

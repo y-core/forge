@@ -10,14 +10,18 @@ import { a11yStateAttrsSource } from "./rules/a11y-state-attrs-source.ts";
 import { catalogWrongRawInput } from "./rules/catalog-wrong-raw-input.ts";
 import { colorThemeNoRawUtility } from "./rules/color-theme-no-raw-utility.ts";
 import { colorTokenOnly } from "./rules/color-token-only.ts";
+import { controlOneBarrel } from "./rules/control-one-barrel.ts";
 import { dataSlotBeforeSpread } from "./rules/data-slot-before-spread.ts";
 import { exactMarkupAssertion } from "./rules/exact-markup-assertion.ts";
 import { focusRing } from "./rules/focus-ring.ts";
+import { formScopeConsistent } from "./rules/form-scope-consistent.ts";
 import { interactionFilterGroupRequired } from "./rules/interaction-filter-group-required.ts";
 import { interactionFocusVisible } from "./rules/interaction-focus-visible.ts";
+import { loaderNoHeaderMutation } from "./rules/loader-no-header-mutation.ts";
 import { noInlineStyle } from "./rules/no-inline-style.ts";
 import { noNestedCard } from "./rules/no-nested-card.ts";
 import { optionalPropUndefined } from "./rules/optional-prop-undefined.ts";
+import { peerFromSibling } from "./rules/peer-from-sibling.ts";
 import { platformEntryMotion } from "./rules/platform-entry-motion.ts";
 import { platformLogicalSpacing } from "./rules/platform-logical-spacing.ts";
 import { platformTextBalance } from "./rules/platform-text-balance.ts";
@@ -28,6 +32,7 @@ import { sqlDeleteAuthorised } from "./rules/sql-delete-authorised.ts";
 import { sqlExplicitTransaction } from "./rules/sql-explicit-transaction.ts";
 import { sqlInLoop } from "./rules/sql-in-loop.ts";
 import { sqlTagCalledDirectly } from "./rules/sql-tag-called-directly.ts";
+import { suiteNesting } from "./rules/suite-nesting.ts";
 import { suppressionNeedsReason } from "./rules/suppression-needs-reason.ts";
 import { typeImportExternal } from "./rules/type-import-external.ts";
 import { typeImportSeparation } from "./rules/type-import-separation.ts";
@@ -48,14 +53,18 @@ export const lintPlugin: ForgeLintPlugin = {
     "catalog-wrong-raw-input": catalogWrongRawInput,
     "color-theme-no-raw-utility": colorThemeNoRawUtility,
     "color-token-only": colorTokenOnly,
+    "control-one-barrel": controlOneBarrel,
     "data-slot-before-spread": dataSlotBeforeSpread,
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
+    "form-scope-consistent": formScopeConsistent,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,
+    "loader-no-header-mutation": loaderNoHeaderMutation,
     "no-inline-style": noInlineStyle,
     "no-nested-card": noNestedCard,
     "optional-prop-undefined": optionalPropUndefined,
+    "peer-from-sibling": peerFromSibling,
     "platform-entry-motion": platformEntryMotion,
     "platform-logical-spacing": platformLogicalSpacing,
     "platform-text-balance": platformTextBalance,
@@ -66,6 +75,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "sql-explicit-transaction": sqlExplicitTransaction,
     "sql-in-loop": sqlInLoop,
     "sql-tag-called-directly": sqlTagCalledDirectly,
+    "suite-nesting": suiteNesting,
     "suppression-needs-reason": suppressionNeedsReason,
     "type-import-external": typeImportExternal,
     "type-import-separation": typeImportSeparation,

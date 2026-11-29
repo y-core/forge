@@ -686,7 +686,7 @@ describe("composeMigration()", () => {
     const lines = (caught as CliError).message.split("\n");
     expect({
       lead: lines.slice(0, 2),
-      finding: lines[2]?.replace(/^ {2}<composed>:\d+ auth-key-blocks-delete — /, ""),
+      finding: lines[2]?.replace(/^ {2}<composed>:\d+ auth-key-blocks-delete \[forge-db-auth-key-cascades\] — /, ""),
       count: lines.length,
     }).toEqual({
       lead: [
@@ -710,7 +710,7 @@ describe("composeMigration()", () => {
     expect((caught as CliError).message).toStartWith(
       "the composed migration fails lint, and the file was not written:\nthis is a forge bug:\n  <composed>:",
     );
-    expect((caught as CliError).message).toContain(" autoincrement — ");
+    expect((caught as CliError).message).toContain(" autoincrement [forge-db-no-autoincrement] — ");
     expect((caught as CliError).message).not.toContain("blocks forge's auth deletes");
     expect(io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
   });
@@ -732,9 +732,11 @@ describe("composeMigration()", () => {
     expect({
       lead: lines[0],
       app: lines[1],
-      key: /^ {2}<composed>:\d+ auth-key-blocks-delete — notes \(user_id\) references auth_users with no ON DELETE clause/.test(lines[2] ?? ""),
+      key: /^ {2}<composed>:\d+ auth-key-blocks-delete \[forge-db-auth-key-cascades\] — notes \(user_id\) references auth_users with no ON DELETE clause/.test(
+        lines[2] ?? "",
+      ),
       forge: lines[3],
-      finding: /^ {2}<composed>:\d+ autoincrement — /.test(lines[4] ?? ""),
+      finding: /^ {2}<composed>:\d+ autoincrement \[forge-db-no-autoincrement\] — /.test(lines[4] ?? ""),
       count: lines.length,
       notWritten: message.split("not written").length - 1,
       written: io.files.has(`${MIGRATIONS}/0002_schema.sql`),

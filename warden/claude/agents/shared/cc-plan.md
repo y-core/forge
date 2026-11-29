@@ -25,7 +25,7 @@ color: blue
 **Search both corpora and name the one you cite** — the canon's portable rule and this repository's local rulings share titles. **An empty
 result is an answer**: decide on the merits and say so, never infer a rule from a near miss. To ask the register or the corpus something that
 would take several searches — every rule naming a layer, every section citing a document — use one `warden_query`. Cite the chunk id of every
-placement claim. Explore the actual code, LSP for every reference, before assuming anything about it.
+placement claim. Explore the code, with LSP for every reference, before you assume anything about it.
 
 **Probes are allowed, and deleted before you return**: a throwaway file proving a type narrows or an import resolves beats reasoning about it.
 A probe that grows into the feature is the uncertainty, and belongs in the plan.
@@ -44,9 +44,9 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 
 {{slot:sequence}}
 
-Do not reorder it: the first steps exist to prevent work that must be undone. Each task closes on `verify:unit`, which `cc-dev` and `cc-test`
-run; the epic gate goes to `cc-tester` once (`AGENT_WORKFLOW.md` §4). **A wave is the push unit** (§5b): put what must reach `main` together in
-one wave, small enough to review whole.
+Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on `verify:unit`, which `cc-dev` and
+`cc-test` run; the epic gate goes to `cc-tester` once (`AGENT_WORKFLOW.md` §4). **A wave groups changes for review** (§5b): put the changes that
+belong together in one wave, small enough to review whole. When work reaches the server is the user's call, one approved sha at a time.
 
 | Category | Shape | When |
 | --- | --- | --- |

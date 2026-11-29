@@ -21,7 +21,7 @@ It runs only where a request does: inside the Worker, never in browser code.
 ## Getting started
 
 `getAppContext` narrows the context you were handed to an `AppContext`, which is the same object plus typed `env`, `executionCtx` and `config`. Pass
-your bindings interface as the type argument and the rest follows.
+your bindings interface as the type argument, and `c.env` is typed from it.
 
 ```ts
 import { getAppContext } from "@y-core/forge/context";
@@ -43,8 +43,8 @@ async function handler(context: RequestContext) {
 }
 ```
 
-The call is an assertion as much as a cast: it throws if forge never injected per-request state. What else is safe to read off `c` — and the rule
-that a response is built with the `http` helpers rather than by hand — is [`ROUTING_AND_MIDDLEWARE.md`][ram-5d] §5d's.
+The call is an assertion as much as a cast: it throws if forge never injected per-request state. [`ROUTING_AND_MIDDLEWARE.md`][ram-5d] §5d says
+what else to read off `c`, and that a response is built with the `http` helpers rather than by hand.
 
 ---
 
@@ -70,18 +70,18 @@ const maybeUser = userCtx.getOptional(context);
 
 **Choosing between `get` and `getOptional` is choosing what absence means.** `get` treats an unset slot as a bug and throws, so use it where an
 earlier middleware was supposed to guarantee the value; the optional message argument is what the next developer will read when it did not run.
-`getOptional` treats absence as an answer and returns `undefined` — that is the right call whenever "nobody set this" is a state your code handles.
+`getOptional` treats absence as an answer and returns `undefined`. Use it whenever "nobody set this" is a state your code handles.
 
-Export the accessor rather than the key, and read a slot only through its accessor. Forge namespaces do the same — `requestIdCtx` from `security`,
-`csrfMinterCtx` from `form` — and reaching for one of those instead of minting your own is [`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a's rule, with
-the one-accessor-per-slot rule in §4b. `createContextKey<T>()` is re-exported for the rare middleware that must hold the raw key itself.
+Export the accessor rather than the key, because [`ROUTING_AND_MIDDLEWARE.md`][ram-5d] §5d has every read and write of a slot go through its
+accessor. Forge namespaces export theirs — `requestIdCtx` from `security`, `csrfMinterCtx` from `form` — and [§4a][ram-4a] has you use one of those
+instead of minting your own. `createContextKey<T>()` is re-exported for the rare middleware that holds the raw key itself.
 
 ---
 
 ## Reading which route a request matched
 
 `matchedRoutePattern` holds the pattern source of the route that serves a request — `"/orders/:id"`, not the `/orders/8c1e…` in the URL — for a
-metric label or a log field that must not carry ids.
+metric label or a log field that carries no ids.
 
 ```ts
 import { matchedRoutePattern } from "@y-core/forge/context";
@@ -96,7 +96,7 @@ app.use("*", async (context, next) => {
 
 **Read it before or after `next()` in an `app.use` middleware.** Forge resolves the route before the first `app.use` middleware runs, so a guard
 that refuses the request still sees the pattern of the route it refused. It stays unset when no route matches the URL and method — a 404 or a 405 —
-so reach for `getOptional`. `requestLogger` already records it as `routePattern` ([`src/logging/README.md`][logging-readme]).
+so read it with `getOptional`. `requestLogger` already records it as `routePattern` ([`src/logging/README.md`][logging-readme]).
 
 ---
 
@@ -119,12 +119,12 @@ app.use(
 );
 ```
 
-`methods` is what makes it a **shape** check: the named binding must carry every method listed, so a string where a KV namespace belongs fails even
-though the key is present. `label` completes the failure message — `LOGS_KV must be a KV namespace binding`.
+`methods` is what makes it a **shape** check: the check fails unless the named binding carries every method listed. A string where a KV
+namespace belongs fails even though the key is present. `label` completes the failure message — `LOGS_KV must be a KV namespace binding`.
 
 **`optional: true` relaxes presence and never shape.** Mark a binding optional when the code is written to run without it — a log channel, a rate
-limiter — and never when it is security-critical; [`STORAGE_BINDINGS.md`][sb-4b] §4b owns that rule along with where the middleware is registered,
-and the storage namespaces' `validateKVBinding` / `validateD1Binding` / `validateR2Binding` are thin wrappers over this one.
+limiter — and never when it is security-critical ([`STORAGE_BINDINGS.md`][sb-5b] §5b). [§4b][sb-4b] of that document says where the middleware is
+registered. The storage namespaces' `validateKVBinding`, `validateD1Binding` and `validateR2Binding` are thin wrappers over `validateBindings`.
 
 Outside a request — a script, a test, a bootstrap path where you already hold the raw env — `validateEnv(env, schema)` runs the same check once and
 returns the typed env.
@@ -133,8 +133,9 @@ returns the typed env.
 
 ## Building a value once per env
 
-`memoizePerEnv(compute)` turns `(env) => T` into `(c) => Promise<T>` that computes once for each `env` object, which every request one Worker
-isolate serves shares. Calls racing on a cold `env` share one computation, and a rejection is retried by the next request rather than cached.
+`memoizePerEnv(compute)` turns `(env) => T` into `(c) => Promise<T>` that computes once for each `env` object. Every request that one Worker
+isolate serves shares that object. Calls racing on a cold `env` share one computation. The cache does not keep a rejection, so the next request
+retries it.
 
 ```ts
 import { memoizePerEnv } from "@y-core/forge/context";
@@ -145,8 +146,8 @@ const resolveCatalog = memoizePerEnv((env: Env) => buildCatalog(env.CATALOG_JSON
 const catalog = await resolveCatalog(c);
 ```
 
-**`compute` is handed the `env` and nothing else.** The value is shared by every later request under that `env`, so it must not depend on one
-request's host, session or headers; the signature leaves no way to read them. `createKeyRingResolver`, `createWebhookSigningResolver` and a
+**`compute` is handed the `env` and nothing else.** The value is shared by every later request under that `env`, and the signature hands
+`compute` no request, so no request's host, session or headers can reach the cache. `createKeyRingResolver`, `createWebhookSigningResolver` and a
 `cors` origins resolver are built on it.
 
 ---
@@ -154,7 +155,7 @@ request's host, session or headers; the signature leaves no way to read them. `c
 ## Gotchas
 
 **`getAppContext` throws outside the forge request chain.** The message names `provideRequestState`, which is what a unit test calling a handler
-with a hand-built `RequestContext` is missing — reach for `createTestContext` from [`src/testing/README.md`][testing-readme] instead. An empty
+with a hand-built `RequestContext` is missing — use `createTestContext` from [`src/testing/README.md`][testing-readme] instead. An empty
 bindings object counts as present, so a context built with `{}` satisfies the assertion.
 
 **A binding failure is a throw, not a `Result`** ([`FORGE_ERRORS.md`][fe-5e] §5e). The message carries the field and the reason, never the
@@ -180,4 +181,5 @@ rejected value.
 [ram-5d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#5d-the-appcontext-surface
 [sb]: ../../docs/STORAGE_BINDINGS.md
 [sb-4b]: ../../docs/STORAGE_BINDINGS.md#4b-registering-binding-checks
+[sb-5b]: ../../docs/STORAGE_BINDINGS.md#5b-never-degrade-security
 [testing-readme]: ../testing/README.md

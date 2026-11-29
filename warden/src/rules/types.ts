@@ -26,14 +26,16 @@ export interface RgDetector {
 /** One line at the path that decides whether an rg detector reaches it: `[file, line]`. @public */
 export type RgExample = readonly [file: string, line: string];
 
-/** What enforces a rule: a lint key as an oxlint config spells it, a gate step label, a test path, a line pattern, the runtime, or review. @public */
+/** What enforces a rule: a lint key as an oxlint config spells it, a gate step label, a test path, a line pattern, a `forge db lint` rule by name, the runtime, or review — or `guidance`, a rebuttable `Default: … unless …` rule that review weighs and nothing enforces. @public */
 export type RuleDetector =
   | { readonly kind: "lint"; readonly key: string }
+  | { readonly kind: "db-lint"; readonly rule: string }
   | RgDetector
   | { readonly kind: "step"; readonly label: string }
   | { readonly kind: "test"; readonly path: string }
   | { readonly kind: "runtime" }
-  | { readonly kind: "review" };
+  | { readonly kind: "review" }
+  | { readonly kind: "guidance" };
 
 /** The kinds a detector comes in. @public */
 export type DetectorKind = RuleDetector["kind"];
@@ -124,8 +126,8 @@ export interface RegisterProblem {
   readonly other?: string;
 }
 
-/** How a rule is held: by a lint key, step or failing pattern, by a test, by a pattern a reviewer triages, at runtime, or by review alone. @public */
-export type DetectorClass = "automated" | "test" | "triaged" | "runtime" | "review-only";
+/** How a rule is held: by a lint key, db-lint rule, step or failing pattern, by a test, by a pattern a reviewer triages, at runtime, by review alone, or as guidance nothing enforces. @public */
+export type DetectorClass = "automated" | "test" | "triaged" | "runtime" | "review-only" | "guidance";
 
 /** How many rules the register holds, by the strongest detector each carries. @public */
 export interface RuleStats {

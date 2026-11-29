@@ -1,12 +1,12 @@
 import { createLogger } from "../../logging/logger";
 import { result } from "../../result/result";
 import { jsonCodec } from "./codec";
-import type { KVEntry, KVListEntry, KVListOptions, KVNamespace, KVSetOptions, KVStore, KVStoreOptions, KvCodec } from "./types";
+import type { KVEntry, KVListEntry, KVListOptions, KVNamespaceLike, KVSetOptions, KVStore, KVStoreOptions, KvCodec } from "./types";
 
 const KV_PREFIX_SEPARATOR = "||";
 
 /** Creates a typed KV store wrapping a KVNamespace with codec, prefix, and Result-wrapped ops. @public */
-export function createKVStore<T = unknown>(kv: KVNamespace, options?: KVStoreOptions<T>): KVStore<T> {
+export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStoreOptions<T>): KVStore<T> {
   if (options?.prefix === "") {
     throw new Error(
       "createKVStore: `prefix` must not be an empty string — omit it for an unprefixed store, which is what an empty string silently becomes.",

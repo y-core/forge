@@ -68,7 +68,7 @@ describe("Image", () => {
     height: 100,
     bytes: new Uint8Array(),
     bitsPerComponent: 8,
-    colourSpace: "/DeviceRGB",
+    colorSpace: "/DeviceRGB",
     filter: "FlateDecode",
   };
 

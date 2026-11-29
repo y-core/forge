@@ -5,14 +5,14 @@ import type { PdfImage, PdfNode, PdfPage, PdfResult } from "./types";
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_SIGNATURE = [0xff, 0xd8];
 
-// Colour type to the components a pixel carries, split into the ones that are colour and the one
+// Color type to the components a pixel carries, split into the ones that are color and the one
 // that is alpha — which PDF keeps in a separate image rather than interleaved.
-const CHANNELS: Readonly<Record<number, { colour: number; alpha: number; space: string }>> = {
-  0: { colour: 1, alpha: 0, space: "/DeviceGray" },
-  2: { colour: 3, alpha: 0, space: "/DeviceRGB" },
-  3: { colour: 1, alpha: 0, space: "" },
-  4: { colour: 1, alpha: 1, space: "/DeviceGray" },
-  6: { colour: 3, alpha: 1, space: "/DeviceRGB" },
+const CHANNELS: Readonly<Record<number, { color: number; alpha: number; space: string }>> = {
+  0: { color: 1, alpha: 0, space: "/DeviceGray" },
+  2: { color: 3, alpha: 0, space: "/DeviceRGB" },
+  3: { color: 1, alpha: 0, space: "" },
+  4: { color: 1, alpha: 1, space: "/DeviceGray" },
+  6: { color: 3, alpha: 1, space: "/DeviceRGB" },
 };
 
 const JPEG_SPACES: Readonly<Record<number, string>> = { 1: "/DeviceGray", 3: "/DeviceRGB", 4: "/DeviceCMYK" };
@@ -86,17 +86,17 @@ function chunksOf(bytes: Uint8Array): { type: string; data: Uint8Array }[] | und
   return chunks;
 }
 
-function parms(colours: number, depth: number, width: number): string {
-  return `<< /Predictor 15 /Colors ${colours} /BitsPerComponent ${depth} /Columns ${width} >>`;
+function parms(colors: number, depth: number, width: number): string {
+  return `<< /Predictor 15 /Colors ${colors} /BitsPerComponent ${depth} /Columns ${width} >>`;
 }
 
 async function withAlpha(
   idat: Uint8Array,
-  head: { width: number; height: number; depth: number; colour: number; alpha: number; space: string },
+  head: { width: number; height: number; depth: number; color: number; alpha: number; space: string },
 ): Promise<PdfResult<PdfImage>> {
-  const { width, height, depth, colour, alpha, space } = head;
+  const { width, height, depth, color, alpha, space } = head;
   const bytes = depth / 8;
-  const sample = (colour + alpha) * bytes;
+  const sample = (color + alpha) * bytes;
   // A truncated or corrupt IDAT fails inside the runtime's own decompressor, so the throw is caught
   // here and answered as this namespace's refusal rather than escaping past the `PdfResult`.
   let pixels: Uint8Array;
@@ -105,20 +105,20 @@ async function withAlpha(
   } catch {
     return refuse("png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt");
   }
-  const colourBytes = new Uint8Array(width * height * colour * bytes);
+  const colorBytes = new Uint8Array(width * height * color * bytes);
   const alphaBytes = new Uint8Array(width * height * alpha * bytes);
   for (let pixel = 0; pixel < width * height; pixel += 1) {
-    colourBytes.set(pixels.subarray(pixel * sample, pixel * sample + colour * bytes), pixel * colour * bytes);
-    alphaBytes.set(pixels.subarray(pixel * sample + colour * bytes, (pixel + 1) * sample), pixel * alpha * bytes);
+    colorBytes.set(pixels.subarray(pixel * sample, pixel * sample + color * bytes), pixel * color * bytes);
+    alphaBytes.set(pixels.subarray(pixel * sample + color * bytes, (pixel + 1) * sample), pixel * alpha * bytes);
   }
   return ok({
     width,
     height,
-    bytes: await deflate(colourBytes),
+    bytes: await deflate(colorBytes),
     bitsPerComponent: depth,
-    colourSpace: space,
+    colorSpace: space,
     filter: "FlateDecode",
-    mask: { width, height, bytes: await deflate(alphaBytes), bitsPerComponent: depth, colourSpace: "/DeviceGray", filter: "FlateDecode" },
+    mask: { width, height, bytes: await deflate(alphaBytes), bitsPerComponent: depth, colorSpace: "/DeviceGray", filter: "FlateDecode" },
   });
 }
 
@@ -127,12 +127,12 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
   if (chunks === undefined) return refuse("png: a chunk declares a length past the end of the file, so its chunks cannot be walked");
   const header = chunks.find((chunk) => chunk.type === "IHDR")?.data;
   if (header === undefined) return refuse("png: the file carries no IHDR chunk, so it is not a PNG this engine can read");
-  const [width, height, depth, colour] = [be32(header, 0), be32(header, 4), header[8] ?? 0, header[9] ?? 0];
+  const [width, height, depth, color] = [be32(header, 0), be32(header, 4), header[8] ?? 0, header[9] ?? 0];
   if ((header[12] ?? 0) !== 0) {
     return refuse("png: an interlaced PNG is not embedded — Adam7 would mean a full decode, and re-saving it without interlacing is one step");
   }
-  const channels = CHANNELS[colour];
-  if (channels === undefined) return refuse(`png: colour type ${colour} is not one this engine reads`);
+  const channels = CHANNELS[color];
+  if (channels === undefined) return refuse(`png: color type ${color} is not one this engine reads`);
   // The header is judged before anything is sized from it: every allocation below is a multiple of
   // these three numbers, and a header is what a crafted file gets to choose.
   if (width < 1 || height < 1 || width * height > MAX_PDF_IMAGE_PIXELS) {
@@ -141,12 +141,12 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
   // Splitting an alpha channel out addresses whole samples, which a depth under eight does not give:
   // the stride would be fractional and every row would be read off its own boundary.
   if (channels.alpha > 0 && depth !== 8 && depth !== 16) {
-    return refuse(`png: colour type ${colour} at ${depth} bits is not embedded — re-save it at 8 or 16 bits a channel`);
+    return refuse(`png: color type ${color} at ${depth} bits is not embedded — re-save it at 8 or 16 bits a channel`);
   }
-  // Colour-key transparency names one sample the file draws as clear, and PDF carries transparency
+  // Color-key transparency names one sample the file draws as clear, and PDF carries transparency
   // only as a soft mask — so a passthrough would paint that key solid rather than leave it out.
   if (chunks.some((chunk) => chunk.type === "tRNS")) {
-    return refuse("png: a tRNS chunk is colour-key transparency, which is not embedded — re-save it as RGBA and its alpha becomes a soft mask");
+    return refuse("png: a tRNS chunk is color-key transparency, which is not embedded — re-save it as RGBA and its alpha becomes a soft mask");
   }
   const idat = chunks.filter((chunk) => chunk.type === "IDAT");
   const data = new Uint8Array(idat.reduce((total, chunk) => total + chunk.data.length, 0));
@@ -155,22 +155,22 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
     return at + chunk.data.length;
   }, 0);
 
-  if (channels.alpha > 0) return withAlpha(data, { width, height, depth, colour: channels.colour, alpha: channels.alpha, space: channels.space });
+  if (channels.alpha > 0) return withAlpha(data, { width, height, depth, color: channels.color, alpha: channels.alpha, space: channels.space });
 
-  if (colour !== 3) {
+  if (color !== 3) {
     return ok({
       width,
       height,
       bytes: data,
       bitsPerComponent: depth,
-      colourSpace: channels.space,
+      colorSpace: channels.space,
       filter: "FlateDecode",
-      decodeParms: parms(channels.colour, depth, width),
+      decodeParms: parms(channels.color, depth, width),
     });
   }
 
   const palette = chunks.find((chunk) => chunk.type === "PLTE")?.data;
-  if (palette === undefined) return refuse("png: an indexed PNG with no PLTE chunk carries no colours to index");
+  if (palette === undefined) return refuse("png: an indexed PNG with no PLTE chunk carries no colors to index");
   // A palette image stays one indexed sample per pixel: expanding it to RGB would triple the bytes
   // to say what the palette already says.
   return ok({
@@ -178,7 +178,7 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
     height,
     bytes: data,
     bitsPerComponent: depth,
-    colourSpace: `[/Indexed /DeviceRGB ${palette.length / 3 - 1} <${hex(palette)}>]`,
+    colorSpace: `[/Indexed /DeviceRGB ${palette.length / 3 - 1} <${hex(palette)}>]`,
     filter: "FlateDecode",
     decodeParms: parms(1, depth, width),
   });
@@ -194,13 +194,13 @@ function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
     if (marker === 0xc0 || marker === 0xc1) {
       const components = bytes[at + 9] ?? 0;
       const space = JPEG_SPACES[components];
-      if (space === undefined) return refuse(`jpeg: a frame of ${components} components is not one PDF names a colour space for`);
+      if (space === undefined) return refuse(`jpeg: a frame of ${components} components is not one PDF names a color space for`);
       return ok({
         width: ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0),
         height: ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0),
         bytes,
         bitsPerComponent: bytes[at + 4] ?? 8,
-        colourSpace: space,
+        colorSpace: space,
         filter: "DCTDecode",
       });
     }
@@ -232,7 +232,7 @@ export function imageObject(image: PdfImage, mask: number | undefined): { head: 
   const entries = [
     "/Type /XObject /Subtype /Image",
     `/Width ${image.width} /Height ${image.height}`,
-    `/ColorSpace ${image.colourSpace} /BitsPerComponent ${image.bitsPerComponent}`,
+    `/ColorSpace ${image.colorSpace} /BitsPerComponent ${image.bitsPerComponent}`,
     `/Filter /${image.filter}`,
     ...(image.decodeParms === undefined ? [] : [`/DecodeParms ${image.decodeParms}`]),
     ...(mask === undefined ? [] : [`/SMask ${mask} 0 R`]),

@@ -158,10 +158,10 @@ describe("schemeCss", () => {
     expect(css.split("\n")[0]?.startsWith("/* modern-css-allow: forge-ui-platform-layer — ")).toBe(true);
   });
 
-  it("declares no shape token for colour dials alone, or for shape dials at theme-base's values", () => {
-    const colour = { grayHue: 43, grayChroma: 11, accentHue: 120, accentChroma: 90 };
+  it("declares no shape token for color dials alone, or for shape dials at theme-base's values", () => {
+    const color = { grayHue: 43, grayChroma: 11, accentHue: 120, accentChroma: 90 };
 
-    for (const dials of [colour, DEFAULTS]) expect(schemeCss(buildTheme(dials), dials)).not.toMatch(/--radius|--control-h|Shape/);
+    for (const dials of [color, DEFAULTS]) expect(schemeCss(buildTheme(dials), dials)).not.toMatch(/--radius|--control-h|Shape/);
   });
 
   it("declares the whole shape block, --radius included, once a shape dial moves", () => {

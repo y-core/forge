@@ -15,12 +15,11 @@ index 46f08f69..98482b29 100644
    `<detail> (<id> — <corpus path>)`; it now reads `[<id>] <detail>`, and the 9 rules that reported without an id carry one too, among them
    `[forge-sql-in-loop]` and `[forge-type-import-separation]`. No lint message cites a document section (`DOC.md §N`) any more. Internally each
 diff --git a/src/auth/README.md b/src/auth/README.md
-index e705e900..91d7ff06 100644
 --- a/src/auth/README.md
 +++ b/src/auth/README.md
-@@ -483,8 +483,8 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
+@@ -481,8 +481,8 @@
  
- A refusal is an `AccessTokenIssueReason`, or the store's `AuthStoreError`. An `expiresAt` must fall in `(now, now + maxLifetimeMs]`.
+ A refusal is an `AccessTokenIssueReason`, or the store's `AuthStoreError`. An `expiresAt` shall fall in `(now, now + maxLifetimeMs]`.
  
 -`list(userId)` answers the user's tokens for a settings page, and `revoke(id, userId, at)` carries the owner, so a token id belonging to somebody
 -else revokes nothing.

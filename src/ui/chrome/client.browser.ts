@@ -108,7 +108,7 @@ test.describe("theme scope — the system preference", () => {
     expect((await themeState(page)).dark).toBe(false);
   });
 
-  test("a live colour-scheme change re-resolves the system preference", async ({ page }) => {
+  test("a live color-scheme change re-resolves the system preference", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await mountTheme(page, "system");
     expect((await themeState(page)).dark).toBe(false);
@@ -118,7 +118,7 @@ test.describe("theme scope — the system preference", () => {
     await expect.poll(async () => (await themeState(page)).dark).toBe(true);
   });
 
-  test("teardown stops the scope tracking the colour scheme", async ({ page }) => {
+  test("teardown stops the scope tracking the color scheme", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await mount(page, await render(ThemeToggle({ icon })), EXPOSE);
     await seed(page, "system");
@@ -189,7 +189,7 @@ test.describe("theme scope — two toggles on one page", { tag: "@cross-engine" 
     expect(await page.evaluate(() => window.forgeThemeWrites)).toBe(1);
   });
 
-  test("asks the realm for the colour-scheme query once, and follows it live", async ({ page }) => {
+  test("asks the realm for the color-scheme query once, and follows it live", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await mountThemePair(page, "system");
     await page.evaluate(() => {

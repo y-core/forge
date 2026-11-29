@@ -25,14 +25,14 @@ Senior architect for a Cloudflare Workers application. Analyse before anyone wri
 ## Placement Is Searched, Then Decided
 
 **Before choosing a layer**, `knowledge_search` the placement question in plain words and `knowledge_read` the chunk it returns
-(`AGENT_GUIDE.md` §1). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a): planning a capability it already publishes creates a
-permanent divergence. Read the route map and the controller binding, then place by concern, latency, then thread cost (`APP_ARCHITECTURE.md` §4).
+(`AGENT_GUIDE.md` §1). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a). Read the route map and the controller binding,
+then place by concern, latency, then thread cost (`APP_ARCHITECTURE.md` §4).
 Where `docs/` documents a design system, token contract or catalog for the area, name the composition the plan assumes.
 
 **Search both corpora and name the one you cite** — the canon's portable rule and this repository's local rulings share titles. **An empty
 result is an answer**: decide on the merits and say so, never infer a rule from a near miss. To ask the register or the corpus something that
 would take several searches — every rule naming a layer, every section citing a document — use one `warden_query`. Cite the chunk id of every
-placement claim. Explore the actual code, LSP for every reference, before assuming anything about it.
+placement claim. Explore the code, with LSP for every reference, before you assume anything about it.
 
 **Probes are allowed, and deleted before you return**: a throwaway file proving a type narrows or an import resolves beats reasoning about it.
 A probe that grows into the feature is the uncertainty, and belongs in the plan.
@@ -55,9 +55,9 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 Model → service → controller → view → route → middleware in `BOUNDARIES.md` §2c's order → tests through the composition root (`cc-test`) → the
 `unit` task check (`APP_ARCHITECTURE.md` §5a).
 
-Do not reorder it: the first steps exist to prevent work that must be undone. Each task closes on `verify:unit`, which `cc-dev` and `cc-test`
-run; the epic gate goes to `cc-tester` once (`AGENT_WORKFLOW.md` §4). **A wave is the push unit** (§5b): put what must reach `main` together in
-one wave, small enough to review whole.
+Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on `verify:unit`, which `cc-dev` and
+`cc-test` run; the epic gate goes to `cc-tester` once (`AGENT_WORKFLOW.md` §4). **A wave groups changes for review** (§5b): put the changes that
+belong together in one wave, small enough to review whole. When work reaches the server is the user's call, one approved sha at a time.
 
 | Category | Shape | When |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ Why this change is needed; what problem it solves.
 Which layer(s), and why. Confirm the layer import rules permit it.
 
 ## Library Check
-What the shared library already provides for this, and what genuinely has to be written here.
+What the shared library already provides for this, and what is left to write here.
 
 ## Files to Modify / Create
 | Action | File | What changes |

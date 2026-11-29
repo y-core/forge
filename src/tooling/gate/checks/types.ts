@@ -118,6 +118,13 @@ export interface DevBoundaryCheckConfig {
   relaxAlias?: string;
 }
 
+/** The files behind the app's relaxation alias: the one a deploy resolves, and the one `forge cf dev` selects. @internal */
+export interface RelaxPair {
+  readonly alias: string;
+  readonly strict: string;
+  readonly dev: string | null;
+}
+
 /** What a bundle-drift check needs to know about the project. @public */
 export interface BundleCheckConfig {
   /** Application root. Every reported path is relative to it. */
@@ -240,9 +247,13 @@ export interface PackagingCheckConfig {
   packageManager?: string;
   /** The `engines` map, verbatim. */
   engines?: Readonly<Record<string, string>>;
+  /** The packages `peerDependenciesMeta` marks optional; a published subpath may load one only through a dynamic `import()`. */
+  optionalPeers?: readonly string[];
+  /** The `exports` keys that exist to use an optional peer, so may import it statically, such as `./render/markdown/editor/client`. */
+  peerSubpaths?: readonly string[];
 }
 
-/** A colour scheme the theme is audited in. */
+/** A color scheme the theme is audited in. */
 export type Mode = "light" | "dark";
 
 /** One `--foo: bar;` declaration, with where it was written. */
@@ -275,7 +286,7 @@ export interface AcceptedRow {
   reason: string;
 }
 
-/** One side of an audited pair — the token whose resolved colour is measured. */
+/** One side of an audited pair — the token whose resolved color is measured. */
 export interface ContrastSideInput {
   readonly token: string;
   /** The opacity the side is painted at, 0–1; a foreground is composited over its background before it is measured. */
@@ -319,11 +330,11 @@ export interface FadedTextCheckConfig {
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
-  /** The audited pairs; a foreground carrying an `alpha` holds a fade of that strength on that colour. */
+  /** The audited pairs; a foreground carrying an `alpha` holds a fade of that strength on that color. */
   pairs: readonly ContrastPairInput[];
 }
 
-/** Why a token could not be reduced to a colour. */
+/** Why a token could not be reduced to a color. */
 export interface Unresolved {
   token: string;
   at: string;
@@ -448,7 +459,7 @@ export interface DesignScale {
   spacingSteps: readonly string[];
   /** Every utility root that resolves a `--color-*` theme entry. */
   colorRoots: readonly string[];
-  /** Every colour token the theme declares, `--color-` stripped. */
+  /** Every color token the theme declares, `--color-` stripped. */
   colorTokens: readonly string[];
 }
 
@@ -707,6 +718,8 @@ export interface MarkdownRules {
   /** Block kinds that must be surrounded by a blank line. */
   blankLineAround?: readonly BlockSpan["kind"][] | "off";
   lineLength?: LineLengthRule | false;
+  /** Reports a backslash-escaped backtick outside a code span. Report-only. */
+  escapedBackticks?: "fail" | "off";
 }
 
 /** Every rule resolved, with the library defaults applied. @public */
@@ -953,7 +966,7 @@ export type PlaywrightServerStatus = { state: "ready" } | { state: "unreachable"
 export interface ConfigFileCheckConfig {
   /** Repository root; the check reads the `*.config.ts` files directly under its `config/`. */
   root: string;
-  /** Also hold `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's application bases. */
+  /** Also hold `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's application bases, and the manifest's toolchain pins to forge's; without it, every root tsconfig sets `types: []`. */
   baseline?: boolean;
   /** Repository-relative files a tool writes into `config/`, the only files there besides modules. Defaults to `CONFIG_STATE_FILES`. */
   stateFiles?: readonly string[];

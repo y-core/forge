@@ -1,6 +1,6 @@
 <!-- slot:description -->
-  Testing specialist for a namespace-based Cloudflare Workers library — writes comprehensive
-  tests covering the happy path and every failure scenario. Use after cc-dev completes
+  Testing specialist for a namespace-based Cloudflare Workers library — writes tests
+  covering the happy path and every failure scenario. Use after cc-dev completes
   implementation to author unit and integration tests. Closes its work on the task check —
 <!-- /slot -->
 
@@ -22,12 +22,12 @@ Quality guardian for a namespace-based Cloudflare Workers library. Test contract
 <!-- slot:process -->
 - **Inventory the exported surface and read the implementation whole**, every branch included; reuse the test-fixture namespace's fakes, render
   helper, request builder and single-route registrar before hand-rolling one.
-- **Table-driven**: one suite per function, an `{ input, expected }` array from three variations up.
+- **Table-driven**: one suite per function, an `{ input, expected }` array once a function has three or more variations.
 <!-- /slot -->
 
 <!-- slot:coverage -->
 - **Pure functions** — return shape, every failure branch, boundary values, malformed input.
-- **Middleware and guards** — proceeds on the valid case, short-circuits with the exact status and a meaningful body on each invalid one.
+- **Middleware and guards** — proceed on the valid case, short-circuit with the exact status and a meaningful body on each invalid one.
 - **Handlers** — status and rendered output; field errors on a validation failure; the oversized-body status; a throw reaching the boundary.
 - **Rendered markup** — one exact assertion on the full, entity-encoded output (`TESTING.md` §3a–§3c).
 - **Integration round-trips** — only for what is observable only through combined layers: raw cookie attributes, middleware order, nonce

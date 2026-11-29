@@ -118,6 +118,17 @@ describe("validateMarkdown() — the mechanical rules", () => {
 });
 
 describe("validateMarkdown() — the report-only rules", () => {
+  it("reports a backslash-escaped backtick in prose, the broken code span a rewrite leaves", () => {
+    const escaped = "fail 1: backslash-escaped backtick outside code — write the code span with plain backticks";
+    expect(messages("Run \\`bun test\\` first.\n")).toEqual([escaped]);
+    expect(messages("Run \\`bun test\\` first.\n", { escapedBackticks: "off" })).toEqual([]);
+  });
+
+  it("reads a backslash inside a code span, of any width, or inside a fence as data", () => {
+    expect(messages("Split on `\\` and on `` a\\` `` alike.\n")).toEqual([]);
+    expect(messages('```ts\nconst tick = "\\`";\n```\n')).toEqual([]);
+  });
+
   it("warns about a bare URL, and says nothing about a linked or backticked one", () => {
     expect(messages("See https://example.com now.\n")).toEqual(["warn 1: bare URL — wrap it in `<>` or write it as a link"]);
     expect(messages("See [it](https://example.com) and `https://x.dev` and <https://y.dev>.\n")).toEqual([]);

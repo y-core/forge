@@ -169,15 +169,24 @@ describe("builders — the tool steps", () => {
   });
 
   it("tests the whole project when no paths are named", () => {
-    expect(testStep().cmd).toEqual(["bun", "test"]);
+    expect(testStep().cmd).toEqual(["bun", "test", "--randomize"]);
   });
 
   it("passes every named test path to one bun test invocation", () => {
-    expect(testStep({ sources: ["tests/unit/", "tests/seam/"] }).cmd).toEqual(["bun", "test", "tests/unit/", "tests/seam/"]);
+    expect(testStep({ sources: ["tests/unit/", "tests/seam/"] }).cmd).toEqual(["bun", "test", "--randomize", "tests/unit/", "tests/seam/"]);
   });
 
   it("takes a label, so a suite split into sets gets one row per set", () => {
     expect(testStep({ label: "test:seam", sources: ["tests/seam/"] }).label).toBe("test:seam");
+  });
+
+  it("runs the files in a random order, so a test leaning on another's leftovers fails", () => {
+    expect(testStep().cmd).toContain("--randomize");
+  });
+
+  it("runs the files serially unless the caller opts in to one worker per core", () => {
+    expect(testStep({ sources: ["src/"] }).cmd).toEqual(["bun", "test", "--randomize", "src/"]);
+    expect(testStep({ sources: ["src/"], parallel: true }).cmd).toEqual(["bun", "test", "--randomize", "--parallel", "src/"]);
   });
 
   it("leaves a suite's temp leftovers unjudged unless the caller opts in", () => {

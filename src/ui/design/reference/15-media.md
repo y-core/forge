@@ -5,17 +5,18 @@ description: "Photographs and glyphs — the two things that arrive on a surface
 
 # Media
 
-A photograph and a glyph arrive on a surface that no token controls. Both defeat the rules the rest of this corpus relies on, and in
-the same way — a photograph is a colour the theme did not choose, and a glyph is a shape whose size is not the box it was dropped into.
+This file explains the rules for photographs and glyphs, for a reader who places media on a forge surface. Both arrive on a surface that no token
+controls, and both defeat the rules the rest of this corpus relies on in the same way: a photograph is a color that the theme did not choose, and a
+glyph is a shape whose size is not the size of the box it was put in.
 
 Forge ships no image component and no aspect-ratio primitive. The one image element it owns is `Avatar.Image`:
-`aspect-square size-full object-cover` inside a root that is `overflow-hidden rounded-full bg-muted`, with a prop type that makes `alt` required
-rather than optional. Every rule in the first section is that composition, generalised.
+`aspect-square size-full object-cover` inside a root that is `overflow-hidden rounded-full bg-muted`. Its prop type makes `alt` required, not
+optional. Every rule in §1 generalises that composition.
 
 ## 0. Quick Reference
 
 - §1 Images on a surface: putting a token surface back under text, and boxing an image you do not control
-- §1a Scrims and treated images: why the pair has to be token against token again
+- §1a Scrims and treated images: why the pair is token against token again
 - §1b Fixed boxes, clipped corners and `alt`: what `Avatar.Image` already composes, generalised
 - §1c Before / after — a caption over a hero image: contrast the gate cannot compute, and the fix
 - §2 A carousel is the last resort: same-kind media the reader chooses between, never content to read
@@ -26,30 +27,30 @@ rather than optional. Every rule in the first section is that composition, gener
 
 ## 1. Images on a surface
 
-A photograph carries its own light and dark regions, so a foreground colour that is measured against a token is not measured against anything the
-reader actually sees. `forge-ui-contrast-floor` is a Floor rule, and this is the one composition where it cannot be checked: the gate resolves token
-against token, and no ratio exists between `--foreground` and a photograph. The fix is not to find a colour that works over the picture — it is to
-put a surface back underneath the text, so the pair being measured is a pair the gate can see again.
+A photograph has its own light and dark regions. A foreground color measured against a token is therefore not measured against what the reader
+sees. `forge-ui-contrast-floor` is a Floor rule, and this is the one composition where the gate cannot check it: the gate resolves token against
+token, and no ratio exists between `--foreground` and a photograph. The fix is not a color that works over the picture. The fix is a surface back
+under the text, so that the gate can measure the pair again.
 
 ### 1a. Scrims and treated images
 
-<!-- rule:forge-ui-media-text-scrim --> The opacity here is the carve-out `forge-ui-color-scale-no-adhoc-tint` already names: a scrim is genuinely
-translucent over content it must not hide, which is the one case where an opacity modifier is the right instrument rather than a faked intermediate
-shade.
+<!-- rule:forge-ui-media-text-scrim --> The opacity in this rule is the exception that `forge-ui-color-scale-no-adhoc-tint` already names. A scrim
+is translucent so that the content under it stays visible. That is the one case where an opacity modifier is the correct instrument, and not a faked
+intermediate shade.
 
-<!-- rule:forge-ui-media-no-text-shadow --> The move this rule exists to refuse is a wide, offsetless shadow behind the text, which is the usual
-answer elsewhere. It is unavailable twice over here: it can only be written as an arbitrary `shadow-[…]` value, which `forge-ui-spacing-scale-only`
-refuses, and a large soft halo is the opposite of the tight, low shadow `forge-ui-depth-soft-shadow` describes. Treating the image keeps the
-decision in the layer that caused the problem.
+<!-- rule:forge-ui-media-no-text-shadow --> This rule refuses the usual answer elsewhere: a wide shadow with no offset behind the text. Here that
+answer fails for two reasons. It can only be written as an arbitrary `shadow-[…]` value, which `forge-ui-spacing-scale-only` refuses. A large soft
+halo is also the opposite of the tight, low shadow that `forge-ui-depth-soft-shadow` describes. A treated image keeps the decision in the layer that
+caused the problem.
 
 ### 1b. Fixed boxes, clipped corners and `alt`
 
-<!-- rule:forge-ui-media-fixed-crop --> A row of cards fed by uploads is the case that makes this concrete: without a fixed box, every card in the
-row is a different height, and the grid reads as broken rather than as varied.
+<!-- rule:forge-ui-media-fixed-crop --> A row of cards fed by uploads shows why. Without a fixed box, each card in the row has a different height,
+and the grid reads as broken, not as varied.
 
 <!-- rule:forge-ui-media-container-clip -->
 
-Whether an image carries an `alt` is Floor: `forge-ui-media-alt-required`, in `floor.md`.
+Whether an image carries an `alt` is a Floor rule: `forge-ui-media-alt-required`, in [`../floor.md`][floor].
 
 ### 1c. Before / after — a caption over a hero image
 
@@ -60,9 +61,9 @@ Whether an image carries an `alt` is Floor: `forge-ui-media-alt-required`, in `f
 </div>
 ```
 
-Costs the caption its contrast, and costs the gate its ability to say so: the text is measured against `--background`, which is not what is behind
-it. On a light photograph it disappears entirely, and on a mixed one it disappears across half its own length. The image also renders at the file's
-own ratio, so the block's height changes with whatever was uploaded.
+This version costs the caption its contrast, and it costs the gate its ability to report that. The gate measures the text against `--background`,
+which is not what is behind the text. On a light photograph the caption disappears completely. On a mixed photograph it disappears across half its
+length. The image also renders at the ratio of the file, so the height of the block changes with each upload.
 
 ```tsx
 <div class='relative aspect-video overflow-hidden rounded-lg'>
@@ -72,29 +73,30 @@ own ratio, so the block's height changes with whatever was uploaded.
 </div>
 ```
 
-The pair is `--foreground` on `--background` again — a ratio the gate computes and the theme moves in dark mode — the box is one height whatever the
-upload was, and the corner comes from the container.
+The pair is `--foreground` on `--background` again: the gate computes that ratio, and the theme moves it in dark mode. The box has one height for
+every upload, and the corners come from the container.
 
 ## 2. A carousel is the last resort
 
-<!-- rule:forge-ui-media-carousel-last-resort --> `Carousel` shows one slide and hides the rest, and asks the reader to operate it to see any other.
-Everything it hides is content the reader has not read. That is a fair trade for a set of same-kind media — product photographs, screenshots of one
-screen — where the reader is choosing between slides rather than reading through them, and no trade at all for content that must be read.
+<!-- rule:forge-ui-media-carousel-last-resort --> `Carousel` shows one slide and hides the rest, and the reader operates it to see any other slide.
+Everything it hides is content that the reader has not read. That is a fair trade for a set of same-kind media, such as product photographs or
+screenshots of one screen, where the reader chooses between slides and does not read through them. It is no trade for content written to be read.
 
-The dots are what keep the platform honest: each is an anchor to a slide's `id`, so a slide is addressable, bookmarkable, and reachable by keyboard
-with no script — the same argument `forge-ui-pagination-vs-scroll` makes for a paged list.
+The dots keep the platform honest. Each dot is an anchor to the `id` of a slide, so each slide is addressable, can be bookmarked and is reachable by
+keyboard with no script. `forge-ui-pagination-vs-scroll` makes the same argument for a paged list.
 
 ## 3. Glyphs at the size they were drawn
 
-<!-- rule:forge-ui-media-icon-intended-size --> An icon in the sprite was drawn at a small size, with a stroke weight chosen for it. Scaled to four
-times that, the stroke thins visibly against every other line on the surface and the shape reads as an illustration that lost its detail.
+<!-- rule:forge-ui-media-icon-intended-size --> Each icon in the sprite was drawn at a small size, with a stroke weight chosen for that size. At
+four times that size, the stroke is visibly thinner than every other line on the surface, and the shape reads as an illustration that lost its
+detail.
 
-This is orthogonal to `forge-ui-real-icons`, which is a Floor rule about _provenance_ — that a glyph comes from `Icon` or a `createIcon` binding
-rather than from an inline `<svg>` or an emoji. That rule is satisfied by a sprite icon at any size at all. Size is the separate question, and it is
-a Default because a brief can rebut it.
+This rule is independent of `forge-ui-real-icons`. That Floor rule is about _provenance_: a glyph comes from `Icon` or a `createIcon` binding, not
+from an inline `<svg>` or an emoji. A sprite icon at any size satisfies it. Size is a separate question, and it is a Default because a brief can
+rebut it.
 
-<!-- rule:forge-ui-media-icon-enclosure --> Sizing an icon _button_ is a different rule and it is `forge-ui-hierarchy-icon-button-size`: that one
-fixes which `shape` and `size` an icon-only `Button` takes. This one is about the glyph inside whatever box was chosen.
+<!-- rule:forge-ui-media-icon-enclosure --> The size of an icon _button_ is a different rule, `forge-ui-hierarchy-icon-button-size`, which fixes the
+`shape` and `size` that an icon-only `Button` takes. This rule is about the glyph inside whichever box was chosen.
 
 ### 3a. Before / after — an empty-state mark
 
@@ -106,7 +108,8 @@ const AppIcon = createIcon("/assets/icons.svg");
 <AppIcon name='inbox' class='size-16 text-muted-foreground' aria-hidden='true' />;
 ```
 
-Costs the mark its weight: the stroke is the thinnest line on the surface, and the glyph reads as a low-resolution image beside type that is crisp.
+This version costs the mark its weight: the stroke is the thinnest line on the surface, and the glyph reads as a low-resolution image beside crisp
+type.
 
 ```tsx
 import { createIcon } from "@y-core/forge/ui/core";
@@ -118,5 +121,7 @@ const AppIcon = createIcon("/assets/icons.svg");
 </div>;
 ```
 
-The slot is as large as it was going to be either way. The enclosure carries the size, the glyph keeps its stroke, and the shape is a `--radius`
-decision rather than a scaling one.
+The slot is the same size in both versions. The enclosure carries the size, the glyph keeps its stroke, and the shape is a `--radius` decision, not
+a scaling decision.
+
+[floor]: ../floor.md

@@ -55,7 +55,7 @@ describe("Steps.Step", () => {
     expect(labelOf(html)).toBe("One");
   });
 
-  it("renders one marker for every state, its tone keyed on the step's `data-state` so a state the client sets recolours it", async () => {
+  it("renders one marker for every state, its tone keyed on the step's `data-state` so a state the client sets recolors it", async () => {
     const complete = await render(<Steps.Step state='complete' />);
     const current = await render(<Steps.Step state='current' />);
     const upcoming = await render(<Steps.Step />);

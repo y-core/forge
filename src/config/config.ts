@@ -1,14 +1,11 @@
 import { parseEnv } from "../validation/parse-env";
 import { v } from "../validation/validation";
-import type { ConfigDescriptor, ConfigOverrides, DeclaredEnvName, EnvMapping, EnvRef } from "./types";
+import type { ConfigDescriptor, DeclaredEnvName, EnvMapping, EnvRef } from "./types";
 
 function resolve<ConfigData>(bindings: object, descriptor: ConfigDescriptor<ConfigData>): ConfigData {
   const record = bindings as Record<string, unknown>;
   const mapped = applyMapping(record, descriptor.map);
-  let config = parseEnv(descriptor.schema, mapped);
-  if (descriptor.overrides?.detect(record)) {
-    config = descriptor.overrides.patch(config);
-  }
+  const config = parseEnv(descriptor.schema, mapped);
   return config;
 }
 
@@ -100,18 +97,14 @@ export class Config<ConfigData> {
   #hasSeed = false;
   readonly #resolve: (bindings: object) => ConfigData;
 
-  private constructor(map: EnvMapping, schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>, overrides?: ConfigOverrides<ConfigData>) {
-    const descriptor: ConfigDescriptor<ConfigData> = { map, schema, ...(overrides ? { overrides } : {}) };
+  private constructor(map: EnvMapping, schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>) {
+    const descriptor: ConfigDescriptor<ConfigData> = { map, schema };
     this.#resolve = (bindings: object) => resolve(bindings, descriptor);
   }
 
   /** Instantiates a holder; prefer the {@link createConfig} factory. @internal */
-  static create<ConfigData>(
-    map: EnvMapping<DeclaredEnvName>,
-    schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>,
-    overrides?: ConfigOverrides<ConfigData>,
-  ): Config<ConfigData> {
-    return new Config(map, schema, overrides);
+  static create<ConfigData>(map: EnvMapping<DeclaredEnvName>, schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>): Config<ConfigData> {
+    return new Config(map, schema);
   }
 
   /** Resolves config for `env`, caching the parsed result. */
@@ -142,7 +135,6 @@ export class Config<ConfigData> {
 export function createConfig<ConfigData>(
   map: EnvMapping<DeclaredEnvName>,
   schema: v.BaseSchema<unknown, ConfigData, v.BaseIssue<unknown>>,
-  overrides?: ConfigOverrides<ConfigData>,
 ): Config<ConfigData> {
-  return Config.create(map, schema, overrides);
+  return Config.create(map, schema);
 }

@@ -5,14 +5,14 @@ import { colorTokenOnly } from "./color-token-only.ts";
 
 const PREFIX = "[forge-ui-color-token-only] ";
 
-const raw = (hit: string): string => `${PREFIX}raw colour literal \`${hit}\` in a class string — resolve the colour through a semantic token`;
+const raw = (hit: string): string => `${PREFIX}raw color literal \`${hit}\` in a class string — resolve the color through a semantic token`;
 
 describe("color-token-only", () => {
   it("reports a hex literal in a class string", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("bg-[#fff] flex")))).toEqual([raw("#fff")]);
   });
 
-  it("reports each colour function form", () => {
+  it("reports each color function form", () => {
     for (const hit of ["rgb(", "rgba(", "hsl(", "oklch("]) {
       expect(runRule(colorTokenOnly, attribute("class", literal(`bg-[${hit}0 0 0)]`)))).toEqual([raw(hit)]);
     }
@@ -23,7 +23,7 @@ describe("color-token-only", () => {
   });
 
   for (const root of ["shadow", "inset-shadow", "drop-shadow", "text-shadow"]) {
-    it(`leaves \`${root}-(--x)\` alone — the bare form compiles to the shadow value, not a colour`, () => {
+    it(`leaves \`${root}-(--x)\` alone — the bare form compiles to the shadow value, not a color`, () => {
       expect(runRule(colorTokenOnly, attribute("class", literal(`${root}-(--shadow-lg)`)))).toEqual([]);
     });
   }
@@ -36,20 +36,20 @@ describe("color-token-only", () => {
     expect(runRule(colorTokenOnly, other("JSXAttribute", literal("#163030")))).toEqual([]);
   });
 
-  it("reports a colour utility naming a custom property the theme declares no token for", () => {
+  it("reports a color utility naming a custom property the theme declares no token for", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("bg-(--brand-ink)")))).toEqual([
-      `${PREFIX}\`bg-(--brand-ink)\` names a property the theme declares no colour token for`,
+      `${PREFIX}\`bg-(--brand-ink)\` names a property the theme declares no color token for`,
     ]);
   });
 
-  it("accepts a colour utility naming a token the theme does declare", () => {
+  it("accepts a color utility naming a token the theme does declare", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("bg-(--color-primary)")))).toEqual([]);
   });
 
   it("reports a bare palette property, which the theme declares in its `--color-` form only", () => {
     for (const property of ["--red-500", "--zinc-500", "--white"]) {
       expect(runRule(colorTokenOnly, attribute("class", literal(`bg-(${property})`)))).toEqual([
-        `${PREFIX}\`bg-(${property})\` names a property the theme declares no colour token for`,
+        `${PREFIX}\`bg-(${property})\` names a property the theme declares no color token for`,
       ]);
     }
   });
@@ -58,7 +58,7 @@ describe("color-token-only", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("bg-(--primary) text-(--muted-foreground)")))).toEqual([]);
   });
 
-  it("leaves a non-colour root's custom property alone", () => {
+  it("leaves a non-color root's custom property alone", () => {
     expect(runRule(colorTokenOnly, attribute("class", literal("w-(--sidebar-width)")))).toEqual([]);
   });
 });

@@ -70,7 +70,7 @@ describe("SigninView", () => {
     expect(elementOf(html, "p", 'id="field-email-error"')).toBe("");
   });
 
-  it("names the failure in a titled destructive alert, so status is never colour alone", async () => {
+  it("names the failure in a titled destructive alert, so status is never color alone", async () => {
     expect(elementOf(await signin({ error: "Too many attempts. Try again in an hour." }), "div", 'data-tone="destructive"')).toBe(
       '<div data-slot="alert" data-tone="destructive" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 ' +
         "text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] " +

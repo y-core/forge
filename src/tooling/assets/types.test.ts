@@ -202,7 +202,7 @@ describe("AssetsConfigSchema — icons", () => {
     expect(parse(icons([{ kind: "webp", file: "icon.webp" }])).success).toBe(false);
   });
 
-  it("accepts the optional dark colour and app block", () => {
+  it("accepts the optional dark color and app block", () => {
     const config = {
       icons: {
         src: "logo.svg",
@@ -216,16 +216,16 @@ describe("AssetsConfigSchema — icons", () => {
     expect(parse(config).output).toEqual(config);
   });
 
-  it("accepts the colour notations an icon may carry", () => {
-    for (const colour of ["#fff", "#ffff", "#163030", "#16303080", "currentColor", "rebeccapurple", "rgb(1 2 3 / 40%)", "hsla(210,50%,40%,.5)"]) {
-      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: colour, outputs: [] } }).success).toBe(true);
+  it("accepts the color notations an icon may carry", () => {
+    for (const color of ["#fff", "#ffff", "#163030", "#16303080", "currentColor", "rebeccapurple", "rgb(1 2 3 / 40%)", "hsla(210,50%,40%,.5)"]) {
+      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: color, outputs: [] } }).success).toBe(true);
     }
   });
 
-  it("rejects a colour that could break out of the style block it is interpolated into", () => {
-    for (const colour of ["#000}</style><script>alert(1)</script>", "red;}", "url(javascript:alert(1))", "#12345"]) {
-      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: colour, outputs: [] } }).success).toBe(false);
-      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: "#fff", darkColor: colour, outputs: [] } }).success).toBe(false);
+  it("rejects a color that could break out of the style block it is interpolated into", () => {
+    for (const color of ["#000}</style><script>alert(1)</script>", "red;}", "url(javascript:alert(1))", "#12345"]) {
+      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: color, outputs: [] } }).success).toBe(false);
+      expect(parse({ icons: { src: "a.svg", outDir: "p", lightColor: "#fff", darkColor: color, outputs: [] } }).success).toBe(false);
     }
   });
 

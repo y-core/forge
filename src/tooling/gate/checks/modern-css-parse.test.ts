@@ -252,7 +252,7 @@ describe("findModernCssViolations()", () => {
     expect(findModernCssViolations(source, CSS)).toEqual([]);
   });
 
-  it("does not flag a 50% alpha colour-mix used for a focus ring", () => {
+  it("does not flag a 50% alpha color-mix used for a focus ring", () => {
     expect(findModernCssViolations(".a:focus-visible {\n  outline-color: color-mix(in oklch, var(--ring) 50%, transparent);\n}", CSS)).toEqual([]);
   });
 });

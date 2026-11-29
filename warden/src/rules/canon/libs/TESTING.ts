@@ -2,13 +2,18 @@ import { defineRules } from "../../define";
 
 export default defineRules([
   {
+    id: "libs-testing-suite-nesting",
+    statement: "A test file shall nest `describe` suites at most two levels deep.",
+    detectors: [{ kind: "lint", key: "forge/suite-nesting" }],
+  },
+  {
     id: "libs-testing-exact-match",
-    statement: "Assert markup with `toBe` on the full string or an extracted fragment, never with a substring match.",
+    statement: "A test shall assert markup with `toBe` on the full string or an extracted fragment, not with a substring match.",
     detectors: [{ kind: "lint", key: "forge/exact-markup-assertion" }],
   },
   {
     id: "libs-testing-runner-imports",
-    statement: "Import every test utility from the runner itself, never from an assertion or mocking library layered over it.",
+    statement: "A test shall import every test utility from the runner itself, not from an assertion or mocking library layered over it.",
     detectors: [
       {
         kind: "rg",
@@ -22,7 +27,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-no-runtime-types",
-    statement: "Never add the runtime's published type package, directly or as a transitive dependency of a convenience plugin.",
+    statement: "A project shall not add the runtime's published type package, directly or as a transitive dependency of a convenience plugin.",
     detectors: [
       {
         kind: "rg",
@@ -35,7 +40,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-runtime-global-ban",
-    statement: "Worker source reaches no `process`, no `Buffer` and no runtime namespace, as a global or through the module that supplies it.",
+    statement: "Worker source shall reach no `process`, no `Buffer` and no runtime namespace, as a global or through the module that supplies it.",
     detectors: [
       { kind: "lint", key: "eslint/no-restricted-globals" },
       { kind: "lint", key: "eslint/no-restricted-imports" },
@@ -43,7 +48,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-no-dom-shim",
-    statement: "Never add a DOM shim to the unit runner.",
+    statement: "A project shall not add a DOM shim to the unit runner.",
     detectors: [
       {
         kind: "rg",
@@ -56,7 +61,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-browser-state",
-    statement: "A browser case asserts a DOM or focus state, never a call count.",
+    statement: "A browser case shall assert a DOM or focus state, not a call count.",
     detectors: [
       {
         kind: "rg",
@@ -70,7 +75,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-colocated",
-    statement: "Test files never go in a top-level `__tests__/` or `tests/` directory.",
+    statement: "Test files shall not go in a top-level `__tests__/` or `tests/` directory.",
     detectors: [
       {
         kind: "rg",
@@ -84,7 +89,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-concrete-import",
-    statement: "A test imports the concrete source file, never the namespace barrel or the package name.",
+    statement: "A test shall import the concrete source file, not the namespace barrel or the package name.",
     detectors: [
       {
         kind: "rg",
@@ -99,7 +104,7 @@ export default defineRules([
   },
   {
     id: "libs-testing-no-mock-library",
-    statement: "Never install or add a mock library.",
+    statement: "A project shall not install or add a mock library.",
     detectors: [
       {
         kind: "rg",
@@ -112,7 +117,75 @@ export default defineRules([
   },
   {
     id: "libs-testing-test-only-unpublished",
-    statement: "A module only a test reaches never ships in the published package.",
+    statement: "A module only a test reaches shall not ship in the published package.",
     detectors: [{ kind: "step", label: "validate-packaging" }],
+  },
+  {
+    id: "libs-testing-no-config-test",
+    statement: "A project shall not add a test whose subject is a configuration file.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`from\s+["'][^"']*\.config(?:\.tsx?)?["']`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage:
+          "A test of the code that reads a config, importing the real config as that code's input, is fine; a test asserting the config's own values back is the defect.",
+        examples: {
+          hits: [
+            ["src/tooling/gate/steps.test.ts", 'import steps from "../../../config/steps.config";'],
+            ["src/app/build.test.ts", 'import config from "./vite.config.ts";'],
+          ],
+          passes: [
+            ["src/config/config.test.ts", 'import { defineConfig } from "./config";'],
+            ["src/tooling/gate/steps.ts", 'import steps from "../../../config/steps.config";'],
+          ],
+        },
+      },
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:describe|it|test)\(`,
+        paths: ["."],
+        include: ["*.config.test.ts", "*.config.test.tsx"],
+        level: "warn",
+        triage:
+          "A `*.config.ts` holding logic, such as a factory, is a module rather than a configuration file and may have a test; a test over declared values is the defect.",
+        examples: {
+          hits: [["src/tooling/vite.config.test.ts", 'describe("vite config", () => {']],
+          passes: [["src/config/config.test.ts", 'describe("defineConfig", () => {']],
+        },
+      },
+    ],
+  },
+  {
+    id: "libs-testing-no-security-mock",
+    statement: "A test shall exercise a security primitive's real implementation against a fake binding, not a mock of it.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`mock\.module\(\s*["'][^"']*(?:security|csrf|auth|session|crypto)|spyOn\(\s*crypto\.subtle\b`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage:
+          "A spy that delegates to the real primitive to record its calls, as a mechanism test does, is fine; a replacement that decides what the primitive answers is the defect.",
+        examples: {
+          hits: [
+            ["src/security/csrf.test.ts", 'await mock.module("./csrf", () => ({ verifyCsrfToken: () => true }));'],
+            ["src/auth/session.test.ts", 'spyOn(crypto.subtle, "verify").mockResolvedValue(true);'],
+          ],
+          passes: [
+            ["src/storage/kv/store.test.ts", 'const written = spyOn(console, "log").mockImplementation(() => {});'],
+            ["src/security/csrf.ts", 'await mock.module("./csrf", () => ({}));'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "libs-testing-declares-scheduled",
+    statement: "A repository's `package.json` shall declare a `verify:scheduled` script that runs the gate with `--tier scheduled`.",
+    detectors: [{ kind: "step", label: "validate-config-files" }],
   },
 ]);

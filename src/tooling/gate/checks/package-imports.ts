@@ -92,6 +92,22 @@ export function importsCondition(imports: PackageImports, key: string, condition
   return Object.hasOwn(imports, key) && namesCondition(imports[key], condition);
 }
 
+function targetUnder(value: unknown, condition: string): string | null {
+  if (!isConditions(value)) return null;
+  for (const [name, nested] of Object.entries(value)) {
+    const target = name === condition && typeof nested === "string" ? nested : targetUnder(nested, condition);
+    if (target !== null) return target;
+  }
+  return null;
+}
+
+/** The repo-relative file the `imports` entry `key` resolves to under `condition` at any depth, or `null` when it names none. @internal */
+export function conditionTarget(imports: PackageImports, key: string, condition: string): string | null {
+  if (!Object.hasOwn(imports, key)) return null;
+  const target = targetUnder(imports[key], condition);
+  return target === null ? null : toRepoFile(target, null);
+}
+
 /** The repo-relative file a `#` specifier resolves to in the deployed Worker bundle, or `null` when none does. @internal */
 export function deployTarget(imports: PackageImports, specifier: string): string | null {
   const match = matchImports(imports, specifier);

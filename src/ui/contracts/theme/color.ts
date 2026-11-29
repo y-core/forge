@@ -114,7 +114,7 @@ export function oklchToHex(l: number, c: number, h: number): string {
 /** The sRGB channels of a `#rrggbb` literal, as 0–1. Throws on any other shape. */
 function channels(hex: string): [number, number, number] {
   const match = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
-  if (match?.[1] === undefined) throw new Error(`not a #rrggbb colour: ${hex}`);
+  if (match?.[1] === undefined) throw new Error(`not a #rrggbb color: ${hex}`);
   const int = Number.parseInt(match[1], 16);
   return [((int >> 16) & 0xff) / 255, ((int >> 8) & 0xff) / 255, (int & 0xff) / 255];
 }
@@ -136,13 +136,13 @@ export function hexToOklch(hex: string): Oklch {
 
 // The 0.03928 threshold is WCAG SC 1.4.3's own, not sRGB's 0.04045 that `hexToOklch` uses: the
 // pinned ratios are conformance numbers, so this reproduces WCAG's procedure, not an equivalent.
-/** WCAG relative luminance of a `#rrggbb` colour. @public */
+/** WCAG relative luminance of a `#rrggbb` color. @public */
 export function relativeLuminance(hex: string): number {
   const [r, g, b] = channels(hex).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** The order-independent WCAG contrast ratio between two opaque `#rrggbb` colours, 1–21. @public */
+/** The order-independent WCAG contrast ratio between two opaque `#rrggbb` colors, 1–21. @public */
 export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);

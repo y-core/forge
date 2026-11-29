@@ -3,7 +3,7 @@ import { defineRules } from "../../define";
 export default defineRules([
   {
     id: "apps-testing-exact-header-status",
-    statement: "Assert a security header and an HTTP status with exact equality, never a substring match or a range comparison.",
+    statement: "A test shall assert a security header and an HTTP status with exact equality, not a substring match or a range comparison.",
     detectors: [
       {
         kind: "rg",
@@ -18,7 +18,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-no-mock-library",
-    statement: "Never install or add a mock library.",
+    statement: "A project shall not install or add a mock library.",
     detectors: [
       {
         kind: "rg",
@@ -31,7 +31,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-split-not-dropped",
-    statement: "A heavy test inside `unit` is split out into a scheduled row of its own, never deleted, skipped or ignored.",
+    statement: "A heavy test inside `unit` shall be split out into a scheduled row of its own, not deleted, skipped or ignored.",
     detectors: [
       {
         kind: "rg",
@@ -46,7 +46,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-origin-spelling",
-    statement: "A browser run spells its origin to match the bind address, `127.0.0.1`, never `localhost`.",
+    statement: "A browser run shall spell its origin to match the bind address, `127.0.0.1`, not `localhost`.",
     detectors: [
       {
         kind: "rg",
@@ -59,7 +59,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-port-in-runner",
-    statement: "A browser run's port override lives in the browser runner's config, never in the Worker config.",
+    statement: "A browser run's port override shall live in the browser runner's config, not in the Worker config.",
     detectors: [
       {
         kind: "rg",
@@ -72,7 +72,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-ephemeral-port",
-    statement: "A server a spec starts per run takes an ephemeral port, never a number.",
+    statement: "A server a spec starts per run shall take an ephemeral port, not a number.",
     detectors: [
       {
         kind: "rg",
@@ -85,7 +85,7 @@ export default defineRules([
   },
   {
     id: "apps-testing-no-retries",
-    statement: "A browser run takes no retries.",
+    statement: "A browser run shall take no retries.",
     detectors: [
       {
         kind: "rg",
@@ -95,5 +95,158 @@ export default defineRules([
         triage: "A hit in a comment is fine; any configured retry count above zero is the defect.",
       },
     ],
+  },
+  {
+    id: "apps-testing-browser-dir-name",
+    statement: "A directory a repository dedicates to its browser set shall be named `browser/`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`testDir:\s*["'](?![^"']*\bbrowser/?["'])`,
+        paths: ["playwright.config.ts"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A project whose directory holds another set, such as a Worker-runtime suite, is fine; the browser set's own directory under another name is the defect.",
+        examples: {
+          hits: [["playwright.config.ts", 'const BROWSER_SET = { testDir: "tests/e2e", testMatch: "**/*.browser.ts" };']],
+          passes: [["playwright.config.ts", 'const BROWSER_SET = { testDir: "tests/browser", testMatch: "**/*.browser.ts" };']],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-browser-suffix",
+    statement: "A browser spec shall take the `.browser.ts` suffix, never one the unit runner collects.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`["']@playwright/test["']`,
+        paths: ["."],
+        include: ["*.spec.ts", "*.spec.tsx", "*_spec.ts", "*_spec.tsx"],
+        level: "fail",
+        examples: {
+          hits: [["tests/browser/home.spec.ts", 'import { expect, test } from "@playwright/test";']],
+          passes: [["tests/browser/home.browser.ts", 'import { expect, test } from "@playwright/test";']],
+        },
+      },
+      {
+        kind: "rg",
+        pattern: String.raw`\bfrom\s+["']@playwright/test["']`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx", "*_test.ts", "*_test.tsx"],
+        level: "warn",
+        triage:
+          "A set held to its own step under a deliberate tier split keeps `.test.ts`, because its own runner collects it; a browser spec a bare unit run collects is the defect.",
+      },
+    ],
+  },
+  {
+    id: "apps-testing-no-config-test",
+    statement: "A configuration file shall get no test of its own.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`["'][^"']*(?:\.config(?:\.[cm]?[jt]s)?|wrangler\.jsonc?)["']`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage:
+          "A test of the code that reads a config, handed the config as its input, is fine; a test asserting the config's own entries back is the defect.",
+        examples: {
+          hits: [["tests/steps.test.ts", 'import steps from "../config/steps.config";']],
+          passes: [["tests/config.test.ts", 'import { loadConfig } from "../src/app/config";']],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-escaped-markup",
+    statement: "A markup assertion shall expect the escaped form of a special character, not the raw character.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\.(?:toBe|toEqual)\((?:"[^"]*<[a-z][^"]*(?:'|&(?!#?\w+;))|\x60[^\x60]*<[a-z][^\x60]*(?:'|&(?!#?\w+;)))`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A string that is not rendered markup, such as a log line holding a `<`, is fine; an expected rendering holding a raw apostrophe or ampersand passes only against a renderer that failed to escape.",
+        examples: {
+          hits: [["src/views/home.test.tsx", 'expect(html).toBe("<td>O\'Brien & Associates</td>");']],
+          passes: [
+            ["src/views/home.test.tsx", 'expect(html).toBe("<td>O&#39;Brien &amp; Associates</td>");'],
+            ["src/app/log.test.ts", 'expect(message).toBe("can\'t parse the body");'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-network-seam-stub",
+    statement: "A test shall stub an outbound call at the network seam, not by replacing the service module.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:mock\.module|vi\.mock|jest\.mock)\(`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage:
+          "Replacing a module that is itself the network seam is fine; replacing a service whose logic the test exists to cover is the defect, and a handler test passes a fake service in instead.",
+        examples: {
+          hits: [["tests/services/mail.test.ts", 'mock.module("../../src/services/mail", () => ({ sendMail: async () => true }));']],
+          passes: [["tests/services/mail.test.ts", 'globalThis.fetch = async () => new Response("{}", { status: 200 });']],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-no-mock-security-primitive",
+    statement: "A test shall not mock a security primitive to make itself pass.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:mock\.module|vi\.mock|jest\.mock|spyOn)\([^)]*(?:csrf|auth|session|security|crypto|token|signature|verif|keyring)`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        ignoreCase: true,
+        level: "warn",
+        triage:
+          "A spy that only observes a call and lets the real primitive run is fine; one that answers for a verifier, a token check or a guard is the defect.",
+        examples: {
+          hits: [
+            ["tests/routes/login.test.ts", 'mock.module("@y-core/forge/auth", () => ({ verifySession: async () => ({ ok: true }) }));'],
+            ["tests/routes/login.test.ts", 'spyOn(crypto.subtle, "verify").mockResolvedValue(true);'],
+          ],
+          passes: [["tests/routes/login.test.ts", 'spyOn(console, "log").mockImplementation(() => {});']],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-no-reuse-server",
+    statement: "A browser run shall set `reuseExistingServer` to `false`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`reuseExistingServer:(?!\s*false\b)`,
+        paths: ["playwright.config.ts"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A repository that records the exception with its compensating control is fine; any other value lets a run measure the stylesheet a reused server built at boot.",
+        examples: {
+          hits: [["playwright.config.ts", "reuseExistingServer: !process.env.CI,"]],
+          passes: [["playwright.config.ts", "reuseExistingServer: false,"]],
+        },
+      },
+    ],
+  },
+  {
+    id: "apps-testing-declares-scheduled",
+    statement: "An application's `package.json` shall declare a `verify:scheduled` script that runs the gate with `--tier scheduled`.",
+    detectors: [{ kind: "step", label: "validate-config-files" }],
   },
 ]);

@@ -236,7 +236,7 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof gat
     args: { kind: "none" },
     async run(_args, flags, ctx) {
       // The gate writes its progress to stdout, so it is stdout's level that decides. Redirect it
-      // and the ticks go plain; leave it attached and they are coloured, whatever stderr is doing.
+      // and the ticks go plain; leave it attached and they are colored, whatever stderr is doing.
       const style = ctx?.out ?? PLAIN;
       // Under --json the stream is withheld and the failures are the whole of stdout, so a caller parses it rather than reads it.
       const log = flags.json === true ? (_line: string): void => {} : (line: string): void => console.log(line);

@@ -871,8 +871,8 @@ describe("svgToSymbol()", () => {
   });
 
   it("gives two icons sharing a gradient id distinct ids that their own fills reference", () => {
-    const icon = (colour: string): string =>
-      `<svg viewBox="0 0 2 2"><linearGradient id="g"><stop stop-color="${colour}"/></linearGradient><rect width="2" height="2" fill="url(#g)"/></svg>`;
+    const icon = (color: string): string =>
+      `<svg viewBox="0 0 2 2"><linearGradient id="g"><stop stop-color="${color}"/></linearGradient><rect width="2" height="2" fill="url(#g)"/></svg>`;
     expect(svgToSymbol(icon("red"), "red", "icon-")?.symbol).toBe(
       `  <symbol id="icon-red" viewBox="0 0 2 2"><linearGradient id="icon-red__g"><stop stop-color="red"/></linearGradient><rect width="2" height="2" fill="url(#icon-red__g)"/></symbol>`,
     );

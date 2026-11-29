@@ -82,7 +82,7 @@ describe("formatCheckResult()", () => {
   });
 });
 
-describe("finding colour", () => {
+describe("finding color", () => {
   const style = createColorize(1);
 
   it("reds the FAIL tag", () => {

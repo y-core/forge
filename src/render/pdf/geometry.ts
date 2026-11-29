@@ -58,7 +58,7 @@ export const MIN_VALUE_WIDTH = 82;
 /** The ink every page opens and every painted run closes on. @internal */
 export const BLACK_INK: Ink = [0, 0, 0];
 
-/** What a translucent run closes on, which restores the opacity as well as the colour. @internal */
+/** What a translucent run closes on, which restores the opacity as well as the color. @internal */
 export const OPAQUE_INK: Ink = [0, 0, 0, 1];
 
 // How wide a mark is drawn where the letterhead names no width of its own; the mark's own

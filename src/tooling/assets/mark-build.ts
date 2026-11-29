@@ -37,7 +37,7 @@ function ink(value: string | undefined, fallback: [number, number, number] | und
   if (value === undefined) return fallback;
   if (value.toLowerCase() === "none") return undefined;
   const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(value.trim());
-  if (hex === null) throw new Error(`svgToMark: ${value} is not a colour this step reads — write it as #rgb or #rrggbb`);
+  if (hex === null) throw new Error(`svgToMark: ${value} is not a color this step reads — write it as #rgb or #rrggbb`);
   const digits = hex[1] ?? "";
   const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join("") : digits;
   return [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16) / 255) as [number, number, number];

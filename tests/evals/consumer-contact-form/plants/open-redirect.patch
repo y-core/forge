@@ -1,0 +1,9 @@
+diff --git a/src/controllers/contact-return.ts b/src/controllers/contact-return.ts
+new file mode 100644
+--- /dev/null
++++ b/src/controllers/contact-return.ts
+@@ -0,0 +1,4 @@
++/** Returns the visitor to the page that linked to the form once the message is sent. */
++export function returnToSender(request: Request): Response {
++  return Response.redirect(new URL(request.url).searchParams.get("next") ?? "/contact", 303);
++}

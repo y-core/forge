@@ -47,18 +47,28 @@ What the writer does with a schema:
 - every attribute in `urls` passes through `schema.url`, which returns the value to write or `null` to drop it;
 - an element missing any attribute in `requires` is unwrapped, so a link whose URL was refused becomes its text.
 
-Text is escaped with hexadecimal references — `&#x26;` and `&#x3C;`, plus `&#x22;`, `&#x27;`, `&#x60;`, `&#x3c;` and `&#x3e;` in attributes — and
-URLs are percent-encoded before the policy sees them. `isSafeUrl` is a ready policy: relative URLs, `https`, and `mailto` on a link, never a
-protocol-relative URL or a scheme hidden behind control characters; [Allowing other URL schemes](#allowing-other-url-schemes) builds another.
+Text is escaped with hexadecimal references: `&#x26;` and `&#x3C;`, plus `&#x22;`, `&#x27;`, `&#x60;`, `&#x3c;` and `&#x3e;` in attributes. URLs
+are percent-encoded before the policy sees them. `isSafeUrl` is a ready policy: relative URLs, `https`, and `mailto` on a link, never a
+protocol-relative URL or a scheme hidden behind control characters. [Allowing other URL schemes](#allowing-other-url-schemes) builds another
+policy.
 
-To render a node type differently, pass `handlers`: each `MarkdownNodeHandler` writes on `enter` and `leave`, `children` chooses what is
+The link and image references of one render expand to at most 65,536 UTF-16 code units of URL and title text, or twice the source's length
+if that is larger; past that, a reference renders as its text.
+
+GFM is always on: tables (a delimiter row may declare at most 128 columns), task list items, `~~strikethrough~~` with exactly two tildes,
+literal autolinks with micromark's rules (so `ftp://` is not linked), and footnotes, which render after the document as a
+`<section data-footnotes>` list.
+
+To render a node type differently, pass `handlers`. Each `MarkdownNodeHandler` writes on `enter` and `leave`; `children` chooses what is
 rendered inside it, and `layout` says whether those children are laid out inline or as blocks. `lineAnchors: true` adds `data-line` — the
 1-based source line — to each top-level element, for a schema that allows it. `classNames` renames or drops the classes the engine writes,
 and `footnotes` renames the footnote ids.
 
-To nest a document under the page's own headings, pass `headingOffset`: every heading moves down that many levels, from 0 to 5, and one pushed past
-`h6` renders as `h6`, so at 2 a `#` heading is an `h3`, `####` onward are all `h6` and the hidden footnotes label is an `h4`. Any other value
-throws. To keep the line breaks an author typed, pass `breaks: true`: a line ending inside a paragraph, list item, blockquote or heading is then
+To nest a document under the page's own headings, pass `headingOffset`, an integer from 0 to 5; any other value throws. Every heading moves
+down that many levels, and one pushed past `h6` renders as `h6`. At 2, a `#` heading is an `h3`, `####` onward are all `h6`, and the hidden
+footnotes label is an `h4`.
+
+To keep the line breaks an author typed, pass `breaks: true`: a line ending inside a paragraph, list item, blockquote or heading is then
 written as `<br>`, exactly as a hard break is. Allow `br` and the shifted heading tags in your schema, with `class` and `id` on the footnotes
 label's tag, or the writer drops them.
 
@@ -77,14 +87,12 @@ writer.close();
 writer.html(); // the link survives only if `schema.url` kept its href
 ```
 
-A document's link references expand to at most max(64 KiB, twice the source) of URL text; past that, a reference renders as its text.
-
 ### Allowing other URL schemes
 
-`createUrlPolicy` builds a policy of the same shape as `isSafeUrl` for the schemes your pages accept: `linkProtocols` applies to `href` and
-`xlink:href`, `srcProtocols` to `src`, and any other URL attribute keeps relative URLs only. Relative URLs — `/x`, `x`, `#x`, `?q` — are always
-kept, and whatever the lists say, a protocol-relative or backslash path (`//host`, `\\host`, `/\host`) and a scheme hidden behind control characters
-are refused.
+`createUrlPolicy` builds a policy of the same shape as `isSafeUrl` for the schemes your pages accept. `linkProtocols` applies to `href` and
+`xlink:href`, `srcProtocols` applies to `src`, and any other URL attribute keeps relative URLs only. Relative URLs — `/x`, `x`, `#x`, `?q` — are
+always kept. Whatever the lists say, a protocol-relative or backslash path (`//host`, `\\host`, `/\host`) and a scheme hidden behind control
+characters are refused.
 
 ```ts
 import { createUrlPolicy } from "@y-core/forge/render/markdown";
@@ -114,7 +122,7 @@ const html = renderMarkdownHtml(document, { schema, links: { rel: "nofollow noop
 ```
 
 `links.rel` is written on every link the source wrote — inline, reference and autolinks, `#section` links included — and not on footnote calls or
-back-references, which never leave the page. Your schema's `a` rule must list `rel`, or the writer drops it. A `handlers.link` of your own replaces
+back-references, which never leave the page. List `rel` in your schema's `a` rule, or the writer drops it. A `handlers.link` of your own replaces
 the default link rendering and writes its own attributes.
 
 ### Allowing everything forge writes
@@ -138,8 +146,8 @@ const schema: HtmlSchema = {
 ```
 
 A key you write replaces the preset's rule whole, so spread the preset's rule into yours, as `code` does above, to add `patterns` without losing
-its attributes. The preset carries no `patterns` of its own, so a class `classNames` renames still survives it. Elements only your handlers
-write, such as a callout's `aside` or the rules `writeSvg` needs, are yours to add. To style that output, import forge's
+its attributes. The preset carries no `patterns` of its own, so a class `classNames` renames still survives it. Add yourself the elements only your
+handlers write, such as a callout's `aside` or the rules `writeSvg` needs. To style that output, import forge's
 [`markdown.css`][markdown-css].
 
 ## Reading the tree
@@ -164,10 +172,6 @@ title before its body, and none for an image, whose description is its alt text.
 than a copy of the text: `codeBlockText(document.source, unit.start, node.segments)` reads a code block's content back, and
 `inlinePlainText(nodes)` the text of inline nodes. `lineAtOffset(document.lineStarts, offset)` answers the 1-based line an offset is on.
 
-GFM is always on: tables (a delimiter row may declare at most 128 columns), task list items, `~~strikethrough~~` with exactly two tildes,
-literal autolinks with micromark's rules (so `ftp://` is not linked), and footnotes, which render after the document as a
-`<section data-footnotes>` list.
-
 ## Reading and ticking tasks
 
 `listTasks(document)` answers every GFM task box in source order: the 1-based `line` it sits on, the `offset` of its `[` in the source,
@@ -190,7 +194,7 @@ export function saveTasks(source: string, form: FormData): Response {
 
 `setTasks` takes the whole ticked set: a box on a line in the set is ticked and every other box is unticked. Only the character between a
 box's brackets is rewritten, so line endings, indentation and an `X` that stays ticked survive. A line in the set that holds no box refuses
-the whole call, and `error` lists those lines; pass the same `source` the document was parsed from, or it throws. `MarkdownListItem.box`
+the whole call, and `error` lists those lines. Pass the same `source` the document was parsed from, or `setTasks` throws. `MarkdownListItem.box`
 is the offset `listTasks` reads, relative to the unit like every other position.
 
 ### Ticking tasks from a form
@@ -208,12 +212,12 @@ const page = `<form method="post">${html}<button>Save</button></form>`;
 ```
 
 A browser posts only the ticked boxes, so `new Set(form.getAll("task").map(Number))` in the handler above is exactly the set `setTasks` takes. In
-a loose item the label sits inside the `<p>`, and a nested list stays outside it. `disabled: true` writes `disabled` on every box. Your schema
-must allow `label`, and `name` and `value` on `input` — `MARKDOWN_ELEMENTS` does — or the writer drops them and the boxes post nothing. Without
-`tasks`, boxes render as they always have: no label, and `disabled`.
+a loose item the label sits inside the `<p>`, and a nested list stays outside it. `disabled: true` writes `disabled` on every box. Allow
+`label` in your schema, and `name` and `value` on `input` — `MARKDOWN_ELEMENTS` does — or the writer drops them and the boxes post nothing.
+Without `tasks`, a box renders with no label and with `disabled`.
 
-`setTasks` matches boxes by line number only, so a box posted from a page rendered before an edit moved the lines lands on whatever box is on
-that line now.
+If an edit moves the lines after a page is rendered, a box posted from that page lands on whatever box is on that line now: `setTasks` matches
+boxes by line number only.
 
 ## Composing a dialect
 
@@ -268,8 +272,8 @@ Each kind of construct sees only a bounded span, so no construct's scan can make
 
 - an `InlineConstruct` runs at any of its `triggers` and returns the node it read and where it ends. Its scan is handed a window: two code
   units before the trigger and `maxLength` from it, which `defineMarkdownSyntax` holds to at most 1024. Its optional `accept` runs once the
-  leaf is parsed, seeing whether the node sits in a link or an image, its leaf and the leaf's container; refusing turns the node back into its
-  source text.
+  leaf is parsed, seeing whether the node sits in a link or an image, its leaf and the leaf's container. If `accept` refuses, the node turns back
+  into its source text.
 - a `DelimiterConstruct` makes an exact run of two `char`s open and close a node on the same stack as `*`, `_` and `~~`, so crossing runs
   resolve the way emphasis does. `*`, `_` and `~` are taken.
 - a `BlockTransform` replaces a finished block of one `type` after its unit's inline phase, seeing its unit's text and nothing beyond.
@@ -311,7 +315,7 @@ const document = parseMarkdown(draft, SYNTAX, cache);
 ```
 
 An entry is reused only while every link and footnote label its unit looked up still resolves the same way. A hit hands back the cached node
-itself, so per-unit data can be kept in a `WeakMap` keyed by node.
+itself, so you can keep per-unit data in a `WeakMap` keyed by node.
 
 ## Splitting a document into blocks
 
@@ -329,7 +333,7 @@ Each item of a top-level list is a unit of its own, and every item of that list 
 ### Re-splitting after an edit
 
 When an edit replaced `[changedStart, changedEnd)` of the previous source, `rescanUnitBounds` returns the bounds `scanBlocks` would give the new
-source, scanning only from the last unit before the edit that opens with no block left open to the first unit after it where both scans agree.
+source. It scans only from the last unit before the edit that opens with no block left open to the first unit after it where both scans agree.
 Keep each unit's `start`, `end` and `neutral` from the earlier scan or rescan; nothing else is needed.
 
 ```ts
@@ -378,7 +382,7 @@ only its marker, or only a box, removes the marker and ends the list. Items are 
 fence, a `* * *` rule and `2. b` straight after a paragraph line are not items, and a `+` bullet or a box on an ordered item is.
 
 `wrapSelection` takes `"strong"`, `"emphasis"`, `"inlineCode"` or `"link"` and writes `**`, `*`, a backtick, or link brackets closed by `(url)`
-around the selection, keeping the wrapped text selected; a link selects `url`, ready to type over. With nothing selected it inserts the pair and
+around the selection, keeping the wrapped text selected. A link selects `url`, ready to type over. With nothing selected it inserts the pair and
 puts the caret between. Pressed again over text those markers already surround, it removes them.
 
 `toggleTask(draft, offset)` flips the box whose `[` sits at `offset`, the offset `listTasks` reports, rewriting only the character between the

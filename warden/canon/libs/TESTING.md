@@ -8,7 +8,7 @@ description: "Test placement, the exact-match assertion rule, fakes over mocks, 
 > Owns test file placement, the assertion rules, the fakes-over-mocks posture, the security-test requirements, and the verification gate. Other
 > documents link here rather than restating them.
 >
-> Defers to: the gate's step-list config for which steps exist; [`BOUNDARIES.md`][boundaries] for the boundaries a security test must exercise;
+> Defers to: the gate's step-list config for which steps exist; [`BOUNDARIES.md`][boundaries] for the boundaries a security test shall exercise;
 > [`CODE_RULES.md`][cr-5d] §5d for the comment budget inside tests.
 
 ---
@@ -37,7 +37,7 @@ description: "Test placement, the exact-match assertion rule, fakes over mocks, 
 - §5a Both Pass and Fail Cases Required: the requirement matrix
 - §5b Negative Case Structure: assert status and body
 - §5c No Mocking of Security Primitives: a testability signal, not a mocking one
-- §6 The Verification Gate: what must pass before a task closes, and before an epic does
+- §6 The Verification Gate: what shall pass before a task closes, and before an epic does
 - §6a One Command, Nested Tiers: which tier each moment runs, why `verify:scheduled` is never an agent's, and the daily cron
 - §6b What Each Tool Catches: the failure classes
 - §6c The Lines Between the Tiers: what a step needs, the heavy step, the price of running it late, and how a table nests its tiers
@@ -53,10 +53,10 @@ emitted, a browser runner proves what a controller does **to a keystroke**, and 
 
 ### 1a. Runner Primitives
 
-<!-- rule:libs-testing-runner-imports --> The runner already has both. A browser driver is the one legitimate external test dependency, because
-driving a real browser needs one and there is no in-house equivalent to reach for.
+<!-- rule:libs-testing-runner-imports --> The runner already has both an assertion API and a mocking API. A browser driver is the one
+legitimate external test dependency, because driving a real browser needs one and there is no in-house equivalent to reach for.
 
-**Keep suite nesting to at most two levels.** Deeper nesting costs more readability than the grouping buys.
+<!-- rule:libs-testing-suite-nesting --> Deeper nesting costs more readability than the grouping buys.
 
 ### 1b. No Runtime-Specific Type Package
 
@@ -69,9 +69,9 @@ Use a **hand-written declaration stub** for the runner's globals rather than the
 
 <!-- rule:libs-testing-no-runtime-types --> A change that adds it is rejected, whatever convenience it brings.
 
-<!-- rule:libs-testing-runtime-global-ban --> The lint base holds this even where `nodejs_compat` would supply the first two, because a program that
-declares one elsewhere typechecks the reference and the stub cannot stop it. The base refuses each outside build-time trees, and the import too,
-since an imported name is a local binding the global ban never reaches; in a spec only the runtime namespace stays banned.
+<!-- rule:libs-testing-runtime-global-ban --> The lint base holds this even where `nodejs_compat` would supply `process` and `Buffer`, because a
+program that declares one elsewhere typechecks the reference and the stub cannot stop it. The base refuses each outside build-time trees, and the
+import too, since an imported name is a local binding the global ban never reaches; in a spec only the runtime namespace stays banned.
 
 ### 1c. The Browser Set
 
@@ -117,7 +117,7 @@ what resulted; a test that counts calls is testing the test's own fixture.
 
 <!-- rule:libs-testing-colocated --> Co-location makes coverage visible at a glance and keeps relative imports short (§2c).
 
-**A configuration file gets no test**: a config has no logic, so a test over it can only restate the file and fail when the config legitimately
+<!-- rule:libs-testing-no-config-test --> A config has no logic, so a test over it can only restate the file and fail when the config legitimately
 changes; a property such a test seems to prove belongs to the code that _reads_ the config.
 
 **The browser set follows the same rule with its own suffix.** A subject may have both, and often should: the exact-HTML test proves what the server
@@ -226,11 +226,11 @@ pins agreement between two files, not behaviour.
 This does not weaken §3a–§3c: an exact assertion on the markup a renderer emitted, written out whole, **is** the contract. What is refused is a
 class constant imported or transcribed from the source and recomposed into the expectation, so both sides move together.
 
-**An expected value has to come from somewhere other than the source.** In descending order of strength: a published standard's test vectors, which
+**An expected value shall come from somewhere other than the source.** In descending order of strength: a published standard's test vectors, which
 make transcription structurally impossible; a table generated from the domain rule rather than from the branches; a real dependency's own answer — a
 query plan from a real database, a DOM state after a real event in a real browser; and the observable outcome of a request, asserted whole.
 
-**Where a constant genuinely is the contract, write it as a literal rather than importing it**, since a value read back out of the module under test
+**Where a constant is itself the contract, write it as a literal rather than importing it**, since a value read back out of the module under test
 cannot fail when it changes; a value this repository does not own is imported, so a dependency's change surfaces as a failure.
 
 **Negative space is evidence.** A refusal that asserts status and body _and_ that nothing downstream ran — no statement issued, no row written, no
@@ -283,14 +283,14 @@ since a fake every suite hand-rolls drifts per suite.
 
 ### 5a. Both Pass and Fail Cases Required
 
-**Security-sensitive code requires both a positive case — the guard allows a valid request — and a negative case — the guard blocks an invalid
-one**, and a suite with only the happy path must not be merged.
+**Security-sensitive code shall have both a positive case — the guard allows a valid request — and a negative case — the guard blocks an invalid
+one**, and a suite with only the happy path shall not be merged.
 
 **Build the application under test the way production does: declaratively** — routes declared as a map bound to a controller, path-scoped
 middleware registered as production registers it, and requests driven through the app's own entry point so the full chain runs and deferred work
 is awaited.
 
-A test that wires a handler by hand proves nothing about the chain, which is where guards actually live.
+A test that wires a handler by hand proves nothing about the chain, which is where the guards live.
 
 | Feature | Required positive case | Required negative case |
 | --- | --- | --- |
@@ -310,30 +310,21 @@ coverage.
 than merely that the request exited early.
 
 ```ts
-it("rejects missing CSRF token with 403", async () => {
-  const res = await buildApp().request(
-    "/contact",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "name=Alice", // no CSRF field
-    },
-    MINIMUM_ENV,
-  );
-  expect(res.status).toBe(403);
-  expect(await res.text()).toBe("Forbidden");
-});
+// BAD — passes when the request exits early, before the error path renders
+expect(res.status).toBe(403);
+
+// GOOD — the status and the body the error path rendered
+expect(res.status).toBe(403);
+expect(await res.text()).toBe("Forbidden");
 ```
 
-**"Body is non-empty" is a code smell**: it asserts nothing, so reserve loose checks for genuinely runtime-dependent values — signed tokens,
+**"Body is non-empty" is a code smell**: it asserts nothing, so reserve loose checks for runtime-dependent values — signed tokens,
 generated ids.
 
 ### 5c. No Mocking of Security Primitives
 
-**Do not mock a security primitive to make a test pass**; test the real implementation against a fake binding.
-
-If the real implementation is too hard to invoke from a test, that is a **testability signal — refactor to accept injectable dependencies**, not a
-licence to mock. A mocked guard is a test that passes when the guard is deleted.
+<!-- rule:libs-testing-no-security-mock --> If the real implementation is too hard to invoke from a test, that is a **testability signal — refactor
+to accept injectable dependencies**, not a licence to mock. A mocked guard is a test that passes when the guard is deleted.
 
 ---
 
@@ -375,7 +366,7 @@ Keyed by tool rather than by step, because which steps exist drifts (§6e) and w
 | The test runner | Functional regressions |
 | The project's own validators | Barrel and export-map drift, governing-doc format, asset coverage |
 
-**Fix type failures first** — they cascade into misleading lint and test failures, which is why the step table orders the type check first.
+**Fix type failures first**, because they cascade into misleading lint and test failures, which is why the step table orders the type check first.
 
 ### 6c. The Lines Between the Tiers
 
@@ -412,7 +403,7 @@ ignored out of every automated run.
 **The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the epic gate.**
 Another browser engine is such a step: Chromium proves the behaviour, and another engine proves only that it holds there too.
 
-**Every repository declares `verify:scheduled`**: the cron runs it, so a repository without it is outside the cron, a gap rather than a choice.
+<!-- rule:libs-testing-declares-scheduled --> The cron runs that script, so a repository without it is outside the cron, a gap rather than a choice.
 
 **Below `scheduled`, a step that declares what it reads runs only when the pending changes reach it; at `scheduled` it runs whole.** `selectSteps`'s
 TSDoc owns how a change selects it. A step may also trace at run time the paths no glob can name ahead of time; a change reaching one of them runs
@@ -433,7 +424,7 @@ reference runs whole, because the tier that declared it made no claim about whic
 ### 6d. A Scoped Run Is Not a Gate Run
 
 A narrowed selection brands every summary line as scoped, so a scoped green is never read as a green gate. **A selection resolving to zero steps is
-refused outright**: a gate that ran nothing must never be indistinguishable from one that passed.
+refused outright**: a gate that ran nothing shall never be indistinguishable from one that passed.
 
 **Leaving a row untouched at `runtime` is not a scoped selection** but the tier's own definition (§6c), so its green is a gate green; what it ran
 depends on the commit, so its receipt records it and answers a reuse only at that commit.
@@ -447,12 +438,12 @@ scoped brand.
 **A config file owns the step table** — every step, how it runs, and the tiers that list it — so read it there rather than in any prose copy; a step
 is an external command or a check the runner calls in-process.
 
-**Every step the run actually executed must pass with zero errors before a task is declared complete**; a partial pass such as "types pass, lint has
+**Every step the run executed shall pass with zero errors before a task is declared complete**; a partial pass such as "types pass, lint has
 one warning" is a failure.
 
 **A step may declare a prerequisite, and what an absent one means is the tier's answer rather than the step's**: below `runtime` the step is
 **skipped** with the hint that would install its dependency, and from `runtime` up it **fails** with that hint, because those tiers promise a
-runtime ran and an epic or a tag may not close on a step nobody ran. **A run in which every selected step skipped is red**, for the reason a
+runtime ran and an epic or a tag shall not close on a step nobody ran. **A run in which every selected step skipped is red**, for the reason a
 zero-step selection is refused (§6d).
 
 The runner reports each step as it finishes, stops at the first failure, and names it. **That name is the verdict**, read off the summary line and

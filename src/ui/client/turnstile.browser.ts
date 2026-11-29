@@ -819,7 +819,7 @@ test.describe("mountTurnstile — rendering", () => {
     expect(await page.evaluate(() => window.turnstileCalls.removes)).toBe(1);
   });
 
-  test("keeps a solved token rather than spending a second challenge on a colour", async ({ page }) => {
+  test("keeps a solved token rather than spending a second challenge on a color", async ({ page }) => {
     await serveScript(page);
     await mount(page, await formMarkup(), EXPOSE);
     await mountController(page);

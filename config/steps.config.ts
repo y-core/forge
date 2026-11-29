@@ -3,6 +3,8 @@
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
+import { REGISTRY } from "../src/tooling/cf/gen/cf-env-registry";
+import { evalCheckStep } from "../src/tooling/dev/eval/step";
 import {
   browserStep,
   bundleShadowStep,
@@ -29,7 +31,6 @@ import {
   jsxStep,
   menuNamingStep,
   noBuildStep,
-  lintStep,
   markdownStep,
   modernCssStep,
   namespaceGraphStep,
@@ -46,6 +47,7 @@ import { BUNDLE_FIXER, nodeBundles } from "../src/tooling/gate/checks/bundle";
 import { FORGE_STATE_RECIPES } from "../src/tooling/gate/checks/class-groups";
 import { resolveSources } from "../src/tooling/gate/checks/source-scan";
 import type { ExportsMap, NodeManifest } from "../src/tooling/gate/checks/types";
+import { checkResult } from "../src/tooling/gate/finding";
 import { declaredSteps, defineSteps, tier } from "../src/tooling/gate/tiers";
 import type { StepTiers } from "../src/tooling/gate/types";
 import { ACCEPTED_CONTRAST } from "../src/ui/contracts/theme/contrast-accepted";
@@ -81,17 +83,21 @@ const EXPORTS = pkg.exports as ExportsMap;
 /** Each surface a node process imports, derived from `forge.node` and prebuilt because node refuses to strip types under `node_modules`. */
 const BUNDLES = nodeBundles(ROOT, pkg as NodeManifest);
 
+const LINT_SOURCES = ["src/", "config/", "warden/"];
+
 const CORPUS_WATCHES = ["**/*.md", "warden/**"];
 
 const STYLESHEET = `${CSS_DIR}/tailwind.css`;
 
 const CONSUMER_TSCONFIG = "tests/fixtures/workers-consumer/tsconfig.json";
 
+const NODE_FENCES_TSCONFIG = "tests/fixtures/workers-consumer/tsconfig.fences.node.json";
+
 // `validate-design` owns `src/ui/README.md`, whose `ts` fences the design corpus keeps uncompiled (UI_DESIGN_GUIDANCE.md §4c).
 const README_FENCES_OWNED_ELSEWHERE = ["src/ui/README.md"];
 
-// Each reaches a forge source that does not compile under the Workers consumer's options: a Node or Bun module.
-const README_FENCES_BLOCKED = [
+// Each reaches a Node or Bun module, so its fences compile under forge's own options and node stubs, typed through their sources rather than as `any`.
+const NODE_README_FENCES = [
   "src/config/README.md",
   "src/testing/README.md",
   "src/tooling/assets/README.md",
@@ -111,11 +117,35 @@ const NODE_ONLY_SUBPATHS = pkg.forge.node.filter((subpath) => !WORKER_NODE_SUBPA
 
 const README_FENCES = resolveSources(
   ROOT,
-  ["README.md", "src", ...[...README_FENCES_OWNED_ELSEWHERE, ...README_FENCES_BLOCKED].map((path) => `!${path}`)],
+  ["README.md", "src", ...[...README_FENCES_OWNED_ELSEWHERE, ...NODE_README_FENCES].map((path) => `!${path}`)],
   (name) => name === "README.md",
 );
 
+// The binding types `forge cf gen env` writes bare, as `wrangler types` declares them, so a generated sample needs no import of forge's same-named type.
+const WORKERS_GLOBALS = [...new Set(REGISTRY.map((binding) => binding.tsType).filter((type) => /^[A-Z]\w*$/.test(type)))];
+
 const DOC_FENCES = resolveSources(ROOT, ["docs"], (name) => name.endsWith(".md"));
+
+const WORKER_FENCES = docFencesStep({
+  root: ROOT,
+  packageName: pkg.name,
+  exports: EXPORTS,
+  fencedDocs: [...README_FENCES, ...DOC_FENCES],
+  tsconfig: CONSUMER_TSCONFIG,
+  langs: ["ts", "tsx"],
+  untypedSubpaths: NODE_ONLY_SUBPATHS,
+  runtimeGlobals: WORKERS_GLOBALS,
+});
+
+const NODE_FENCES = docFencesStep({
+  root: ROOT,
+  packageName: pkg.name,
+  exports: EXPORTS,
+  fencedDocs: NODE_README_FENCES,
+  tsconfig: NODE_FENCES_TSCONFIG,
+  langs: ["ts", "tsx"],
+  runtimeGlobals: WORKERS_GLOBALS,
+});
 
 const GRAPH = { primitives: PRIMITIVES, leaf: LEAF, edges: EDGES, modules: EDGE_MODULES };
 
@@ -150,11 +180,11 @@ const TIERS: StepTiers = {
       cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/fixtures/service-worker-consumer/tsconfig.json"],
     },
     { label: "typecheck:tests", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/tsconfig.json"] },
-    lintStep({ sources: ["src/", "config/", "warden/"] }),
     formatStep({ sources: ["."] }),
     // `bun fmt` ignores `**/*.md`, so this step is what holds markdown to a house layout.
     markdownStep({ root: ROOT, ...MARKDOWN }),
-    typeAwareLintStep({ sources: ["src/", "config/", "warden/"] }),
+    // The one oxlint pass: `type-aware-superset.test.ts` shows it reports all a plain `lintStep` would, so the plain fixer rides here.
+    { ...typeAwareLintStep({ sources: LINT_SOURCES }), fix: ["oxlint", "--fix", ...LINT_SOURCES] },
     exportsStep({
       root: ROOT,
       packageName: pkg.name,
@@ -190,6 +220,8 @@ const TIERS: StepTiers = {
       scripts: pkg.scripts,
       packageManager: pkg.packageManager,
       engines: pkg.engines,
+      optionalPeers: Object.entries(pkg.peerDependenciesMeta).flatMap(([name, meta]) => (meta.optional ? [name] : [])),
+      peerSubpaths: ["./render/markdown/editor/client", "./testing/d1", "./testing/harness", "./tooling/playwright"],
     }),
     ssrBoundaryStep({
       root: ROOT,
@@ -253,15 +285,16 @@ const TIERS: StepTiers = {
       documentedNonExports: ["./crypto/primitives"],
       unboundSubpaths: ["./render/jsx/jsx-runtime", "./render/jsx/jsx-dev-runtime"],
     }),
-    docFencesStep({
-      root: ROOT,
-      packageName: pkg.name,
-      exports: EXPORTS,
-      fencedDocs: [...README_FENCES, ...DOC_FENCES],
-      tsconfig: CONSUMER_TSCONFIG,
-      langs: ["ts", "tsx"],
-      untypedSubpaths: NODE_ONLY_SUBPATHS,
-    }),
+    {
+      ...WORKER_FENCES,
+      run: async (gateTier) => {
+        const passes = [await WORKER_FENCES.run(gateTier), await NODE_FENCES.run(gateTier)];
+        return checkResult(
+          passes.flatMap((pass) => pass.findings),
+          passes.map((pass) => pass.summary).join(" "),
+        );
+      },
+    },
     changelogStep({ root: ROOT, packageVersion: pkg.version }),
     designStep({
       root: ROOT,
@@ -335,9 +368,9 @@ const TIERS: StepTiers = {
     ),
     ...DB.static,
   ],
-  unit: [tier("static"), testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true })],
+  unit: [tier("static"), testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true })],
   runtime: [tier("unit"), ...DB.runtime],
-  scheduled: [tier("runtime"), browserStep(), workerdStep({ leavesNoTemp: true }), crossEngineStep()],
+  scheduled: [tier("runtime"), browserStep(), workerdStep({ leavesNoTemp: true }), crossEngineStep(), evalCheckStep()],
 };
 
 export default defineSteps({

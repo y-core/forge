@@ -6,8 +6,8 @@ audience: consumer
 
 # `@y-core/forge/validation`
 
-This namespace is forge's [valibot](https://valibot.dev) facade: the whole library under one `v`, with a few forge-owned helpers beside it. Every schema in an
-app and in the library is built from here, test files included ([`CODE_RULES.md`][cr-3b] §3b).
+This namespace is forge's [valibot](https://valibot.dev) facade for anyone who declares a schema: the whole library under one `v`, with a few
+forge-owned helpers beside it. Import `v` from here, never from `valibot` ([`CODE_RULES.md`][cr-3b] §3b).
 
 ```ts
 import { describeValidationIssue, formMultilineText, formText, v, type ValidationResult } from "@y-core/forge/validation";
@@ -41,24 +41,22 @@ export function validateContact(fields: unknown): ValidationResult<ContactInput>
 }
 ```
 
-`v.strictObject` rather than `v.object` means an undeclared field is **refused** rather than quietly dropped, which is what you want for anything a
-caller composed, and it holds for a key colliding with an `Object.prototype` name — `__proto__`, `constructor`, `toString` — as it does for any
-other; [`INPUT_VALIDATION.md`][iv-1d] §1d states the guarantee. `abortEarly: true` means the caller learns about one failing field at a time —
-deliberate, because an enumerating refusal is one a caller can lengthen by adding fields (§1b).
+`v.strictObject`, unlike `v.object`, **refuses** an undeclared field instead of dropping it silently ([`INPUT_VALIDATION.md`][iv-1d] §1d). With
+`abortEarly: true`, the refusal names one failing field at a time ([`INPUT_VALIDATION.md`][iv-1b] §1b says when to omit it).
 
-**A route built with `defineAction` writes none of this.** Hand it the same `ContactSchema` and the pipeline reads the body, parses, and renders the
-refusal itself. Write a function like the one above for a service that validates its own input, or a handler outside that pipeline.
+**A route built with `defineAction` needs none of this code.** Give it the same `ContactSchema`, and the pipeline reads the body, parses it and
+renders the refusal itself. Write a function like the one above for a service that validates its own input, or for a handler outside that pipeline.
 
 ---
 
 ## Picking a shape for a form field
 
-A form body reaches the schema exactly as submitted — nothing trims it on the way in — so the schema is where a field's shape is decided. These
+A form body reaches the schema exactly as submitted, and nothing trims it on the way in. The schema therefore decides the shape of a field. These
 primitives cover the cases where the raw value would make a later check mean the wrong thing.
 
 | Reach for | When the control is | Because |
 | --- | --- | --- |
-| `formText()` | a single-line `<input>` | `"   "` must not satisfy a required-field check |
+| `formText()` | a single-line `<input>` | it trims, so `"   "` fails a required-field check |
 | `formMultilineText()` | a `<textarea>` | a CRLF line break should cost one character against a length bound, not two |
 | `formDigits()` | a number whose separators are cosmetic | `"4111 1111 1111 1111"` and `"4111111111111111"` are the same card |
 
@@ -71,18 +69,18 @@ const PaymentSchema = v.strictObject({
 });
 ```
 
-Each one normalizes and never refuses, so compose the bound you actually mean after it. That split — normalizing in the schema rather than in the
-body reader — is [`INPUT_VALIDATION.md`][iv-1d] §1d's, along with the reasons it is not the reader's job.
+Each primitive normalizes and never refuses. Compose the bound you mean after it. [`INPUT_VALIDATION.md`][iv-1d] §1d owns this split, which
+normalizes in the schema and not in the body reader, and gives the reasons that normalizing is not the reader's job.
 
-**`formDigits()` is the one that discards.** A leading `+`, an `x` before an extension, a letter in an alphanumeric code: all gone. A field that
-must keep any of them belongs on `formText()`.
+**`formDigits()` is the one primitive that discards characters.** It removes a leading `+`, an `x` before an extension and a letter in an
+alphanumeric code. If the value of a field depends on any of these characters, use `formText()` for that field.
 
 ---
 
-## Writing an env rule a deployer can act on
+## Writing an env rule's message for deployers
 
-Every `v.check` in a schema shares the issue type `check`, and env validation renders the issue type rather than the message — so a rule whose
-sentence was written for a deployer surfaces as the bare word `check`. `safeCheck` is how you get the sentence back.
+Every `v.check` in a schema has the same issue type, `check`. Env validation renders the issue type, not the message. A rule message written for a
+deployer therefore shows as the bare word `check`. `safeCheck` brings the message back.
 
 ```ts
 import { safeCheck, v } from "@y-core/forge/validation";
@@ -95,26 +93,26 @@ const OriginSchema = v.pipe(
 // Invalid environment: site.url: must use https
 ```
 
-Calling it is a statement about the message: that it describes the requirement and never interpolates the value. Nothing can check that statically,
-which is why a plain `v.check` still renders as `check` and adoption is one rule at a time ([`INPUT_VALIDATION.md`][iv-1b] §1b).
+Call `safeCheck` only with a message that describes the requirement and never interpolates the value. No static check confirms this. A plain
+`v.check` still renders as `check` ([`INPUT_VALIDATION.md`][iv-1b] §1b).
 
-**Write the requirement, not the variable.** `must use https`, not `SITE_ORIGIN must use https` — the refusal's own `<field>:` prefix already says
-where, and the env key is the consuming app's choice, so naming one sends an operator looking for a variable their repo may not have.
+**Write the requirement, not the variable.** Write `must use https`, not `SITE_ORIGIN must use https` ([`INPUT_VALIDATION.md`][iv-1b] §1b gives
+the reason).
 
 ---
 
 ## Gotchas
 
-**`describeValidationIssue`, never `issue.message`.** The valibot message embeds the rejected value; `issue.expected` can be the source text of your
-own `v.regex`; `issue.input` is the submission itself. Only the field path survives, bounded, so a 50,000-character value and a 5-character one
-produce the same refusal. No forge renderer reproduces `issue.message` on any channel, a log included ([`INPUT_VALIDATION.md`][iv-1b] §1b).
+**Use `describeValidationIssue`, never `issue.message`.** The valibot message embeds the rejected value. `issue.expected` can be the source text
+of your own `v.regex`, and `issue.input` is the submission itself. `describeValidationIssue` names the failing field and nothing else
+([`INPUT_VALIDATION.md`][iv-1b] §1b).
 
-**A length bound means whatever the shape above it left.** `v.maxLength(10)` under `formDigits()` bounds the digits; the same bound under
-`formText()` counts the punctuation too and refuses `"(555) 123-4567"`. And a character-class `v.regex` composed after `formDigits()` can never fail
-— it reads as a check that is not there.
+**A length bound counts what the shape before it left.** After `formDigits()`, `v.maxLength(10)` bounds the digits. After `formText()`, the same
+bound also counts the punctuation and refuses `"(555) 123-4567"`. A character-class `v.regex` composed after `formDigits()` can never fail: it
+looks like a check, but it checks nothing.
 
-**`safeCheck` registers against the predicate reference.** Passing an already-vouched predicate to a plain `v.check` still resolves to the vouched
-message, and vouching the same predicate twice replaces the first message.
+**`safeCheck` registers the message against the predicate reference.** If you pass a vouched predicate to a plain `v.check`, the issue still
+resolves to the vouched message. If you vouch for the same predicate twice, the second message replaces the first.
 
 ---
 

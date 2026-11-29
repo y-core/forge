@@ -6,23 +6,24 @@ audience: consumer
 
 # `@y-core/forge/render/markdown/editor/client`
 
-A markdown viewport for one document, and the one surface through which your page drives it. Mount it on a host element a single time, switch
-it between editing and viewing and between raw markdown, styled markdown and your dialect's HTML, and nothing else on the page imports CodeMirror.
+This namespace gives a browser page a markdown viewport for one document, and one controller through which the page drives it. Mount the viewport
+on a host element once. Then switch it between editing and viewing, and between raw markdown, styled markdown and your dialect's HTML. Apart
+from a dialect's `theme`, nothing else on the page imports CodeMirror.
 
 ```ts
 import { createAutosave, mountMarkdownViewport } from "@y-core/forge/render/markdown/editor/client";
 import type { ViewportController, ViewportDialect } from "@y-core/forge/render/markdown/editor/client";
 ```
 
-It runs only in the browser, and CodeMirror is an optional peer: install the `@codemirror/*` packages forge's `package.json` lists under
-`peerDependencies` in the app that mounts it.
+The viewport runs only in the browser. CodeMirror is an optional peer: install the `@codemirror/*` packages that forge's `package.json` lists
+under `peerDependencies` in the app that mounts the viewport.
 
 ---
 
 ## Mounting a viewport
 
-Mount the viewport on an empty host with the markdown, the state to open in, an accessible name, the element that scrolls it, and the function
-to call when the text changes. Drive it only through the controller it returns.
+Mount the viewport on an empty host. Give it the markdown, the state to open in, an accessible name, the element that scrolls it, and the
+function to call when the text changes. Drive the viewport only through the controller that it returns.
 
 ```ts
 import { mountMarkdownViewport } from "@y-core/forge/render/markdown/editor/client";
@@ -38,19 +39,19 @@ const viewport = mountMarkdownViewport(host, {
 });
 ```
 
-Take the controller as a parameter wherever it is used; never reach for the editor underneath. `getMarkdown()` answers the text exactly as
-typed, byte for byte.
+The controller is the viewport's whole surface: it does not expose the editor underneath, so hand the controller to the code that drives the
+viewport. `getMarkdown()` returns the text exactly as typed, byte for byte.
 
 ## Decorating your dialect
 
 With no `dialect`, the viewport decorates CommonMark and GFM alone. To draw your own constructs, pass a `ViewportDialect`:
 
-- `spans(text)` answers where your constructs sit in one top-level block's text, with offsets relative to that text. A `wikilink` with a
+- `spans(text)` returns where your constructs sit in one top-level block's text, with offsets relative to that text. A `wikilink` with a
   `chip` is replaced by an atomic chip showing its label; one without is marked unresolved. An `embed` becomes a chip showing its alt text,
   and a `tag`, `highlight` or `due` is marked. Nothing the viewport would otherwise decorate inside a span is decorated.
 - `calloutKinds` names the kinds a `> [!kind]` blockquote may open with; each line of one gets `cm-md-callout cm-md-callout-<kind>`.
 - `theme` is a CodeMirror extension for styling those classes per kind. Where it and the viewport's own theme style the same thing, yours wins.
-- `html(markdown)` answers the whole document as HTML, for the `html` rendering. See [Showing the HTML](#showing-the-html).
+- `html(markdown)` returns the whole document as HTML, for the `html` rendering. See [Showing the HTML](#showing-the-html).
 
 Build `spans` on the same constructs you parse with, so the editor and your rendered page agree:
 
@@ -77,20 +78,26 @@ The viewport keeps each block's spans between passes while its text is unchanged
 
 ## Switching mode and rendering
 
-`setMode("edit")` lets the reader type and `setMode("view")` makes the text read-only. `setRendering("styled")` hides markdown marks, showing
-them again only on the lines the cursor touches while editing, `setRendering("raw")` shows every mark, and `setRendering("html")` shows your
-dialect's HTML in place of the editor. Every combination shares one editor, which is never re-created, so undo history and the selection survive
-every switch. Switching never moves focus, and a call naming the current state does nothing.
+| Call | Effect |
+| --- | --- |
+| `setMode("edit")` | The reader can type. |
+| `setMode("view")` | The text is read-only. |
+| `setRendering("styled")` | Markdown marks are hidden, except on the lines the cursor touches while editing. |
+| `setRendering("raw")` | Every mark is shown. |
+| `setRendering("html")` | Your dialect's HTML is shown in place of the editor. |
+
+Every combination shares one editor, which is never re-created, so undo history and the selection survive every switch. Switching never moves
+focus. A call that names the current state does nothing.
 
 ## Showing the HTML
 
 The `html` rendering is always read-only. A `setMode` call made while it shows is remembered and applies when you switch to `raw` or `styled`.
-It needs `dialect.html`: mounting in `html` or calling `setRendering("html")` without it throws a `TypeError`.
+It needs `dialect.html`. If `dialect.html` is missing, mounting in `html` or calling `setRendering("html")` throws a `TypeError`.
 
 Render with `renderMarkdownHtml` under an allowlist schema, and pass `lineAnchors: true` so the viewport can keep the reader's place:
 
 ```ts
-import { MARKDOWN_ELEMENTS, parseMarkdown, renderMarkdownHtml } from "@y-core/forge/render/markdown";
+import { parseMarkdown, renderMarkdownHtml } from "@y-core/forge/render/markdown";
 import type { ViewportDialect } from "@y-core/forge/render/markdown/editor/client";
 
 const APP_DIALECT: ViewportDialect = {
@@ -103,33 +110,47 @@ const APP_DIALECT: ViewportDialect = {
 The viewport never imports the renderer. A page that never shows `html` never loads it, so keep `html` in a module you load lazily.
 
 The HTML is one whole document, written into `<div class="markdown" data-viewport-html>`. That element is a light-DOM child of the host,
-slotted beside the editor, so your page's stylesheets and event delegation reach it. The viewport writes it when `html` is first shown, and again
-on each `replace` while it shows, but only when the text has changed since the last write. After each write it calls `onHtml(container)`. Use
-that to wire the new markup up, for example by handing it to `htmx.process`.
+slotted beside the editor, so your page's stylesheets and event delegation reach it. The viewport writes it when `html` is first shown.
+While `html` shows, it writes again on each `replace`, but only when the text has changed since the last write. After each write, it calls
+`onHtml(container)`. Use `onHtml` to wire up the new markup, for example by handing it to `htmx.process`.
 
 Under Trusted Types, the write goes through a policy named `forge-markdown`, exported as `MARKDOWN_TRUSTED_TYPES_POLICY` from
-`@y-core/forge/render/markdown`. List it in your CSP's `trusted-types` directive. When the browser refuses the policy, the viewport logs a
-`console.error` naming that fix, writes nothing, and sets `data-viewport-html="refused"` on the container.
+`@y-core/forge/render/markdown`. List it in your CSP's `trusted-types` directive. If the browser refuses the policy, the viewport logs a
+`console.error` that names that fix. It then writes nothing and sets `data-viewport-html="refused"` on the container.
 
 ## Typing lists and formatting
 
 Enter at the end of a list item starts the next one, numbered on, with the same bullet or delimiter, any `>` and indentation, and `[ ]` after a
-task. Enter on an empty item ends the list, and anywhere else it is a plain line break. Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick
-or link brackets around the selection and keep it selected; a link selects `url`, ready to type over. Pressed over text its markers already
-surround, a key removes them, so select a link's label, not its `url`, to unwrap it. These keys read lists and markers with [the parser the
-renderer uses][editing], and do nothing in view mode or while an input method is composing.
+task. Enter on an empty item ends the list. Anywhere else, Enter is a plain line break.
+
+| Key | Writes around the selection |
+| --- | --- |
+| Mod-B | `**` |
+| Mod-I | `*` |
+| Mod-E | a backtick |
+| Mod-K | link brackets |
+
+When a key wraps the selection, it keeps the selection selected, except Mod-K, which selects `url`, ready to type over. If the key's markers already
+surround the selection, the key removes them and keeps the selection selected, Mod-K included. To unwrap a link, select its label, not its `url`.
+These keys read lists and markers with [the parser the renderer uses][editing], and do nothing in view mode or while an input method is composing.
 
 A task's checkbox ticks the task in an editable viewport wherever the renderer reads a box, and is disabled in a read-only one.
 
 ## Keeping the reader's place
 
-`topAnchor()` answers the source line at the top of `scroller` and the client Y its top sits at; `scrollTo(anchor)` scrolls `scroller` until that
+`topAnchor()` returns the source line at the top of `scroller` and the client Y its top sits at; `scrollTo(anchor)` scrolls `scroller` until that
 line sits there again. In `html`, both read the top-level elements carrying `data-line`. While the host is shown, `setMode` and `setRendering`
-keep the viewport's own place, `html` included; while it is hidden they only reconfigure, and the place is yours to keep.
+keep the viewport's own place, `html` included; while it is hidden they only reconfigure, and your page keeps the place.
 
-When you swap the viewport for another surface or back, read the anchor from whatever is showing before the swap, switch, show the other
-surface, and only then place the anchor on it. Only the latest `scrollTo` lands, and none lands once the host is hidden. A placement gives way
-to the reader: a wheel, a touch or a press on `scroller`, or a scrolling key anywhere on the page, ends it where the reader took over.
+When you swap the viewport for another surface or back, follow this order:
+
+1. Read the anchor from whatever is showing.
+2. Switch.
+3. Show the other surface.
+4. Place the anchor on it.
+
+Only the latest `scrollTo` lands, and none lands once the host is hidden. A placement gives way to the reader: a wheel, a touch or a press on
+`scroller`, or a scrolling key anywhere on the page, ends it where the reader took over.
 
 ```ts
 const anchor = viewport.topAnchor();
@@ -148,14 +169,14 @@ viewport.replace(merged.markdown, { preserveSelection: true });
 ```
 
 With `preserveSelection`, the cursor and selection stay on the text they were on: only the lines that differ are replaced, so a cursor on a line
-both versions share keeps its place, and one inside a changed span moves to that span's start. A wholesale rewrite is replaced as one span. Without
-it, the cursor returns to the start of the text. `replace` works in either mode, and it does not call `onChange`: the text you just handed in is not
-an edit to save.
+both versions share keeps its place, and one inside a changed span moves to that span's start. A wholesale rewrite is replaced as one span.
+Without it, the cursor returns to the start of the text. `replace` works in either mode. It does not call `onChange`, because the text you just
+handed in is not an edit to save.
 
 ## Saving as the reader types
 
-`createAutosave` decides when to save; you decide how. Touch it from `onChange`, which runs on every change to the text, and flush it before
-the page goes away.
+`createAutosave` decides when to save; you decide how. Touch it from `onChange`, which runs on every change to the text. Flush it before the
+page goes away.
 
 ```ts
 import { createAutosave } from "@y-core/forge/render/markdown/editor/client";
@@ -168,13 +189,13 @@ window.addEventListener("pagehide", () => autosave.flush());
 ```
 
 It saves once the reader pauses for `AUTOSAVE_DEBOUNCE_MS`, and at the latest `AUTOSAVE_MAX_WAIT_MS` after the first unsaved touch. Pass
-`debounceMs` or `maxWaitMs` to change either, and fake `timers` in a test. `dirty()` answers whether a touch has not been saved yet.
+`debounceMs` or `maxWaitMs` to change either, and fake `timers` in a test. `dirty()` returns whether a touch is not saved yet.
 
 ## Styling it
 
 The viewport renders inside the host's open shadow root, so page classes and utilities do not reach it. It takes the page's CSS custom
-properties, which cross the shadow boundary: set forge's theme variables (`--foreground`, `--primary`, `--border` and the rest) on the host or
-an ancestor to restyle it, and dark mode follows on its own. Headings and code read `--md-h1-size` to `--md-h6-size`, `--md-h1-weight` to
+properties, which cross the shadow boundary. To restyle it, set forge's theme variables (`--foreground`, `--primary`, `--border` and the rest)
+on the host or an ancestor. Dark mode follows on its own. Headings and code read `--md-h1-size` to `--md-h6-size`, `--md-h1-weight` to
 `--md-h6-weight` and `--md-code-font`. Size and space the host itself from the page. The `html` container is in the page's own DOM, so style it
 with `markdown.css` from `@y-core/forge/ui/assets/css` and your own rules for your dialect's classes.
 

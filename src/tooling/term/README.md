@@ -1,6 +1,6 @@
 ---
 title: Terminal Measurement and Output
-description: "How wide a string is, how wide the window is, how to lay text out in columns, and how much colour the stream can carry."
+description: "How wide a string is, how wide the window is, how to lay text out in columns, and how much color the stream can carry."
 audience: internal
 ---
 
@@ -10,7 +10,7 @@ Printing a table to a terminal is measurement, not string concatenation: a CJK c
 built from four code points is one cell. This namespace holds the measuring and the laying out, so nothing else in forge has to own a padding
 expression.
 
-Reach for it when output has to line up, fit a window, or carry colour. An application's own `config/commands.config.ts` renders with the same
+Reach for it when output has to line up, fit a window, or carry color. An application's own `config/commands.config.ts` renders with the same
 primitives forge does.
 
 ```ts
@@ -41,19 +41,19 @@ Everything here returns strings. Nothing writes, and nothing throws — where th
 
 ---
 
-## Choosing how a grid behaves under pressure
+## Fitting a grid into a narrow window
 
-The options that matter are the ones that decide what happens when the content is wider than the window, in the order they bite:
+These options decide what happens when the content is wider than the window, in the order they take effect:
 
 - **`maxWidth`** — omit it and the grid is as wide as its content, which is right for a file and wrong for a terminal. Pass `terminalWidth()` for a
   grid a person will read.
-- **`wrap` on a column** — marks the column that gives up width first and wraps rather than truncating. Usually the one free-text column; without
-  one, every column truncates.
+- **`wrap` on a column** — marks the column that gives up width first and wraps rather than truncating. This is usually the one free-text
+  column. If no column wraps, every column truncates.
 - **`border`** — `none`, `ascii`, `single` or `markdown`. `none` is not "spaces instead of lines": it is a border whose every slot is zero width,
   and a zero-width slot is skipped rather than drawn.
 
-When the grid still will not fit, width comes off the **widest** column still above its floor, repeatedly. A wrapping column stops at about a word,
-a truncating one at `abc…`, and when every column has hit its floor the grid overflows.
+If the grid still does not fit, `renderGrid` repeatedly takes width from the **widest** column that is still above its floor. The floor of a
+wrapping column is about one word, and the floor of a truncating column is `abc…`. When every column is at its floor, the grid overflows.
 
 ---
 
@@ -62,6 +62,8 @@ a truncating one at `abc…`, and when every column has hit its floor the grid o
 `definitionList` is the borderless shape `--help` needs — terms on the left, wrapping descriptions on the right.
 
 ```ts
+import { definitionList, terminalWidth } from "@y-core/forge/tooling/term";
+
 const lines = definitionList(
   [
     { term: "--only <step>", description: "Run one step. Any step label works." },
@@ -76,9 +78,12 @@ const lines = definitionList(
 ## Measuring a string yourself
 
 `stringWidth` counts terminal columns: ANSI escapes and combining marks are zero, East-Asian wide characters two, a tab eight, and an emoji
-sequence one cell of two. Box-drawing characters and the horizontal ellipsis stay at one, which is what lets a grid measure its own borders.
+sequence is one cell two columns wide. Box-drawing characters and the horizontal ellipsis stay at one, which is what lets a grid measure its own
+borders.
 
 ```ts
+import { stringWidth } from "@y-core/forge/tooling/term";
+
 stringWidth("日本語"); // 6
 stringWidth("[31mred[39m"); // 3
 ```
@@ -87,12 +92,15 @@ stringWidth("[31mred[39m"); // 3
 
 ---
 
-## Adding colour
+## Adding color
 
 Resolve what the stream can carry, then build a styler for that level.
 
 ```ts
-const level = resolveColorLevel({ env: process.env, isTTY: process.stderr.isTTY, argv: process.argv });
+import process from "node:process";
+import { createColorize, resolveColorLevel } from "@y-core/forge/tooling/term";
+
+const level = resolveColorLevel({ env: process.env, isTTY: process.stderr.isTTY === true, argv: process.argv });
 const c = createColorize(level);
 
 process.stderr.write(c.red.bold("failed") + c.dim(` (${count} findings)`) + "\n");
@@ -109,33 +117,33 @@ returns its input — the right default for a renderer whose caller has not reso
 searches _from_ that offset rather than anchoring _at_ it, so a later match is consumed together with every visible character in between. Scan with
 a `"y"`-flagged clone instead.
 
-**Colour is threaded, never ambient.** One level could not express what forge needs: `forge verify > log.txt` must still colour progress on the
+**Color is threaded, never ambient.** One level could not express what forge needs: `forge verify > log.txt` still colors progress on the
 attached stderr while the redirected stdout stays clean, so `execute()` resolves two. Renderers take a `Colorize` defaulting to `PLAIN`.
 
 **Nesting restores the outer style rather than resetting**, so `red(green(x) + "y")` comes back red. A style is also closed at every newline and
-reopened after it, so a background colour cannot bleed to the right edge and a multi-line cell cannot break the grid drawn around it. `wrapLines`
+reopened after it, so a background color cannot bleed to the right edge and a multi-line cell cannot break the grid drawn around it. `wrapLines`
 reopens on each line whatever was still open when the previous one ended, for the same reason.
 
-**Grids are rectangular.** No row or column spanning, and no junction selection beyond the corners.
+**Grids are rectangular.** A grid supports no row or column spanning, and no junction selection beyond the corners.
 
-**This namespace is a sink.** It imports `node:process` and nothing else in this repository, so other tooling namespaces render through it and it
-never imports one of them.
+**This namespace is a sink.** Other tooling namespaces render through it, so it imports none of them: `config/namespaces.ts` declares
+`tooling/term` a leaf, and the namespace graph step fails an edge out of it.
 
 ---
 
 ## Attribution
 
-Vendored and adapted logic, all MIT unless noted, all reproduced under the licence text below.
+The table lists the vendored and adapted logic. All of it is MIT-licensed unless noted, and all of it is reproduced under the licence text below.
 
 | What | Upstream | Source |
 | --- | --- | --- |
 | ANSI pattern, East-Asian and combining range tables, the OSC 8 measuring rule, the sticky-regex discipline | [`@visulima/string`](https://github.com/visulima/visulima) | `packages/data-manipulation/string/src/{constants,get-string-truncated-width}.ts` |
 | Border slot record and the zero-width-means-skip convention; `padAlign` | [`@visulima/tabular`](https://github.com/visulima/visulima) | `packages/terminal/tabular/src/style.ts`, `src/utils/pad-and-align-content.ts` |
-| Colour-support precedence order | [`@visulima/is-ansi-color-supported`](https://github.com/visulima/visulima), after [`chalk/supports-color`](https://github.com/chalk/supports-color) | `packages/terminal/is-ansi-color-supported/src/is-color-supported.server.ts` |
+| Color-support precedence order | [`@visulima/is-ansi-color-supported`](https://github.com/visulima/visulima), after [`chalk/supports-color`](https://github.com/chalk/supports-color) | `packages/terminal/is-ansi-color-supported/src/is-color-supported.server.ts` |
 | SGR code table, level degradation, the chainable engine's nesting and multi-line rewrites | [`@visulima/colorize`](https://github.com/visulima/visulima), after [`ansis`](https://github.com/webdiscus/ansis) (ISC, © 2023 webdiscus) | `packages/terminal/colorize/src/{ansi-codes,colorize.server}.ts` |
 | RGB → 256 → 16 conversions | [`color-convert`](https://github.com/Qix-/color-convert) (© 2011–2016 Heather Arthur, 2016–2021 Josh Junon) | `conversions.js` |
 
-Written fresh, with only the structure adopted: the width scanner, the capability resolver, the code factory.
+These parts are written fresh and adopt only the upstream structure: the width scanner, the capability resolver and the code factory.
 
 ```text
 MIT License

@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { resolveNamespaces } from "./namespace-graph";
+import { parseStaticImports } from "./namespace-graph-parse";
 import { importTargets, readPackageImports } from "./package-imports";
 import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
 import type { PackagingCheckConfig } from "./types";
@@ -170,7 +171,86 @@ function namespaceReadmeCandidates(dir: string, ns: string): string[] {
   return candidates;
 }
 
-/** Reports every module only a test reaches that the published tarball would still carry, every required file or namespace README it would lack, every `files` negation naming a single file, every script reaching outside the checkout, and a Bun floor off the pinned Bun. @public */
+/** A finding for each test source a published subpath reaches, naming the library modules that import it. */
+function reachedTestSources(reachable: ReadonlySet<string>, importers: ReadonlyMap<string, readonly string[]>): Finding[] {
+  return [...reachable]
+    .filter((file) => isTestSource(file))
+    .map((file) =>
+      fail("a published subpath reaches this test-only module — library code imports it, and the tarball leaves it out", {
+        file,
+        detail: [
+          `imported by: ${(importers.get(file) ?? []).filter((importer) => reachable.has(importer)).join(", ")}`,
+          "move what the library needs into a module without a test suffix, and leave the fixture to the tests",
+        ],
+      }),
+    );
+}
+
+/** The package a bare specifier names: its scope and name, without the subpath. */
+function packageOf(specifier: string): string {
+  const parts = specifier.split("/");
+  return (specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)).join("/");
+}
+
+function closureOf(entry: string, imports: ReadonlyMap<string, readonly string[]>): Set<string> {
+  const reached = new Set<string>();
+  const queue = [entry];
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+    if (reached.has(file)) continue;
+    reached.add(file);
+    queue.push(...(imports.get(file) ?? []));
+  }
+  return reached;
+}
+
+/** A finding for each static value import of an optional peer that a subpath outside `peerSubpaths` loads. */
+function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<string>, imports: ReadonlyMap<string, readonly string[]>): Finding[] {
+  const peers = new Set(config.optionalPeers ?? []);
+  if (peers.size === 0) return [];
+  const exempt = new Set(config.peerSubpaths ?? []);
+  const sites = new Map<string, { peer: string; line: number }[]>();
+  const sitesOf = (file: string) => {
+    const cached = sites.get(file);
+    if (cached !== undefined) return cached;
+    const found = parseStaticImports(readFileSync(resolve(config.root, file), "utf-8"))
+      .filter((ref) => ref.kind === "value" && peers.has(packageOf(ref.specifier)))
+      .map((ref) => ({ peer: packageOf(ref.specifier), line: ref.line }));
+    sites.set(file, found);
+    return found;
+  };
+
+  const reachedBy = new Map<string, { file: string; peer: string; line: number; subpaths: string[] }>();
+  for (const [subpath, value] of Object.entries(config.exports)) {
+    if (exempt.has(subpath)) continue;
+    // Every condition's source target: a prebuilt `node` bundle carries the static imports of the `types` module it is built from.
+    const entries = (typeof value === "string" ? [value] : Object.values(value))
+      .map((target) => target.replace(/^\.\//, ""))
+      .filter((target) => present.has(target));
+    const reached = new Set(entries.flatMap((entry) => [...closureOf(entry, imports)]));
+    for (const file of reached) {
+      if (isTestSource(file)) continue;
+      for (const site of sitesOf(file)) {
+        const key = `${file}:${site.line}`;
+        const known = reachedBy.get(key) ?? { file, ...site, subpaths: [] };
+        known.subpaths.push(subpath);
+        reachedBy.set(key, known);
+      }
+    }
+  }
+
+  return [...reachedBy.values()].map(({ file, peer, line, subpaths }) =>
+    fail(`statically imports the optional peer \`${peer}\`, which \`${subpaths.join("`, `")}\` then loads`, {
+      file,
+      line,
+      detail: [
+        "an app importing that subpath then needs the peer installed, though `peerDependenciesMeta` marks it optional",
+        "load the peer through a dynamic `import()` behind one door, or list the subpath in `peerSubpaths` if it exists only to use the peer",
+      ],
+    }),
+  );
+}
+
+/** Reports every test source a published subpath reaches, every module only a test reaches that the published tarball would still carry, every required file or namespace README it would lack, every `files` negation naming a single file, every script reaching outside the checkout, and a Bun floor off the pinned Bun. @public */
 export function checkPackaging(config: PackagingCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const walked = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext))));
@@ -195,11 +275,13 @@ export function checkPackaging(config: PackagingCheckConfig): CheckResult {
   }
 
   const findings: Finding[] = [
+    ...reachedTestSources(reachable, importers),
     ...missingRequired(config),
     ...singleFileNegations(config.files),
     ...outsideScripts(config.scripts ?? {}),
     ...bunFloor(config.packageManager, config.engines),
     ...missingNamespaceReadmes(config),
+    ...eagerPeerImports(config, present, imports),
     ...walked
       .filter((file) => !isTestSource(file) && !reachable.has(file) && (importers.get(file) ?? []).length > 0)
       .filter((file) => isPacked(file, config.files))

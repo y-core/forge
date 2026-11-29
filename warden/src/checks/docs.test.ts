@@ -33,6 +33,9 @@ function index(...rows: string[]): string {
   return `# CLAUDE.md\n\n## Governing Documents\n\n${rows.join("\n")}\n`;
 }
 
+const REGISTER = { "docs/SOURCE_OF_TRUTH.md": doc("Source of Truth", "Each fact and the file that owns it.") };
+const REGISTER_ROW = "- [`SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md): which file owns each fact";
+
 const run = (root: string) => checkDocs({ root, packageName: "@y-core/forge", exports: {} });
 const messages = (root: string) => run(root).findings.map((finding) => finding.message);
 
@@ -103,6 +106,33 @@ describe("checkDocs() — nested document discovery", () => {
     const root = fixtureRoot({ ".decisions/governance/.gitkeep": "", "CLAUDE.md": index("- none") });
 
     expect(messages(root)).toContain("`.decisions/` exists but holds no documents");
+  });
+});
+
+describe("checkDocs() — the size bands", () => {
+  // AGENT_GUIDE.md §6a: the bands size the numbered documents; a README's length tracks the tasks it teaches.
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i}.`).join("\n\n");
+  const sized = (root: string) =>
+    checkDocs({ root, packageName: "@y-core/forge", exports: {}, sizeWarn: 20, sizeFail: 40 }).findings.filter((finding) =>
+      finding.message.includes("-line"),
+    );
+
+  it("fails a numbered document over the hard limit", () => {
+    const root = fixtureRoot({ ".decisions/LONG.md": doc("Long", long), "CLAUDE.md": index("- none") });
+
+    expect(sized(root).map((finding) => [finding.file, finding.message])).toEqual([
+      [".decisions/LONG.md", `${doc("Long", long).split("\n").length} lines exceeds the 40-line hard limit — split or cut`],
+    ]);
+  });
+
+  it("gives a namespace README of the same length no size finding", () => {
+    const root = fixtureRoot({
+      ".decisions/SHORT.md": doc("Short", "Body."),
+      "src/storage/README.md": `# storage\n\n${long}\n`,
+      "CLAUDE.md": index("- none"),
+    });
+
+    expect(sized(root)).toEqual([]);
   });
 });
 
@@ -837,7 +867,7 @@ describe("checkDocs() — which canon tree a bare citation means", () => {
   });
 
   it("resolves a local citation into the canon at this repository's own kind", () => {
-    const root = fixtureRoot({ ...trees({}), "docs/SUITES.md": doc("Suites", "It names CODE_RULES.md §1a.") });
+    const root = fixtureRoot({ ...trees({}), ...REGISTER, "docs/SUITES.md": doc("Suites", "It names CODE_RULES.md §1a.") });
 
     expect(runTrees(root, "libs")).toEqual(["`CODE_RULES.md §1a` does not resolve to a section in that document"]);
   });
@@ -892,8 +922,9 @@ describe("checkDocs() — extra directories", () => {
 
   it("registers no citation key for a `numbered` extra directory, leaving the canon's own tree keys standing", () => {
     const root = fixtureRoot({
-      "docs/SUITES.md": doc("Suites", "It names [`CODE_RULES.md`](../warden/canon/libs/CODE_RULES.md) §1."),
-      "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites"),
+      "docs/SUITES.md": doc("Suites", "It names [`CODE_RULES.md`][cr-1] §1.\n\n[cr-1]: ../warden/canon/libs/CODE_RULES.md"),
+      ...REGISTER,
+      "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites", REGISTER_ROW),
       "warden/canon/libs/CODE_RULES.md": doc("Code Rules", "Body."),
       "warden/canon/apps/CODE_RULES.md": doc("Code Rules", "Body."),
       "warden/canon/shared/AGENT_GUIDE.md": doc("Agent Guide", "Body."),
@@ -1197,5 +1228,99 @@ describe("validateNoRot — ledger ids", () => {
 
   it("passes the placeholder spelling that documents the format", () => {
     expect(validateNoRot("docs/A.md", ["A task id reads `feat-YYMMDD-NN`."])).toEqual([]);
+  });
+});
+
+describe("checkDocs() — a § after a link outside the corpus, and after a lower-case name", () => {
+  const floor = docWithSub("Floor", "Body.");
+  const runDesign = (root: string) =>
+    checkDocs({ root, packageName: "@y-core/forge", exports: {}, extraDirs: ["design"] }).findings.map((finding) => finding.message);
+
+  it("resolves a § after a reference-style link through the definition's target, and fails on a missing section", () => {
+    const at = (section: string) =>
+      fixtureRoot({
+        ".decisions/TESTING.md": doc("Testing", "Body."),
+        "design/FLOOR.md": floor,
+        "CLAUDE.md": index(`- [\`FLOOR.md\`][floor] §${section}: the invariants`, "", "[floor]: design/FLOOR.md"),
+      });
+
+    expect(runDesign(at("1a"))).toEqual([]);
+    expect(runDesign(at("9"))).toEqual(["`FLOOR.md §9` does not resolve to a section in that document"]);
+  });
+
+  it("resolves a § after a lower-case .md name, linked or bare, and fails on a missing section", () => {
+    const at = (section: string) =>
+      fixtureRoot({
+        ".decisions/TESTING.md": doc("Testing", "Body."),
+        "design/floor.md": floor,
+        "design/reference/hierarchy.md": [
+          `The budget is [\`floor.md\`][floor] §${section}, and \`../floor.md\` §1 holds the rest.`,
+          "",
+          "[floor]: ../floor.md",
+        ].join("\n"),
+      });
+
+    expect(runDesign(at("1a"))).toEqual([]);
+    expect(runDesign(at("9"))).toEqual(["`floor.md §9` does not resolve to a section in that document"]);
+  });
+});
+
+describe("checkDocs() — the source-of-truth register", () => {
+  const SUITES = { "docs/SUITES.md": doc("Suites", "Body.") };
+  const withKind = (root: string, kind?: "libs" | "apps") =>
+    checkDocs({ root, packageName: "@y-core/forge", exports: {}, decisionsDir: "docs", ...(kind === undefined ? {} : { kind }) }).findings.map(
+      (finding) => [finding.file, finding.message],
+    );
+
+  it("fails a repository's `docs/` that keeps no register, naming where it belongs", () => {
+    const root = fixtureRoot({ ...SUITES, "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites") });
+
+    expect(withKind(root, "apps")).toEqual([
+      ["docs/SOURCE_OF_TRUTH.md", "`docs/` keeps no `SOURCE_OF_TRUTH.md` — the register of which file owns each fact"],
+    ]);
+  });
+
+  it("passes a `docs/` holding the register", () => {
+    const root = fixtureRoot({ ...SUITES, ...REGISTER, "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites", REGISTER_ROW) });
+
+    expect(withKind(root, "libs")).toEqual([]);
+  });
+
+  it("asks for no register where no canon tree is declared, as in a document set that is not a repository's", () => {
+    const root = fixtureRoot({ ...SUITES, "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites") });
+
+    expect(withKind(root)).toEqual([]);
+  });
+});
+
+describe("checkDocs() — reference-style links in a governing document", () => {
+  const TARGET = { "docs/OTHER.md": doc("Other", "Body.") };
+  const INDEXED =
+    index("- [`SUITES.md`][su]: the suites", "- [`OTHER.md`][ot]: the other", REGISTER_ROW) + "\n[ot]: docs/OTHER.md\n[su]: docs/SUITES.md\n";
+  const findingsFor = (body: string) =>
+    checkDocs({
+      root: fixtureRoot({ ...TARGET, ...REGISTER, "docs/SUITES.md": doc("Suites", body), "CLAUDE.md": INDEXED }),
+      packageName: "@y-core/forge",
+      exports: {},
+      decisionsDir: "docs",
+      kind: "libs",
+    }).findings.map((finding) => [finding.file, finding.message]);
+
+  it("passes one sorted block of single definitions at the foot", () => {
+    expect(findingsFor("See [`OTHER.md`][ot-1] §1 and [`OTHER.md`][ot] itself.\n\n[ot]: ./OTHER.md\n[ot-1]: ./OTHER.md#1-one")).toEqual([]);
+  });
+
+  it("fails an inline link into another document", () => {
+    expect(findingsFor("See [`OTHER.md`](./OTHER.md#1-one) §1.")).toEqual([
+      ["docs/SUITES.md", "inline link to `./OTHER.md#1-one` — write it reference-style, defined once at the foot of the file"],
+    ]);
+  });
+
+  it("fails a second definition of one destination, an unsorted block and a block that is not at the foot", () => {
+    expect(findingsFor("See [`OTHER.md`][ot] and [`OTHER.md`][b] §1.\n\n[ot]: ./OTHER.md\n[b]: ./OTHER.md\n\nTrailing prose.")).toEqual([
+      ["docs/SUITES.md", "`[b]` defines `./OTHER.md` a second time — reuse `[ot]`"],
+      ["docs/SUITES.md", "link definitions are not one block at the end of the file"],
+      ["docs/SUITES.md", "link definitions are not sorted by id"],
+    ]);
   });
 });

@@ -329,7 +329,7 @@ describe("theme scope — one preference per document", () => {
     expect(doc.mql.removed).toBe(1);
   });
 
-  it("follows a live colour-scheme change once, through the shared signal", () => {
+  it("follows a live color-scheme change once, through the shared signal", () => {
     const doc = new FakeDocument({ stored: "system" });
     doc.addTheme();
     doc.addTheme();

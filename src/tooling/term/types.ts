@@ -23,7 +23,7 @@ export interface BorderStyle {
   bottomRight: BorderSlot;
 }
 
-/** How much colour a stream can carry: none, 16, 256, or 24-bit. @public */
+/** How much color a stream can carry: none, 16, 256, or 24-bit. @public */
 export type ColorLevel = 0 | 1 | 2 | 3;
 
 /** Everything the resolver is allowed to look at. @public */
@@ -42,7 +42,7 @@ export interface ColorCode {
   close: string;
 }
 
-/** Every named colour, foreground and background. @public */
+/** Every named color, foreground and background. @public */
 export type AnsiColor =
   | "black"
   | "red"
@@ -81,7 +81,7 @@ export type AnsiColor =
   | "bgCyanBright"
   | "bgWhiteBright";
 
-/** Every named non-colour attribute. @public */
+/** Every named non-color attribute. @public */
 export type AnsiStyle = "reset" | "bold" | "dim" | "italic" | "underline" | "inverse" | "hidden" | "strikethrough";
 
 /** The style methods that take a value rather than a name. @public */
@@ -94,14 +94,14 @@ export interface ColorMethods {
   bgHex: (value: string) => ColorCode;
 }
 
-/** A whole code table, resolved for one colour level. @public */
+/** A whole code table, resolved for one color level. @public */
 export interface AnsiCodes {
   colors: Record<AnsiColor, ColorCode>;
   styles: Record<AnsiStyle, ColorCode>;
   methods: ColorMethods;
 }
 
-/** Every colour and style name, each returning a styler to chain the next off. */
+/** Every color and style name, each returning a styler to chain the next off. */
 type Chain = { readonly [K in AnsiColor | AnsiStyle]: Colorize };
 
 /** A callable styler that is also a chain: `style.red.bold("x")`. @public */

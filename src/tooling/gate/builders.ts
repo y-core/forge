@@ -172,12 +172,12 @@ export function typeAwareLintStep(options: SourceStepOptions = {}): CommandStep 
   };
 }
 
-/** `bun test` over `sources`, or the whole project when none are named. @public */
-export function testStep(options: SourceStepOptions & { label?: string; leavesNoTemp?: boolean } = {}): CommandStep {
+/** `bun test` over `sources`, or the whole project when none are named, in a random order so a test leaning on another's leftovers fails; `parallel` spreads the files over one worker per core. @public */
+export function testStep(options: SourceStepOptions & { label?: string; leavesNoTemp?: boolean; parallel?: boolean } = {}): CommandStep {
   return {
     label: options.label ?? "test",
     tail: 120,
-    cmd: ["bun", "test", ...(options.sources ?? [])],
+    cmd: ["bun", "test", "--randomize", ...(options.parallel === true ? ["--parallel"] : []), ...(options.sources ?? [])],
     ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
     ...watching(options.watches),
   };
@@ -474,7 +474,11 @@ export function devBundleStep(config: DevBundleCheckConfig, options: StepOptions
 export function configFileStep(config: ConfigFileCheckConfig, options: StepOptions = {}): CheckStep {
   const watches = [
     "config/**",
-    ...(config.baseline === true ? [".oxlintrc.json*", ".oxfmtrc.json*", "tsconfig.json*"] : config.markdown === true ? [".oxfmtrc.json*"] : []),
+    ...(config.baseline === true
+      ? [".oxlintrc.json*", ".oxfmtrc.json*", "tsconfig.json*", ".gitignore", "tests/**", "playwright.config.ts"]
+      : config.markdown === true
+        ? [".oxfmtrc.json*"]
+        : []),
     ...(config.nodeSubpaths === undefined ? [] : ["playwright.config.ts", "package.json"]),
   ];
   return checkStep("validate-config-files", () => checkConfigFiles(config), options, { watches });

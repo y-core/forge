@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../../cli/errors";
 import { assembleSchemaModel } from "./introspect";
-import { twoTableRows } from "./introspect.test";
+import { twoTableRows } from "./introspect.fixture";
 import { assignOwnership, attributeDrops, declaredNamesBySource, ownedNames } from "./ownership";
 import { buildSchemaSnapshot } from "./snapshot";
 import type { DesiredState } from "./types";

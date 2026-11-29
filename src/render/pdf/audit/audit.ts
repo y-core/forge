@@ -74,7 +74,7 @@ export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}
 }
 
 // Laid out here rather than judged from the options alone, because three of the prohibitions — a
-// base-14 run, a link scheme, an image's colour space — are only visible once the pages exist.
+// base-14 run, a link scheme, an image's color space — are only visible once the pages exist.
 /** Every PDF/A prohibition the level asked for would be refused on, read from the one table. @internal */
 function archivalFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (options.archival === undefined) return [];

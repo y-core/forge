@@ -79,7 +79,7 @@ export interface CliContext {
   io: CliIO;
   /** Styler resolved for stdout. */
   out: Colorize;
-  /** Styler resolved for stderr, which may carry colour where `out` does not. */
+  /** Styler resolved for stderr, which may carry color where `out` does not. */
   err: Colorize;
   /** Columns available on stdout. */
   width: number;

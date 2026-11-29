@@ -440,4 +440,135 @@ describe("checkConfigFiles() — baseline", () => {
   it("reads comments and trailing commas, as oxlint and tsc do", () => {
     expect(baseline({ "tsconfig.json": `{\n  // the base\n  "extends": "${TSCONFIG_BASE}",\n  "include": ["src/**/*.ts"],\n}\n` })).toEqual([]);
   });
+
+  describe("the harness's config copy", () => {
+    const SPEC = { "tests/workerd/health.workerd.ts": 'import { serveWorker } from "@y-core/forge/testing/harness";\n' };
+    const UNIGNORED = [
+      ".gitignore",
+      "does not ignore `.wrangler-harness-*.json`, the config copy `serveWorker` leaves behind when a run is killed before `close()`",
+    ];
+
+    it("fails a repository whose spec imports the harness and whose `.gitignore` lacks the line", () => {
+      expect(baseline({ ...SPEC, ".gitignore": "node_modules/\n.wrangler/\n" })).toEqual([UNIGNORED]);
+    });
+
+    it("fails a repository with no `.gitignore` at all", () => {
+      expect(baseline(SPEC)).toEqual([UNIGNORED]);
+    });
+
+    it("passes the line as the README spells it, anchored at the root, or under any directory", () => {
+      for (const line of [".wrangler-harness-*.json", "/.wrangler-harness-*.json", "**/.wrangler-harness-*.json", ".wrangler-harness-*"])
+        expect(baseline({ ...SPEC, ".gitignore": `node_modules/\n${line}\n` })).toEqual([]);
+    });
+
+    it("does not count a negation, a comment or a directory-only line", () => {
+      expect(baseline({ ...SPEC, ".gitignore": "!.wrangler-harness-*.json\n# .wrangler-harness-*.json\n.wrangler-harness-*/\n" })).toEqual([
+        UNIGNORED,
+      ]);
+    });
+
+    it("asks nothing of a repository that never imports the harness", () => {
+      expect(baseline({ "tests/app.test.ts": 'import { fakeKV } from "@y-core/forge/testing";\n' })).toEqual([]);
+    });
+  });
+});
+
+describe("checkConfigFiles() — the manifest", () => {
+  const SCHEDULED = { scripts: { "verify:scheduled": "forge verify --tier scheduled" } };
+
+  function manifestFindings(manifest: unknown, files: Record<string, string> = {}, baseline = false): [string | undefined, string][] {
+    const root = gateFixtureRoot({ "config/x.config.ts": PASSING, "package.json": JSON.stringify(manifest), ...files }, "forge-config-manifest-");
+    roots.push(root);
+    return checkConfigFiles({ root, baseline }).findings.map((finding) => [finding.file, finding.message]);
+  }
+
+  it("passes a `verify:scheduled` script that runs the scheduled tier", () => {
+    expect(manifestFindings(SCHEDULED)).toEqual([]);
+  });
+
+  it("fails a manifest with no `verify:scheduled`, and one whose script runs another tier", () => {
+    expect(manifestFindings({ scripts: { verify: "forge verify" } })).toEqual([
+      ["package.json", "`scripts` has no `verify:scheduled` — the release and the daily cron run it"],
+    ]);
+    expect(manifestFindings({ scripts: { "verify:scheduled": "forge verify --tier unit" } })).toEqual([
+      ["package.json", "`verify:scheduled` does not run the gate with `--tier scheduled`"],
+    ]);
+  });
+
+  describe("under `baseline`", () => {
+    const OXLINT = JSON.stringify({ extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"] });
+    const OXFMT = readFileSync(join(import.meta.dir, "../../config/oxfmt.base.json"), "utf-8");
+    const CONFIGS = { ".oxlintrc.json": OXLINT, ".oxfmtrc.json": OXFMT, "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }) };
+    const FORGE = JSON.parse(readFileSync(join(import.meta.dir, "../../../../package.json"), "utf-8")) as {
+      packageManager: string;
+      devDependencies: Record<string, string>;
+    };
+    const TOOLCHAIN = { oxlint: FORGE.devDependencies["oxlint"], "oxlint-tsgolint": FORGE.devDependencies["oxlint-tsgolint"] };
+    const APP = { ...SCHEDULED, packageManager: FORGE.packageManager, devDependencies: TOOLCHAIN };
+    const withOxlint = (peer: string): Record<string, string> => ({
+      ...CONFIGS,
+      "node_modules/oxlint/package.json": JSON.stringify({ name: "oxlint", peerDependencies: { "oxlint-tsgolint": peer } }),
+    });
+
+    it("passes a toolchain that matches the installed forge's pins and the linter's peer floor", () => {
+      expect(manifestFindings(APP, withOxlint(`>=${TOOLCHAIN["oxlint-tsgolint"]}`), true)).toEqual([]);
+    });
+
+    it("fails a manifest with no type-aware linter", () => {
+      expect(manifestFindings({ ...APP, devDependencies: { oxlint: TOOLCHAIN.oxlint } }, CONFIGS, true)).toEqual([
+        ["package.json", "has no `oxlint-tsgolint` devDependency — the preset's `lint:types` row runs it"],
+      ]);
+    });
+
+    it("fails a type-aware linter off the version the installed `oxlint` peer-requires", () => {
+      expect(manifestFindings(APP, withOxlint(">=999.0.0"), true)).toEqual([
+        ["package.json", `pins \`oxlint-tsgolint\` at \`${TOOLCHAIN["oxlint-tsgolint"]}\`, but the installed \`oxlint\` peer-requires \`999.0.0\``],
+      ]);
+    });
+
+    it("fails a toolchain pin or a Bun that differs from the installed forge's", () => {
+      const app = { ...APP, packageManager: "bun@0.0.1", devDependencies: { ...TOOLCHAIN, oxlint: "0.0.1" } };
+      expect(manifestFindings(app, CONFIGS, true)).toEqual([
+        ["package.json", `pins \`oxlint\` at \`0.0.1\`, where forge pins \`${TOOLCHAIN.oxlint}\``],
+        ["package.json", `\`packageManager\` is \`bun@0.0.1\`, where forge's is \`${FORGE.packageManager}\``],
+      ]);
+    });
+
+    it("reads no peer floor where `oxlint` is not installed", () => {
+      expect(manifestFindings(APP, CONFIGS, true)).toEqual([]);
+    });
+  });
+});
+
+describe("checkConfigFiles() — a library's ambient types", () => {
+  function typesFindings(files: Record<string, string>): [string | undefined, string][] {
+    const root = gateFixtureRoot({ "config/x.config.ts": PASSING, ...files }, "forge-config-types-");
+    roots.push(root);
+    return checkConfigFiles({ root }).findings.map((finding) => [finding.file, finding.message]);
+  }
+
+  it("passes every root tsconfig that sets `types: []`, itself or through a relative base", () => {
+    expect(
+      typesFindings({
+        "tsconfig.json": JSON.stringify({ compilerOptions: { types: [] } }),
+        "tsconfig.build.json": JSON.stringify({ extends: "./tsconfig.json" }),
+        "tests/tsconfig.json": JSON.stringify({}),
+      }),
+    ).toEqual([]);
+  });
+
+  it("fails a tsconfig with no `types` anywhere in its chain, and one that lists a package", () => {
+    expect(
+      typesFindings({
+        "tsconfig.json": JSON.stringify({ extends: "@tsconfig/strictest" }),
+        "tsconfig.node.json": JSON.stringify({ compilerOptions: { types: ["node"] } }),
+      }),
+    ).toEqual([
+      [
+        "tsconfig.json",
+        "sets no `compilerOptions.types`, so every installed `@types/*` is included — a library's compiler includes no ambient type package, so set it to `[]`",
+      ],
+      ["tsconfig.node.json", 'sets `types` to `["node"]` — a library\'s compiler includes no ambient type package, so set it to `[]`'],
+    ]);
+  });
 });

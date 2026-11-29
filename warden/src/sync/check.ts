@@ -119,6 +119,73 @@ export function checkAgents(repo: string): Divergence[] {
   return problems;
 }
 
+// A seed slot as `sync` writes it, `{{NAME}}` or `{{NAME: guidance}}`; `{{repo}}` is rendered before a seed is written.
+const SEED_SLOT = /\{\{([A-Za-z_]\w*)(?::[^}]*)?\}\}/g;
+
+const PLACEMENT_HEADING = /^##\s+Where new code goes\s*$/;
+
+// A pipe inside a code span or escaped with a backslash belongs to the cell, so only the others split it.
+function tableCells(row: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let code = false;
+  for (let i = 0; i < row.length; i++) {
+    const char = row[i] ?? "";
+    if (char === "\\" && row[i + 1] === "|") {
+      cell += "|";
+      i++;
+    } else if (char === "`") {
+      code = !code;
+      cell += char;
+    } else if (char === "|" && !code) {
+      cells.push(cell.trim());
+      cell = "";
+    } else cell += char;
+  }
+  cells.push(cell.trim());
+  return cells.slice(row.trimStart().startsWith("|") ? 1 : 0, row.trimEnd().endsWith("|") ? -1 : undefined);
+}
+
+/** Holds `CLAUDE.md` to a finished seed: no slot left unfilled outside code, and a `§` in the recipe of every placement-table row. @public */
+export function checkPlacement(repo: string): Divergence[] {
+  const claude = resolve(repo, "CLAUDE.md");
+  if (!existsSync(claude)) return [];
+  const lines = readFileSync(claude, "utf-8").split("\n");
+  const problems: Divergence[] = [];
+  let fenced = false;
+  for (const [index, line] of lines.entries()) {
+    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    for (const slot of line.replace(/`[^`]*`/g, "").matchAll(SEED_SLOT)) {
+      problems.push({
+        code: "unfilled",
+        detail: `CLAUDE.md:${index + 1} {{${slot[1] ?? ""}}} — fill the seed's slot, or delete the line holding it`,
+      });
+    }
+  }
+
+  const heading = lines.findIndex((line) => PLACEMENT_HEADING.test(line));
+  if (heading === -1) return problems;
+  const end = lines.findIndex((line, index) => index > heading && /^#{1,2}\s/.test(line));
+  const rows = lines
+    .slice(heading + 1, end === -1 ? undefined : end)
+    .map((line, offset) => ({ line, number: heading + 2 + offset }))
+    .filter(({ line }) => line.trimStart().startsWith("|") && !/^\s*\|[\s:|-]+$/.test(line));
+  const [header, ...body] = rows;
+  if (header === undefined) return problems;
+  const named = tableCells(header.line).findIndex((cell) => /^recipe$/i.test(cell));
+  for (const { line, number } of body) {
+    const cells = tableCells(line);
+    const recipe = cells[named === -1 ? cells.length - 1 : named] ?? "";
+    if (!recipe.includes("§"))
+      problems.push({
+        code: "recipe",
+        detail: `CLAUDE.md:${number} "${cells[0] ?? ""}" — the row's recipe cites no section; name the document and its §`,
+      });
+  }
+  return problems;
+}
+
 /** Reports any markdown link in the canon whose target reaches into a repository's own `docs/`. @public */
 export function checkBoundary(canonRoot = CANON_ROOT): Divergence[] {
   const problems: Divergence[] = [];
@@ -141,6 +208,7 @@ export function check(repo: string, { trees, files, slug }: SyncPlan, canonRoot 
     ...checkFiles(repo, files, slug),
     ...checkGit(repo, files),
     ...checkAgents(repo),
+    ...checkPlacement(repo),
     ...checkBoundary(canonRoot),
   ];
 }

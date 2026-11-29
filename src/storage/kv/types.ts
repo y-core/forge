@@ -23,8 +23,21 @@ export interface KVNamespaceLike {
   list<M = unknown>(options?: KVListOptions): Promise<KVListResult<M>>;
 }
 
-/** Minimal structural KV namespace — type-only, erases at runtime. @public */
-export interface KVNamespace extends KVNamespaceLike {}
+/** Minimal structural KV namespace, adding the `json` and `stream` reads of `@cloudflare/workers-types` — type-only, erases at runtime. @public */
+export interface KVNamespace extends KVNamespaceLike {
+  get(key: string, options: { type: "text" }): Promise<string | null>;
+  get(key: string, options: { type: "arrayBuffer" }): Promise<ArrayBuffer | null>;
+  get<V = unknown>(key: string, type: "json"): Promise<V | null>;
+  get<V = unknown>(key: string, options: { type: "json" }): Promise<V | null>;
+  get(key: string, type: "stream"): Promise<ReadableStream | null>;
+  get(key: string, options: { type: "stream" }): Promise<ReadableStream | null>;
+  getWithMetadata<M = unknown>(key: string, options: { type: "text" }): Promise<{ value: string | null; metadata: M | null }>;
+  getWithMetadata<M = unknown>(key: string, options: { type: "arrayBuffer" }): Promise<{ value: ArrayBuffer | null; metadata: M | null }>;
+  getWithMetadata<V = unknown, M = unknown>(key: string, type: "json"): Promise<{ value: V | null; metadata: M | null }>;
+  getWithMetadata<V = unknown, M = unknown>(key: string, options: { type: "json" }): Promise<{ value: V | null; metadata: M | null }>;
+  getWithMetadata<M = unknown>(key: string, type: "stream"): Promise<{ value: ReadableStream | null; metadata: M | null }>;
+  getWithMetadata<M = unknown>(key: string, options: { type: "stream" }): Promise<{ value: ReadableStream | null; metadata: M | null }>;
+}
 
 /** @public */
 export interface KVPutOptions {

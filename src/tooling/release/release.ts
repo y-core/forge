@@ -41,7 +41,6 @@ import {
   writeChangelog,
   writeChangelogSections,
 } from "./pkg-json";
-import { removedSurfaceSince } from "./surface";
 import type { BumpEvidence, GateRecord, ReleaseCommandConfig, ReleaseDeps } from "./types";
 import { ReleaseError } from "./types";
 import { resolveVersion } from "./version";
@@ -50,7 +49,6 @@ const releaseFlags = {
   dry: { type: "boolean" as const, short: "n", description: "Show what would happen without making changes" },
   "allow-dirty": { type: "boolean" as const, description: "Skip clean working tree check" },
   "allow-empty-changelog": { type: "boolean" as const, description: "Release even though [Unreleased] carries no entry" },
-  "allow-semver": { type: "boolean" as const, description: "Release despite a shrinking public export surface" },
   "allow-branch": { type: "boolean" as const, description: "Release from a branch other than the one the remote publishes from" },
   "allow-unverified": { type: "boolean" as const, description: "Release without running the verification gate first" },
 };
@@ -227,7 +225,6 @@ export function createReleaseCommand(
     writeChangelog,
     writeChangelogSections,
     readRepositoryUrl,
-    removedSurfaceSince,
     tagIsAncestorOfHead,
     remoteTags,
     currentBranch,
@@ -327,7 +324,7 @@ export function createReleaseCommand(
         : `\nThe release commit has not reached ${publishing} yet, so ${tag} was not cut.`,
     );
     console.log(
-      `Push it to ${publishing} through the repository's push flow (in an agent clone, the \`merge\` skill), keeping its subject, then run \`bun run release\` here again.`,
+      `Push it to ${publishing} through the repository's push flow (in an agent clone, the \`push\` skill), keeping its subject, then run \`bun run release\` here again.`,
     );
   }
 
@@ -438,7 +435,6 @@ export function createReleaseCommand(
       const dry = Boolean(flags.dry);
       const allowDirty = Boolean(flags["allow-dirty"]);
       const allowEmptyChangelog = Boolean(flags["allow-empty-changelog"]);
-      const allowSemver = Boolean(flags["allow-semver"]);
       const allowBranch = Boolean(flags["allow-branch"]);
       const allowUnverified = Boolean(flags["allow-unverified"]);
 
@@ -491,19 +487,6 @@ export function createReleaseCommand(
         if (remote !== null && remote.includes(tag)) {
           console.log(`\n${tag} is already on the remote. Run \`git fetch --tags\` and \`bun run release\` here to confirm.`);
           return;
-        }
-      }
-
-      if (!allowSemver && result.reason === "auto-patch" && result.previous !== null) {
-        const removed = deps.removedSurfaceSince(cwd, result.previous);
-        if (removed.length > 0) {
-          throw new ReleaseError(
-            "surface-shrink",
-            `Public export surface shrank since ${result.previous}, but the resolved bump is auto-patch:\n` +
-              `${removed.map((entry) => `  ${entry}`).join("\n")}\n` +
-              "Give the commit that removed them a `minor:` subject prefix (`major:` from 1.0) — that prefix is the only signal a consumer pinning by tag gets.\n" +
-              "--allow-semver overrides this deliberately, for a shrink where a patch bump is genuinely correct.",
-          );
         }
       }
 

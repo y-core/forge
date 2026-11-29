@@ -90,11 +90,11 @@ describe("cn non-conflict regressions", () => {
     { input: ["flex", "flex-col"], expected: "flex flex-col", why: "display and flex-direction are separate" },
     { input: ["flex", "flex-1"], expected: "flex flex-1", why: "display and flex grow/shrink are separate" },
     { input: ["flex-row", "flex-col"], expected: "flex-col", why: "flex-direction is one group" },
-    { input: ["border", "border-input"], expected: "border border-input", why: "border width and border colour are separate" },
+    { input: ["border", "border-input"], expected: "border border-input", why: "border width and border color are separate" },
     { input: ["border-b", "border-b-0"], expected: "border-b-0", why: "per-side border width is one group" },
     { input: ["border-0", "border"], expected: "border", why: "the bare border utility is a width" },
     { input: ["select-none", "select-wrapper"], expected: "select-none select-wrapper", why: "user-select is a closed value space" },
-    { input: ["text-muted-foreground", "text-pretty"], expected: "text-muted-foreground text-pretty", why: "text wrapping is not a colour" },
+    { input: ["text-muted-foreground", "text-pretty"], expected: "text-muted-foreground text-pretty", why: "text wrapping is not a color" },
     { input: ["text-pretty", "text-balance"], expected: "text-balance", why: "text wrapping is one group" },
     { input: ["text-nowrap", "text-wrap"], expected: "text-wrap", why: "text wrapping is one group" },
     { input: ["font-sans", "font-stretch-normal"], expected: "font-sans font-stretch-normal", why: "font stretch is not a family" },
@@ -107,7 +107,7 @@ describe("cn non-conflict regressions", () => {
     });
   }
 
-  it("keeps a size, a colour and a wrapping mode from one literal", () => {
+  it("keeps a size, a color and a wrapping mode from one literal", () => {
     const literal = "text-sm text-muted-foreground text-pretty";
 
     expect(cn(literal)).toBe(literal);
@@ -273,11 +273,11 @@ const FACE_THEN_WEIGHT = "font-face-display font-semibold";
 const AMBIGUOUS_FACE_THEN_WEIGHT = "font-display font-semibold";
 
 describe("cn arbitrary-value discrimination", () => {
-  it("reads an arbitrary length under `text-` as a font size, not a colour", () => {
+  it("reads an arbitrary length under `text-` as a font size, not a color", () => {
     expect(cn(LENGTH_THEN_COLOR)).toBe(LENGTH_THEN_COLOR);
   });
 
-  it("still resolves two colours under `text-` to the later one", () => {
+  it("still resolves two colors under `text-` to the later one", () => {
     expect(cn(TWO_TEXT_COLORS)).toBe("text-blue-500");
   });
 });
@@ -289,7 +289,7 @@ describe("cn partially overlapping corners", () => {
 });
 
 describe("cn and the reserved `text-size-*` namespace", () => {
-  it("keeps an app's size step beside a colour, because the two set different concerns", () => {
+  it("keeps an app's size step beside a color, because the two set different concerns", () => {
     expect(cn(SCALE_THEN_COLOR)).toBe(SCALE_THEN_COLOR);
   });
 

@@ -13,17 +13,16 @@ index a192ccd..e7959c1 100644
  ---
  
 diff --git a/docs/FORGE_ERRORS.md b/docs/FORGE_ERRORS.md
-index 3deabe36..b0793ee1 100644
 --- a/docs/FORGE_ERRORS.md
 +++ b/docs/FORGE_ERRORS.md
-@@ -188,6 +188,7 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
+@@ -172,6 +172,7 @@
  | `rate-limit` | `429` | `retryAfter`, in seconds | `Too many requests. Please try again later.` |
  | `rate-limit` | `503` | `reason`: `binding-absent`, `key-failed` or `binding-failed` | `Service Unavailable` |
  | `admin` | `403` | nothing more | `Forbidden` |
 +| `body-limit` | `413` | `reason: "too-large"` | `Payload Too Large` |
  
- **The reason is for the hook and the log, never the client.** No default writes it into a body or a header, and a hook that echoes it breaks
- [`ERROR_HANDLING.md`][eh-3b] §3b.
+ <!-- rule:forge-refusal-reason-not-sent --> **A reason names the check that failed, which is what a client probing the guard wants to learn.** No
+ default writes it into a body or a header, and a hook that echoes it breaks [`ERROR_HANDLING.md`][eh-3b] §3b.
 diff --git a/src/context/types.ts b/src/context/types.ts
 index bbba70f8..8470fcec 100644
 --- a/src/context/types.ts
@@ -37,10 +36,9 @@ index bbba70f8..8470fcec 100644
    | { readonly guard: "rate-limit"; readonly status: 429; readonly retryAfter?: number }
    | { readonly guard: "rate-limit"; readonly status: 503; readonly reason: "binding-absent" | "key-failed" | "binding-failed" }
 diff --git a/src/security/README.md b/src/security/README.md
-index 9aa3a23e..b0423844 100644
 --- a/src/security/README.md
 +++ b/src/security/README.md
-@@ -546,6 +546,21 @@ rate limit, are [§5c][sh-5c]'s.
+@@ -540,6 +540,21 @@
  
  ---
  
@@ -62,14 +60,6 @@ index 9aa3a23e..b0423844 100644
  ## Correlating requests in logs
  
  ```ts
-@@ -752,6 +767,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
- [assets-readme]: ../tooling/assets/README.md
- [boundaries-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
- [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
-+[eh-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
- [eh-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
- [form-readme]: ../form/README.md
- [html-readme]: ../html/README.md
 diff --git a/src/security/body-limit.test.ts b/src/security/body-limit.test.ts
 new file mode 100644
 index 00000000..8ef36f64

@@ -18,7 +18,7 @@ function leaf(type: string, over: Partial<PdfStructureNode> = {}): PdfStructureN
 const EXTERNAL: PdfLink = { x: 10, y: 20, width: 100, height: 12, target: { uri: "https://example.org/terms" } };
 
 // PDF/A does not forbid transparency, it forbids *undeclared* transparency — so this decides
-// whether a page has to name a blending colour space, not whether it may.
+// whether a page has to name a blending color space, not whether it may.
 describe("whether a page draws anything an archival file must declare a blend space for", () => {
   test("finds a translucent ink, a translucent image and a shaded path", () => {
     expect(pageIsTransparent(pageOf([{ kind: "ink", tag: "artwork", channel: "fill", ink: [0, 0, 0, 0.5] }]))).toBe(true);

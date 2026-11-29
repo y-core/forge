@@ -125,7 +125,7 @@ function normalizeOklchLiteral(value: string): string {
   return value.trim();
 }
 
-/** Parses a CSS colour literal to normalized [r,g,b,a] in [0,1], or null. @public */
+/** Parses a CSS color literal to normalized [r,g,b,a] in [0,1], or null. @public */
 export function parseColor(value: string): [number, number, number, number] | null {
   const trimmed = value.trim();
   if (trimmed.startsWith("#")) return parseHex(trimmed);

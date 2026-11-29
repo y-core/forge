@@ -113,7 +113,7 @@ const PARENT_SESSION_MARKERS = new Set([
   "CLAUDE_TTY",
 ]);
 
-/** The environment an interactive session runs under: Code Mode set only for the "on" arm, no parent-session marker, a 256-colour terminal and no auto-update. */
+/** The environment an interactive session runs under: Code Mode set only for the "on" arm, no parent-session marker, a 256-color terminal and no auto-update. */
 export function sessionEnv(base: Readonly<Record<string, string | undefined>>, codeMode: boolean): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(base))

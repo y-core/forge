@@ -12,7 +12,6 @@ export type ReleaseErrorKind =
   | "changelog-empty"
   | "changelog-malformed"
   | "manifest-malformed"
-  | "surface-shrink"
   | "history-rewritten"
   | "tag-unpushed"
   | "wrong-branch"
@@ -115,8 +114,6 @@ export interface ReleaseDeps {
   writeChangelogSections: (cwd: string, file: string, source: string) => void;
   /** The repository's normalised base URL for compare links, or `null` when unknown. */
   readRepositoryUrl: (cwd: string) => string | null;
-  /** Public-surface entries present at `ref` and gone from the working tree. */
-  removedSurfaceSince: (cwd: string, ref: string) => string[];
   /** False when `tag` is no longer an ancestor of HEAD, i.e. published history was rewritten. */
   tagIsAncestorOfHead: (cwd: string, tag: string) => boolean;
   /** Tag names the remote carries, or `null` when it could not be reached. */
@@ -161,6 +158,3 @@ export interface VersionDeps {
   getCommitsSinceTag: (cwd: string, tag: string) => string[];
   readPackageVersion: (cwd: string) => string;
 }
-
-/** Reads a barrel's source at a repo-relative path, or `null` when it is absent. */
-export type BarrelReader = (relPath: string) => string | null;

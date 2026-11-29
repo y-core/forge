@@ -7,6 +7,7 @@ import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports, resolveSpecifier } from "./namespace-graph-parse";
 import { deployTarget, importsCondition, readPackageImports } from "./package-imports";
+import { judgeDevExportShapes, judgeStrictImport, relaxPair } from "./relax-pair";
 import { collectFiles, isTestSource, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
 import type { DevBoundaryCheckConfig, PackageImports } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -180,7 +181,7 @@ function judgeDevOnlyImport(
   });
 }
 
-/** Fails when a production module imports a `*.dev.ts` module or a dev-only one, or `main` is a development module. @public */
+/** Fails when a production module imports a `*.dev.ts` module, a dev-only one or the relaxation's strict file by path, when `main` is a development module, or when a relaxation's dev export is not typed as its strict twin. @public */
 export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
@@ -189,10 +190,12 @@ export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const imports = readPackageImports(config.root);
+  const pair = config.relaxAlias === undefined ? null : relaxPair(imports, config.relaxAlias);
   const findings: Finding[] = [
     ...judgeMain(config),
     ...judgeImportsMap(imports),
     ...(config.relaxAlias === undefined ? [] : judgeRelaxAlias(imports, config.relaxAlias)),
+    ...(pair === null ? [] : judgeDevExportShapes(config.root, pair)),
   ];
 
   const forbidden = (config.packages ?? []).flatMap((packageName) => {
@@ -219,6 +222,8 @@ export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
       if (devModuleFinding !== null) findings.push(devModuleFinding);
       // A type import is erased at emit, so it puts nothing dev-only in the deployed bundle.
       if (ref.kind === "type") continue;
+      const strictFinding = pair === null ? null : judgeStrictImport(config.root, pair, file, ref.specifier, ref.line);
+      if (strictFinding !== null) findings.push(strictFinding);
       const devOnlyFinding = judgeDevOnlyImport(config, imports, forbidden, file, ref.specifier, ref.line);
       if (devOnlyFinding !== null) findings.push(devOnlyFinding);
     }

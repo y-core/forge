@@ -24,6 +24,7 @@ export const BROWSER_ONLY: readonly string[] = [];
 export const LICENCE_HEADERS: ReadonlyMap<string, string> = new Map([
   ["src/tooling/cli/tokenize.ts", "@visulima/command-line-args (MIT), itself after args-tokens (MIT)"],
   ["src/tooling/term/capability.ts", "@visulima/is-ansi-color-supported (MIT), itself after chalk/supports-color (MIT)"],
+  // The ansis (ISC) lineage is attribution only: by the owner's ruling, no ansis ISC notice ships with these two modules.
   ["src/tooling/term/codes.ts", "@visulima/colorize (MIT), itself after ansis (ISC), plus color-convert (MIT)"],
   ["src/tooling/term/color.ts", "@visulima/colorize (MIT), itself after ansis (ISC)"],
   ["src/render/markdown/entities.ts", "character-entities 2.0.2 (MIT)"],
@@ -80,10 +81,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
     "warden/claude/skills/shared/handoff/scripts/handoff.ts",
     "a two-line entry point — `handoffScript` is tested in `warden/src/workflow/script.test.ts`",
   ],
-  [
-    "warden/claude/skills/shared/merge/scripts/merge.ts",
-    "a two-line entry point — `mergeScript` is tested in `warden/src/workflow/script.test.ts`",
-  ],
+  ["warden/claude/skills/shared/push/scripts/push.ts", "a two-line entry point — `pushScript` is tested in `warden/src/workflow/script.test.ts`"],
   [
     "src/render/markdown/editor/client/theme.ts",
     "a declared CodeMirror theme — the classes it styles are drawn and asserted by `decorations.test.ts` and `mount.browser.ts`",

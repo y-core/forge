@@ -11,7 +11,7 @@ a generated module that maps each logical name to the path it was actually writt
 
 **Node.js / Bun only.** Everything here reads and writes the filesystem, spawns build tools and fetches over the network. Do not import it into a
 Cloudflare Worker or a client bundle — the two request-time lookups the generated module calls live in [`@y-core/forge/assets`][assets-readme],
-which imports no Node built-in at all.
+which imports no Node built-in.
 
 The architecture, the stage order and the artifact contract are [`ASSET_PIPELINE.md`][ap-1]'s; this file teaches the use.
 
@@ -51,7 +51,7 @@ const cssHref = assets.path("styles.css"); // "/assets/styles.abc12345.css"
 ```
 
 `@assets` is a `tsconfig.json` path alias for `.forge/assets.ts`. That file is a build artifact — git-ignore it, and see
-[Keeping typecheck and tests off the full build](#keeping-typecheck-and-tests-off-the-full-build) for the cheap way to make it resolve on a clean
+[Typechecking and testing without a full build](#typechecking-and-testing-without-a-full-build) for the cheap way to make it resolve on a clean
 checkout.
 
 ---
@@ -64,8 +64,9 @@ whole shape. A malformed config fails at the command, not at the stage that read
 
 Choices worth making deliberately:
 
-**`paths` decides the URL, not just the directory.** `publicDir` is where files land, `publicPrefix` is what the manifest prepends at runtime, and
-the `_headers` cache rule is written for that same prefix. Leave them unset and you get `public/assets`, `/assets` and `src/static`.
+**`paths` decides the URL, not only the directory.** `publicDir` is where files land, `publicPrefix` is what the manifest prepends at runtime, and
+the `_headers` cache rule is written for that same prefix. A field left unset takes the default that `loadConfig` sets in
+`src/tooling/assets/config.ts`.
 
 **`site.outDir` is the asset-tree root, not `publicDir`.** `robots.txt` and `sitemap.xml` are only meaningful at the origin root, so that block
 names its own directory. `icons.outDir` works the same way.
@@ -146,7 +147,7 @@ only what `attachPrecache` uses**, so the worker typechecks under the app's own 
 and stylesheet it statically imports. A chunk reached only through `import()` is left out. Set `precache: false` on a bundle a first visit does
 not need, such as an admin bundle, and none of its files are precached.
 
-**An app that must work offline sets `precache: "all"` on its bundle.** The list then also holds every chunk the entry can reach through
+**An app meant to work offline sets `precache: "all"` on its bundle.** The list then also holds every chunk the entry can reach through
 `import()`, and everything those chunks import, so a lazily loaded feature such as an editor works offline though it never loaded online. The
 default, `"shell"`, keeps the first install small for an app whose lazy code is optional offline.
 
@@ -165,7 +166,7 @@ hand-written one in place.
 `minify`, `define` and `conditions` work as they do on a bundle. A bundle resolves package exports with esbuild's browser conditions, and some
 packages point their `browser` export at code that touches `document` when the module loads, which a worker does not have. `conditions: ["worker"]`
 resolves those packages to their worker entry instead. The `browser` condition stays active alongside yours, so a package's own export order
-decides between them, and declaring `conditions` replaces esbuild's default `module` condition, so list `module` too if a dependency needs it.
+decides between them. Declaring `conditions` replaces esbuild's default `module` condition, so if a dependency needs it, list `module` too.
 
 ---
 
@@ -182,7 +183,7 @@ forge assets gen types          # the generated module from config alone — no 
 `--help` at any level lists the stages and the flags each one takes. `--root` falls back to `FORGE_APP_ROOT`, then to the root derived from forge's
 install path.
 
-**Hashing is what `--minify` really switches.** Without it every emitted file keeps its logical name, the manifest maps each key to itself, and the
+**`--minify` switches content hashing.** Without it every emitted file keeps its logical name, the manifest maps each key to itself, and the
 `_headers` rule is `no-cache`. With it each file gets an 8-character stem — `styles.abc12345.css` — and the rule becomes immutable. Use it for
 production and leave it off in dev, where a stable filename is easier to reason about.
 
@@ -207,7 +208,7 @@ markup and the Worker's bypass rules stay derived from one list.
 
 ---
 
-## Keeping typecheck and tests off the full build
+## Typechecking and testing without a full build
 
 On a fresh clone nothing has written `.forge/assets.ts`, so `@assets` does not resolve and typecheck fails before a single test runs. A full build
 closes the hole but pays with the whole toolchain — `tailwindcss`, `esbuild`, optionally `sharp`, and the network for font and remote-sprite
@@ -264,10 +265,11 @@ A bare filename takes its basename as the symbol key; a `{ key, file }` pair nam
 defaults to `icon-`. A local `path` is read from disk, and a file the config names but disk does not have fails the build — the generated name union
 comes from the config, so a skipped symbol would typecheck and render blank.
 
-**A remote `path` is a supply-chain edge, so every file under one must pin its bytes**: `{ key, file, sha256 }`, with a full 64-character SHA-256. A
-bare filename is refused under a remote source, the URL must be `https://`, and a digest that does not match what the host served fails the build
-rather than being cached. The fetched bytes land in `node_modules/.cache/forge-assets/sprites`, named by digest — **never under `publicDir`**, which
-a build deploys whole and `_headers` serves `immutable` for a year. Pass `cacheDir` to `buildSprites` to put them somewhere else.
+**A remote `path` is a supply-chain edge, so the build refuses any file under one that does not pin its bytes**: `{ key, file, sha256 }`, with
+a full 64-character SHA-256. It also refuses a bare filename under a remote source and a URL that is not `https://`, and a digest that does not
+match what the host served fails the build rather than being cached. The fetched bytes land in `node_modules/.cache/forge-assets/sprites`,
+named by digest — **never under `publicDir`**, which a build deploys whole and `_headers` serves `immutable` for a year. Pass `cacheDir` to
+`buildSprites` to put them somewhere else.
 
 ```ts
 sources: [{ path: "https://cdn.example.com/icons/", files: [{ key: "arrow", file: "arrow.svg", sha256: "9f64…806a" }] }];
@@ -284,7 +286,7 @@ Each source SVG is normalised on the way in, so an icon set authored at mixed or
 
 ### Choosing which SVGs to trust
 
-Sanitisation keeps only what an icon draws with and drops everything else, so an element or attribute it does not know never reaches the sprite.
+Sanitization keeps only what an icon draws with and drops everything else, so an element or attribute it does not know never reaches the sprite.
 What it writes is always well-formed XML, so one bad icon cannot break a standalone sprite:
 
 - **Elements** — shapes and text (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`), structure (`svg`, `g`,
@@ -314,8 +316,8 @@ What it writes is always well-formed XML, so one bad icon cannot break a standal
 
 A cursor's root attributes pass the same check before its `viewBox`, `data-cursor-*` values and presentation attributes are read.
 
-**For untrusted or user-supplied SVGs this is still not sufficient.** Run a full DOM-based sanitizer such as DOMPurify before the file reaches the
-config. The production CSP remains the primary runtime control.
+**If an SVG is untrusted or user-supplied, this sanitization is not sufficient.** Run a full DOM-based sanitizer such as DOMPurify before the file
+reaches the config. The production CSP remains the primary runtime control.
 
 ---
 
@@ -324,21 +326,25 @@ config. The production CSP remains the primary runtime control.
 One master SVG produces every icon output. The choice that matters is where they land:
 
 ```ts
-icons: {
-  src: "src/assets/favicon.svg",
-  outDir: "public",
-  publicPrefix: "/static",
-  lightColor: "#111827",
-  darkColor: "#f9fafb",
-  app: { name: "My App", shortName: "App", backgroundColor: "#ffffff" },
-  outputs: [
-    { kind: "svg", file: "favicon.svg" },
-    { kind: "png", file: "apple-touch-icon.png", size: 180, rel: "apple-touch-icon" },
-    { kind: "png", file: "icon-192.png", size: 192, manifest: true },
-    { kind: "ico", file: "favicon.ico", sizes: [16, 32, 48], root: true },
-    { kind: "manifest", file: "manifest.json" },
-  ],
-}
+import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
+
+export default defineAssetsConfig({
+  icons: {
+    src: "src/assets/favicon.svg",
+    outDir: "public",
+    publicPrefix: "/static",
+    lightColor: "#111827",
+    darkColor: "#f9fafb",
+    app: { name: "My App", shortName: "App", backgroundColor: "#ffffff" },
+    outputs: [
+      { kind: "svg", file: "favicon.svg" },
+      { kind: "png", file: "apple-touch-icon.png", size: 180, rel: "apple-touch-icon" },
+      { kind: "png", file: "icon-192.png", size: 192, manifest: true },
+      { kind: "ico", file: "favicon.ico", sizes: [16, 32, 48], root: true },
+      { kind: "manifest", file: "manifest.json" },
+    ],
+  },
+});
 ```
 
 **`publicPrefix` buys you one Worker rule instead of one per filename**, which is why it is worth setting even for three icons:
@@ -352,21 +358,23 @@ HTML head to read, and Safari probes `/apple-touch-icon.png` on the same conditi
 path is yours to choose.
 
 A `png` earns a head `<link>` only when it declares a `rel`; one marked `manifest: true` is already declared by the web-app manifest. `sharp` is
-loaded only when a `png` or `ico` output is configured, so an icon set of `svg` and `manifest` alone needs no optional peer at all.
+loaded only when a `png` or `ico` output is configured, so an icon set of `svg` and `manifest` alone needs no optional peer.
 
 To make an installed app a target of the system share sheet, declare `shareTarget` on `app`. Each name in `params` is the query or form field the
 shared title, text or URL arrives in:
 
 ```ts
-app: {
+import type { AssetsConfig } from "@y-core/forge/tooling/assets";
+
+const app: NonNullable<AssetsConfig["icons"]>["app"] = {
   name: "My App",
   shortName: "App",
   backgroundColor: "#ffffff",
   shareTarget: { action: "/capture", params: { title: "title", text: "text", url: "url" } },
-},
+};
 ```
 
-`action` must be a path on your own origin, and the build rejects anything else. `method` defaults to `GET`. A `POST` target may also set
+The build rejects an `action` that is not a path on your own origin. `method` defaults to `GET`. A `POST` target may also set
 `enctype` to `application/x-www-form-urlencoded` or `multipart/form-data`. The route behind `action` is yours to write, and it receives the shared
 values as untrusted input.
 
@@ -390,46 +398,48 @@ outer wrapper, and receives these placeholders:
 | `{{markup}}` | The cursor SVG's sanitized inner geometry |
 | `{{signal}}` | The resolved hex for that cursor's `data-cursor-token` in the theme being baked |
 
-`{{signal}}` is the only colour placeholder, because the token _name_ varies per cursor. Every fixed colour in a template is written as
+`{{signal}}` is the only color placeholder, because the token _name_ varies per cursor. Every fixed color in a template is written as
 `cssvar(--name)` instead, which resolves against the theme's tokens — the compiled stylesheet's custom properties plus the `vars` overlay — and is
-baked to a hex literal. A token that is missing, or present but unparseable as a colour, **throws**; a silent black cursor is not a usable
+baked to a hex literal. A token that is missing, or present but unparseable as a color, **throws**; a silent black cursor is not a usable
 diagnostic.
 
 `data-cursor-token` and `data-cursor-hotspot` on the cursor SVG's root `<svg>` drive the bake: the token names the custom property `{{signal}}`
 resolves, and the hotspot carries `"<x> <y>"` as two non-negative integers; any other hotspot fails the build, naming the cursor and its file. Both
 are optional — without a token `{{signal}}` bakes `#000000`, and without a hotspot the cursor anchors at `0 0`.
 
-**Declare a colour in `vars` when it is a cursor-only value**, and in CSS when the theme already owns it. A flat string applies to every theme, a
+**Declare a color in `vars` when it is a cursor-only value**, and in CSS when the theme already owns it. A flat string applies to every theme, a
 nested record maps theme keys, a `var(--x)` reference is followed as CSS would follow it, and a config value wins over a CSS-declared one of the
 same name:
 
 ```ts
-cursors: {
-  vars: {
-    "--cursor-outline": "#ffffff",
-    "--cursor-shadow": { light: "rgb(0 0 0 / 0.28)", dark: "rgb(0 0 0 / 0.45)" },
-  },
-}
+import type { CursorsConfig } from "@y-core/forge/tooling/assets";
+
+const vars: CursorsConfig["vars"] = {
+  "--cursor-outline": "#ffffff",
+  "--cursor-shadow": { light: "rgb(0 0 0 / 0.28)", dark: "rgb(0 0 0 / 0.45)" },
+};
 ```
 
-Alpha survives the bake: a resolved colour carrying alpha — `rgb(0 0 0 / 0.28)`, `rgba(…, 0.28)`, `oklch(L C H / a)` or `#rrggbbaa` — becomes an
-8-digit hex, so one token carries colour and opacity with no separate `fill-opacity`. An opaque colour bakes to 6 digits.
+Alpha survives the bake: a resolved color carrying alpha — `rgb(0 0 0 / 0.28)`, `rgba(…, 0.28)`, `oklch(L C H / a)` or `#rrggbbaa` — becomes an
+8-digit hex, so one token carries color and opacity with no separate `fill-opacity`. An opaque color bakes to 6 digits.
 
 A token written `light-dark(a, b)` bakes `b` for a theme whose stylesheet block declares `color-scheme: dark`, and `a` for every other theme,
 including one that declares no `color-scheme`.
 
 Comment freely in templates and cursor SVGs: XML comments are stripped before `cssvar()` resolution, so they never reach the data URI and a
-commented-out `cssvar(--x)` neither resolves nor throws. That also disarms a footgun — a `--` inside a comment is ill-formed XML, and browsers drop
-the whole cursor image without a word.
+commented-out `cssvar(--x)` neither resolves nor throws. Stripping also removes a hazard: a `--` inside a comment is ill-formed XML, and browsers
+drop the whole cursor image without reporting an error.
 
 ---
 
-## Rasterising an SVG for a surface that cannot render one
+## Rasterizing an SVG for non-vector surfaces
 
 `rasters` is for the places a vector will not do, such as an email signature:
 
 ```ts
-rasters: [{ from: "src/svg/logo-lockup.svg", to: "email/logo@2x.png", width: 630 }],
+import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
+
+export default defineAssetsConfig({ rasters: [{ from: "src/svg/logo-lockup.svg", to: "email/logo@2x.png", width: 630 }] });
 ```
 
 Give `width`, `height`, or both; an entry with neither is rejected by the schema. Set one and the other follows the source's intrinsic ratio, so a
@@ -438,20 +448,22 @@ pasted into a mail client has to keep working. `currentColor` is not substituted
 
 ---
 
-## Converting an SVG for a renderer that cannot parse one
+## Converting an SVG to drawable paths
 
 `marks` converts an SVG into the paths a renderer draws, so a Worker never parses XML to put a logo on a page. Its output is what
 `@y-core/forge/render/pdf` takes as a letterhead's mark:
 
 ```ts
-marks: [{ from: "src/svg/logo-lockup.svg", to: "marks/letterhead.json" }],
+import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
+
+export default defineAssetsConfig({ marks: [{ from: "src/svg/logo-lockup.svg", to: "marks/letterhead.json" }] });
 ```
 
 The artifact carries the source's `viewBox` as its coordinate space and one entry per shape, each with its commands and its paint as device-RGB
 fractions. `<path>`, `<circle>`, `<ellipse>`, `<rect>` and `<polygon>` convert; **every curve comes out cubic**, because that is the only curve
 PDF's own operators draw.
 
-Some inputs are refused by name rather than converted badly: an elliptical arc (`A`) — export the mark with its arcs flattened; a colour written
+Some inputs are refused by name rather than converted badly: an elliptical arc (`A`) — export the mark with its arcs flattened; a color written
 as anything but `#rgb` or `#rrggbb`; a `stroke-width` with a unit, such as `1.5px`, or one that is not a number; a coordinate that is not a finite
 number, such as `1e999`; and an SVG declaring neither a `viewBox` nor a width and height, or one whose `viewBox`, width or height is not above 0,
 which has no coordinate space to scale out of.
@@ -469,8 +481,8 @@ const config = await loadConfig({ root: process.cwd(), env: process.env });
 await buildAll(config, { minify: true, assetsPath: "src/generated/assets.ts" });
 ```
 
-`root` is required and `configPath` resolves against it, and an omitted `configPath` is `config/assets.config.ts`; `env` is the source `env()` and
-`flag()` read, and defaults to nothing at all rather than to `process.env`, so a caller states what the build may see.
+`root` is required. `configPath` resolves against `root`, and an omitted `configPath` is `config/assets.config.ts`. `env` is the source that
+`env()` and `flag()` read; it defaults to an empty record rather than to `process.env`, so a caller states what the build may see.
 
 **Every path the config reads from comes back absolute, and every path it writes to comes back relative.** A CSS `input`, a bundle `entry`, a copy
 or raster `from`, and a local sprite or cursor source are resolved against `root`, so a build run from a subdirectory reads the tree `--root` names
@@ -480,7 +492,7 @@ Each stage is also exported on its own, taking its own slice of the config rathe
 ([`ASSET_PIPELINE.md`][ap-2a] §2a). `createAssetsCommands` returns the `forge assets` subtree, for registering inside a CLI of your own.
 
 For a watch loop, `hashFile` plus `loadState`/`hasChanged`/`markBuilt`/`saveState` track per-file hashes against a state file **you** name. Nothing
-in the pipeline calls them and forge writes no build state of its own ([`ASSET_PIPELINE.md`][ap-2b] §2b).
+in the pipeline calls them, and forge keeps no watch state of its own ([`ASSET_PIPELINE.md`][ap-2b] §2b).
 
 ---
 
@@ -490,6 +502,7 @@ Every rule `_headers` holds also carries the request-independent security header
 options your app gives `createSecurityHeaders`, so both read from one value:
 
 ```ts
+import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
 import { securityHeaders } from "../src/security-headers";
 
 export default defineAssetsConfig({ securityHeaders /* , paths, css, js … */ });
@@ -533,8 +546,8 @@ what they do, and the error names the config key that demanded the package, the 
 ```
 
 **Output paths are contained; local source paths are not.** `safeJoin` throws when a config-supplied output path resolves outside the asset root,
-while a local read is deliberately unrestricted. **A remote read is not**: a font `url` or a remote sprite source must be `https://`, pin a full
-SHA-256, and is re-verified on every build.
+while a local read is deliberately unrestricted. **A remote read is not**: the build refuses a font `url` or a remote sprite source that is not
+`https://` or pins no full SHA-256, and it re-verifies a cached copy against that digest on every build.
 
 ---
 

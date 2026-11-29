@@ -20,7 +20,6 @@ import { checkWarden, type WardenCheckConfig } from "./gate/warden";
 import { CANON_ROOT } from "./paths";
 import { type CheckFinding, sweepRules } from "./rules/check";
 import { loadRegister, loadRuleSources, registerTrees, type RuleSourcesOptions } from "./rules/load";
-import { corpusWords, ownedDocuments } from "./rules/stats";
 import type { Tree } from "./types";
 
 const SQLITE: StepRequirement = { tool: "bun:sqlite", probe: () => "Bun" in globalThis, hint: "run the gate under Bun — `bun run verify`" };
@@ -91,21 +90,21 @@ export function rulesStep(config: RulesStepConfig, options: StepOptions = {}): C
   );
 }
 
-/** What the ratchet step needs to load the register and find the documents it budgets. @public */
+/** What the ratchet step needs to load the register. @public */
 export interface RatchetStepConfig
   extends
     Pick<RatchetCheckConfig, "root" | "baseline">,
     Pick<RulesCheckConfig, "kind" | "canonRoot">,
     Pick<RuleSourcesOptions, "rulesFile" | "canonRulesRoot"> {
-  /** Defaults to `registerTrees(root, kind, canonRoot)`; both `libs` and `apps` make this repository the canon's home, whose words it budgets. */
+  /** Defaults to `registerTrees(root, kind, canonRoot)`. */
   trees?: readonly Tree[];
 }
 
-function measureRatchet(config: RatchetStepConfig): { rules: ReturnType<typeof loadRegister>; documents: string[] } {
+function measureRatchet(config: RatchetStepConfig): ReturnType<typeof loadRegister> {
   const { root, kind, rulesFile, canonRulesRoot } = config;
   const canonRoot = config.canonRoot ?? CANON_ROOT;
   const trees = config.trees ?? registerTrees(root, kind, canonRoot);
-  const rules = loadRegister({
+  return loadRegister({
     root,
     kind,
     trees,
@@ -113,28 +112,26 @@ function measureRatchet(config: RatchetStepConfig): { rules: ReturnType<typeof l
     ...(rulesFile === undefined ? {} : { rulesFile }),
     ...(canonRulesRoot === undefined ? {} : { canonRulesRoot }),
   });
-  const canonHome = trees.includes("libs") && trees.includes("apps");
-  return { rules, documents: ownedDocuments(root, kind, canonHome, canonRoot) };
 }
 
-/** Holds the review-only share and each owned document's words to the baseline, with a fixer that only lowers it. @public */
+/** Holds the review-only share to the baseline, with a fixer that only lowers it. @public */
 export function ratchetStep(config: RatchetStepConfig, options: StepOptions = {}): CheckStep {
   const baseline = config.baseline ?? "config/rules-baseline.json";
   return checkStep(
     "warden:ratchet",
     () => {
-      const { rules, documents } = measureRatchet(config);
+      const rules = measureRatchet(config);
       if (!rules.ok) return checkResult([fail(rules.error)], "");
-      return checkRatchet({ root: config.root, baseline, rules: rules.data, documents });
+      return checkRatchet({ root: config.root, baseline, rules: rules.data });
     },
     options,
     {
       fix: () => {
-        const { rules, documents } = measureRatchet(config);
+        const rules = measureRatchet(config);
         if (!rules.ok) throw new Error(rules.error);
         const current = readRatchetBaseline(config.root, baseline);
         if (!current.ok) throw new Error(current.error);
-        const tightened = tightenRatchet(current.data, rules.data, corpusWords(config.root, documents));
+        const tightened = tightenRatchet(current.data, rules.data);
         if (!tightened.ok) throw new Error(tightened.error);
         writeFileSync(resolve(config.root, baseline), `${JSON.stringify(tightened.data, null, 2)}\n`, "utf-8");
         // The repository's formatter has the last word on the file's layout, so a fixed tree passes `format` too.
