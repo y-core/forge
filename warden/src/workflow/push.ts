@@ -6,6 +6,7 @@ import { env as processEnv } from "node:process";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
+import { localPushTargets } from "../../../src/tooling/cli/remote";
 import {
   changedFiles,
   checkedGreen,
@@ -31,6 +32,7 @@ export const CLEAN_ATTENTION_PATHS: readonly string[] = ["tmp/doc-standard/claim
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const STALE_TMP_MS = 60 * 60 * 1000;
+const HOST_DIRTY = /\[remote rejected\] main -> main \(Working directory has (?:unstaged|staged) changes\)/;
 
 /** What a push of the candidate would meet, read without moving any ref. @public */
 export interface PushStatus {
@@ -199,6 +201,11 @@ const short = (ref: string): string => ref.replace(/^refs\/heads\//, "");
 export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport, string> {
   const { cwd } = env;
   if (!FULL_SHA.test(options.x)) return err(`${options.x} is not a full 40-hex sha — name the candidate status reported`);
+  const origin = localPushTargets(cwd, "origin");
+  if (!origin.ok)
+    return err(
+      `not pushed — ${origin.error}. The push script pushes only to a local origin, the host repo; publishing beyond it is the user's step on the host`,
+    );
   if (!isClean(cwd)) return err("the worktree you push from has uncommitted changes — somebody is working there, so nothing is pushed");
   const line = git(cwd, "symbolic-ref", "--quiet", "HEAD");
   if (!line.ok) return err("the worktree you push from has no branch checked out — push from main's worktree or the task's");
@@ -250,6 +257,10 @@ export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport,
       const pushed = git(cwd, ...PUSH_ARGV);
       if (!pushed.ok) {
         git(cwd, "update-ref", "-m", "push: refused, main restored", "refs/heads/main", main.data, s.data);
+        if (HOST_DIRTY.test(pushed.error))
+          return err(
+            `not pushed — the host has uncommitted changes on main; the user commits or stashes them on the host, and local main is back at ${main.data.slice(0, 8)}`,
+          );
         if (/non-fast-forward|fetch first|\[rejected\]/.test(pushed.error))
           return err(`origin/main moved while the push ran, so nothing is pushed and main is back at ${main.data.slice(0, 8)} — run status again`);
         return err(`the push failed, and main is back at ${main.data.slice(0, 8)} — ${pushed.error}`);
@@ -402,6 +413,27 @@ function sweepTmp(dir: string): CleanItem {
   };
 }
 
+function advancePrimary(at: string, commit: string): CleanItem {
+  const item = `primary clone ${at}`;
+  const c8 = commit.slice(0, 8);
+  const branch = git(at, "symbolic-ref", "--quiet", "HEAD");
+  if (branch.ok)
+    return branch.data === "refs/heads/main"
+      ? { item, state: "ok", detail: "on main" }
+      : { item, state: "attention", detail: `on ${short(branch.data)}, so it is left there` };
+  const head = commitOf(at, "HEAD");
+  if (!head.ok) return { item, state: "attention", detail: `HEAD is unreadable: ${head.error}` };
+  if (head.data === commit) return { item, state: "ok", detail: `detached at the pushed ${c8}` };
+  const h8 = head.data.slice(0, 8);
+  if (porcelain(at) !== "") return { item, state: "attention", detail: `has changes, so its detached HEAD stays at ${h8}` };
+  if (!isAncestor(at, head.data, commit))
+    return { item, state: "attention", detail: `detached at ${h8}, which the pushed ${c8} does not contain, so it is left there` };
+  const moved = git(at, "switch", "--quiet", "--detach", commit);
+  return moved.ok
+    ? { item, state: "repaired", detail: `detached HEAD moved from ${h8} to the pushed ${c8}` }
+    : { item, state: "attention", detail: `moving its detached HEAD to ${c8} failed — ${moved.error}` };
+}
+
 function otherWorktrees(at: string, here: string): CleanItem[] {
   const listed = worktreeEntries(at);
   if (!listed.ok) return [{ item: "worktrees", state: "attention", detail: listed.error }];
@@ -485,6 +517,7 @@ export function clean(env: WorkflowEnv, options: CleanOptions = {}): CleanReport
       ? { item: "worktree prune", state: pruned.data === "" ? "ok" : "repaired", detail: pruned.data === "" ? "nothing stale" : pruned.data }
       : { item: "worktree prune", state: "attention", detail: pruned.error },
     sweepTmp(options.tmp ?? tmpdir()),
+    ...(options.pushed === undefined ? [] : [advancePrimary(at, options.pushed.commit)]),
     ...otherWorktrees(at, here),
     ...local,
   ];

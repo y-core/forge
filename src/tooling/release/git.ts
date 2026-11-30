@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
 import { captureStreams } from "../cli/proc";
+import { localPushTargets } from "../cli/remote";
 import type { SpawnSync, StreamCapture } from "../cli/types";
 import { worktreeGitEnv } from "../cli/worktree";
 import { parseSemVer } from "../gate/semver";
@@ -251,6 +252,12 @@ export function commitWithSubject(cwd: string, ref: string, subject: string, sin
 
 /** Pushes `refs/tags/<tag>` to `remote`, and nothing else. */
 export function pushTag(cwd: string, tag: string, remote = "origin", spawn?: SpawnSync): void {
+  const targets = localPushTargets(cwd, remote, spawn);
+  if (!targets.ok)
+    throw new ReleaseError(
+      "git-error",
+      `${tag} is not pushed — ${targets.error}. The release pushes its tag only to a local origin, the host repo; publishing beyond it is the user's step on the host`,
+    );
   gitExec(["push", remote, `refs/tags/${tag}`], cwd, spawn);
 }
 

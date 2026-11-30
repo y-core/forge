@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { err } from "../../../src/result/result";
 import { handoff } from "./handoff";
 import { clean, PUSH_ARGV, push, pushStatus } from "./push";
-import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
+import { type FixtureOptions, type FixtureRepo, fixtureRepo } from "./repo.fixture";
 import { parseScope, recordScope } from "./scope";
 import { handoffScript, pushScript } from "./script";
 
@@ -16,8 +16,8 @@ afterAll(() => {
   for (const made of repos) made.remove();
 });
 
-function repo(): FixtureRepo {
-  const made = fixtureRepo();
+function repo(options?: FixtureOptions): FixtureRepo {
+  const made = fixtureRepo(options);
   repos.push(made);
   return made;
 }
@@ -41,6 +41,12 @@ function oneTask(fixture: FixtureRepo): { x: string; task: { id: string; tip: st
 
 /** The fixture's own directory as the temp root, so the clean after a push never sweeps the system temp. */
 const ownTmp = (fixture: FixtureRepo): { tmp: string } => ({ tmp: dirname(fixture.cwd) });
+
+const hostGit = (host: string, ...args: string[]): string => {
+  const result = spawnSync("git", args, { cwd: host, encoding: "utf-8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.replace(/\n$/, "");
+};
 
 const remoteMain = (fixture: FixtureRepo): string => fixture.git("ls-remote", "origin", "refs/heads/main").split("\t")[0] ?? "";
 
@@ -308,6 +314,167 @@ describe("push()", () => {
       "sibling edit\n",
     ]);
     expect(landed.data.clean.items.some((entry) => entry.item.includes("work.task-z"))).toBe(false);
+  });
+
+  const NOT_LOCAL =
+    "not pushed — origin is not a local directory: https://example.com/forge.git names another machine. The push script pushes only to a local origin, the host repo; publishing beyond it is the user's step on the host";
+
+  const remotes: { name: string; configure: (fixture: FixtureRepo) => void }[] = [
+    { name: "an https origin", configure: (fixture) => fixture.git("remote", "set-url", "origin", "https://example.com/forge.git") },
+    {
+      name: "a local url with an https pushurl",
+      configure: (fixture) => fixture.git("config", "remote.origin.pushurl", "https://example.com/forge.git"),
+    },
+  ];
+
+  for (const { name, configure } of remotes) {
+    it(`refuses ${name} before fetching or checking, and moves nothing`, () => {
+      const fixture = repo();
+      const { x, task } = oneTask(fixture);
+      const bare = join(fixture.top, "origin.git");
+      const published = fixture.git("ls-remote", bare, "refs/heads/main");
+      configure(fixture);
+      const env = { cwd: fixture.cwd, check: ["false"], log: () => {} };
+      expect(push(env, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) })).toEqual(err(NOT_LOCAL));
+      expect([
+        fixture.git("rev-parse", "main"),
+        fixture.git("rev-parse", "refs/review/a"),
+        fixture.git("rev-parse", "task/a"),
+        fixture.git("ls-remote", bare, "refs/heads/main"),
+      ]).toEqual([x, task.tip, x, published]);
+    });
+  }
+});
+
+describe("push() to the host's checkout", () => {
+  const DIRTY_HOST = (x: string): string =>
+    `not pushed — the host has uncommitted changes on main; the user commits or stashes them on the host, and local main is back at ${x.slice(0, 8)}`;
+
+  const dirt: { name: string; dirty: (host: string) => void; status: string }[] = [
+    { name: "an unstaged change", dirty: () => {}, status: " M base.txt" },
+    { name: "a staged change", dirty: (host) => hostGit(host, "add", "base.txt"), status: "M  base.txt" },
+  ];
+
+  for (const { name, dirty, status } of dirt) {
+    it(`refuses a host with ${name} on main by naming it, putting local main back and leaving the host's edit alone`, () => {
+      const fixture = repo({ origin: "host" });
+      const host = fixture.origin;
+      const before = hostGit(host, "rev-parse", "main");
+      const { x, task } = oneTask(fixture);
+      writeFileSync(join(host, "base.txt"), "host edit\n");
+      dirty(host);
+      const env = { cwd: fixture.cwd, check: ["true"], log: () => {} };
+      expect(push(env, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) })).toEqual(err(DIRTY_HOST(x)));
+      expect({
+        main: fixture.git("rev-parse", "main"),
+        review: fixture.git("rev-parse", "refs/review/a"),
+        hostMain: hostGit(host, "rev-parse", "main"),
+        hostFile: readFileSync(join(host, "base.txt"), "utf-8"),
+        hostStatus: hostGit(host, "status", "--porcelain"),
+      }).toEqual({ main: x, review: task.tip, hostMain: before, hostFile: "host edit\n", hostStatus: status });
+    });
+  }
+
+  it("lands on a clean host and updates its checked-out files", () => {
+    const fixture = repo({ origin: "host" });
+    const host = fixture.origin;
+    const { x, task } = oneTask(fixture);
+    const result = push({ cwd: fixture.cwd, check: ["true"], log: () => {} }, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) });
+    if (!result.ok) throw new Error(result.error);
+    expect({
+      hostMain: hostGit(host, "rev-parse", "main"),
+      file: readFileSync(join(host, "lib/a.txt"), "utf-8"),
+      status: hostGit(host, "status", "--porcelain"),
+    }).toEqual({ hostMain: result.data.s, file: "a done\n", status: "" });
+  });
+});
+
+describe("clean() after a push: the primary clone", () => {
+  const primaryItem = (fixture: FixtureRepo, report: { items: readonly { item: string }[] }): unknown =>
+    report.items.find((entry) => entry.item === `primary clone ${fixture.cwd}`);
+
+  /** Pushes task a from its own worktree, after `arrange` has shaped the primary clone. */
+  function pushFromTask(
+    fixture: FixtureRepo,
+    arrange: () => void = () => {},
+  ): { b: string; s: string; report: { items: readonly { item: string }[] } } {
+    const b = fixture.git("rev-parse", "origin/main");
+    const { wt, tip } = taskWorktree(fixture, "a");
+    arrange();
+    const task = reviewed(fixture, "a", "origin/main..task/a");
+    const pushed = push({ cwd: wt, check: ["true"], log: () => {} }, { x: tip, subject: "Add a", reviewed: [task], tmp: fixture.top });
+    if (!pushed.ok) throw new Error(pushed.error);
+    return { b, s: pushed.data.s, report: pushed.data.clean };
+  }
+
+  it("moves a clean detached primary to the pushed commit, and a second clean finds it there", () => {
+    const fixture = repo();
+    const { b, s, report } = pushFromTask(fixture);
+    expect(primaryItem(fixture, report)).toEqual({
+      item: `primary clone ${fixture.cwd}`,
+      state: "repaired",
+      detail: `detached HEAD moved from ${b.slice(0, 8)} to the pushed ${s.slice(0, 8)}`,
+    });
+    expect([fixture.git("rev-parse", "HEAD"), fixture.git("rev-parse", "--abbrev-ref", "HEAD")]).toEqual([s, "HEAD"]);
+    const again = clean({ cwd: fixture.cwd }, { pushed: { candidate: s, commit: s }, ...ownTmp(fixture) });
+    expect(primaryItem(fixture, again)).toEqual({
+      item: `primary clone ${fixture.cwd}`,
+      state: "ok",
+      detail: `detached at the pushed ${s.slice(0, 8)}`,
+    });
+  });
+
+  it("reports a dirty detached primary and leaves its HEAD and its edit alone", () => {
+    const fixture = repo();
+    const { b, report } = pushFromTask(fixture, () => writeFileSync(join(fixture.cwd, "base.txt"), "dirty\n"));
+    expect(primaryItem(fixture, report)).toEqual({
+      item: `primary clone ${fixture.cwd}`,
+      state: "attention",
+      detail: `has changes, so its detached HEAD stays at ${b.slice(0, 8)}`,
+    });
+    expect([fixture.git("rev-parse", "HEAD"), readFileSync(join(fixture.cwd, "base.txt"), "utf-8")]).toEqual([b, "dirty\n"]);
+  });
+
+  it("reports a primary on another branch and leaves it there", () => {
+    const fixture = repo();
+    const { b, report } = pushFromTask(fixture, () => fixture.git("switch", "--quiet", "-c", "side", "origin/main"));
+    expect(primaryItem(fixture, report)).toEqual({
+      item: `primary clone ${fixture.cwd}`,
+      state: "attention",
+      detail: "on side, so it is left there",
+    });
+    expect([fixture.git("symbolic-ref", "--short", "HEAD"), fixture.git("rev-parse", "side")]).toEqual(["side", b]);
+  });
+
+  it("reads a primary on main as ok", () => {
+    const fixture = repo();
+    const { x, task } = oneTask(fixture);
+    const pushed = push({ cwd: fixture.cwd, check: ["true"], log: () => {} }, { x, subject: "Add a", reviewed: [task], ...ownTmp(fixture) });
+    if (!pushed.ok) throw new Error(pushed.error);
+    expect(primaryItem(fixture, pushed.data.clean)).toEqual({ item: `primary clone ${fixture.cwd}`, state: "ok", detail: "on main" });
+  });
+
+  it("reports a primary detached at a commit the pushed one does not contain, and leaves it there", () => {
+    const fixture = repo();
+    let h = "";
+    const { s, report } = pushFromTask(fixture, () => {
+      h = fixture.git("commit-tree", "origin/main^{tree}", "-p", "origin/main", "-m", "Elsewhere");
+      fixture.git("switch", "--quiet", "--detach", h);
+    });
+    expect(primaryItem(fixture, report)).toEqual({
+      item: `primary clone ${fixture.cwd}`,
+      state: "attention",
+      detail: `detached at ${h.slice(0, 8)}, which the pushed ${s.slice(0, 8)} does not contain, so it is left there`,
+    });
+    expect(fixture.git("rev-parse", "HEAD")).toBe(h);
+  });
+
+  it("leaves the primary out of a clean that names no pushed commit", () => {
+    const fixture = repo();
+    taskWorktree(fixture, "a");
+    const report = clean({ cwd: fixture.cwd }, { ...ownTmp(fixture) });
+    expect(report.items.filter((entry) => entry.item.startsWith("primary clone"))).toEqual([]);
+    expect(fixture.git("rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
   });
 });
 

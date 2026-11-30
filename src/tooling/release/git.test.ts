@@ -543,20 +543,69 @@ describe("the commit and tag helpers against a real repository", () => {
 });
 
 describe("pushTag()", () => {
-  it("pushes exactly refs/tags/<tag> to origin, no branch and no --tags", () => {
-    mockSpawnSync.mockReturnValue(answered(""));
+  const origin = realpathSync(tmpdir());
+  const READS = [
+    ["config", "--get-all", "remote.origin.pushurl"],
+    ["config", "--get-all", "remote.origin.url"],
+  ];
+
+  /** Answers origin's pushurl and url reads from `urls`, an absent key as git's exit 1, and `push` with `pushed`. */
+  function answerOrigin(urls: { pushurl?: string; url?: string }, pushed: SpawnOutcome = answered("")): void {
     mockSpawnSync.mockClear();
+    mockSpawnSync.mockImplementation((_command, args) => {
+      if (args[0] === "push") return pushed;
+      const value = args[2] === "remote.origin.pushurl" ? urls.pushurl : urls.url;
+      return value === undefined ? failed(1, "") : answered(`${value}\n`);
+    });
+  }
+
+  it("pushes exactly refs/tags/<tag> to origin, no branch and no --tags", () => {
+    answerOrigin({ url: origin });
     git.pushTag("/cwd", "v1.2.3", undefined, mockSpawnSync);
-    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([["push", "origin", "refs/tags/v1.2.3"]]);
+    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([...READS, ["push", "origin", "refs/tags/v1.2.3"]]);
+    mockSpawnSync.mockReturnValue(answered(""));
   });
 
-  it("throws a git-error naming the server's refusal", () => {
-    mockSpawnSync.mockReturnValue(failed(1, "! [remote rejected] v1.2.3 -> v1.2.3 (pre-receive hook declined)"));
+  it("throws a git-error naming origin's refusal", () => {
+    answerOrigin({ url: origin }, failed(1, "! [remote rejected] v1.2.3 -> v1.2.3 (pre-receive hook declined)"));
     const err = caught(() => git.pushTag("/cwd", "v1.2.3", "origin", mockSpawnSync));
     expect({ kind: err.kind, message: err.message }).toEqual({
       kind: "git-error",
       message: "git push failed: ! [remote rejected] v1.2.3 -> v1.2.3 (pre-receive hook declined)",
     });
+    mockSpawnSync.mockReturnValue(answered(""));
+  });
+
+  const refused: { name: string; urls: { pushurl?: string; url?: string } }[] = [
+    { name: "an https origin", urls: { url: "https://example.com/forge.git" } },
+    { name: "a local url with an https pushurl", urls: { pushurl: "https://example.com/forge.git", url: origin } },
+  ];
+
+  for (const { name, urls } of refused) {
+    it(`refuses ${name} with a git-error and pushes nothing`, () => {
+      answerOrigin(urls);
+      const err = caught(() => git.pushTag("/cwd", "v1.2.3", "origin", mockSpawnSync));
+      expect({ kind: err.kind, message: err.message, pushes: mockSpawnSync.mock.calls.filter((call) => call[1][0] === "push") }).toEqual({
+        kind: "git-error",
+        message:
+          "v1.2.3 is not pushed — origin is not a local directory: https://example.com/forge.git names another machine. The release pushes its tag only to a local origin, the host repo; publishing beyond it is the user's step on the host",
+        pushes: [],
+      });
+      mockSpawnSync.mockReturnValue(answered(""));
+    });
+  }
+
+  it("reads the urls of the remote it pushes to", () => {
+    mockSpawnSync.mockClear();
+    mockSpawnSync.mockImplementation((_command, args) =>
+      args[2] === "remote.upstream.url" ? answered(origin) : args[0] === "push" ? answered("") : failed(1, ""),
+    );
+    git.pushTag("/cwd", "v1.2.3", "upstream", mockSpawnSync);
+    expect(mockSpawnSync.mock.calls.map((call) => call[1])).toEqual([
+      ["config", "--get-all", "remote.upstream.pushurl"],
+      ["config", "--get-all", "remote.upstream.url"],
+      ["push", "upstream", "refs/tags/v1.2.3"],
+    ]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 });

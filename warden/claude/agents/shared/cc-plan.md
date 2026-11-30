@@ -46,7 +46,7 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 
 Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on `verify:unit`, which `cc-dev` and
 `cc-test` run; the epic gate goes to `cc-tester` once (`AGENT_WORKFLOW.md` §4). **A wave groups changes for review** (§5b): put the changes that
-belong together in one wave, small enough to review whole. When work reaches the server is the user's call, one approved sha at a time.
+belong together in one wave, small enough to review whole. When work reaches `origin` is the user's call, one approved sha at a time.
 
 | Category | Shape | When |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 ---
 name: push
 description: >
-  Push reviewed work to the server as one commit the user approved — read the reviewed tips, report what a candidate sha would push, reopen each
+  Push reviewed work to `origin` as one commit the user approved — read the reviewed tips, report what a candidate sha would push, reopen each
   task the candidate drifted from, ask the user to approve the sha and its subject, then push with the push script and report what its clean
   found. Use on a `cc-reviewer` verdict that closed tasks, or when asked to push. Takes a candidate sha, and defaults to the tip of the branch
   checked out here.
@@ -55,7 +55,8 @@ user makes per sha.
    The script runs every gate of step 2 again, and the task check through its cache. It makes the commit, moves `main` and runs
    `git push origin main`, then its clean step. Report the candidate, the pushed commit and `tree equal` from its first line. It holds a lock
    on local `main`, in the git directory every worktree of the clone shares, from the move until the push lands or `main` is put back; a push
-   that finds it held waits for it.
+   that finds it held waits for it. `origin` refuses the push while its checkout has uncommitted changes: the script then puts `main` back,
+   pushes nothing and says so. That checkout is the user's, so the user commits or stashes the changes there and you run step 6 again.
 7. **Report the clean.** The push ends with the clean report; `push.ts clean --ids <id>,<id>` runs it alone, for this session's ids only. A
    `repaired` item is done. Report each `attention` item to the user, who owns it. If it removed the worktree you pushed from, `cd` to the
    main worktree its line names before the next command.
@@ -64,5 +65,6 @@ user makes per sha.
 
 - If `origin/main` moved while the push ran, the script has put `main` back. Go back to step 2.
 - If the worktree you push from has uncommitted changes, stop and tell the user.
+- If `origin`'s checkout has uncommitted changes, stop and tell the user. Never edit or run git in `origin`'s checkout to clear it.
 - If another push held the lock past the wait, the script names the lock and its holder: report it to the user and stop.
 - For any other refusal, report the script's words and stop.

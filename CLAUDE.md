@@ -12,9 +12,12 @@ across the fleet. Cite the canon by document and section, and put a ruling of fo
 
 The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from `warden/claude/`.
 A task moved to review ends with the `handoff` skill. That skill records the task's scope and dispatches `cc-reviewer` in a detached worktree of
-the task's own, `~/work/forge-review-<id>`. Reviewed work reaches the server through the `push` skill, which pushes one sha the user approved
+the task's own, `~/work/forge-review-<id>`. Reviewed work reaches `origin` through the `push` skill, which pushes one sha the user approved
 (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release` skill, which pushes the release commit alone under its fixed
 subject (`AGENT_WORKFLOW.md` §4b). A code review starts with the `warden-review` skill.
+
+Sessions start in `~/work/forge`, a clone whose `origin` is `/src/forge`, the host repository mounted read-write. `/src/forge` only receives the
+push of `main` and the release tag: nobody edits files or runs git in it (`BUILD_TOOLING.md` §2j).
 
 When compacting, keep the task ids and their lanes, the epic, each task's worktree path and branch, any open handoff, each in-review task's scope
 and review worktree, the approved but unpushed sha with its subject, and the last check.

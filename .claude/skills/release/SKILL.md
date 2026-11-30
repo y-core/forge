@@ -31,7 +31,8 @@ version, no hand-made tag.
    `origin/main` carries the commit.
 4. **Tag** from a second fresh worktree: `git fetch origin`, then `git worktree add --detach ~/work/forge.release-<version> origin/main` and
    `bun install --frozen-lockfile` in it. Run `bun run release --allow-branch` there. It reuses the gate record, tags the publishing branch's tip
-   and pushes only that tag — **the command's push, never yours**. If it prints `The release commit has not reached <branch> yet`, finish step 3.
-   Report any other refusal; a refused tag push has already deleted the local tag. Then remove the worktree with `git worktree remove`.
-5. **Tell the user** the version, the release commit and the tag. Hand over the step that is theirs, from the host:
-   `git push && git push --tags`. Do not run it or offer an alternative.
+   and pushes only that tag to `origin` — **the command's push, never yours**. If it prints `The release commit has not reached <branch> yet`,
+   finish step 3. Report any other refusal; a refused tag push has already deleted the local tag. Then remove the worktree with
+   `git worktree remove`.
+5. **Tell the user** the version, the release commit and the tag. Publishing is theirs: hand over the step they run from `origin`, on the
+   host: `git push && git push --tags`. Do not run it or offer an alternative.

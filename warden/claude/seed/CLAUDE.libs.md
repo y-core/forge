@@ -7,9 +7,12 @@ before inferring one (`AGENT_GUIDE.md` §1), and cite the canon by document and 
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the `handoff` skill,
 which records its scope and dispatches `cc-reviewer` in a detached worktree of the task's own, `~/work/{{repo}}-review-<id>`. Reviewed work
-reaches the server through the `push` skill, which pushes one sha the user approved (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes
+reaches `origin` through the `push` skill, which pushes one sha the user approved (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes
 through the `release` skill, which pushes the release commit alone under its fixed subject (`AGENT_WORKFLOW.md` §4b). A code review starts with
 the `warden-review` skill.
+
+Sessions start in `~/work/{{repo}}`, a clone whose `origin` is the repository it was made from. Every branch and worktree stays in the clone, and
+nobody edits files or runs git in `origin`'s checkout (`AGENT_WORKFLOW.md` §4b).
 
 When compacting, keep the task ids and their lanes, the epic, each task's worktree path and branch, any open handoff, each in-review task's scope
 and review worktree, the approved but unpushed sha with its subject, and the last check.

@@ -785,7 +785,7 @@ describe("createReleaseCommand() — amend floor preflight", () => {
         kind: "tag-push-failed",
         message:
           "Re-pointed v1.0.0 from eeeeeeee to main's 99999999, but pushing it to origin failed, so 1.1.0 was not cut: pre-receive hook declined\n" +
-          "Run the release again once the server accepts it: main carries v1.0.0 now, so it pushes the tag.",
+          "Run the release again once origin accepts it: main carries v1.0.0 now, so it pushes the tag.",
         moveTag: 1,
         createTag: 0,
       });
@@ -2443,7 +2443,7 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
     });
   });
 
-  it("deletes the local tag again when the server refuses the tag push, and a later run tags and pushes it", () => {
+  it("deletes the local tag again when origin refuses the tag push, and a later run tags and pushes it", () => {
     const fake = committedHere();
     fake.push();
     fake.repo.pushRefuses = true;
@@ -2464,7 +2464,7 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
       kind: "tag-push-failed",
       message:
         "Tagged 33333333 as v1.1.0, but pushing the tag to origin failed: git push failed: ! [remote rejected] v1.1.0 -> v1.1.0 (pre-receive hook declined)\n" +
-        "The local v1.1.0 is deleted again. Run the release again once the server accepts it: it checks main's tip before tagging.",
+        "The local v1.1.0 is deleted again. Run the release again once origin accepts it: it checks main's tip before tagging.",
       afterRefusal: { tags: ["v1.0.0"], deleted: [["/project", "v1.1.0"]] },
       createTag: [
         ["/project", "v1.1.0", "3".repeat(40)],

@@ -33,8 +33,8 @@ audience: internal
 - §2g cloudflareWorkerSteps — the Fleet Preset: a step-table factory, not new machinery
 - §2h Roots Are Stated or Derived, Never Discovered: no function walks the disk to find the project
 - §2i Checks Are Functions, Not Scripts: the published validators, the verb vocabulary, and what a drift check compares
-- §2j Task Branches and the Amend Floor: a worktree per task in a shared clone, the lock on `main`, one squashed commit per push, and what may
-  still be rewritten
+- §2j Task Branches and the Amend Floor: a clone whose `origin` is the host repository, a worktree per task, the lock on `main`, one squashed
+  commit per push, and what may still be rewritten
 - §2k `dev:forge` Is Asked For, Never Automatic: why replacing a consumer's installed forge is a command and not a hook
 - §2l A Forge Release Never Waits on Consumers: why the release gate is `verify:scheduled` alone, and where component coverage is checked
 - §2m The Bun Floor Is the Gate's Bun: why `engines.bun` equals `packageManager`, and what raising it takes
@@ -189,8 +189,8 @@ exactly one commit with that subject, `package.json` version and tree, the squas
 local tag there with `update-ref` against the sha it read, pushes it, and stops, because the version it resolved counted the re-made commit as new
 work. The next run resolves from the moved tag. This holds whether or not HEAD carries the old commit, since a tag the remote lacks was never
 installed. Any other mismatch is refused as `tag-unpushed` (§2j). When no commit there has the subject, the refusal names the push flow; otherwise
-it names re-pointing, pushing or deleting the tag as the user's step on the host. The server accepts a create-only `v*` tag on a commit on `main`,
-so the tag the run pushes lands on the server, `tag-unpushed` finds it there, and the user publishes on the host with `git push && git push --tags`.
+it names re-pointing, pushing or deleting the tag as the user's step on the host. The tag the run pushes lands on `origin`, the host repository
+(§2j), so `tag-unpushed` finds it there, and the user publishes from the host with `git push && git push --tags`.
 
 ### 2c. Git and Manifest Internals
 
@@ -436,10 +436,25 @@ which is why the scope is held by full shas and a ref: a branch name or a short 
 garbage that git may collect. The push reads coverage by file content for the same reason, so a rebase costs no review, and only a file changed
 after its review reopens a task. A commit message stays bare because the ledger and git already hold the ids and the files.
 
+**Forge's sessions work in `~/work/forge`, a clone on the container volume whose `origin` is `/src/forge`**, the host repository mounted
+read-write. Every branch, worktree, review ref, scope and check stays in the clone; only the approved squash on `main` and the release tag reach
+`/src/forge` ([`AGENT_WORKFLOW.md`][aw-4b] §4b). No session edits files or runs git in `/src/forge`, which is the user's checkout. Publishing to
+GitHub stays the user's, from the host. `/src/forge` is a non-bare checkout with `receive.denyCurrentBranch updateInstead`, so the push of `main`
+updates the host's files. Git refuses that push as a non-fast-forward, and refuses it while the host's checkout has uncommitted changes, for
+which the push script reports `the host has uncommitted changes on main; the user commits or stashes them on the host`. The push script also
+refuses unless `origin` is a local directory, so a push run inside `/src/forge`, whose `origin` is GitHub, stops.
+
+The setup is the user's, and is done once:
+
+1. devctl reverts its split between the `main` and `dev` users.
+2. On the host, run `git -C <repo> config receive.denyCurrentBranch updateInstead` on the forge repository.
+3. In the container, run `! git clone /src/forge ~/work/forge` from the Claude Code prompt. The fleet settings deny `git clone` to an agent.
+
 <!-- rule:forge-handoff-resolution-opens-scope --> <!-- rule:forge-push-refuses-unreviewed -->
 There are no pull requests. No workflow runs on a branch or a pull request — the release workflow fires only on a pushed `v*` tag — so the two
-gates are split. **The server's gate is on refs**: it checks a ref's shape and never the code ([`AGENT_WORKFLOW.md`][aw-4b] §4b). **Forge's gate
-is on checks**: review is the reviewer session's verdict on a scope, and the check is the one the push script runs on the approved sha. Several
+gates are split. **`origin`'s gate is on refs**: it takes `main` by fast-forward only, and never checks the code
+([`AGENT_WORKFLOW.md`][aw-4b] §4b). **Forge's gate is on checks**: review is the reviewer session's verdict on a scope, and the check is the one
+the push script runs on the approved sha. Several
 sessions share one clone, and a gate run reads only the files of the worktree it runs in ([`TESTING.md`][testing-6d] §6d). That is why each task
 has a worktree of its own: in one checkout shared by two sessions, each check would judge the other session's edits, and a branch switched there
 would change the files the other session is editing.
@@ -451,8 +466,8 @@ any other worktree has `main` checked out, and the refusal names the `git switch
 
 <!-- rule:forge-push-main-lock -->
 **The push moves local `main` only while it holds the main lock**, a file in the git directory that every worktree of the clone shares
-(`git rev-parse --git-common-dir`); `warden/src/workflow/lock.ts` owns its name and its timeouts. The push moves `main` before the server answers
-and puts it back when the server refuses, so a second push between the move and the put-back would build on a commit the server never took. A lock
+(`git rev-parse --git-common-dir`); `warden/src/workflow/lock.ts` owns its name and its timeouts. The push moves `main` before `origin` answers
+and puts it back when `origin` refuses, so a second push between the move and the put-back would build on a commit `origin` never took. A lock
 in one worktree's own git directory would be invisible to a push from another worktree, which is why it lives in the shared one. A push that finds
 the lock held waits for it, then refuses and names the holder, and a lock whose process has ended, or that has outlived its lifetime, is broken
 rather than waited on.
@@ -465,15 +480,18 @@ clone, another session's reviewed task is that session's to push, and its worktr
 <!-- rule:forge-push-approved-sha --> <!-- rule:forge-push-squash-tree-equal --> <!-- rule:forge-fleet-settings-deny-push-options -->
 **The amend floor is `origin/main`.** **Above it, history is private** — amend, reword, reorder and rebase freely, since a review follows file
 content and not commits ([`AGENT_WORKFLOW.md`][aw-5b] §5b). **At or below it, history is published**: other sessions and the next push build on it,
-and the server takes fast-forward pushes only. The push therefore binds the user's approval to a tree, not to the private commits under it: the
-squash puts that tree on `origin/main`, so the server gets what the user saw and the check passed. Its single push is spelled out as `git push
+and `origin` takes fast-forward pushes only. The push therefore binds the user's approval to a tree, not to the private commits under it: the
+squash puts that tree on `origin/main`, so `origin` gets what the user saw and the check passed. Its single push is spelled out as `git push
 origin main`. The fleet settings deny every `git push` an agent runs through Bash, whatever follows it, because a deny list cannot enumerate every
-spelling of a push and the server checks only the shape of a ref; the push and release scripts run git as child processes, which those rules do
+spelling of a push and `origin` checks only that a push fast-forwards; the push and release scripts run git as child processes, which those rules do
 not see. That deny is a backstop to the push skill's approval, not a substitute for it.
 
 <!-- rule:forge-push-cleanup-verified --> <!-- rule:forge-push-clean-reports-attention -->
 The clean after the push repairs only what the push made, and reports the rest unchanged, because a dirty tree, a stash entry or another session's
 worktree is somebody's work in progress.
+It also brings the clone's main worktree up to the push, since a session started there runs on that worktree's files, `CLAUDE.md` and
+`.claude/` among them, and would otherwise start on the settings from before the push. When moving it could carry somebody's work away, the clean
+leaves it and reports it, as it does the rest.
 
 Further below the floor, the latest `git describe --tags --abbrev=0` marks what a consumer has installed ([`FORGE_CONSUMPTION.md`][fc-4c] §4c), and
 rewriting those commits would change what the tag names without changing the version they asked for.

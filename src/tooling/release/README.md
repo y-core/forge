@@ -224,7 +224,7 @@ Some refusals have an `--allow-*` flag and some have none. Read the ones with no
 | HEAD is detached | Check out the branch you are releasing; `--allow-branch` if you meant it |
 | The remote names no publishing branch, with `tagOn: "pushed"` | `git remote set-head origin --auto`, then release — no flag reaches this one |
 | `publishing-mismatch`: the publishing branch's tip is not the gated release commit | Act on what the error names; no tag is cut — no flag reaches this one |
-| `tag-push-failed`: the server refused the tag | Release again once the server accepts it; the local tag is already deleted |
+| `tag-push-failed`: origin refused the tag | Release again once origin accepts it; the local tag is already deleted |
 | HEAD is not on the branch the remote publishes from | Switch branch; `--allow-branch` for a deliberate release branch |
 | The gate failed | Fix what it reported; `--allow-unverified` tags a tree no gate has passed |
 | The gate could not be run | Name this project's gate with `gateCommand`; `--allow-unverified` releases without one |

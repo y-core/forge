@@ -418,7 +418,7 @@ export function createReleaseCommand(
       throw new ReleaseError(
         "tag-push-failed",
         `Pushing ${previous}, which ${publishing} carries, to origin failed, so ${version} was not cut: ${err instanceof Error ? err.message : String(err)}\n` +
-          "Run the release again once the server accepts it.",
+          "Run the release again once origin accepts it.",
       );
     }
     console.log(`  Pushed ${previous}, which ${publishing} carries, to origin.`);
@@ -448,7 +448,7 @@ export function createReleaseCommand(
       throw new ReleaseError(
         "tag-push-failed",
         `Re-pointed ${previous} from ${was} to ${publishing}'s ${now}, but pushing it to origin failed, so ${version} was not cut: ${err instanceof Error ? err.message : String(err)}\n` +
-          `Run the release again once the server accepts it: ${publishing} carries ${previous} now, so it pushes the tag.`,
+          `Run the release again once origin accepts it: ${publishing} carries ${previous} now, so it pushes the tag.`,
       );
     }
     console.log(
@@ -918,7 +918,7 @@ export function createReleaseCommand(
           deps.pushTag(cwd, tag);
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
-          let undo = `The local ${tag} is deleted again. Run the release again once the server accepts it: it checks ${publishing}'s tip before tagging.`;
+          let undo = `The local ${tag} is deleted again. Run the release again once origin accepts it: it checks ${publishing}'s tip before tagging.`;
           try {
             deps.deleteTag(cwd, tag);
           } catch (del) {

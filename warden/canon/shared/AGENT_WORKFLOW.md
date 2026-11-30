@@ -29,7 +29,7 @@ description: "How an agent works in any repository: posture, tools, the exit-sta
   browser spec by judgement, and who runs each
 - §4a Delegation Restraint: when a sub-agent earns its cost, and when it does not
 - §4b Commits and the Push: sessions sharing one clone, who commits and pushes, a task handed off as a scope, one squashed commit per push,
-  what the server and the settings refuse, and what the user publishes
+  what `origin` and the settings refuse, and what the user publishes
 - §5 The Ledger Over MCP: the ledger's own rhythm, and the review claim, filing and outcome rules it does not carry
 - §5a The Review Handoff: moving work to review dispatches the reviewer agent in the same turn, with a brief of ids and scopes; a verdict
   is final for its tip
@@ -164,10 +164,10 @@ moment (`TESTING.md` §6):
 - **The full gate is the `runtime` tier, run once when an epic closes** — when the reviewer's verdict leaves no task of the epic open, or, for tasks
   under no epic, none of the set it handed off (§5a). It is the whole `verify` command and any cross-cutting suite, never run per batch, task or
   handoff. It runs on the sha the user approved for the push that closes the epic, **before that push** (§5b), so an epic never ends with
-  `main` red on the server. A red
-  verdict is new work, filed in the same wave and handed off like any other; the push waits for it. `verify:scheduled` belongs to the tag and the
-  daily cron, and an agent reaches it only through the release command, on the user's request (§4b; `TESTING.md` §6).
-- **Every other push runs the task check on the approved sha** — the tree that will be `main` on the server, which no reviewer has seen whole
+  `main` red on `origin`. A red verdict is new work, filed in the same wave and handed off like any other; the push waits for it.
+  `verify:scheduled` belongs to the tag and the daily cron, and an agent reaches it only through the release command, on the user's request
+  (§4b; `TESTING.md` §6).
+- **Every other push runs the task check on the approved sha** — the tree that will be `main` on `origin`, which no reviewer has seen whole
   when it carries more than one task (§5b).
 - **The reviewer's baseline is the `unit` tier, which the reviewer runs itself in its review worktree** — never the full gate. A receipt belongs
   to the worktree that ran it (`TESTING.md` §6), so the author's run never answers the reviewer's (`CODE_REVIEW.md` §1a).
@@ -221,16 +221,24 @@ An agent definition's own delegation boundary — what it may never delegate, wh
 
 ### 4b. Commits and the Push
 
-**Where a repository's sessions clone from a git server, the developing session commits and pushes, and nothing else writes git.** The reviewer
+**Where a repository's sessions work in a clone, the developing session commits and pushes, and nothing else writes git.** The reviewer
 agent reads (§5b) and writes no ref; any other sub-agent commits on the task branch it was handed and touches no other ref. The handoff and
 push scripts the session runs are the session writing.
 
+**`origin` is the repository the clone was made from, and the work stays in the clone.** Task branches and their worktrees, review worktrees,
+review refs, scopes and the check cache live in the clone, never in `origin`'s checkout. No session edits files or runs git in `origin`'s
+checkout: where `origin` is a checkout the user works in, a session's change there lands under the user's own edits. Only `main` and the
+release tag ever reach `origin` (below).
+
 **Several sessions share one clone, so no session moves what another stands on.** Each task lives in a worktree of its own on `task/<id>`
-(§5b), and no session switches the clone's own checkout to a task or to `main`. Local `main` moves only through the push script, which holds a
-lock in the git directory the clone's worktrees share from the move until the push lands or `main` is put back, so two pushes never interleave.
+(§5b), and no session switches the clone's own checkout to a task or to `main`. The one exception is the clean after a push: it moves the
+clone's own checkout to the pushed commit when that checkout is detached, has no uncommitted change and sits on a commit the pushed one
+contains, so a session started there runs the pushed settings. Such a checkout holds no work to move, and any other state is reported, never
+moved. Local `main` moves only through the push script, which holds a lock in the git directory the clone's worktrees share from the move until
+the push lands or `main` is put back, so two pushes never interleave.
 What the push script records and cleans belongs to the tasks it was given, and another session's tasks are left as they are.
 
-**A commit on `main` is a collection of work, and its unit is the push.** Each push reaches the server as one commit carrying the tree of a sha
+**A commit on `main` is a collection of work, and its unit is the push.** Each push reaches `origin` as one commit carrying the tree of a sha
 the user approved (§5b). A task is the ledger's record of how the work was done; it is revised, split and refiled as the work is learned, so
 history does not mirror it. Everything above `origin/main` is private history, and its commits are the session's to shape:
 
@@ -242,27 +250,28 @@ history does not mirror it. Everything above `origin/main` is private history, a
 - **A commit message carries no task or epic id, no trailer and no file list.** The ledger records the work and git records the files; a copy of
   either in the message is a second record that goes stale.
 
-**A refusal is information, never something to force past.** The server checks a ref's shape and nothing else: `main` moves only by
-fast-forward, a branch is named `task/<type>-<yymmdd>-<nn>`, and a release tag names a commit already on `main`. The fleet settings deny every
+**A refusal is information, never something to force past.** `origin` refuses a push that is not a fast-forward, and refuses one while its
+checkout has uncommitted changes; it checks nothing else, neither the code nor the approval. The fleet settings deny every
 push an agent runs through the shell, so only the push and release scripts push. That deny is a backstop: no setting sees a push made through
-another shell, an interpreter, a script, a tool or a persisted git alias. Neither the server nor the settings check the user's approval, which
+another shell, an interpreter, a script, a tool or a persisted git alias. Neither `origin` nor the settings check the user's approval, which
 the `push` and `release` skills hold, so a way around any of them is a way around the user's decision:
 
 - **A candidate that does not contain `origin/main` means `origin/main` moved.** Rebase the branch you push from onto it and read the push
   status again. A rebase that keeps each file's content keeps its review (§5b), but the tree is new, so the approval is asked again.
 - **Uncommitted changes in the worktree you push from mean somebody is working there.** Stop and tell the user; the push would move the branch
   under their edits.
-- **Only `main` and `task/<id>` are ever pushed**, and the one release tag a project's release tool pushes itself (below). A ref a tool made
-  for itself, such as `refs/review/<id>` or the `worktree-agent-*` branch a worktree-isolated sub-agent leaves, stays local.
+- **A refusal for uncommitted changes in `origin`'s checkout means the user is working there.** Stop and tell the user, who commits or stashes
+  them; a session never touches `origin`'s checkout to clear it.
+- **Only `main` is ever pushed**, and the one release tag a project's release tool pushes itself (below). A task branch stays in the clone, and
+  so does a ref a tool made for itself, such as `refs/review/<id>` or the `worktree-agent-*` branch a worktree-isolated sub-agent leaves.
 - **A push takes no option, no `+` or `:` refspec, and no config that changes what it does.** Force, mirror, tags, deletion and pruning are all
   spelled one of those ways. The push script spells its one push out in full. A setting persisted in git config is out of any deny list's
-  reach, so the rule is the session's to hold, not the settings'. No session deletes a ref on the server, so a backup branch pushed there is
-  the user's to prune.
+  reach, so the rule is the session's to hold, not the settings'.
 
-**A release is cut only when the user asks for one, and what leaves the git server is the user's.** The session runs the repository's release
+**A release is cut only when the user asks for one, and what leaves `origin` is the user's.** The session runs the repository's release
 command, which gates the tree with `verify:scheduled`; its commit reaches `main` as a push of its own under the subject the command wrote (§5b),
-and the command then tags the pushed tip and pushes that one tag, a create-only `v*` the server accepts on a commit already on `main`. The
-session never spells a tag push itself. The user pushes `main` and the tags to the public remote from the host. Do not offer to publish, tag
+and the command then tags the pushed tip and pushes that one tag to `origin`. The session never spells a tag push itself. The user publishes
+`main` and the tags from `origin` to the public remote, outside the session. Do not offer to publish, tag
 or release, or remind.
 
 ---
@@ -313,8 +322,8 @@ skill and the `cc-reviewer` agent, which hold the protocol; pushing is the `push
 ### 5b. A Task's Path to Main
 
 **A task starts in a worktree of its own, on a branch `task/<id>` made from `origin/main`**, with the dependencies installed there, so it
-stands on what the server holds and on no other session's checkout (§4b). A task that builds on a sibling not yet pushed branches from the
-sibling's tip instead, and a push that carries it carries the sibling too. The server accepts `task/<id>` at any time, as a backup.
+stands on what `origin` holds and on no other session's checkout (§4b). A task that builds on a sibling not yet pushed branches from the
+sibling's tip instead, and a push that carries it carries the sibling too. The branch and its worktree stay in the clone and are never pushed.
 
 **A task's scope is what it changed: `<base>..<tip>`, optionally limited by ` -- <paths>`.** Its files are the ones `git diff --name-only
 <base> <tip> -- <paths>` lists. The handoff records both ends as full shas and refuses a base that is not an ancestor of the tip. The default
