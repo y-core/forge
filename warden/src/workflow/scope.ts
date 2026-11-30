@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import { blobs, changedFiles, commitOf, commonDir, git, isAncestor } from "./git";
+import { blobs, changedFiles, commitOf, commonDir, git, gitWithInput, isAncestor } from "./git";
 
 /** What a task changed: the commits `base..tip`, limited to `paths` when any are given, held as full shas. @public */
 export interface Scope {
@@ -37,6 +37,8 @@ export interface StaleTask {
   readonly id: string;
   readonly files: readonly string[];
   readonly reopen: RecordedScope;
+  /** Why the recorded base, no ancestor of the candidate, maps to none of its ancestors; `reopen.base` is then the recorded one, which handoff refuses. */
+  readonly unresolved?: string;
 }
 
 /** Every file the candidate changes over upstream, read against the reviewed tips. @public */
@@ -166,6 +168,43 @@ function reviewedTask(cwd: string, task: ReviewedTask, changed: ReadonlySet<stri
   return atTip.ok ? ok({ scope: recorded.data, files: new Set(files.data), blobs: atTip.data }) : atTip;
 }
 
+function patchIds(cwd: string, range: readonly string[]): Result<Map<string, string[]>, string> {
+  const patches = git(cwd, "log", "-p", "--no-merges", "--format=commit %H", ...range);
+  if (!patches.ok) return patches;
+  const ids = gitWithInput(cwd, `${patches.data}\n`, "patch-id", "--stable");
+  if (!ids.ok) return ids;
+  const byPatch = new Map<string, string[]>();
+  for (const [patch = "", sha = ""] of ids.data.split("\n").map((line) => line.split(" "))) {
+    if (patch !== "") byPatch.set(patch, [...(byPatch.get(patch) ?? []), sha]);
+  }
+  return ok(byPatch);
+}
+
+// A rebase rewrites every sha but keeps each commit's diff, so the scope's first commit is found again by patch-id, and its parent is the base.
+/** The reviewed scope's base as an ancestor of `x`: the recorded one, or the parent of the one commit over `upstream` carrying its first commit's change. */
+function reopenBase(cwd: string, scope: Scope, x: string, upstream: string): Result<string, string> {
+  if (isAncestor(cwd, scope.base, x)) return ok(scope.base);
+  const unmapped = `the recorded base ${scope.base.slice(0, 8)} is not an ancestor of the candidate ${x.slice(0, 8)}`;
+  const first = git(cwd, "rev-list", "--reverse", `${scope.base}..${scope.tip}`);
+  const firstSha = first.ok ? first.data.split("\n")[0] : undefined;
+  if (firstSha === undefined || firstSha === "") return err(`${unmapped}, and the reviewed scope holds no commit to find again`);
+  const wanted = patchIds(cwd, ["-1", firstSha]);
+  if (!wanted.ok) return wanted;
+  const [patch] = [...wanted.data.keys()];
+  const subject = git(cwd, "log", "-1", "--format=%s", firstSha);
+  const named = `its first commit ${firstSha.slice(0, 8)}${subject.ok ? ` "${subject.data}"` : ""}`;
+  if (patch === undefined) return err(`${unmapped}, and ${named} changes nothing to find again`);
+  const over = patchIds(cwd, [`${upstream}..${x}`]);
+  if (!over.ok) return over;
+  const found = over.data.get(patch) ?? [];
+  if (found.length !== 1)
+    return err(
+      `${unmapped}, and ${found.length === 0 ? "no commit over upstream carries" : `${found.length} commits over upstream carry`} the change of ${named}`,
+    );
+  const parent = commitOf(cwd, `${found[0] ?? ""}^`);
+  return parent.ok ? parent : err(`${unmapped}, and the commit carrying the change of ${named} has no parent`);
+}
+
 /** Reads every file `upstream..x` changes against the reviewed tips: covered where one holds it as `x` does, stale where only drifted ones name it, uncovered where none does. @public */
 export function coverage(cwd: string, x: string, reviewed: readonly ReviewedTask[], upstream = "origin/main"): Result<Coverage, string> {
   const candidate = commitOf(cwd, x);
@@ -193,11 +232,15 @@ export function coverage(cwd: string, x: string, reviewed: readonly ReviewedTask
   }
   const stale = tasks
     .filter((task) => drifted.has(task.scope.id))
-    .map(({ scope }): StaleTask => ({
-      id: scope.id,
-      files: drifted.get(scope.id) ?? [],
-      reopen: { id: scope.id, base: scope.base, tip: candidate.data, paths: scope.paths, since: scope.tip },
-    }));
+    .map(({ scope }): StaleTask => {
+      const base = reopenBase(cwd, scope, candidate.data, upstream);
+      return {
+        id: scope.id,
+        files: drifted.get(scope.id) ?? [],
+        reopen: { id: scope.id, base: base.ok ? base.data : scope.base, tip: candidate.data, paths: scope.paths, since: scope.tip },
+        ...(base.ok ? {} : { unresolved: base.error }),
+      };
+    });
   const covering = [...new Set(files.filter((entry) => entry.state === "covered").flatMap((entry) => entry.tasks))];
   return ok({ files, covering, stale, uncovered: files.filter((entry) => entry.state === "uncovered").map((entry) => entry.path) });
 }

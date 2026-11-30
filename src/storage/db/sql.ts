@@ -32,6 +32,15 @@ export function requireRowsWritten(): SqlFragment {
   return { [SQL_FRAGMENT_BRAND]: true, text: ROWS_WRITTEN_GUARD, params: [] };
 }
 
+const TRAILING_TERMINATOR = /[\s;]/;
+
+/** The text with every trailing whitespace and semicolon removed, in one linear pass from the end. @internal */
+export function withoutTrailingTerminators(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 /** Type guard for SqlFragment — a provenance check, not a shape check, so a structurally identical `{text, params}` object is rejected and bound as a parameter. @public */
 export function isSqlFragment(x: unknown): x is SqlFragment {
   return typeof x === "object" && x !== null && (x as Partial<SqlFragment>)[SQL_FRAGMENT_BRAND] === true;

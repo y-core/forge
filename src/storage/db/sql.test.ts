@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { isSqlFragment, requireRowsWritten, ROWS_WRITTEN_GUARD, sql, SQL_PLACEHOLDER } from "./sql";
+import { isSqlFragment, requireRowsWritten, ROWS_WRITTEN_GUARD, sql, SQL_PLACEHOLDER, withoutTrailingTerminators } from "./sql";
 
 describe("sql tagged template — injection prevention", () => {
   it("puts interpolated values in params, never in text", () => {
@@ -117,5 +117,19 @@ describe("requireRowsWritten", () => {
     const outer = sql`${requireRowsWritten()}`;
     expect(outer.text).toBe(ROWS_WRITTEN_GUARD);
     expect(outer.params).toEqual([]);
+  });
+});
+
+describe("withoutTrailingTerminators()", () => {
+  it("drops every trailing whitespace and semicolon, and leaves a statement with none unchanged", () => {
+    expect([withoutTrailingTerminators("SELECT 1; \n\t;"), withoutTrailingTerminators("SELECT 1")]).toEqual(["SELECT 1", "SELECT 1"]);
+  });
+
+  it("returns the empty string for text that is empty or all terminators", () => {
+    expect([withoutTrailingTerminators(""), withoutTrailingTerminators(" ;\n")]).toEqual(["", ""]);
+  });
+
+  it("stops at the first character that is neither, even a quote closing a semicolon", () => {
+    expect(withoutTrailingTerminators("SELECT ';' ; ")).toBe("SELECT ';'");
   });
 });

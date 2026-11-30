@@ -9,6 +9,7 @@ import { handoff } from "./handoff";
 import { clean, PUSH_ARGV, push, pushStatus } from "./push";
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
 import { parseScope, recordScope } from "./scope";
+import { handoffScript, pushScript } from "./script";
 
 const repos: FixtureRepo[] = [];
 afterAll(() => {
@@ -460,6 +461,81 @@ describe("pushStatus()", () => {
     if (!status.ok) throw new Error(status.error);
     expect(status.data).toMatchObject({ x, contained: true, structure: [], checked: false });
     expect(status.data.coverage.files).toEqual([{ path: "lib/mod.ts", state: "covered", tasks: ["a"] }]);
+  });
+});
+
+/** Stacks `task/b` on `task/a`, records both scopes, moves origin/main, and rebases `task/b` onto it, checked out. */
+function rebasedStack(fixture: FixtureRepo): { a: { id: string; tip: string }; b: { id: string; tip: string }; recordedBase: string } {
+  fixture.git("switch", "--quiet", "-c", "task/a");
+  fixture.commit("lib/a.txt", "a\n", "Add a");
+  const a = reviewed(fixture, "a", "origin/main..task/a");
+  fixture.git("switch", "--quiet", "-c", "task/b");
+  fixture.commit("lib/b.txt", "b\n", "Add b");
+  const b = reviewed(fixture, "b", "task/a..task/b");
+  fixture.git("switch", "--quiet", "-c", "other", "origin/main");
+  fixture.commit("lib/up.txt", "up\n", "Move upstream");
+  fixture.git("push", "--quiet", "origin", "other:main");
+  fixture.git("switch", "--quiet", "task/b");
+  fixture.git("rebase", "--quiet", "origin/main");
+  return { a, b, recordedBase: a.tip };
+}
+
+/** What `push.ts status` prints for `x`, read with console.log captured. */
+function statusPrinted(fixture: FixtureRepo, x: string, tasks: readonly { id: string; tip: string }[]): string[] {
+  const printed: string[] = [];
+  const { log, error } = console;
+  console.log = (line: string) => printed.push(line);
+  console.error = (line: string) => printed.push(line);
+  try {
+    const code = pushScript(["status", x, "--reviewed", tasks.map((task) => `${task.id}=${task.tip}`).join(",")], {
+      cwd: fixture.cwd,
+      check: ["true"],
+    });
+    if (code !== 0) throw new Error(printed.join("\n"));
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  return printed;
+}
+
+/** The handoff.ts argv a printed stale line names, with its shell quotes taken off. */
+const handoffArgv = (line: string): string[] =>
+  [...(line.split("handoff.ts ")[1] ?? "").matchAll(/'([^']*)'|(\S+)/g)].map((word) => word[1] ?? word[2] ?? "");
+
+describe("push status after a rebased stack", () => {
+  it("prints a reopen scope whose base is the rebased equivalent of the recorded one, and handoff takes the printed line as is", () => {
+    const fixture = repo();
+    const { a, b, recordedBase } = rebasedStack(fixture);
+    const x = fixture.commit("lib/b.txt", "b, drifted\n", "Drift b");
+    const rebasedA = fixture.git("rev-parse", `${x}~2`);
+    expect(fixture.git("log", "-1", "--format=%s", rebasedA)).toBe("Add a");
+    expect(rebasedA).not.toBe(recordedBase);
+
+    const stale = statusPrinted(fixture, x, [a, b]).filter((line) => line.startsWith("stale:"));
+    expect(stale).toEqual([`stale: b on lib/b.txt — reopen with handoff.ts 'b=${rebasedA}..${x}' --since b=${b.tip}`]);
+    expect(fixture.git("merge-base", "--is-ancestor", rebasedA, x)).toBe("");
+
+    const { log } = console;
+    console.log = () => {};
+    try {
+      expect(handoffScript(handoffArgv(stale[0] ?? ""), { cwd: fixture.cwd, check: ["true"], log: () => {} })).toBe(0);
+    } finally {
+      console.log = log;
+    }
+    expect(fixture.git("rev-parse", "refs/review/b")).toBe(x);
+  });
+
+  it("names the base unresolved, with why, when no commit over upstream carries the reviewed scope's first change", () => {
+    const fixture = repo();
+    const { a, b, recordedBase } = rebasedStack(fixture);
+    fixture.git("reset", "--quiet", "--hard", "HEAD~1");
+    const x = fixture.commit("lib/b.txt", "b, reworked\n", "Add b");
+
+    const stale = statusPrinted(fixture, x, [a, b]).filter((line) => line.startsWith("stale:"));
+    expect(stale).toEqual([
+      `stale: b on lib/b.txt — base unresolved: the recorded base ${recordedBase.slice(0, 8)} is not an ancestor of the candidate ${x.slice(0, 8)}, and no commit over upstream carries the change of its first commit ${b.tip.slice(0, 8)} "Add b"; choose the commit its review starts from, then reopen with handoff.ts 'b=<base>..${x}' --since b=${b.tip}`,
+    ]);
   });
 });
 

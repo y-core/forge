@@ -4,7 +4,7 @@ import { countQuery, D1_QUERY_BUDGET } from "./budget";
 import { classifyD1Error, D1Failure } from "./failure";
 import { D1_LIMITS } from "./limits";
 import { D1_RETRY_POLICY, retryWithBackoff } from "./retry";
-import { ROWS_WRITTEN_GUARD } from "./sql";
+import { ROWS_WRITTEN_GUARD, withoutTrailingTerminators } from "./sql";
 import type {
   D1Client,
   D1ClientOptions,
@@ -88,7 +88,7 @@ function limitsItself(text: string): boolean {
 /** The statement `queryOne` sends: a `SELECT` with no limit of its own gains `LIMIT 1`, so D1 stops at its first row, and any other statement goes as written. */
 function firstRowOf(fragment: SqlFragment): SqlFragment {
   if (!SELECT.test(fragment.text) || limitsItself(fragment.text)) return fragment;
-  return { ...fragment, text: `${fragment.text.replace(/[\s;]+$/, "")}\nLIMIT 1` };
+  return { ...fragment, text: `${withoutTrailingTerminators(fragment.text)}\nLIMIT 1` };
 }
 
 type CallOp = "batch" | "execute" | "query" | "queryOne";

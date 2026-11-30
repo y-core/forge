@@ -3,6 +3,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { createD1Client } from "./client";
+import { D1_LIMITS } from "./limits";
 import { requireRowsWritten, sql } from "./sql";
 import type { D1Database, D1PreparedStatement, D1Result } from "./types";
 
@@ -95,6 +96,8 @@ describe("createD1Client — query", () => {
 });
 
 describe("createD1Client — queryOne", () => {
+  const QUERY_ONE_BUDGET_MS = 250;
+  const literal = (text: string) => sql(Object.assign([text], { raw: [text] }));
   it("returns the first row", async () => {
     const { db } = makeD1Stub([{ name: "Bob" }]);
     const client = createD1Client(db);
@@ -142,6 +145,23 @@ describe("createD1Client — queryOne", () => {
       "DELETE FROM t WHERE id = ? RETURNING id",
       "WITH x AS (SELECT 1) DELETE FROM t RETURNING id",
     ]);
+  });
+
+  it("limits a SELECT at D1's 100,000-byte limit whose run of whitespace and semicolons is long, inside the budget", async () => {
+    const pad = " ;\n\t".repeat(24_990);
+    const cases = [
+      { text: `SELECT 1${pad}AS n;`, expected: `SELECT 1${pad}AS n\nLIMIT 1` },
+      { text: `SELECT 1${pad}`, expected: "SELECT 1\nLIMIT 1" },
+    ];
+    expect(cases.every(({ text }) => text.length <= D1_LIMITS.statementBytes)).toBe(true);
+    const { db, calls } = makeD1Stub([{ n: 1 }]);
+    const client = createD1Client(db);
+    for (const { text, expected } of cases) {
+      const started = performance.now();
+      await client.queryOne(literal(text));
+      const elapsed = performance.now() - started;
+      expect({ text: calls.at(-1)?.text, inBudget: elapsed < QUERY_ONE_BUDGET_MS }).toEqual({ text: expected, inBudget: true });
+    }
   });
 });
 

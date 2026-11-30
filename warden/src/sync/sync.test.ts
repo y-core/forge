@@ -335,26 +335,71 @@ describe("the shipped fleet settings", () => {
     expect(Object.keys(settings.permissions)).toEqual(["deny"]);
   });
 
-  /** Whether a `Bash(...)` rule matches a command: `*` spans any text, and a trailing ` *` also matches the bare command. */
-  const denies = (command: string) =>
-    settings.permissions.deny.some((rule: string) => {
-      const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
-      if (pattern === undefined) return false;
-      const regex = (glob: string) =>
-        new RegExp(
-          `^${glob
-            .split("*")
-            .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-            .join(".*")}$`,
-        );
-      // Claude Code reads a trailing `:*` (not `:**`) as a prefix rule: the glob before it, followed by anything or by nothing.
-      if (pattern.endsWith(":*")) {
-        const prefix = pattern.slice(0, -2).trimEnd();
-        return regex(prefix).test(command) || regex(`${prefix} *`).test(command);
+  /** Whether a `Bash(...)` rule matches one subcommand: `*` spans any text, and a trailing ` *` also matches the bare command. */
+  const ruleMatches = (rule: string, subcommand: string) => {
+    const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
+    if (pattern === undefined) return false;
+    const regex = (glob: string) =>
+      new RegExp(
+        `^${glob
+          .split("*")
+          .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+          .join(".*")}$`,
+      );
+    // Claude Code reads a trailing `:*` (not `:**`) as a prefix rule: the glob before it, followed by anything or by nothing.
+    if (pattern.endsWith(":*")) {
+      const prefix = pattern.slice(0, -2).trimEnd();
+      return regex(prefix).test(subcommand) || regex(`${prefix} *`).test(subcommand);
+    }
+    const bare = pattern.endsWith(" *") ? pattern.slice(0, -2) : undefined;
+    return regex(pattern).test(subcommand) || (bare !== undefined && regex(bare).test(subcommand));
+  };
+
+  const OPERATOR = /^(?:&&|\|\||\$\(|[;|)\n])$/;
+
+  /** Splits a command line on `; && || |` and `$( )`, leaving quoted text whole. */
+  const subcommands = (command: string) => {
+    const segments = [""];
+    for (const piece of command.match(/'[^']*'|"[^"]*"|&&|\|\||\$\(|[;|)\n]|[^'"&|;)\n$]+|./g) ?? []) {
+      if (!OPERATOR.test(piece)) segments[segments.length - 1] += piece;
+      // The `$` left behind marks an assignment from a substitution as computed, so it is never substituted later.
+      else if (piece === "$(") segments.push((segments.pop() ?? "") + "$", "");
+      else segments.push("");
+    }
+    return segments;
+  };
+
+  const WRAPPERS = new Set(["env", "command", "xargs", "nice", "timeout", "time", "nohup", "stdbuf"]);
+  const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/;
+  const LITERAL = /^[\w./:@%+,-]*$/;
+
+  /** Reduces one subcommand to the argv Claude Code matches: assignments and wrappers dropped, argv[0] resolved to a basename. */
+  const normalise = (subcommand: string, literals: Map<string, string>) => {
+    const words = subcommand.match(/'[^']*'|"[^"]*"|\S+/g) ?? [];
+    const program = (word = "") => {
+      const name = /^\$\{?(\w+)\}?$/.exec(word)?.[1];
+      return (name === undefined ? word : (literals.get(name) ?? word)).replace(/^\\/, "").replace(/^.*\//, "");
+    };
+    let start = 0;
+    for (;;) {
+      for (let assignment; (assignment = ASSIGNMENT.exec(words[start] ?? "")); start++) {
+        const [, name = "", value = ""] = assignment;
+        if (LITERAL.test(value)) literals.set(name, value);
+        else literals.delete(name);
       }
-      const bare = pattern.endsWith(" *") ? pattern.slice(0, -2) : undefined;
-      return regex(pattern).test(command) || (bare !== undefined && regex(bare).test(command));
-    });
+      if (!WRAPPERS.has(program(words[start]))) break;
+      for (start++; /^[-\d]/.test(words[start] ?? ""); start++);
+    }
+    return [program(words[start]), ...words.slice(start + 1)].join(" ").trim();
+  };
+
+  /** Whether Claude Code 2.1.332 denies a command: some subcommand, normalised, matches some `Bash(...)` rule. */
+  const denies = (command: string) => {
+    const literals = new Map<string, string>();
+    return subcommands(command)
+      .map((subcommand) => normalise(subcommand, literals))
+      .some((subcommand) => subcommand !== "" && settings.permissions.deny.some((rule: string) => ruleMatches(rule, subcommand)));
+  };
 
   // The developing session commits (AGENT_WORKFLOW.md §4b) and only the push and release scripts push; these rewrite, discard or publish.
   const HARMFUL = [
@@ -407,6 +452,11 @@ describe("the shipped fleet settings", () => {
     "push origin task/chore-261126-05",
     "push origin task/v2",
     "push origin very-feature",
+    "-c alias.p=push p origin main",
+    "config alias.p push",
+    "send-pack ../srv.git main",
+    "stash",
+    "stash list",
   ];
 
   const spell = (verb: string) => [
@@ -440,6 +490,50 @@ describe("the shipped fleet settings", () => {
     }
   });
 
+  it("denies a push the engine reaches through a compound, a wrapper, an assignment, a path, an escape or a literal variable", () => {
+    for (const command of [
+      "cd x && git push origin main",
+      "true; git push origin main",
+      "echo $(git push origin main)",
+      "env git push origin main",
+      "env -i PATH=/usr/bin git push origin main",
+      "command git push origin main",
+      "nice git push origin main",
+      "timeout 30 git push origin main",
+      "xargs git push",
+      "echo origin main | xargs git push",
+      "/usr/bin/git push origin main",
+      "GIT_DIR=x git push origin main",
+      "/usr/lib/git-core/git-push origin main",
+      "/usr/lib/git-core/git-send-pack ../srv.git main",
+      "\\git push origin main",
+      "G=git; $G push origin main",
+    ]) {
+      expect([command, denies(command)]).toEqual([command, true]);
+    }
+  });
+
+  // Claude Code 2.1.332 ran each of these unprompted under bypassPermissions; the server holds them. A Codex session loads no deny list at all.
+  const OUT_OF_REACH = [
+    { command: "sh -c 'git push origin main'", why: "a shell string is one argument to sh, live" },
+    { command: "bash -lc 'git push origin main'", why: "a shell string is one argument to bash, live" },
+    { command: "eval 'git push origin main'", why: "eval's argument is a string, live" },
+    { command: 'g() { git "$@"; }; g push origin main', why: "a shell function's name is argv[0], live" },
+    { command: "G=$(printf git); $G push origin main", why: "an argv[0] computed at runtime is not resolved, live" },
+    { command: 'bun -e \'Bun.spawnSync(["git", "push", "origin", "main"])\'', why: "an interpreter spawns git, no git argv to match" },
+    { command: "bash /tmp/p.sh", why: "a script file's commands are never seen, no git argv to match" },
+    { command: "curl -X POST --data-binary @pack https://server/forge.git/git-receive-pack", why: "raw HTTP to the server, no git at all" },
+    { command: "read -r G <<< git; $G push origin main", why: "an argv[0] read at runtime is not resolved, live" },
+    { command: "npx release-it --ci", why: "a third-party tool shells out to git, no git argv to match" },
+    { command: "git -c core.hooksPath=/tmp/hooks commit -m x", why: "commit is allowed and a client hook runs what it holds, not probed live" },
+  ];
+
+  it("cannot reach a push the engine cannot resolve to git's own argv", () => {
+    for (const { command, why } of OUT_OF_REACH) {
+      expect([why, denies(command)]).toEqual([why, false]);
+    }
+  });
+
   it("denies pointing git at another git directory or work tree, plainly and behind `-C`", () => {
     for (const command of [
       "git --git-dir=/tmp/g --work-tree=. reset --hard",
@@ -458,19 +552,26 @@ describe("the shipped fleet settings", () => {
     expect(spellings.filter((command) => denies(command))).toEqual([]);
   });
 
-  it("leaves read-only git usable, `git -C <dir>` included", () => {
+  it("leaves read-only git and the reviewer's detached checkouts usable, `git -C <dir>` included", () => {
     for (const command of [
       "git status",
       "git -C /src/forge status --short",
       "git -C /src/forge log --oneline -3",
       "git rev-parse --git-dir",
       "git diff HEAD",
+      "git log",
+      "git diff a..b",
+      "git show HEAD",
+      "git merge-base origin/main HEAD",
+      "git worktree add --detach ~/work/forge-review-x abc123",
+      "git checkout --detach abc123",
+      "G=git; $G status --short",
     ]) {
       expect(denies(command)).toBe(false);
     }
   });
 
-  it("denies GitHub, deploys, secrets in every spelling, recursive deletion and reading secret files", () => {
+  it("denies GitHub, deploys, secrets in every spelling, recursive deletion, reading secret files and editing git's own files", () => {
     for (const rule of [
       "Bash(gh *)",
       "Bash(wrangler deploy*)",
@@ -483,6 +584,8 @@ describe("the shipped fleet settings", () => {
       "Read(**/.dev.vars)",
       "Read(**/.env)",
       "Read(**/.env.*)",
+      "Edit(**/.git/**)",
+      "Write(**/.git/**)",
     ]) {
       expect(settings.permissions.deny).toContain(rule);
     }

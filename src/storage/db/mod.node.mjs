@@ -547,6 +547,12 @@ var ROWS_WRITTEN_GUARD = "SELECT CASE WHEN changes() = 0 THEN abs(-9223372036854
 function requireRowsWritten() {
   return { [SQL_FRAGMENT_BRAND]: true, text: ROWS_WRITTEN_GUARD, params: [] };
 }
+var TRAILING_TERMINATOR = /[\s;]/;
+function withoutTrailingTerminators(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
 function isSqlFragment(x) {
   return typeof x === "object" && x !== null && x[SQL_FRAGMENT_BRAND] === true;
 }
@@ -598,7 +604,7 @@ function limitsItself(text) {
 }
 function firstRowOf(fragment) {
   if (!SELECT.test(fragment.text) || limitsItself(fragment.text)) return fragment;
-  return { ...fragment, text: `${fragment.text.replace(/[\s;]+$/, "")}
+  return { ...fragment, text: `${withoutTrailingTerminators(fragment.text)}
 LIMIT 1` };
 }
 async function call(op, fragments, retry, context, run) {

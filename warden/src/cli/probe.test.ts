@@ -77,13 +77,21 @@ describe("probe()", () => {
     expect(report).toContain("0     payment");
   });
 
+  // A temp dir of its own, so a scratch directory another test worker leaves in the shared one is never counted.
   it("removes the scratch index it built, leaving no directory of its own in the temp dir", () => {
-    const scratch = () => readdirSync(tmpdir()).filter((name) => /^warden-probe-[^-]{6}$/.test(name));
-    const before = scratch();
+    const saved = process.env.TMPDIR;
+    const own = mkdtempSync(join(tmpdir(), "warden-probe-tmpdir-"));
+    roots.push(own);
+    const root = repo("warden-probe-scratch-", CORPUS);
+    process.env.TMPDIR = own;
+    try {
+      probe({ root, kind: "libs", canonRoot: join(root, "warden/canon") });
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
 
-    measure("warden-probe-scratch-");
-
-    expect(scratch()).toEqual(before);
+    expect(readdirSync(own)).toEqual([]);
   });
 
   it("refuses a root whose corpus roots find nothing, rather than reporting an empty index as a result", () => {

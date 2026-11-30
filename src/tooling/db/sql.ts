@@ -1,3 +1,4 @@
+import { withoutTrailingTerminators } from "../../storage/db/sql";
 import { maskSqlProse } from "./schema/normalize";
 import type { ColumnInfo, SqlAffinity, TableClass } from "./types";
 
@@ -79,14 +80,6 @@ const READ_PRAGMAS = new Set([
   "table_list",
   "table_xinfo",
 ]);
-
-const TRAILING_TERMINATOR = /[\s;]/;
-
-function withoutTrailingTerminators(text: string): string {
-  let end = text.length;
-  while (end > 0 && TRAILING_TERMINATOR.test(text.charAt(end - 1))) end -= 1;
-  return text.slice(0, end);
-}
 
 function isReadOnlyStatement(statement: string): boolean {
   const words = withoutTrailingTerminators(maskSqlProse(statement, { identifiers: true }))

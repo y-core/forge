@@ -67,18 +67,25 @@ function reviewedOf(flags: Map<string, string[]>): ReviewedTask[] | undefined {
   return tasks.length === 0 || tasks.some((task) => task.id === "" || task.tip === "") ? undefined : tasks;
 }
 
+function unresolvedLine(task: StaleTask, why: string): string {
+  const scope = formatScope({ ...task.reopen, base: "<base>" });
+  return `stale: ${task.id} on ${task.files.join(", ")} — base unresolved: ${why}; choose the commit its review starts from, then reopen with handoff.ts '${task.id}=${scope}' --since ${task.id}=${task.reopen.since ?? ""}`;
+}
+
 // Tasks migrated together share one scope, so one drifted file would otherwise print a reopen line per task.
 function staleLines(stale: readonly StaleTask[]): string[] {
   const groups = new Map<string, StaleTask[]>();
-  for (const task of stale) {
+  for (const task of stale.filter((entry) => entry.unresolved === undefined)) {
     const key = JSON.stringify([formatScope(task.reopen), task.reopen.since ?? "", task.files]);
     groups.set(key, [...(groups.get(key) ?? []), task]);
   }
-  return [...groups.values()].map((tasks) => {
+  const lines = [...groups.values()].map((tasks) => {
     const scopes = tasks.map((task) => `'${task.id}=${formatScope(task.reopen)}'`).join(" ");
     const since = tasks.map((task) => `--since ${task.id}=${task.reopen.since ?? ""}`).join(" ");
     return `stale: ${tasks.map((task) => task.id).join(", ")} on ${tasks[0]?.files.join(", ") ?? ""} — reopen with handoff.ts ${scopes} ${since}`;
   });
+  const unresolved = stale.flatMap((task) => (task.unresolved === undefined ? [] : [unresolvedLine(task, task.unresolved)]));
+  return [...lines, ...unresolved];
 }
 
 function statusLines(status: PushStatus): string[] {

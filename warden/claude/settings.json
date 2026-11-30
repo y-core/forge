@@ -16,6 +16,12 @@
       "Bash(git -* --git-dir*)",
       "Bash(git --work-tree*)",
       "Bash(git -* --work-tree*)",
+      "Bash(git send-pack*)",
+      "Bash(git -* send-pack*)",
+      "Bash(git *alias.*)",
+      "Bash(git-*)",
+      "Bash(git stash*)",
+      "Bash(git -* stash*)",
       "Bash(gh *)",
       "Bash(wrangler deploy*)",
       "Bash(wrangler secret *)",
@@ -26,7 +32,9 @@
       "Bash(rm -rf *)",
       "Read(**/.dev.vars)",
       "Read(**/.env)",
-      "Read(**/.env.*)"
+      "Read(**/.env.*)",
+      "Edit(**/.git/**)",
+      "Write(**/.git/**)"
     ]
   },
   "enabledMcpjsonServers": ["ledger", "warden"],
