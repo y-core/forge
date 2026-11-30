@@ -24,8 +24,8 @@ export type MethodMismatch = "notFound" | "advertise";
 export interface AppOptions<Bindings = Record<string, unknown>> {
   config?: object;
   onError?: (error: Error, c: AppContext<Bindings>) => Response | Promise<Response>;
-  /** Takes the error handler's records only where no request logger is on the context; defaults to `createLogger("app")`. */
-  logger?: Logger;
+  /** Takes the error handler's records where no request logger is on the context; a function gets that request's env. */
+  logger?: Logger | ((env: Bindings) => Logger);
   /** The document shell every mounted page renders into; absent, forge renders a bare one. */
   shell?: PageShell<Bindings>;
   /** Wiring step 1 — register global middleware. */

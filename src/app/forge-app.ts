@@ -15,7 +15,7 @@ import { csrfVerifyStage } from "../form/csrf";
 import { CacheControl } from "../http/headers";
 import { rebuildResponse } from "../http/rebuild";
 import { createLogger } from "../logging/logger";
-import { loggerFor } from "../logging/request-logger";
+import { requestLog } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import type { Logger } from "../logging/types";
 import { toError } from "../result/result";
@@ -144,7 +144,7 @@ function makeErrorContext<Bindings>(request: Request, env: Bindings, executionCt
 /** The forge application object — a Workers-native request router with an error boundary. @public */
 export class Forge<Bindings extends object = Record<string, unknown>> {
   private readonly _globals: GlobalMiddlewareEntry[] = [];
-  private readonly _logger: Logger;
+  private readonly _logger: Logger | ((env: Bindings) => Logger);
   private readonly _matcher: MultiMatcher<MatchData>;
   private readonly _setup: ReturnType<typeof createRouter>;
   private readonly _requestState = new WeakMap<Request, RequestState<Bindings>>();
@@ -156,7 +156,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
   configStore?: Config<unknown>;
   private _shell?: PageShell<Bindings>;
 
-  constructor(logger?: Logger) {
+  constructor(logger?: Logger | ((env: Bindings) => Logger)) {
     this._logger = logger ?? createLogger("app");
     this._matcher = createMultiMatcher<MatchData>({ limits: MATCHER_LIMITS });
     this._setup = createRouter({ matcher: checkingRoutes(this._matcher) });
@@ -358,7 +358,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     // A disconnected client is cancellation, not a failure: nothing to report and nobody to render
     // for. Checked before the override so a consumer's page is not built for a gone request.
     if (context.request.signal.aborted) return new Response(null, { status: 499 });
-    const log = loggerFor(context, "app", this._logger);
+    const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
     log.error("Unhandled error", { error: serializeError(err) });
     const res = await this._renderError(err, context, log);
     // Nothing else covers the core: `requestLogger`'s `finally` has already run on the guard-throw path,
@@ -370,6 +370,18 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       await flush;
     }
     return res;
+  }
+
+  /** `createApp`'s logger for a request no request logger reached, built from that request's env when it is a function. */
+  private _fallbackLogger(env: Bindings): Logger {
+    if (typeof this._logger !== "function") return this._logger;
+    try {
+      return this._logger(env);
+    } catch (err) {
+      const log = createLogger("app");
+      log.error("createApp logger threw", { error: serializeError(err) });
+      return log;
+    }
   }
 
   private async _renderError(err: Error, context: AppContext<Bindings>, log: Logger): Promise<Response> {

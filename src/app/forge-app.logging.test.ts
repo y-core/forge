@@ -3,12 +3,15 @@ import type { Mock } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
 
+import { createConfig } from "../config/config";
+import { createLogger } from "../logging/logger";
 import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, Logger, LogRecord } from "../logging/types";
 import { requestIdCtx } from "../security/request-id";
 import { collectExecutionContext } from "../testing/context";
 import { captureLogs, quietChannel } from "../testing/logs";
 import { mapHandler } from "../testing/route";
+import { v } from "../validation/validation";
 import { createApp } from "./app";
 import { createErrorPage } from "./error-page";
 import { applyMiddlewareChain } from "./middleware-chain";
@@ -264,6 +267,69 @@ describe("Forge — app records under channels built from env", () => {
     const records = errorRecords(capture.records);
     expect(records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
     expect(records[0]!.data!["error"]).toStrictEqual(serializeError(thrown));
+  });
+});
+
+describe("Forge — a throw before the chain under a createApp logger built from env", () => {
+  function preChainApp(logger: AppOptions<LogEnv & { SECRET?: string }>["logger"]) {
+    const app = createApp<LogEnv & { SECRET?: string }>({
+      config: createConfig({ secret: { __env: "SECRET" } }, v.object({ secret: v.string() })),
+      ...(logger === undefined ? {} : { logger }),
+      middleware: (forge) => applyMiddlewareChain(forge, { securityHeaders: {}, logging: { channels: (c) => [c.env.LOGS] } }),
+    });
+    mapHandler(app, "GET", "/ok", () => new Response("ok"));
+    return app;
+  }
+
+  it("lands the config failure's Unhandled error in the env's capture channel and prints nothing", async () => {
+    const capture = captureLogs();
+
+    const res = await preChainApp((env) => createLogger("app", { channels: [env.LOGS] })).request("/ok", {}, { LOGS: capture.channel });
+
+    expect(res.status).toBe(500);
+    expect(capture.records.map(({ level, message }) => ({ level, message }))).toStrictEqual([{ level: "error", message: "Unhandled error" }]);
+    expect(capture.records[0]!.data).toMatchObject({ error: { detail: expect.stringContaining("secret") } });
+    expect(consoleLog).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("calls the function with that request's env, once per record", async () => {
+    const first = captureLogs();
+    const second = captureLogs();
+    let calls = 0;
+    const app = preChainApp((env) => ((calls += 1), createLogger("app", { channels: [env.LOGS] })));
+
+    await app.request("/ok", {}, { LOGS: first.channel });
+    await app.request("/ok", {}, { LOGS: second.channel });
+
+    expect(calls).toBe(2);
+    expect(first.records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
+    expect(second.records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
+  });
+
+  it("never calls the function while a request logger takes the record", async () => {
+    const capture = captureLogs();
+    let calls = 0;
+    const app = envChannelApp({ logger: () => ((calls += 1), createLogger("app", { channels: [quietChannel()] })) });
+
+    await app.request("/boom/1", {}, { LOGS: capture.channel });
+
+    expect(calls).toBe(0);
+    expect(errorRecords(capture.records).map((record) => record.message)).toStrictEqual(["Unhandled error"]);
+  });
+
+  it("falls back to a console logger prefixed app, recording the function's own throw before the Unhandled error", async () => {
+    const res = await preChainApp(() => {
+      throw new Error("logger exploded");
+    }).request("/ok", {}, { LOGS: quietChannel() });
+
+    expect(res.status).toBe(500);
+    const printed = [...consoleLog.mock.calls, ...consoleError.mock.calls].map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+    expect(printed.map(({ prefix, message }) => ({ prefix, message }))).toStrictEqual([
+      { prefix: "app", message: "createApp logger threw" },
+      { prefix: "app", message: "Unhandled error" },
+    ]);
+    expect(printed[0]).toMatchObject({ error: { detail: "logger exploded" } });
   });
 });
 

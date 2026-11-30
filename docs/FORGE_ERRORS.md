@@ -329,7 +329,9 @@ middleware ran, so a throw before `requestId` carries neither the line nor the h
   defect to page anyone about. `definePage` and `defineAction` rethrow on the same condition, so neither an `onError` page nor the generic fragment
   is built for a gone client — **this is the one case `defineAction` rethrows** (§5d).
 
-The boundary logs via `createLogger("app")` and includes the escaped `err.message` only in a Worker run by `forge cf dev`, whose
+The boundary logs to the request logger when one is on the context. Otherwise it logs to `createApp`'s `logger`: a fixed `Logger`, or
+`(env) => Logger` called with the request's env so a throw before the chain reaches the env's channels, and `createLogger("app")` by default.
+It includes the escaped `err.message` only in a Worker run by `forge cf dev`, whose
 `#relax/error-page` module discloses it to both the fallback 500 and `createErrorPage` ([`NAMESPACES.md`][namespaces-5i] §5i). There is no option
 and no other switch, so every other build prints the fixed sentence. **The client never receives a stack trace.** Consumers may override the page
 with `onError` on `createApp`, `definePage`, or `defineAction`.

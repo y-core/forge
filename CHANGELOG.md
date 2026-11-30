@@ -76,6 +76,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`createApp`'s `logger` may be a function of the env**, `(env) => Logger`, called with the request's env for a record no request logger
+  takes. A throw before the chain, such as a config that fails to resolve, then reaches the channels the env decides, where a fixed `Logger`
+  printed it to the console. A throw from the function falls back to `createLogger("app")`, which records it before the `Unhandled error`.
+
 - **`testStep` takes `timeoutMs`**, passed to `bun test` as `--timeout`, so a parallel suite whose subprocess tests run longer under
   load can raise the default per-test timeout in one place; a non-positive or fractional value is refused when the table loads.
 
