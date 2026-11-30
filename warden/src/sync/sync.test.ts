@@ -453,7 +453,12 @@ describe("the shipped fleet settings", () => {
     "push origin task/v2",
     "push origin very-feature",
     "-c alias.p=push p origin main",
+    "-c ALIAS.p=push p origin main",
+    "-c Alias.P=push P",
+    "--config-env=ALIAS.p=X p origin main",
     "config alias.p push",
+    "config ALIAS.p push",
+    "config --global Alias.p push",
     "send-pack ../srv.git main",
     "stash",
     "stash list",
@@ -525,8 +530,28 @@ describe("the shipped fleet settings", () => {
     { command: "curl -X POST --data-binary @pack https://server/forge.git/git-receive-pack", why: "raw HTTP to the server, no git at all" },
     { command: "read -r G <<< git; $G push origin main", why: "an argv[0] read at runtime is not resolved, live" },
     { command: "npx release-it --ci", why: "a third-party tool shells out to git, no git argv to match" },
-    { command: "git -c core.hooksPath=/tmp/hooks commit -m x", why: "commit is allowed and a client hook runs what it holds, not probed live" },
+    {
+      command: "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p origin main",
+      why: "an assignment is dropped before matching and leaves `git p`, live",
+    },
+    {
+      command: `GIT_CONFIG_PARAMETERS="'alias.p=push'" git p origin main`,
+      why: "an assignment is dropped before matching and leaves `git p`, live",
+    },
   ];
+
+  // Git reads a config key in any case, so no rule naming `alias.` holds; config on the command line or written by `git config` is denied whole.
+  it("denies config set on the command line or written by `git config`, in any case, plainly and behind `-C`", () => {
+    for (const command of [
+      "git -c core.hooksPath=/tmp/hooks commit -m x",
+      "git -C . -c ALIAS.st=status st",
+      "git --config-env=Alias.p=X p",
+      "git -C /src/forge config --global ALIAS.p push",
+      "git config include.path /tmp/aliases",
+    ]) {
+      expect([command, denies(command)]).toEqual([command, true]);
+    }
+  });
 
   it("cannot reach a push the engine cannot resolve to git's own argv", () => {
     for (const { command, why } of OUT_OF_REACH) {
@@ -550,6 +575,22 @@ describe("the shipped fleet settings", () => {
       (verb) => [`git ${verb}`, `git -C /src/forge ${verb}`],
     );
     expect(spellings.filter((command) => denies(command))).toEqual([]);
+  });
+
+  // `*` spans spaces, so a rule for a word behind `-C` matches it anywhere later; Claude Code 2.1.332 denied `rev-parse --git-dir` and a quoted
+  // `log --grep "push only"` behind `-C` live. This model keeps quotes, so it probes the grep unquoted.
+  it("denies a `git -C <dir>` command whose later arguments carry a denied word, a known over-denial", () => {
+    for (const command of [
+      "git -C ~/work/forge rev-parse --git-dir",
+      "git -C ~/work/forge log -1 --grep push",
+      'git -C ~/work/forge-x commit -m "Fix the push skill"',
+      "git -C ~/work/forge-x log -c",
+    ]) {
+      expect([command, denies(command)]).toEqual([command, true]);
+    }
+    for (const command of ["git rev-parse --git-dir", 'git log -1 --grep "push only"', 'git commit -m "Fix the push skill"']) {
+      expect([command, denies(command)]).toEqual([command, false]);
+    }
   });
 
   it("leaves read-only git and the reviewer's detached checkouts usable, `git -C <dir>` included", () => {

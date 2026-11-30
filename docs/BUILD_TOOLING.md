@@ -485,6 +485,11 @@ squash puts that tree on `origin/main`, so `origin` gets what the user saw and t
 origin main`. The fleet settings deny every `git push` an agent runs through Bash, whatever follows it, because a deny list cannot enumerate every
 spelling of a push and `origin` checks only that a push fast-forwards; the push and release scripts run git as child processes, which those rules do
 not see. That deny is a backstop to the push skill's approval, not a substitute for it.
+Git reads a config key in any case, so no rule naming `alias.` can hold an alias to a push; the settings deny `git -c`, `--config-env` and
+`git config` whole instead. The deny list stays short of a push in other ways: Claude Code drops `VAR=value` assignments before it matches, so an
+alias set through `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` leaves only `git p` to match. It also reaches too far, because `*` spans spaces, so
+a rule for a word behind `git -C <dir>` also denies that word anywhere later, such as `git -C <dir> rev-parse --git-dir` or a commit message holding
+`push`; run such a command from inside the directory instead.
 
 <!-- rule:forge-push-cleanup-verified --> <!-- rule:forge-push-clean-reports-attention -->
 The clean after the push repairs only what the push made, and reports the rest unchanged, because a dirty tree, a stash entry or another session's
