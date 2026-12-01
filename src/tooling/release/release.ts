@@ -49,7 +49,7 @@ import type { BumpEvidence, GateRecord, ReleaseCommandConfig, ReleaseDeps } from
 import { ReleaseError } from "./types";
 import { resolveVersion } from "./version";
 
-const releaseFlags = {
+const RELEASE_FLAGS = {
   dry: { type: "boolean" as const, short: "n", description: "Show what would happen without making changes" },
   "allow-dirty": { type: "boolean" as const, description: "Skip clean working tree check" },
   "allow-empty-changelog": { type: "boolean" as const, description: "Release even though [Unreleased] carries no entry" },
@@ -262,7 +262,7 @@ export function createReleaseCommand(
     readGateRecord,
     writeGateRecord,
   },
-): Command<typeof releaseFlags> {
+): Command<typeof RELEASE_FLAGS> {
   const {
     cwd,
     tagPrefix = "v",
@@ -572,7 +572,7 @@ export function createReleaseCommand(
   return createCommand({
     name: "release",
     description: "Bump version, promote the changelog, and create a git tag",
-    flags: releaseFlags,
+    flags: RELEASE_FLAGS,
     args: { kind: "range", min: 0, max: 1 },
     run(args, flags) {
       const explicit = args[0];
@@ -948,18 +948,18 @@ export function defineReleaseConfig(config: Omit<ReleaseCommandConfig, "cwd">): 
   return config;
 }
 
-const releaseBinFlags = {
-  ...releaseFlags,
+const RELEASE_BIN_FLAGS = {
+  ...RELEASE_FLAGS,
   config: { type: "string" as const, description: `Release config module (default: ${DEFAULT_RELEASE_CONFIG}, optional)` },
   root: { type: "string" as const, description: "Repository working directory (default: the working directory)" },
 };
 
 /** Builds the `forge release` CLI `Command`, whose config module is optional. @public */
-export function createReleaseBinCommand(): Command<typeof releaseBinFlags> {
+export function createReleaseBinCommand(): Command<typeof RELEASE_BIN_FLAGS> {
   return createCommand({
     name: "release",
     description: "Bump version, promote the changelog, and create a git tag",
-    flags: releaseBinFlags,
+    flags: RELEASE_BIN_FLAGS,
     args: { kind: "range", min: 0, max: 1 },
     async run(args, flags, ctx) {
       const cwd = flags.root ?? process.cwd();

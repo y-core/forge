@@ -9,7 +9,7 @@ import { splitList } from "../../cli/parse";
 import type { CliContext } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import type { Colorize } from "../../term/types";
-import { cfAuthFlags, readCfAuth } from "../auth";
+import { CF_AUTH_FLAGS, readCfAuth } from "../auth";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
 import { renderSections } from "../table";
@@ -30,7 +30,7 @@ const RING_BY_HAND =
   'A deployed key ring is rotated by hand: prepend a fresh key to the current production ring, then run `wrangler secret put <NAME>` with the result. See "Rotating a key ring" in the forge cf README.';
 
 /** The flags of `cf sync`, which reports by default and changes nothing without `--commit`. */
-const syncFlags = {
+const SYNC_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to wrangler.jsonc", default: "wrangler.jsonc" },
   commit: {
     type: "boolean" as const,
@@ -68,7 +68,7 @@ const syncFlags = {
     description: "Exit non-zero when anything is out of step — pending creates, rotations, drift, or names only the remote has. For CI",
   },
   json: { type: "boolean" as const, description: "Print the run as a JSON document instead of a table. The only thing written to stdout" },
-  ...cfAuthFlags,
+  ...CF_AUTH_FLAGS,
 };
 
 /** The `--resources` categories that name more than one section. */
@@ -490,7 +490,7 @@ export const SYNC_ACCOUNT_DESCRIPTION =
   "Compare the account's bindings, vars and secrets against the remote and report on them. Read-only unless --commit, which creates the missing resources and writes resolved IDs back into the config";
 
 /** Flags shared by `cf sync` and `cf sync account`. @internal */
-export const syncAccountFlags = syncFlags;
+export const SYNC_ACCOUNT_FLAGS = SYNC_FLAGS;
 
 /** Runs an account-scope reconciliation. Shared by the bare `cf sync` and by `cf sync account`. @internal */
 export function runSyncAccount(flags: LooseFlags, ctx?: CliContext): Promise<void> {
@@ -512,7 +512,7 @@ export function createSyncAccountCommand() {
   return createCommand({
     name: "account",
     description: SYNC_ACCOUNT_DESCRIPTION,
-    flags: syncAccountFlags,
+    flags: SYNC_ACCOUNT_FLAGS,
     run: (_args, flags, ctx) => runSyncAccount(flags as LooseFlags, ctx),
   });
 }

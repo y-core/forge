@@ -2,19 +2,19 @@ import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
-import { confirmPrinter, sharedDbFlags, withDbRun } from "../context";
+import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "../types";
 import { runSeedApply, runSeedReset, runSeedStatus } from "./apply";
 
-const dirFlag = { type: "string" as const, description: "Run just this directory, instead of every one `config/db.config.ts` names" };
+const DIR_FLAG = { type: "string" as const, description: "Run just this directory, instead of every one `config/db.config.ts` names" };
 
 function where(run: DbRunContext): { target: string; database: string } {
   return { target: run.config.target.place, database: run.home.database };
 }
 
-const applyFlags = {
-  ...sharedDbFlags,
-  dir: dirFlag,
+const APPLY_FLAGS = {
+  ...SHARED_DB_FLAGS,
+  dir: DIR_FLAG,
   only: { type: "string" as const, description: "Run just this seed, as `<dir>:<name>` or a name no two directories share" },
   rerun: {
     type: "boolean" as const,
@@ -24,7 +24,7 @@ const applyFlags = {
 };
 
 /** What `db seed apply` does, which the bare `db seed` runs too. */
-async function applySeeds(flags: ResolvedFlags<typeof applyFlags>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
+async function applySeeds(flags: ResolvedFlags<typeof APPLY_FLAGS>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
     const outcome = await runSeedApply(run, { dir: flags.dir, only: flags.only, rerun: Boolean(flags.rerun), bookmark: !flags["no-bookmark"] });
     if (run.json) {
@@ -41,7 +41,7 @@ function createApplyCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "apply",
     description: "Run every seed that has not run yet, recording each by name and content hash",
-    flags: applyFlags,
+    flags: APPLY_FLAGS,
     run: (_args, flags, ctx?: CliContext) => applySeeds(flags, ctx, overrides),
   });
 }
@@ -51,8 +51,8 @@ function createStatusCommand(overrides: DbContextOverrides): CommandBase {
     name: "status",
     description: "Print which seeds would run, which are already in, and which changed since they ran",
     flags: {
-      ...sharedDbFlags,
-      dir: dirFlag,
+      ...SHARED_DB_FLAGS,
+      dir: DIR_FLAG,
       check: { type: "boolean" as const, description: "Exit non-zero when a seed would run or has changed since it ran. For CI" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
@@ -92,7 +92,7 @@ function createResetCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "reset",
     description: "Forget every seed record, so the next apply runs them all again. Asks first",
-    flags: { ...sharedDbFlags, dir: { type: "string" as const, description: "Forget just this directory's seed records" } },
+    flags: { ...SHARED_DB_FLAGS, dir: { type: "string" as const, description: "Forget just this directory's seed records" } },
     run: async (_args, flags, ctx?: CliContext) => {
       return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
         await confirm({
@@ -116,7 +116,7 @@ export function createSeedCommands(overrides: DbContextOverrides = {}): CommandB
   const seed = createCommand({
     name: "seed",
     description: "Apply name-keyed idempotent seed files, and read or clear what has run",
-    flags: applyFlags,
+    flags: APPLY_FLAGS,
     run: (_args, flags, ctx?: CliContext) => applySeeds(flags, ctx, overrides),
   });
   addCommand(seed, createApplyCommand(overrides));

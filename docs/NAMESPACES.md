@@ -284,6 +284,9 @@ The verbs are [`CODE_RULES.md`][cr-1d] §1d's and the type suffixes [`NAMESPACE_
 against forge's existing ones, read the barrels: `src/{ns}/mod.ts` lists each namespace's factories and types. `ok` / `err` are the documented
 exception ([`FORGE_ERRORS.md`][eh-1a] §1a).
 
+**`authNav`, `authEnrolmentPaths`, `routePaths` and `fragmentResponse` are the carve-out from verb-first function names** ([`CODE_RULES.md`][cr-7e]
+§7e): each is named for the value it returns, and renaming it would break every consumer for no gain in clarity. A new export is verb-first.
+
 **An adapter is named by the contract it fulfils; the backing is the argument's type**: `createUserStore(db: D1Client)`, never `createD1UserStore`,
 because the product beneath an adapter is a detail a later adapter may change (`createD1Client` is product-named only because it wraps D1's own
 API). A second adapter for the same contract takes the name of what distinguishes it: a Durable Object store beside `createChallengeStore`
@@ -554,6 +557,7 @@ second repository needs it.
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors
 [cr-7]: ../warden/canon/shared/CODE_RULES.md#7-name-distinctiveness-rule
+[cr-7e]: ../warden/canon/shared/CODE_RULES.md#7e-casing-prefixes-and-exports
 [dm]: ./DATABASE_MANAGEMENT.md
 [eh-1]: ./FORGE_ERRORS.md#1-result-monad
 [eh-1a]: ./FORGE_ERRORS.md#1a-the-unified-result-primitive-okerr-result-and-toerror

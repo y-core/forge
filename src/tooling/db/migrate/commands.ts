@@ -1,7 +1,7 @@
 import { addCommand, createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
-import { sharedDbFlags, withDbRun } from "../context";
+import { SHARED_DB_FLAGS, withDbRun } from "../context";
 import { composeMigration } from "../schema/compose";
 import { readSeeds } from "../seed/apply";
 import { lintSeeds } from "../seed/lint";
@@ -12,8 +12,8 @@ import { lintPendingMigrations, runMigrate } from "./apply";
 import { formatLintFinding } from "./lint";
 import { formatStatus, migrationStatusExitCode, readStatusReport } from "./status";
 
-const migrateFlags = {
-  ...sharedDbFlags,
+const MIGRATE_FLAGS = {
+  ...SHARED_DB_FLAGS,
   "dry-run": { type: "boolean" as const, description: "Report what would be applied and change nothing" },
   to: { type: "string" as const, description: "Stop after this migration, named as its number or its full name" },
   "no-bookmark": { type: "boolean" as const, description: "Skip the Time Travel bookmark a deployed apply captures as its undo" },
@@ -31,7 +31,7 @@ const migrateFlags = {
 
 /** What `db migrate apply` does, which the bare `db migrate` runs too. */
 async function applyMigrations(
-  flags: ResolvedFlags<typeof migrateFlags>,
+  flags: ResolvedFlags<typeof MIGRATE_FLAGS>,
   ctx: CliContext | undefined,
   overrides: DbContextOverrides,
 ): Promise<void> {
@@ -63,7 +63,7 @@ function createApplyCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "apply",
     description: "Apply every pending migration to the target database, recording a checksum and a schema fingerprint for each",
-    flags: migrateFlags,
+    flags: MIGRATE_FLAGS,
     run: (_args, flags, ctx?: CliContext) => applyMigrations(flags, ctx, overrides),
   });
 }
@@ -76,7 +76,7 @@ function createComposeCommand(overrides: DbContextOverrides): CommandBase {
       "Write the app's next migration from the difference between the migrations on disk and every declared schema.sql, proving it on a replay first",
     args: { kind: "max", max: 1 },
     flags: {
-      ...sharedDbFlags,
+      ...SHARED_DB_FLAGS,
       "dry-run": { type: "boolean" as const, description: "Print the plan and the SQL, and write nothing" },
       "allow-destructive": {
         type: "string" as const,
@@ -116,7 +116,10 @@ function createStatusCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "status",
     description: "Report which migrations are applied, which are pending, and where the database and the files disagree",
-    flags: { ...sharedDbFlags, check: { type: "boolean" as const, description: "Exit non-zero when anything is pending or out of step. For CI" } },
+    flags: {
+      ...SHARED_DB_FLAGS,
+      check: { type: "boolean" as const, description: "Exit non-zero when anything is pending or out of step. For CI" },
+    },
     run: async (_args, flags, ctx?: CliContext) => {
       return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
         const report = await readStatusReport(run);
@@ -136,7 +139,7 @@ function createLintCommand(overrides: DbContextOverrides): CommandBase {
     description:
       "Check the migrations the target does not hold yet — the stamp, the lint rules, and every drop or rename against the target's schema — or, with --seeds, the seeds",
     flags: {
-      ...sharedDbFlags,
+      ...SHARED_DB_FLAGS,
       dir: { type: "string" as const, description: "With --seeds: check just this directory's seeds" },
       seeds: {
         type: "boolean" as const,
@@ -180,7 +183,7 @@ function createMigrateCommand(overrides: DbContextOverrides): CommandBase {
   const migrate = createCommand({
     name: "migrate",
     description: "Compose migrations from the declared schema, apply them forward-only, and report where the files and the database disagree",
-    flags: migrateFlags,
+    flags: MIGRATE_FLAGS,
     run: (_args, flags, ctx?: CliContext) => applyMigrations(flags, ctx, overrides),
   });
   addCommand(migrate, createApplyCommand(overrides));

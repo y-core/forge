@@ -55,7 +55,7 @@ export const DEFAULT_STEPS_CONFIG = "config/steps.config.ts";
 
 const DEFAULT_TIER: GateTier = "runtime";
 
-const gateFlags = {
+const GATE_FLAGS = {
   tier: { type: "string" as const, description: `Which tier to run: ${GATE_TIERS.join(", ")} (default: ${DEFAULT_TIER})` },
   only: {
     type: "string" as const,
@@ -70,8 +70,8 @@ const gateFlags = {
   json: { type: "boolean" as const, description: "Print nothing but the failures, as a JSON array of { step, rule, file, line, message }" },
 };
 
-const binFlags = {
-  ...gateFlags,
+const BIN_FLAGS = {
+  ...GATE_FLAGS,
   config: {
     type: "string" as const,
     description: `Step table module, default-exporting defineSteps({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
@@ -226,13 +226,13 @@ function optional<K extends string>(key: K, value: string | undefined): Record<K
 }
 
 /** Builds the `verify` command over a project's step table. @public */
-export function createGateCommand(config: GateCommandConfig): Command<typeof gateFlags> {
+export function createGateCommand(config: GateCommandConfig): Command<typeof GATE_FLAGS> {
   const { cwd, tiers, binDir = `${cwd}/node_modules/.bin`, gateInputs, receipt: keepsReceipt = true } = config;
 
   return createCommand({
     name: "verify",
     description: `Run the verification gate (--tier ${GATE_TIERS.join("|")}; default ${DEFAULT_TIER})`,
-    flags: gateFlags,
+    flags: GATE_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {
       // The gate writes its progress to stdout, so it is stdout's level that decides. Redirect it
@@ -521,11 +521,11 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof gat
 }
 
 /** Builds the `forge verify` CLI `Command`, which loads its step table from a config module. @public */
-export function createGateBinCommand(): Command<typeof binFlags> {
+export function createGateBinCommand(): Command<typeof BIN_FLAGS> {
   return createCommand({
     name: "verify",
     description: "Run the verification gate over the step table a config module default-exports",
-    flags: binFlags,
+    flags: BIN_FLAGS,
     args: { kind: "none" },
     async run(args, flags, ctx) {
       const quit: (code: number) => never = ctx?.io.exit ?? exit;

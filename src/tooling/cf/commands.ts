@@ -1,6 +1,6 @@
 import { addCommand, createCommand } from "../cli/command";
 import type { CliContext, CommandBase } from "../cli/types";
-import { createSyncAccountCommand, runSyncAccount, SYNC_ACCOUNT_DESCRIPTION, syncAccountFlags } from "./account/commands";
+import { createSyncAccountCommand, runSyncAccount, SYNC_ACCOUNT_DESCRIPTION, SYNC_ACCOUNT_FLAGS } from "./account/commands";
 import { createDevCommand } from "./dev/command";
 import { createGenEnvCommand } from "./gen/cf-env-command";
 import { createSyncLifecycleCommand } from "./lifecycle/commands";
@@ -20,7 +20,7 @@ export function createCfCommands(): CommandBase {
   const sync = createCommand({
     name: "sync",
     description: `${SYNC_ACCOUNT_DESCRIPTION}. Defaults to the account scope; name a scope to be explicit`,
-    flags: syncAccountFlags,
+    flags: SYNC_ACCOUNT_FLAGS,
     run: (_args, flags, ctx?: CliContext) => runSyncAccount(flags as LooseFlags, ctx),
   });
   addCommand(sync, createSyncAccountCommand());

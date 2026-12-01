@@ -28,7 +28,7 @@ type ToastProps = JSX.IntrinsicElements["div"] & {
   dismissLabel?: string | undefined;
 };
 
-const positionClasses: Record<ToastPosition, string> = {
+const POSITION_CLASSES: Record<ToastPosition, string> = {
   "top-left": "top-4 left-4 items-start",
   "top-center": "top-4 left-1/2 -translate-x-1/2 items-center",
   "top-right": "top-4 right-4 items-end",
@@ -50,7 +50,7 @@ const ToastContainer: FC<ToastContainerProps> = ({
     data-scope={TOAST_CONTAINER_SCOPE}
     data-position={position}
     aria-label={label}
-    class={cn("pointer-events-none fixed z-50 flex max-h-dvh w-full max-w-sm flex-col gap-2 p-4", positionClasses[position], cls)}
+    class={cn("pointer-events-none fixed z-50 flex max-h-dvh w-full max-w-sm flex-col gap-2 p-4", POSITION_CLASSES[position], cls)}
     {...rest}>
     {children}
   </section>

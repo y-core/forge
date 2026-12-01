@@ -474,7 +474,7 @@ export function curateTree(
   };
 }
 
-const curateFlags = {
+const CURATE_FLAGS = {
   keep: { type: "string" as const, description: "Comma-separated features to keep, with what they require; every other feature is dropped" },
   drop: { type: "string" as const, description: "Comma-separated features to leave out, with what requires them (default: none, a plain copy)" },
   list: { type: "boolean" as const, description: "Print the feature graph and copy nothing" },
@@ -500,11 +500,11 @@ function describeRegenerated(report: CurateReport, config: FeatureManifest): str
 }
 
 /** Builds the `forge curate <dir>` CLI `Command`. @public */
-export function createCurateCommand(): Command<typeof curateFlags> {
+export function createCurateCommand(): Command<typeof CURATE_FLAGS> {
   return createCommand({
     name: "curate",
     description: "Copy the working tree into a fresh directory, keeping the features --keep names or leaving out the ones --drop names",
-    flags: curateFlags,
+    flags: CURATE_FLAGS,
     args: { kind: "max", max: 1 },
     async run(args, flags, ctx) {
       if (flags.keep !== undefined && flags.drop !== undefined) {

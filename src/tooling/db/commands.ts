@@ -4,7 +4,7 @@ import { CliError } from "../cli/errors";
 import type { CliContext, CommandBase } from "../cli/types";
 import { createBackupCommands } from "./backup/commands";
 import { describeBookmarkUndo, timeTravelInfo, timeTravelRestore } from "./bookmark";
-import { confirmPrinter, sharedDbFlags, withDbRun } from "./context";
+import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "./context";
 import { createMigrateCommands } from "./migrate/commands";
 import { createSchemaCommands } from "./schema/commands";
 import { createSeedCommands } from "./seed/commands";
@@ -28,7 +28,7 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
       name: "info",
       description: "Print the bookmark for now, or for --timestamp, and the command that restores to it",
       flags: {
-        ...sharedDbFlags,
+        ...SHARED_DB_FLAGS,
         timestamp: { type: "string" as const, description: "An ISO 8601 instant or a Unix timestamp to bookmark instead of now" },
       },
       run: async (_args, flags, ctx?: CliContext) => {
@@ -47,7 +47,7 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
       name: "restore",
       description: "Return the deployed database to a bookmark or a timestamp. Asks first",
       flags: {
-        ...sharedDbFlags,
+        ...SHARED_DB_FLAGS,
         bookmark: { type: "string" as const, description: "A bookmark from `db bookmark info` or from a `db migrate` run" },
         timestamp: { type: "string" as const, description: "An ISO 8601 instant or a Unix timestamp within the retention window" },
       },
@@ -90,9 +90,9 @@ function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
       name: "reset",
       description: "Empty the standby database, apply every migration, then apply every seed, or with --empty stop after emptying it. Asks first",
       flags: {
-        ...sharedDbFlags,
+        ...SHARED_DB_FLAGS,
         // The verb refuses every other place, so the shared `local` default would only ever be a typo.
-        target: { ...sharedDbFlags.target, default: "standby" },
+        target: { ...SHARED_DB_FLAGS.target, default: "standby" },
         dir: { type: "string" as const, description: "Seed just this directory, instead of every one `config/db.config.ts` names" },
         "no-seed": { type: "boolean" as const, description: "Stop after the migrations, leaving every table empty" },
         empty: {

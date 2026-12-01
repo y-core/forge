@@ -1,30 +1,30 @@
 import { addCommand, createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
-import { sharedDbFlags, withDbRun } from "../context";
+import { SHARED_DB_FLAGS, withDbRun } from "../context";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { checkSchema, formatSchemaCheck } from "./check";
 import { formatRowTypes, generateRowTypes } from "./row-types-file";
 
-const cacheFlag = { "no-cache": { type: "boolean" as const, description: "Replay into the scratch database even when a cached model matches" } };
+const CACHE_FLAG = { "no-cache": { type: "boolean" as const, description: "Replay into the scratch database even when a cached model matches" } };
 
-const checkFlags = {
-  ...sharedDbFlags,
+const CHECK_FLAGS = {
+  ...SHARED_DB_FLAGS,
   replay: { type: "boolean" as const, description: "Also replay the migrations and load the declared schemas, and compare both to the snapshot" },
-  ...cacheFlag,
+  ...CACHE_FLAG,
 };
 
-const typesFlags = {
-  ...sharedDbFlags,
+const TYPES_FLAGS = {
+  ...SHARED_DB_FLAGS,
   check: {
     type: "boolean" as const,
     description: "Write nothing, and exit non-zero when the file is absent or not what the declared schemas generate. For CI",
   },
-  ...cacheFlag,
+  ...CACHE_FLAG,
 };
 
 /** What `db schema check` does, which the bare `db schema` runs too. */
-async function runCheck(flags: ResolvedFlags<typeof checkFlags>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
+async function runCheck(flags: ResolvedFlags<typeof CHECK_FLAGS>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
     const report = await checkSchema(run, { replay: Boolean(flags.replay), cache: !flags["no-cache"] });
     if (run.json) run.print(JSON.stringify(report));
@@ -39,7 +39,7 @@ function createSchemaCommand(overrides: DbContextOverrides): CommandBase {
   const schema = createCommand({
     name: "schema",
     description: "Check every declared schema against the snapshot and the migrations",
-    flags: checkFlags,
+    flags: CHECK_FLAGS,
     run: (_args, flags, ctx?: CliContext) => runCheck(flags, ctx, overrides),
   });
 
@@ -48,7 +48,7 @@ function createSchemaCommand(overrides: DbContextOverrides): CommandBase {
     createCommand({
       name: "check",
       description: "Check every declared schema against the snapshot and the migrations, exiting non-zero when they are out of step. For CI",
-      flags: checkFlags,
+      flags: CHECK_FLAGS,
       run: (_args, flags, ctx?: CliContext) => runCheck(flags, ctx, overrides),
     }),
   );
@@ -61,7 +61,7 @@ function createTypesCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "types",
     description: "Generate one row interface per declared table, and a Tables map, for D1Client.query<T>",
-    flags: typesFlags,
+    flags: TYPES_FLAGS,
     run: (_args, flags, ctx?: CliContext) =>
       withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
         const report = await generateRowTypes(run, { check: Boolean(flags.check), cache: !flags["no-cache"] });

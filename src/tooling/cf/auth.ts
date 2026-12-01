@@ -4,7 +4,7 @@ import type { CfAuth } from "./types";
 const TOKEN_PAGE = "https://dash.cloudflare.com/profile/api-tokens";
 
 /** The flags a remote command takes its Cloudflare credentials from, spelled once. @internal */
-export const cfAuthFlags = {
+export const CF_AUTH_FLAGS = {
   "account-id": { type: "string" as const, description: "Cloudflare account ID. Required for a command that reaches Cloudflare" },
   "api-token": {
     type: "string" as const,

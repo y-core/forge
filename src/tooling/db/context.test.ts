@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import type { CliContext } from "../cli/types";
 import { createColorize, PLAIN } from "../term/color";
-import { confirmPrinter, resolveDbContext, sharedDbFlags } from "./context";
+import { confirmPrinter, resolveDbContext, SHARED_DB_FLAGS } from "./context";
 import { fakeDbIo, minimalWranglerConfig } from "./db.fixture";
 import { DEFAULT_DB_CONFIG } from "./declared";
 import type { SharedDbFlags } from "./types";
@@ -146,9 +146,9 @@ describe("confirmPrinter()", () => {
   });
 });
 
-describe("sharedDbFlags", () => {
+describe("SHARED_DB_FLAGS", () => {
   it("defaults the target to the app's own local database and the config to wrangler.jsonc", () => {
-    expect([sharedDbFlags.target.default, sharedDbFlags.config.default, sharedDbFlags.target.short, sharedDbFlags.config.short]).toEqual([
+    expect([SHARED_DB_FLAGS.target.default, SHARED_DB_FLAGS.config.default, SHARED_DB_FLAGS.target.short, SHARED_DB_FLAGS.config.short]).toEqual([
       "local",
       "wrangler.jsonc",
       "t",
@@ -157,12 +157,12 @@ describe("sharedDbFlags", () => {
   });
 
   it("declares json and yes as boolean flags, and db, env and root as strings", () => {
-    expect([sharedDbFlags.json.type, sharedDbFlags.yes.type, sharedDbFlags.db.type, sharedDbFlags.env.type, sharedDbFlags.root.type]).toEqual([
-      "boolean",
-      "boolean",
-      "string",
-      "string",
-      "string",
-    ]);
+    expect([
+      SHARED_DB_FLAGS.json.type,
+      SHARED_DB_FLAGS.yes.type,
+      SHARED_DB_FLAGS.db.type,
+      SHARED_DB_FLAGS.env.type,
+      SHARED_DB_FLAGS.root.type,
+    ]).toEqual(["boolean", "boolean", "string", "string", "string"]);
   });
 });

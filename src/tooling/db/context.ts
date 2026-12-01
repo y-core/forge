@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import process from "node:process";
 
-import { cfAuthFlags, readCfAuth } from "../cf/auth";
+import { CF_AUTH_FLAGS, readCfAuth } from "../cf/auth";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
 import { PLAIN } from "../term/color";
@@ -13,7 +13,7 @@ import { isRemotePlace } from "./target";
 import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "./types";
 
 /** The flags every `forge db` verb declares, spelled once. @internal */
-export const sharedDbFlags = {
+export const SHARED_DB_FLAGS = {
   target: {
     type: "string" as const,
     short: "t",
@@ -26,7 +26,7 @@ export const sharedDbFlags = {
   root: { type: "string" as const, description: "Application root. Defaults to the current directory" },
   json: { type: "boolean" as const, description: "Print the result as a JSON document instead of a report. The only thing written to stdout" },
   yes: { type: "boolean" as const, description: "Skip the confirmation a destructive verb asks. Required in a non-interactive run" },
-  ...cfAuthFlags,
+  ...CF_AUTH_FLAGS,
 };
 
 /** Resolves the shared flags into a run context. @public */

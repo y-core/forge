@@ -239,6 +239,7 @@ These look wrong and are correct.
 | --- | --- |
 | A test file beside its source rather than in `tests/` | Co-location is the rule — [`TESTING.md`][testing-2a] §2a |
 | `export const X = "…"` at module scope | A constant is not mutable state — [`CODE_RULES.md`][cr-1c] §1c |
+| A camelCase module-level `const` holding a handle, a function or a call result (`contextVar(...)`, `cva(...)`) | Only a fixed value that acts as a setting is a module constant — [`CODE_RULES.md`][cr-7e] §7e |
 | A mutable module-scope cache in a browser-only module | Browser-only modules are exempt from zero-global-state — [`CODE_RULES.md`][cr-1e] §1e |
 | Node built-ins in build-time tooling | Exempt by reachability — [`LIBRARY_ARCHITECTURE.md`][la-1e] §1e |
 | A value constructor not following `create*` | The documented naming exception — [`ERROR_HANDLING.md`][eh-1a] §1a |
@@ -270,6 +271,7 @@ carve-out, a public constructor, a fail-open surface ratified under [`BOUNDARIES
 [cr-5e]: ../shared/CODE_RULES.md#5e-a-behavioural-claim-is-an-assertion
 [cr-5f]: ../shared/CODE_RULES.md#5f-a-field-is-a-symbol
 [cr-7]: ../shared/CODE_RULES.md#7-name-distinctiveness-rule
+[cr-7e]: ../shared/CODE_RULES.md#7e-casing-prefixes-and-exports
 [eh-1a]: ./ERROR_HANDLING.md#1a-the-unified-result-primitive
 [eh-5d]: ./ERROR_HANDLING.md#5d-startup-invariants--resolvers-throw
 [la-1a]: ./LIBRARY_ARCHITECTURE.md#1a-facade-over-dependencies

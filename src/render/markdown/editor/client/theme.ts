@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-const chip = { border: "1px solid var(--border)", borderRadius: "0.25rem", padding: "0 0.25rem", color: "var(--foreground)" };
+const CHIP = { border: "1px solid var(--border)", borderRadius: "0.25rem", padding: "0 0.25rem", color: "var(--foreground)" };
 
 /** The editor's look, drawn only from forge's theme variables so it follows the page's light and dark modes. @internal */
 export const editorTheme: Extension = EditorView.theme({
@@ -26,8 +26,8 @@ export const editorTheme: Extension = EditorView.theme({
   ".cm-md-quote": { borderInlineStart: "3px solid var(--border)", paddingInlineStart: "0.5rem" },
   ".cm-md-marker": { color: "var(--muted-foreground)" },
   ".cm-md-highlight": { backgroundColor: "var(--accent)" },
-  ".cm-md-link-chip": { ...chip, color: "var(--primary)" },
-  ".cm-md-attachment": chip,
+  ".cm-md-link-chip": { ...CHIP, color: "var(--primary)" },
+  ".cm-md-attachment": CHIP,
   ".cm-md-unresolved": { color: "var(--muted-foreground)", textDecoration: "underline dotted" },
   ".cm-md-tag": { color: "var(--primary)" },
   ".cm-md-due": { color: "var(--primary)", fontVariantNumeric: "tabular-nums" },

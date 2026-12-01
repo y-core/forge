@@ -40,7 +40,7 @@ interface PhasePlan {
   written?: boolean;
 }
 
-const zoneFlags = {
+const ZONE_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to the site config", default: "config/site.config.ts" },
   commit: { type: "boolean" as const, description: "Write the entry point rulesets. Without this flag nothing is written anywhere" },
   check: { type: "boolean" as const, description: "Exit non-zero when the zone is out of step with the config. For CI" },
@@ -274,7 +274,7 @@ export function createSyncZoneCommand() {
     name: "zone",
     description:
       "Compare the zone's WAF and redirect rules against the site config and report on them. Read-only unless --commit, which replaces the entry point rulesets",
-    flags: zoneFlags,
+    flags: ZONE_FLAGS,
     run: (_args, flags, ctx) => runSyncZone(flags as LooseFlags, ctx),
   });
 }

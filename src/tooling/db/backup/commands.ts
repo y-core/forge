@@ -3,7 +3,7 @@ import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
-import { confirmPrinter, sharedDbFlags, withDbRun } from "../context";
+import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import { isRemotePlace } from "../target";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
@@ -36,10 +36,10 @@ function readInto(value: string | undefined): string | null {
   return standby;
 }
 
-const bucketFlag = { bucket: { type: "string" as const, description: "The R2 binding the dumps are in. Defaults to BACKUPS" } };
+const BUCKET_FLAG = { bucket: { type: "string" as const, description: "The R2 binding the dumps are in. Defaults to BACKUPS" } };
 
-const dumpFlags = {
-  ...bucketFlag,
+const DUMP_FLAGS = {
+  ...BUCKET_FLAG,
   prefix: { type: "string" as const, description: "The prefix forge db backup was given. Defaults to d1-backups" },
 };
 
@@ -49,8 +49,8 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
     name: "backup",
     description: "Export the database through D1's own dumper into R2, beside a sidecar of what it holds, and report what it stored",
     flags: {
-      ...sharedDbFlags,
-      ...dumpFlags,
+      ...SHARED_DB_FLAGS,
+      ...DUMP_FLAGS,
       keep: { type: "string" as const, description: "How many complete dumps of this database to keep, the newest first. Defaults to every one" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
@@ -78,7 +78,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
     createCommand({
       name: "list",
       description: "List the database's dumps in R2, newest first, each with its size, when it was taken, and whether its sidecar was written",
-      flags: { ...sharedDbFlags, ...dumpFlags },
+      flags: { ...SHARED_DB_FLAGS, ...DUMP_FLAGS },
       run: async (_args, flags, ctx?: CliContext) => {
         return withDbRun(flags as unknown as SharedDbFlags, ctx, overrides, async (run) => {
           const source = resolveDumpSource(run, flags);
@@ -101,8 +101,8 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
       description: "Copy one R2 dump and its sidecar to disk, refusing the copy unless its sha256 and size match the sidecar",
       args: { kind: "exact", count: 1 },
       flags: {
-        ...sharedDbFlags,
-        ...bucketFlag,
+        ...SHARED_DB_FLAGS,
+        ...BUCKET_FLAG,
         out: { type: "string" as const, description: "The directory the dump and its sidecar are written to. Defaults to the current one" },
       },
       run: async ([key = ""], flags, ctx?: CliContext) => {
@@ -121,7 +121,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
       name: "push",
       description: "Upload a pulled dump and its sidecar back to R2 under the dump's own key, checked by sha256. Never replaces an object",
       args: { kind: "exact", count: 1 },
-      flags: { ...sharedDbFlags, ...bucketFlag },
+      flags: { ...SHARED_DB_FLAGS, ...BUCKET_FLAG },
       run: async ([file = ""], flags, ctx?: CliContext) => {
         return withDbRun(flags as unknown as SharedDbFlags, ctx, overrides, async (run) => {
           const copy = await pushDump(run, resolveDumpSource(run, flags), file);
@@ -136,8 +136,8 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
     name: "restore",
     description: "Import one R2 dump into a new or empty database, check it against the dump's sidecar, and keep the report beside the dumps",
     flags: {
-      ...sharedDbFlags,
-      ...dumpFlags,
+      ...SHARED_DB_FLAGS,
+      ...DUMP_FLAGS,
       from: { type: "string" as const, required: true, description: "The R2 dump's key" },
       into: {
         type: "string" as const,
@@ -181,14 +181,14 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
     name: "reset",
     description: "Remove a local database's state files, so a restore has an empty target. Asks first",
     flags: {
-      ...sharedDbFlags,
+      ...SHARED_DB_FLAGS,
       expect: {
         type: "string" as const,
         required: true,
         description: "The database name this target must have, so a stale --target cannot aim the reset",
       },
       dump: { type: "string" as const, description: "The R2 dump this reset relies on; defaults to the newest complete dump of this database" },
-      ...dumpFlags,
+      ...DUMP_FLAGS,
       "allow-unbacked": { type: "boolean" as const, description: "Empty a database that holds rows and has no verified backup" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
@@ -224,8 +224,8 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
     name: "promote",
     description: "Point the deployed app's D1 binding at a restored database, keeping the old one. Asks first, then leaves the deploy to you",
     flags: {
-      ...sharedDbFlags,
-      ...dumpFlags,
+      ...SHARED_DB_FLAGS,
+      ...DUMP_FLAGS,
       restored: {
         type: "string" as const,
         description: "The id of the database `forge db restore` restored into; its report must show no mismatch",

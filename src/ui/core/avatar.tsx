@@ -14,13 +14,13 @@ interface AvatarProps extends Omit<JSX.IntrinsicElements["span"], "children"> {
 
 type AvatarFallbackProps = Omit<JSX.IntrinsicElements["span"], "children">;
 
-const sizeClasses: Record<Size, string> = { sm: "size-8 text-xs", md: "size-10 text-sm", lg: "size-14 text-base" };
+const SIZE_CLASSES: Record<Size, string> = { sm: "size-8 text-xs", md: "size-10 text-sm", lg: "size-14 text-base" };
 
 const AvatarRoot: FC<PropsWithChildren<AvatarProps>> = ({ size = "md", class: cls, children, "data-slot": inherited, ...rest }) => (
   <span
     data-slot={slotToken("avatar", inherited)}
     {...presentationAttrs({ size })}
-    class={cn("relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted", sizeClasses[size], cls)}
+    class={cn("relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted", SIZE_CLASSES[size], cls)}
     {...rest}>
     {children}
   </span>

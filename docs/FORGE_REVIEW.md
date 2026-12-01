@@ -193,6 +193,7 @@ These look wrong and are correct.
 | `sideEffects` entries in `package.json` | A deliberate bundler hint — [`UI_CLIENT_RUNTIME.md`][ucr-4] §4 |
 | A non-null assertion in a test file | Permitted by the `**/*.test.ts` oxlint override; the rule is `error` in production source |
 | `ok` / `err` not following `create*` | The one documented naming exception — [`FORGE_ERRORS.md`][eh-1a] §1a |
+| `authNav`, `authEnrolmentPaths`, `routePaths` or `fragmentResponse` not verb-first | A recorded carve-out: each names the value it returns, and five consumers import it — [`NAMESPACES.md`][namespaces-5e] §5e |
 | `serveObject` returning a `Response`, not a `Result` | A ratified boundary exception — [`FORGE_ERRORS.md`][eh-5e] §5e |
 | `Input` exported from both `ui/core` and `ui/controls` | Deliberate shadowing — [`NAMESPACES.md`][namespaces-5b] §5b |
 | `@public` / `@internal` on a TSDoc line | Machine-readable visibility markers, explicitly budgeted — [`CODE_RULES.md`][cr-5a] §5a |
@@ -311,6 +312,7 @@ forge's published a11y ids and its checked ones — the ids that gap still conta
 [namespaces-4b]: ./NAMESPACES.md#4b-integration-namespace-rules
 [namespaces-5b]: ./NAMESPACES.md#5b-uicore--ssr-components-only
 [namespaces-5d]: ./NAMESPACES.md#5d-http--responses-headers-and-paths
+[namespaces-5e]: ./NAMESPACES.md#5e-exported-factory-and-type-naming-convention
 [nd-2c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#2c-granting-an-exemption
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor

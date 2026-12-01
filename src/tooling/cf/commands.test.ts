@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { CommandBase } from "../cli/types";
-import { SYNC_ACCOUNT_DESCRIPTION, syncAccountFlags } from "./account/commands";
+import { SYNC_ACCOUNT_DESCRIPTION, SYNC_ACCOUNT_FLAGS } from "./account/commands";
 import { createCfCommands } from "./commands";
 
 const child = (parent: CommandBase, name: string): CommandBase => {
@@ -50,7 +50,7 @@ describe("createCfCommands — sync", () => {
 
   it("shares the account flag table rather than copying it", () => {
     const sync = child(createCfCommands(), "sync");
-    expect(sync.flags).toBe(syncAccountFlags);
+    expect(sync.flags).toBe(SYNC_ACCOUNT_FLAGS);
   });
 
   it("gives the account subcommand that same table, so the bare form and the explicit one cannot drift", () => {
@@ -64,7 +64,7 @@ describe("createCfCommands — sync", () => {
 
   it("gives the zone subcommand its own flags and its own runner", () => {
     const zone = child(child(createCfCommands(), "sync"), "zone");
-    expect([zone.flags === syncAccountFlags, typeof (zone as { run?: unknown }).run]).toEqual([false, "function"]);
+    expect([zone.flags === SYNC_ACCOUNT_FLAGS, typeof (zone as { run?: unknown }).run]).toEqual([false, "function"]);
   });
 });
 

@@ -261,6 +261,7 @@ These look wrong and are correct.
 | A `*.dev.ts` target behind an `imports` alias, layering a weaker policy | The dev/production split is structural, not accidental — [`APP_ARCHITECTURE.md`][aa-1c] §1c |
 | An intentionally trusted raw HTML value for an inline script | Needed for a script that runs before paint; it carries a nonce and no interpolation |
 | `export const X = …` at module scope | A constant is not mutable state — [`CODE_RULES.md`][cr-1c] §1c |
+| A camelCase module-level `const` holding a handle, a function or a call result (`contextVar(...)`, `cva(...)`) | Only a fixed value that acts as a setting is a module constant — [`CODE_RULES.md`][cr-7e] §7e |
 | A mutable module-scope cache in a browser-only module | Browser-only modules are exempt — [`CODE_RULES.md`][cr-1e] §1e |
 | A value constructor not following `create*` | The documented naming exception — [`ERROR_HANDLING.md`][eh-1a] §1a |
 | A page view composing its own layout | Presentation belongs to the view — [`APP_ARCHITECTURE.md`][aa-2d] §2d |
@@ -297,6 +298,7 @@ a documented gap, a fail-open surface ratified under [`BOUNDARIES.md`][boundarie
 [cr-5e]: ../shared/CODE_RULES.md#5e-a-behavioural-claim-is-an-assertion
 [cr-5f]: ../shared/CODE_RULES.md#5f-a-field-is-a-symbol
 [cr-7]: ../shared/CODE_RULES.md#7-name-distinctiveness-rule
+[cr-7e]: ../shared/CODE_RULES.md#7e-casing-prefixes-and-exports
 [eh-1a]: ./ERROR_HANDLING.md#1a-the-unified-result-primitive
 [fc-1a]: ./FORGE_CONSUMPTION.md#1a-the-check-before-writing-code
 [fc-2a]: ./FORGE_CONSUMPTION.md#2a-import-through-the-library-subpath-always

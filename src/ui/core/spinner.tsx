@@ -13,7 +13,7 @@ interface SpinnerProps extends Omit<JSX.IntrinsicElements["span"], "children"> {
   label?: string | undefined;
 }
 
-const sizeClasses: Record<Size, string> = { sm: "size-4", md: "size-6", lg: "size-8" };
+const SIZE_CLASSES: Record<Size, string> = { sm: "size-4", md: "size-6", lg: "size-8" };
 
 /** A spinning busy indicator whose visually hidden label is announced on the busy channel while its request runs. @public */
 export const Spinner: FC<SpinnerProps> = ({
@@ -25,7 +25,7 @@ export const Spinner: FC<SpinnerProps> = ({
   ...rest
 }) => (
   <span data-slot={slotToken("spinner", inherited)} class={cn("inline-flex items-center justify-center", cls)} {...rest}>
-    <Icon name='spinner' class={cn("motion-safe:animate-spin", sizeClasses[size])} />
+    <Icon name='spinner' class={cn("motion-safe:animate-spin", SIZE_CLASSES[size])} />
     <span class='sr-only motion-reduce:not-sr-only'>{label}</span>
   </span>
 );

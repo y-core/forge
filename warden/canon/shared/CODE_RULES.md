@@ -78,7 +78,8 @@ export function createSecurityHeaders(options?: SecurityHeadersOptions): Middlew
 
 ### 1c. Constants Are Acceptable
 
-Module-level **immutable** constants are permitted — a default field name, a size cap, a header name.
+Module-level **immutable** constants are permitted — a default field name, a size cap, a header name: the fixed values §7e names a module
+constant. A module-level handle or call result (a `contextVar`, a `cva` recipe) is not mutable state either, and §7e spells it camelCase.
 
 ```ts
 export const CSRF_FIELD_DEFAULT = "_csrf";
@@ -455,9 +456,14 @@ values are trusted and whose whole risk is positional.
 
 **One spelling per kind of symbol**, so a reader knows what a name is before opening it:
 
-- **Functions** are camelCase and verb-first (`parseUrl`, `sendMessage`); §1d owns which verb.
+- **Functions** are camelCase and verb-first (`parseUrl`, `sendMessage`); §1d owns which verb, and a function that is not verb-first is a
+  carve-out written down as §1d's are.
 - **Types and interfaces** are PascalCase (`SecurityHeadersOptions`, `AppConfig`).
-- **Module constants** are SCREAMING_SNAKE_CASE.
+- **Module constants** are SCREAMING_SNAKE_CASE. A module constant is a **fixed value that acts as a setting**: a literal written in place that a
+  reader may tune or look up — `SECONDS_PER_DAY = 86_400`, a size cap, a header name, a literal defaults table. A literal wrapped to freeze or
+  index it (`new Set([...])`, `Object.freeze({...})`, a regex literal) is still one.
+- **Every other module-level `const` is camelCase**: one holding a handle, a function or a value built by a call
+  (`csrfHookCtx = contextVar(...)`, `buttonVariants = cva(...)`). Being a module-level `const` does not make it a setting.
 - **A private field** takes a `_` prefix.
 - **A test fake** takes a `fake` prefix (`fakeKV`, `fakeContext`).
 
