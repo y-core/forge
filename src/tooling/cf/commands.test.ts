@@ -19,8 +19,8 @@ describe("createCfCommands", () => {
     ]);
   });
 
-  it("groups everything under sync, gen and dev, in that order", () => {
-    expect(createCfCommands().commands.map((c) => c.name)).toEqual(["sync", "gen", "dev"]);
+  it("groups everything under sync, gen, dev, build, deploy, upload and preview, in that order", () => {
+    expect(createCfCommands().commands.map((c) => c.name)).toEqual(["sync", "gen", "dev", "build", "deploy", "upload", "preview"]);
   });
 
   it("takes no arguments of its own and declares no flags", () => {
@@ -86,6 +86,22 @@ describe("createCfCommands — dev", () => {
   });
 });
 
+describe("createCfCommands — build", () => {
+  it("is runnable bare and has no subcommands", () => {
+    const build = child(createCfCommands(), "build");
+    expect([typeof (build as { run?: unknown }).run, build.commands]).toEqual(["function", []]);
+  });
+});
+
+describe("createCfCommands — deploy, upload and preview", () => {
+  for (const name of ["deploy", "upload", "preview"]) {
+    it(`runs \`${name}\` bare, with no subcommands`, () => {
+      const command = child(createCfCommands(), name);
+      expect([typeof (command as { run?: unknown }).run, command.commands]).toEqual(["function", []]);
+    });
+  }
+});
+
 describe("createCfCommands — the tree is linked both ways", () => {
   it("links every child back to its parent", () => {
     const cf = createCfCommands();
@@ -95,10 +111,11 @@ describe("createCfCommands — the tree is linked both ways", () => {
       sync.parent,
       gen.parent,
       child(cf, "dev").parent,
+      child(cf, "build").parent,
       child(sync, "account").parent,
       child(sync, "zone").parent,
       child(gen, "env").parent,
-    ]).toEqual([cf, cf, cf, sync, sync, gen]);
+    ]).toEqual([cf, cf, cf, cf, sync, sync, gen]);
   });
 
   it("leaves the root with no parent", () => {

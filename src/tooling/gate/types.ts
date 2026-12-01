@@ -16,8 +16,8 @@ export type { ImportBoundaryCheckConfig } from "./checks/types";
 
 /** Overrides every pre-built step accepts; each builder documents the default it applies. @public */
 export interface StepOptions {
-  /** Replaces the step's default dependency; `null` drops it, so a project that vendors one is not gated on probing it. */
-  requires?: StepRequirement | null;
+  /** Replaces the step's default dependency, or dependencies when it is a list; `null` drops it, so a project that vendors one is not gated on probing it. */
+  requires?: StepRequirement | readonly StepRequirement[] | null;
   /** Replaces the step's derived `watches`; `null` drops it, so the step runs on every change. */
   watches?: readonly string[] | null;
 }
@@ -238,6 +238,8 @@ export interface GateReceipt {
   base?: string;
   /** Every step the run executed. */
   labels: readonly string[];
+  /** Each stamped step's stamp, by label; absent when no step recorded one. */
+  stamps?: Readonly<Record<string, string>>;
 }
 
 /** How a step ended in a reported run: `setup` when the suite never reached a test, `skipped` when a dependency absent below `runtime` excused it, `unreached` when an earlier step failed first. @public */
@@ -369,12 +371,14 @@ export interface BrowserProbes {
 export interface StepBase {
   /** Stable identifier — the `--only` token, and the name reported on failure. */
   label: string;
-  /** Dependency probed before the step runs: absent, a run from `runtime` up fails and the lower tiers skip. */
-  requires?: StepRequirement;
+  /** Dependency, or list of them, probed in order before the step runs: the first absent one is reported, a run from `runtime` up fails and the lower tiers skip. */
+  requires?: StepRequirement | readonly StepRequirement[];
   /** Globs, relative to the runner's `cwd`, of every path the step reads; omitted, `--affected` runs it on any change. */
   watches?: readonly string[];
   /** Resolves at the `runtime` tier, for a step that would otherwise stay untouched, the paths relative to `cwd` whose change runs it whole that no glob names ahead of time; a rejection runs it whole. */
   widen?: (cwd: string) => readonly string[] | Promise<readonly string[]>;
+  /** Names an input outside the work tree, such as an installed package's version, whose change runs the step whole; `undefined` leaves it to `watches`. */
+  stamp?: (cwd: string) => string | undefined | Promise<string | undefined>;
 }
 
 /** A step run as an external process, reported from the tail of its captured output. @public */
@@ -437,8 +441,14 @@ export interface AppContrastOptions {
   cssDir: string;
   /** The application's own token files, relative to `root`, cascaded after forge's three. */
   tokenFiles: readonly string[];
-  /** Pairs measured beside forge's `CONTRAST_PAIRS`. */
+  /** Pairs measured beside forge's `CONTRAST_PAIRS`, or instead of them under `replacePairs`. */
   pairs?: readonly ContrastPairInput[];
   /** Pairs the criteria do not bind, recorded with what they measure and why they are exempt. */
   accepted?: readonly AcceptedRow[];
+  /** The application's mapping layer, relative to `root`. Defaults to forge's `theme-base.css`. */
+  mappingFile?: string;
+  /** Each criterion's floor and name, keyed as `pairs[].criterion` names them. Replaces forge's `CRITERION` when given. */
+  criteria?: ContrastCheckConfig["criteria"];
+  /** Measures `pairs` alone, dropping forge's `CONTRAST_PAIRS`. Defaults to `false`. */
+  replacePairs?: boolean;
 }

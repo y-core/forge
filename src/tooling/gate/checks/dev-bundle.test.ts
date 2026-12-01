@@ -468,40 +468,6 @@ describe("forge's own production barrels", () => {
   });
 });
 
-describe("checkDevBundle — an ambient `forge-dev` condition", () => {
-  const clean = async (): Promise<BundleMetafile> => metafile({ "src/worker.ts": 40, "node_modules/@y-core/forge/src/app/mod.ts": 30 });
-
-  for (const conditions of ["forge-dev", "workerd,worker,browser,forge-dev", " workerd , forge-dev "]) {
-    it(`fails a shell whose \`WRANGLER_BUILD_CONDITIONS\` is \`${conditions}\`, naming the variable`, async () => {
-      const config = project({ "src/worker.ts": "export default {};\n" });
-      const result = await checkDevBundle({ ...config, bundler: clean, env: { WRANGLER_BUILD_CONDITIONS: conditions } });
-
-      expect({ ok: result.ok, messages: messages(result) }).toEqual({
-        ok: false,
-        messages: ["`WRANGLER_BUILD_CONDITIONS` carries `forge-dev`, so a deploy from this shell bundles every development module"],
-      });
-    });
-  }
-
-  const passing: { name: string; env: Record<string, string | undefined> }[] = [
-    { name: "no `WRANGLER_BUILD_CONDITIONS`", env: {} },
-    { name: "wrangler's own conditions", env: { WRANGLER_BUILD_CONDITIONS: "workerd,worker,browser" } },
-    { name: "a condition that only begins with `forge-dev`", env: { WRANGLER_BUILD_CONDITIONS: "workerd,forge-devtools" } },
-  ];
-
-  for (const { name, env } of passing) {
-    it(`passes a shell with ${name}, as before`, async () => {
-      const config = project({ "src/worker.ts": "export default {};\n" });
-      const result = await checkDevBundle({ ...config, bundler: clean, env });
-
-      expect({ ok: result.ok, summary: result.summary }).toEqual({
-        ok: true,
-        summary: "src/worker.ts bundles 2 modules, none of them development code",
-      });
-    });
-  }
-});
-
 describe("the `#relax` imports map, bundled for real", () => {
   const FORGE_ROOT = resolve(import.meta.dir, "../../../..");
   const ENTRY = "tests/fixtures/dev-relax/worker.ts";

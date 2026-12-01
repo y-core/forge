@@ -438,7 +438,13 @@ describe("the README's script table", () => {
   const table = readFileSync(join(import.meta.dir, "README.md"), "utf-8")
     .split("\n")
     .filter((line) => /^\| `(dev|deploy|db:[^`]+)` \|/.test(line));
-  const commands = table.map((line) => (/^\| `[^`]+` \| `([^`]+)`/.exec(line)?.[1] ?? "").split("&&")[0]?.trim() ?? "");
+  const dbCommands = table.map(
+    (line) =>
+      (/^\| `[^`]+` \| `([^`]+)`/.exec(line)?.[1] ?? "")
+        .split("&&")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith("forge db ")) ?? "",
+  );
 
   it("lists the lifecycle every app runs: the dev hook, status, lint, both migrates, deploy, backup, restore and reset", () => {
     const scripts = table.map((line) => /^\| `([^`]+)`/.exec(line)?.[1]);
@@ -457,7 +463,7 @@ describe("the README's script table", () => {
     return { verb, words, flags: rest.filter((word) => word.startsWith("-")) };
   }
 
-  for (const command of commands) {
+  for (const command of dbCommands) {
     it(`names \`${command}\`, a verb in the forge db tree with every flag it passes`, () => {
       const { verb, words, flags } = resolveRow(command);
       expect(command.startsWith("forge db ")).toBe(true);

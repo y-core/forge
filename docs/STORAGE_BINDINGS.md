@@ -543,8 +543,8 @@ demanding a binding the code survives without.
 ### 5b. Never Degrade Security
 
 **Graceful degradation is acceptable only for features that are non-critical to correctness and security:** structured logging (drop the KV
-channel), rate limiting (a missing limiter answers `503` on every request it guards, never admits it, and is skipped only under `forge cf dev`;
-[`SECURITY_HARDENING.md`][sh-4b] §4b), analytics (skip the write).
+channel), rate limiting (a missing limiter answers `503` on every request it guards, never admits it, and is skipped only in an armed build
+([`src/tooling/cf/README.md`][cf-armed]; [`SECURITY_HARDENING.md`][sh-4b] §4b), analytics (skip the write).
 
 **A security-critical binding fails closed when it is missing** — a CSRF token store, an auth session store, or the database backing user data
 **throws** rather than serving ([`BOUNDARIES.md`][boundaries-5a] §5a owns the posture). `validateBindings` (§4b) checks that those bindings
@@ -552,6 +552,7 @@ exist before any route handler runs.
 
 [boundaries-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
 [boundaries-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
+[cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
 [dm]: ./DATABASE_MANAGEMENT.md
 [dm-4a]: ./DATABASE_MANAGEMENT.md#4a-_forge_migrations--the-migration-history

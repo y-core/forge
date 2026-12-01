@@ -21,6 +21,10 @@ forge cf sync zone            # zone rules, read from config/site.config.ts
 forge cf sync lifecycle --bucket BACKUPS --expire-days 90 --ia-days 30   # age out D1 dumps in R2
 forge cf gen env              # emit env.schema.ts from wrangler.jsonc + .dev.vars
 forge cf dev                  # wrangler dev, with forge's development relaxations on
+forge cf build --dev --outdir .forge/preview   # the same armed bundle, under .forge/, which no deploy may read
+forge cf deploy -- -e production   # wrangler deploy, after refusing anything armed in what it would upload
+forge cf preview                   # wrangler preview, after the same refusals
+forge cf upload                    # wrangler versions upload, after the same refusals
 ```
 
 ---
@@ -233,6 +237,30 @@ an exact `bun@X.Y.Z` is refused. With no `bun@` entry there is no row, and a Wor
 
 ---
 
+## Checking the Workers Builds deploy commands
+
+**`cf sync` reports each Workers Builds deploy command: production, and previews when previews are enabled.** Each scope has its own
+forge verbs. Production accepts only `forge cf deploy`. Previews accept `forge cf preview`, or `forge cf upload` for a team that switched its
+previews to version uploads. A command is `in-sync` when it runs a verb its scope accepts, directly or through a `package.json` script
+(`npm`, `pnpm`, `yarn` or `bun` `run <name>`, with its `pre` and `post` scripts). It must also run no forge verb its scope rejects, and nothing
+in it may run `wrangler deploy`, `wrangler versions upload` or `wrangler preview` outside `--dry-run`. Anything else is `drift`. That includes
+a Preview command that reaches `forge cf deploy`, which would replace production on every branch build, and a production command that runs
+`forge cf preview` or `forge cf upload`, which never deploys production. The row names the verb, and the script it was reached through. An
+unset command is judged as Cloudflare's default, `npx wrangler deploy` or `npx wrangler preview`.
+
+**Each existing Preview keeps its own copy of the Preview command, so `cf sync` also reports a row for every Preview that pushes build**,
+labelled with its branch and judged the same way. Changing the Preview command reaches only Previews created afterward. To change every
+existing Preview too, send the change to the Builds API with `?patch_existing_previews=true`
+([Update build settings](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#update-build-settings)). A Preview that
+pushes do not build has no row; the report counts these beneath the section, since a manual build or Deploy Hook still runs their command.
+With previews disabled, no Preview is read.
+
+**`--commit` never changes a deploy command, and `--check` exits 1 while either one is `drift`.** Set it in the dashboard under Settings > Build.
+The scripts are read from the `package.json` beside `wrangler.jsonc`. A token without Workers CI leaves the commands unchecked, and the report
+says so beneath the section.
+
+---
+
 ## Setting up credentials
 
 The account scope reads its credentials from `--account-id` and `--api-token` only. An exported `CLOUDFLARE_*` variable is not read. Pass the
@@ -246,7 +274,7 @@ for a status run, **Edit** for `--commit`:
 | D1 databases | D1 |
 | R2 buckets | Workers R2 Storage |
 | queues | Queues |
-| a Worker's Workers Builds variables (`BUN_VERSION`) | Workers CI — **Write**, not Edit, for `--commit` |
+| a Worker's Workers Builds variables (`BUN_VERSION`) and deploy commands | Workers CI — **Write**, not Edit, for `--commit` |
 
 The Workers Builds API accepts only a **user-scoped** token: an account-scoped one is refused as "Invalid token" even when it carries Workers CI.
 The dashboard lists that permission as "Workers Builds Configuration".
@@ -429,7 +457,22 @@ Wrangler's own flags go after `--`:
 forge cf dev -- --port 8788
 ```
 
-Under `forge cf dev`, and under nothing else:
+**These builds arm a Worker, and nothing a deploy runs does.** Each sets the `forge-dev` condition and defines `__FORGE_DEV__`:
+
+- `forge cf dev`, which serves it;
+- `forge cf build --dev`, which writes it to an outdir ([below](#building-the-armed-bundle-without-serving-it));
+- the test harness's `serveWorker({ dev: true })`, which serves it to a test
+  ([`src/testing/README.md`][testing-workerd]).
+
+This list is the one home for which builds are armed; every other page points here.
+
+**`forge cf deploy`, `forge cf upload` and `forge cf preview` are the only deploy commands, and each refuses an armed Worker**
+([Deploying](#deploying)). `validate-deploy-unarmed` holds that on every gate run. It fails a committed script or workflow line that runs
+`wrangler deploy`, `wrangler versions upload`, `wrangler preview` or `cloudflare/wrangler-action`, and every armed setting the deploy commands
+refuse. Forge cannot see a command typed in a terminal, and `forge cf sync --check` fails while a Workers Builds deploy command runs a forge verb
+its scope rejects, or none it accepts ([Checking the Workers Builds deploy commands](#checking-the-workers-builds-deploy-commands)).
+
+In an armed build, and in no other:
 
 - a route behind `rateLimit` runs without its limiter binding, and logs a warning instead of answering `503`;
 - `crossOriginProtection()` accepts a request carrying no Fetch Metadata headers;
@@ -448,9 +491,63 @@ To make code of your own behave differently under `forge cf dev`, put it on your
 forge cf dev -- -c wrangler.jsonc -c ../auth-worker/wrangler.jsonc
 ```
 
-**`forge cf dev` sets `forge-dev` in `WRANGLER_BUILD_CONDITIONS` for wrangler's own process and leaves your shell alone** ([`NAMESPACES.md`][ns-5i]
-§5i). A deploy from a shell that carries it bundles every development module, and `validate-dev-bundle` fails on the variable before that can happen
-([`src/tooling/gate/README.md`][gate-readme]).
+**`forge cf dev` and `forge cf build --dev` set `forge-dev` in `WRANGLER_BUILD_CONDITIONS` for wrangler's own process and leave your shell
+alone** ([`NAMESPACES.md`][ns-5i] §5i). A deploy from a shell that carries it bundles every development module, and `validate-deploy-unarmed`
+fails on the variable, on every run, before that can happen ([`src/tooling/gate/README.md`][gate-readme]).
+
+### Building the armed bundle without serving it
+
+**Run `forge cf build --dev --outdir <dir>` to write the Worker exactly as `forge cf dev` builds it, without serving or deploying it.** It is
+`wrangler deploy --dry-run --outdir <dir>` with the same `__FORGE_DEV__` define and the same `forge-dev` condition, so a frozen preview that
+must outlive `forge cf dev`'s restart on every edit never spells either out itself:
+
+```bash
+forge cf build --dev --outdir .forge/preview -c wrangler.jsonc
+```
+
+`--config`/`-c`, `--env`/`-e` and any number of `--alias name:path` are passed on to wrangler. `--outdir` is required, and must lie under
+`.forge/`. `--dev` is too: the plain build is `wrangler deploy --dry-run`, which this command does not wrap. A wrangler failure exits with
+wrangler's own code. Once wrangler succeeds, the command writes a `.forge-armed` marker into the outdir and a `//! forge:armed` line, which
+survives a re-bundle, into each module it wrote.
+
+**A deploy that reads what it writes is refused** by `validate-deploy-unarmed`; the bundle carries every development module armed, the
+relaxations listed above included.
+
+### Deploying
+
+**Run `forge cf deploy` wherever you would have run `wrangler deploy`, `forge cf preview` for `wrangler preview`, and `forge cf upload` for
+`wrangler versions upload`.** Wrangler's own flags go after `--`:
+
+```bash
+forge cf deploy -- -e production
+forge cf preview -- --name pr-42
+forge cf upload -- --preview-alias pr-42
+forge cf deploy --check -- -e production   # judges only, deploys nothing
+```
+
+**Each refuses before wrangler uploads anything, and no flag permits what it refuses:**
+
+- `forge-dev` in `WRANGLER_BUILD_CONDITIONS`, in the shell, a `.env*` file or an `--env-file`;
+- `__FORGE_DEV__` in a `--define`, a `define` or a `previews.define`;
+- a `*.dev.ts` in an `--alias` or `alias`;
+- `FORGE_DEV_ORIGINS` in a `--var`, a `--secrets-file`, `vars` or `previews.vars`;
+- an armed `build.command`;
+- a `main`, `--assets`, `--site` or asset directory that reads `.forge/` or a marked bundle;
+- then, in a `wrangler deploy --dry-run` of the same arguments: any `*.dev.ts` module, any file under `.forge/` or beneath a `.forge-armed`
+  marker, and any module carrying the `//! forge:armed` banner.
+
+**`forge cf preview` also refuses a config with no `previews` block**, before anything is spawned and under `--check` too. Without one,
+`wrangler preview` builds with the Workers Builds dashboard's Preview base config, which forge never sees. It reads the block of the environment
+`-e`/`--env` or `CLOUDFLARE_ENV` selects, else the top-level one that environment inherits, as wrangler does. `"previews": {}` is enough.
+
+**It owns how the bundle is built.** It refuses `--dry-run`, `--outdir`, `--outfile`, `--metafile`, `--cwd`, and an unbundled deploy
+(`--no-bundle` or `no_bundle`), because an unbundled file is one it cannot see into. It reads `wrangler.json`, `wrangler.jsonc` or the `-c`
+config. It refuses `wrangler.toml` and a `.wrangler/deploy/config.json` redirect.
+
+**The dry run builds the Worker a second time**, so a custom `build.command` runs twice. Set the Workers Builds deploy command to the `deploy`
+script ([`src/tooling/db/README.md`][db-readme]) and the Preview command to `forge cf preview`, which keeps Cloudflare's default preview behaviour.
+A team that switched its non-production branches to version uploads sets `forge cf upload` there instead. `forge cf sync --check` fails while
+either dashboard command runs wrangler directly.
 
 ---
 
@@ -564,6 +661,7 @@ destroyed. A splice that fails its own verification writes nothing, `--force` in
 [app-readme]: ../../app/README.md
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [config-readme]: ../../config/README.md
+[db-readme]: ../db/README.md
 [gate-readme]: ../gate/README.md
 [keyring-readme]: ../../crypto/keyring/README.md#rotating-the-root-secret
 [ns-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
@@ -574,3 +672,4 @@ destroyed. A splice that fails its own verification writes nothing, `--force` in
 [sh-4e]: ../../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [site-readme]: ../../site/README.md
 [sot-2f]: ../../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows
+[testing-workerd]: ../../testing/README.md#running-a-suite-in-the-real-workers-runtime

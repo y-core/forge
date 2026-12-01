@@ -256,6 +256,13 @@ const SECTIONS: SectionSpec[] = [
     note: "Workers Builds variables derived from package.json; --commit creates or overwrites them in each build settings scope",
     types: ["build_vars"],
   },
+  {
+    title: "Checked, Never Written",
+    alias: "ci",
+    note: "Workers Builds deploy commands, and each auto-building Preview's own; production must run `forge cf deploy`, and previews and each Preview `forge cf preview` or `forge cf upload`, directly or through a package.json script. --commit never changes them",
+    types: ["build_commands"],
+    presence: false,
+  },
 ];
 
 /** The resource types one section covers, with the catch-all taking whatever no section claimed. */

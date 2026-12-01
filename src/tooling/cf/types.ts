@@ -17,6 +17,7 @@ export const RESOURCE_TYPES = [
   "secrets",
   "rotatable_secrets",
   "build_vars",
+  "build_commands",
   "ratelimits",
   "durable_objects",
   "hyperdrive",
@@ -33,6 +34,23 @@ export const RESOURCE_TYPES = [
 ] as const;
 
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
+
+/** A package.json's scripts, by name. @public */
+export type PackageScripts = Readonly<Record<string, string>>;
+
+/** The Workers Builds scope a deploy command runs in, which decides the forge verb it shall run. @public */
+export type DeployScope = "production" | "preview";
+
+/** A forge verb that uploads a Worker: `forge cf deploy`, `forge cf upload` or `forge cf preview`. @public */
+export type ForgeDeployVerb = "deploy" | "upload" | "preview";
+
+/** Whether a deploy command runs its scope's forge verb, and the first reason it does not. @public */
+export type DeployCommandVerdict =
+  | { kind: "forge" }
+  | { kind: "wrangler"; segment: string; script?: string }
+  | { kind: "missing-script"; script: string }
+  | { kind: "wrong-verb"; verb: ForgeDeployVerb; script?: string }
+  | { kind: "no-forge" };
 
 export type PrefixStrategy = { kind: "project-name" } | { kind: "custom"; prefix: string } | { kind: "none" };
 
@@ -277,4 +295,13 @@ export interface TableSection {
   rows: TableRow[];
   /** Lines printed under the grid — remarks about the section rather than about any binding in it. */
   footers?: string[];
+}
+
+/** One reason a deploy would ship armed, under the register rule it breaks. @internal */
+export interface DeployHazard {
+  message: string;
+  detail: readonly string[];
+  rule: string;
+  file?: string;
+  line?: number;
 }

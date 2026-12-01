@@ -67,7 +67,11 @@ is the browser set's driver, `@playwright/test` (§1c). Runner commands and life
 <!-- rule:forge-no-bun-types --> See [`TESTING.md`][testing-1b] §1b for the ban and its reason. forge's stub is `src/testing/bun.d.ts`, published
 types-only as `@y-core/forge/testing/bun`, and it replaces `bun-types` and `@types/bun`. The stub is the list of what a suite may import from
 `bun:test`, `bun:sqlite` and `bun`, in forge and in every app that references it. Its `"bun"` module declares functions and methods only, so it
-merges with `bun-types` in an app that still installs it.
+merges with `bun-types` in an app that still installs it. It omits `hash` and `version`, which `bun-types` declares as constants, and the
+classes `Glob`, `CryptoHasher` and `Transpiler`, because a second constant or class conflicts with `bun-types` and nothing less would make them
+callable or constructible. A program that also loads `@types/node`, as `@playwright/test` makes it, is outside the stubs' scope for
+`Buffer`: `@types/node`'s `node:buffer` re-exports its global `Buffer`, a second `Buffer` there conflicts rather than merges, so a value
+`testing/node` types as `Buffer` does not satisfy a parameter typed with the global `Buffer`.
 
 <!-- rule:forge-worker-no-node-globals --> `src/tooling/config/oxlint.base.json` refuses `Bun`, `Buffer` and `process` in Worker source through
 `eslint/no-restricted-globals`, global-object access included. It is off for `config/`, `scripts/`, `tests/`, `playwright.config.ts`, `*.workerd.ts`

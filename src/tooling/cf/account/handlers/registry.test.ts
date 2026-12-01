@@ -26,10 +26,16 @@ describe("defaultHandlers", () => {
       "secrets",
       "rotatable_secrets",
       "build_vars",
+      "build_commands",
     ];
     for (const t of requiredTypes) {
       expect(types).toContain(t);
     }
+  });
+
+  it("checks the Workers Builds deploy commands right after it sets the Workers Builds variables", () => {
+    const types = defaultHandlers.map((h) => h.type);
+    expect(types.indexOf("build_commands")).toBe(types.indexOf("build_vars") + 1);
   });
 
   it("contains declarative handlers", () => {

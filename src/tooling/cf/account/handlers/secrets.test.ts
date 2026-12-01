@@ -569,3 +569,33 @@ describe("a secret whose name is also a plain var is refused", () => {
     expect(sent).not.toContain("PUT");
   });
 });
+
+describe("a development-only binding is never pushed", () => {
+  function recording(): { sent: string[]; fetchFn: typeof globalThis.fetch } {
+    const sent: string[] = [];
+    const fetchFn: typeof globalThis.fetch = async (_url, init) => {
+      sent.push((init?.method ?? "GET").toUpperCase());
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [] }));
+    };
+    return { sent, fetchFn };
+  }
+
+  const DEV_ONLY_DETAIL =
+    "a development-only binding: only an armed build reads it, so it never goes to a deployed Worker — drop its `# forge:push` marker";
+
+  for (const dryRun of [true, false]) {
+    it(`refuses \`FORGE_DEV_ORIGINS\` marked for push${dryRun ? " under a dry run" : " under --commit"}, sends no PUT, and still creates another`, async () => {
+      const { configPath } = makeProject(fixed("FORGE_DEV_ORIGINS", "OTHER_SECRET"));
+      const handler = createSecretsHandler(configPath);
+      const { sent, fetchFn } = recording();
+
+      const res = await handler.reconcile(handler.extract({ name: "proj" }), makeCtx({ fetch: fetchFn, dryRun }));
+
+      expect(res.results.map((r) => [r.binding, r.action, r.action === "refused" ? r.detail : ""])).toEqual([
+        ["FORGE_DEV_ORIGINS", "refused", DEV_ONLY_DETAIL],
+        ["OTHER_SECRET", dryRun ? "would-create" : "created", ""],
+      ]);
+      expect(sent.filter((method) => method === "PUT")).toEqual(dryRun ? [] : ["PUT"]);
+    });
+  }
+});

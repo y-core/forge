@@ -651,7 +651,8 @@ export default createApp<Bindings>({
 ```
 
 `createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees. Everything interpolated is escaped. The
-thrown message appears **only** under [`forge cf dev`][cf-dev], so you see what broke locally and a deployed Worker never says. It takes no
+thrown message appears **only** in an armed Worker ([armed builds][cf-dev]), so you see what broke locally and a deployed
+Worker never says. It takes no
 option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page.
 
 A `Reference: <id>` line appears when the `requestId` middleware ran, matching the `x-request-id` header for a user to quote. Neither page mints an

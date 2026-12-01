@@ -47,6 +47,11 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
     },
     bad: { production_settings: { environment_variables: { BUN_VERSION: { value: 1 } } } },
   },
+  listWorkerPreviews: { good: [{ preview_id: "p", branch: "b", auto_build: true, auto_delete: true }], bad: [{ branch: "b" }] },
+  getWorkerPreview: {
+    good: { preview_id: "p", branch: "b", auto_build: true, settings: { deploy_command: "x" } },
+    bad: { settings: { deploy_command: 1 } },
+  },
   patchWorkerBuildSettings: { good: {} },
   getZoneEntrypointRuleset: {
     good: { rules: [{ action: "block", expression: "true", description: "d", enabled: true }] },
@@ -88,7 +93,7 @@ describe("CF_OPERATIONS", () => {
     });
   }
 
-  for (const key of ["listR2Buckets", "getWorkerSettings", "getWorkerBuildSettings", "getZoneEntrypointRuleset"] as const) {
+  for (const key of ["listR2Buckets", "getWorkerSettings", "getWorkerBuildSettings", "getWorkerPreview", "getZoneEntrypointRuleset"] as const) {
     it(`${key} refuses a list result, which would otherwise read as an empty one`, async () => {
       const r = await callOperation(key, envelope([]));
       expect(r.ok ? null : r.error.kind).toBe("schema");

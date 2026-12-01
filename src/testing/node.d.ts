@@ -2,10 +2,12 @@
 // declares node's globals into scope so a Worker program typechecks code that cannot run. Every entry is a `declare module`, so none adds a global.
 
 declare module "node:buffer" {
-  type BufferEncoding = "utf8" | "utf-8" | "hex" | "base64" | "base64url" | "latin1" | "binary" | "ascii";
-  export interface Buffer extends Uint8Array {
+  type BufferEncoding = "utf8" | "utf-8" | "utf16le" | "hex" | "base64" | "base64url" | "latin1" | "binary" | "ascii";
+  export interface Buffer extends Uint8Array<ArrayBuffer> {
     equals(other: Uint8Array): boolean;
-    toString(encoding?: BufferEncoding): string;
+    readUInt32LE(offset?: number): number;
+    subarray(start?: number, end?: number): Buffer;
+    toString(encoding?: BufferEncoding, start?: number, end?: number): string;
   }
   export const Buffer: {
     from(data: string, encoding?: BufferEncoding): Buffer;
@@ -77,7 +79,7 @@ declare module "node:fs" {
   export function mkdtempSync(prefix: string): string;
   export function readdirSync(path: string | URL): string[];
   export function readFileSync(path: string | URL, encoding: "utf8" | "utf-8"): string;
-  export function readFileSync(path: string | URL): Uint8Array;
+  export function readFileSync(path: string | URL): import("node:buffer").Buffer;
   export function rmSync(path: string | URL, options?: { recursive?: boolean; force?: boolean }): void;
   export function writeFileSync(path: string | URL, data: string | Uint8Array, encoding?: "utf8" | "utf-8"): void;
 }

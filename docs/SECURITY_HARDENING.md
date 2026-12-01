@@ -36,7 +36,7 @@ audience: consumer
 - §3f Deriving allowedOrigins in Dev: `SITE_ORIGIN` as the source, the `FORGE_DEV_ORIGINS` binding as the sole escape hatch
 - §4 Rate Limiting with Workers Binding: the limiter middleware
 - §4a rateLimit Middleware Factory: high-risk paths, and where a limit is applied
-- §4b A Missing Binding Under `forge cf dev`: the availability trade, the build that alone may take it, and required versus optional
+- §4b A Missing Binding Under `forge cf dev`: the availability trade, the armed builds that alone may take it, and required versus optional
 - §4c What the Binding Counts: approximate, per location, `{ success }` only — a brake, not a quota
 - §4d Rate-Limit Key Selection: the default key and its trust precondition
 - §4e One Declaration per Rate Limit: the binding by name, the window from wrangler, one type, trust once, the group and route placements, the
@@ -295,9 +295,9 @@ refuses it. A receiver checks the signature instead ([Signing and verifying webh
 
 ### 3d. crossOriginProtection — Fetch Metadata
 
-**`crossOriginProtection()` refuses a mutating request whose `Sec-Fetch-Site` is `cross-site` or absent, with `403`.** The one build that accepts it
-is a Worker run by `forge cf dev`, whose `#relax/cop` module admits a request carrying no Fetch Metadata ([`NAMESPACES.md`][namespaces-5i] §5i). The
-middleware takes no options, so no production call site can ask for the same.
+**`crossOriginProtection()` refuses a mutating request whose `Sec-Fetch-Site` is `cross-site` or absent, with `403`.** The only builds that
+accept it are the armed ones ([`src/tooling/cf/README.md`][cf-armed] lists them), whose `#relax/cop` module admits a request carrying no Fetch
+Metadata ([`NAMESPACES.md`][namespaces-5i] §5i). The middleware takes no options, so no production call site can ask for the same.
 
 `checkCrossOriginProtection` is the same check for logic that branches on the result.
 
@@ -311,7 +311,7 @@ The middleware below defend against cross-origin mutation. They form a deliberat
 | Guard | Signal | When the signal is absent | Use when |
 | --- | --- | --- | --- |
 | `originProtection(options)` | `Sec-Fetch-Site` **and** the `Origin`/`Referer` allowlist, both applied | Falls back to Fetch Metadata vouching; fails closed with no signal at all | **The default.** Broadest coverage — modern browsers plus older user agents |
-| `crossOriginProtection()` | `Sec-Fetch-Site` only | Fails closed (`403`), except in a Worker run by `forge cf dev` | Stricter, no allowlist |
+| `crossOriginProtection()` | `Sec-Fetch-Site` only | Fails closed (`403`), except in an armed Worker ([list][cf-armed]) | Stricter, no allowlist |
 | `originGuard(allowed)` | `Origin`/`Referer` only | Fails closed (`403`) — no signal is refused like a disallowed one | Privileged browser-called endpoints keyed purely on an origin allowlist (§3b) |
 
 **`originProtection` is the recommended default** — the others are the single-signal tiers it is built from.
@@ -353,9 +353,11 @@ how to clear a stored policy, are in [Shaping Strict-Transport-Security][securit
 **`SITE_ORIGIN` is the derivation source.** `deriveAllowedOrigins` (`src/security/url.ts`) builds the allowed-origin set from it, and
 `BaseUrlConfigSchema` validates it at boot. In dev that value is the canonical proxy origin — the same URL the browser is pointed at, https and all.
 
-**The `FORGE_DEV_ORIGINS` binding is the only escape hatch, and only a Worker run by `forge cf dev` reads it.** It exists for the proxy-less
+**The `FORGE_DEV_ORIGINS` binding is the only escape hatch, and only an armed Worker ([armed builds][cf-armed]) reads it.** It
+exists for the proxy-less
 fallback — the dev server on a bare machine with the browser at `https://localhost:8787`. The binding is a comma-separated list in `.dev.vars`, and
 each entry shall be a normalized origin, https or loopback; a bad entry throws on the guarded request that reads it, with no partial list applied.
+`validate-deploy-unarmed` refuses it as a deployed var, and `forge cf sync` refuses to push it as a secret.
 
 **The origin guards apply them, per request:** `originProtection` and `originGuard` admit them beside their own allowlist. `deriveAllowedOrigins`
 does not — it runs at config parse, with no request whose bindings it could read. There is no `extraOrigins` option. The reader is the
@@ -379,9 +381,10 @@ The high-risk paths are form submissions and API mutations; whether on a guard g
 
 ### 4b. A Missing Binding Under `forge cf dev`
 
-**An absent binding returns `503` per request, and only a Worker run by `forge cf dev` skips it instead.** There the `#relax/rate-limit` module
-logs a warning and admits the request; in every other build — every deployed one, by construction — a misconfigured binding fails closed rather
-than silently disabling the limit. `rateLimit` takes no option for it.
+**An absent binding returns `503` per request, and only an armed Worker ([armed builds][cf-armed]) skips it instead.** There the
+`#relax/rate-limit` module
+logs a warning and admits the request; in every other build a misconfigured binding fails closed rather than silently disabling the limit, and
+`validate-deploy-unarmed` refuses a deploy that would ship an armed one ([armed builds][cf-armed]). `rateLimit` takes no option for it.
 
 **This is the graceful degradation [`BOUNDARIES.md`][boundaries-5b] §5b scopes to rate limiting** — bypassed rate limiting costs availability,
 bypassed CSRF costs integrity — with the call site made unreachable: the build selects the module, so no production code can set it
@@ -433,7 +436,7 @@ when its key exists before routing, and at the route when identity or route para
 **The binding is named, and the chain checks the name.** `rateLimit: { binding: "MAIN_LIMITER", key?, keySuffix?, methods? }` replaces a
 resolver over `c.env`. When the chain is built, a group's binding shall be declared in `bindings` or in a contribution's binding specs — required or
 optional — and present in the chain's `rateLimits` table, so a typo throws at registration, naming the group. Required or optional is decided
-there, as §4b states; `rateLimit` has no boot check of its own, and `#relax/rate-limit` still skips an absent one under `forge cf dev`.
+there, as §4b states; `rateLimit` has no boot check of its own, and `#relax/rate-limit` still skips an absent one in an armed build.
 
 <!-- rule:forge-rate-limit-window-generated --> `forge cf gen env` emits a typed `RATELIMITS` constant, `{ NAME: { limit, period }
 }`, from `wrangler.jsonc`'s `ratelimits`, and the app passes it to `applyMiddlewareChain` as `rateLimits`. The chain publishes it on the request
@@ -555,6 +558,7 @@ runs when the secret is imported.
 [boundaries-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [boundaries-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
 [boundaries-apps-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+[cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [cf-rotate]: ../src/tooling/cf/README.md#rotating-a-secret
 [eh-2d]: ./FORGE_ERRORS.md#2d-fragment-options-and-escaping
 [eh-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard

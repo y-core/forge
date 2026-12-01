@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { importClosure } from "../assets/closure";
 import { checkAssetManifest } from "./checks/asset-manifest";
@@ -19,6 +20,7 @@ import { checkCrossEngineTags } from "./checks/cross-engine-tags";
 import { checkCssCoverage } from "./checks/css-coverage";
 import { checkCssSources } from "./checks/css-sources";
 import { checkCssTokens } from "./checks/css-tokens";
+import { checkDeployUnarmed } from "./checks/deploy-unarmed";
 import { checkDesignScale } from "./checks/design-scale";
 import { hasTailwind } from "./checks/design-system";
 import { checkDevBoundary } from "./checks/dev-boundary";
@@ -58,6 +60,7 @@ import type { CssSourcesCheckConfig } from "./checks/types";
 import type { CssTokensCheckConfig } from "./checks/types";
 import type { FadedTextCheckConfig } from "./checks/types";
 import type { DesignScaleCheckConfig } from "./checks/types";
+import type { DeployUnarmedCheckConfig } from "./checks/types";
 import type { DevBoundaryCheckConfig } from "./checks/types";
 import type { DevBundleCheckConfig } from "./checks/types";
 import type { ExportsCheckConfig } from "./checks/types";
@@ -78,9 +81,9 @@ import type { BrowserProbes, CheckStep, CommandStep, Step, StepRequirement } fro
 import type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
 
 function prerequisite(
-  override: StepRequirement | null | undefined,
-  fallback?: StepRequirement,
-): { requires: StepRequirement } | Record<string, never> {
+  override: StepRequirement | readonly StepRequirement[] | null | undefined,
+  fallback?: StepRequirement | readonly StepRequirement[],
+): { requires: StepRequirement | readonly StepRequirement[] } | Record<string, never> {
   const resolved = override === undefined ? fallback : (override ?? undefined);
   return resolved === undefined ? {} : { requires: resolved };
 }
@@ -118,7 +121,7 @@ export function checkStep(
   label: string,
   run: CheckStep["run"],
   options: StepOptions,
-  defaults: { requires?: StepRequirement; fix?: CheckStep["fix"]; watches?: readonly string[] } = {},
+  defaults: { requires?: StepRequirement | readonly StepRequirement[]; fix?: CheckStep["fix"]; watches?: readonly string[] } = {},
 ): CheckStep {
   return {
     label,
@@ -353,6 +356,16 @@ export function namespaceWatches(namespaces: readonly string[], graph: DeclaredG
 
 const SOURCE_ENTRY = /\.[cm]?[jt]sx?$/;
 
+const FORGE_MANIFEST = "node_modules/@y-core/forge/package.json";
+
+function installedForgeVersion(cwd: string): string | undefined {
+  const path = join(cwd, FORGE_MANIFEST);
+  if (!existsSync(path)) return undefined;
+  const { version } = JSON.parse(readFileSync(path, "utf-8")) as { version?: unknown };
+  if (typeof version !== "string") throw new Error(`${FORGE_MANIFEST} names no version`);
+  return version;
+}
+
 function dbWatches(root: string | undefined, exercises: readonly string[] | undefined, graph: DeclaredGraph | undefined): string[] | undefined {
   if (exercises === undefined) return undefined;
   if (graph === undefined) throw new Error("dbSteps: `exercises` names namespaces, so it needs the `graph` to expand them through");
@@ -381,11 +394,36 @@ export function dbSteps(
     hint: options.hint ?? "run `bun install` — `wrangler` brings the workerd runtime with it",
   };
   return {
-    static: [{ label: "db:schema:digests", tail: 40, cmd: [...forge, "db", "schema", "check", ...root], ...watches, ...traced }],
+    static: [
+      {
+        label: "db:schema:digests",
+        tail: 40,
+        cmd: [...forge, "db", "schema", "check", ...root],
+        stamp: installedForgeVersion,
+        ...watches,
+        ...traced,
+      },
+    ],
     runtime: [
-      { label: "db:lint", tail: 40, cmd: [...forge, "db", "lint", ...root], requires, ...watches, ...traced },
-      { label: "db:schema", tail: 60, cmd: [...forge, "db", "schema", "check", "--replay", ...root], requires, ...watches, ...traced },
-      { label: "db:types", tail: 40, cmd: [...forge, "db", "types", "--check", ...root], requires, ...watches, ...traced },
+      { label: "db:lint", tail: 40, cmd: [...forge, "db", "lint", ...root], requires, stamp: installedForgeVersion, ...watches, ...traced },
+      {
+        label: "db:schema",
+        tail: 60,
+        cmd: [...forge, "db", "schema", "check", "--replay", ...root],
+        requires,
+        stamp: installedForgeVersion,
+        ...watches,
+        ...traced,
+      },
+      {
+        label: "db:types",
+        tail: 40,
+        cmd: [...forge, "db", "types", "--check", ...root],
+        requires,
+        stamp: installedForgeVersion,
+        ...watches,
+        ...traced,
+      },
     ],
   };
 }
@@ -474,6 +512,11 @@ export function devBoundaryStep(config: DevBoundaryCheckConfig, options: StepOpt
   return checkStep("validate-dev-boundary", () => checkDevBoundary(config), options, {
     watches: [...sourceWatches(config.sources ?? ["src"]), ...workerConfig, "package.json"],
   });
+}
+
+/** Checks that no deploy reads an armed artifact or carries a development setting. It declares no `watches`, so it runs on every change. @public */
+export function deployUnarmedStep(config: DeployUnarmedCheckConfig, options: StepOptions = {}): CheckStep {
+  return checkStep("validate-deploy-unarmed", () => checkDeployUnarmed(config), options);
 }
 
 /** Bundles the deployed `main` and checks that no module in it is development code. @public */

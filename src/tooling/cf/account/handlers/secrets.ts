@@ -4,6 +4,7 @@ import { createCfClient } from "../../api/client";
 import { workerSecrets } from "../../api/endpoints";
 import { describeCfFailure } from "../../api/errors";
 import { CF_OPERATIONS } from "../../api/operations";
+import { DEV_ONLY_BINDINGS } from "../../dev/armed";
 import type { ResourceType, SyncResult } from "../../types";
 import { devVarsPath, readDevVars } from "./devvars";
 import { randomSecret } from "./rotate";
@@ -28,6 +29,10 @@ const NAME_ONLY_DETAIL = "name only (value not readable)";
 /** The detail a refused secret row carries. One name cannot be both a plain_text var and a secret_text secret. */
 const VAR_CONFLICT_DETAIL = "also declared in `vars`; remove it from one side — a name cannot be both plain_text and secret_text";
 
+/** The detail a refused development-only binding carries. */
+const DEV_ONLY_DETAIL =
+  "a development-only binding: only an armed build reads it, so it never goes to a deployed Worker — drop its `# forge:push` marker";
+
 /** What this run intends to send for one secret, decided before any request is made. */
 type Plan = { kind: "row"; result: SyncResult } | { kind: "write"; name: string; value: string; existed: boolean; rotated: boolean };
 
@@ -36,6 +41,8 @@ function planSecret(entry: SecretEntry, kind: SecretsHandlerSpec["kind"], remote
   const type: ResourceType = kind === "rotatable" ? "rotatable_secrets" : "secrets";
   const existed = remoteNames.has(entry.name);
   const row = { resourceType: type, binding: entry.name, remoteName: entry.name, local: true, remote: existed };
+
+  if (DEV_ONLY_BINDINGS.includes(entry.name)) return { kind: "row", result: { ...row, action: "refused", detail: DEV_ONLY_DETAIL } };
 
   // Above the `rotatable` branch, so `--rotate` is covered by where this sits rather than by a
   // second arm, and so no path below can mint a write for a name the config also declares plainly.

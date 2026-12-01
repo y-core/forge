@@ -331,7 +331,7 @@ middleware ran, so a throw before `requestId` carries neither the line nor the h
 
 The boundary logs to the request logger when one is on the context. Otherwise it logs to `createApp`'s `logger`: a fixed `Logger`, or
 `(env) => Logger` called with the request's env so a throw before the chain reaches the env's channels, and `createLogger("app")` by default.
-It includes the escaped `err.message` only in a Worker run by `forge cf dev`, whose
+It includes the escaped `err.message` only in an armed Worker ([armed builds][cf-armed]), whose
 `#relax/error-page` module discloses it to both the fallback 500 and `createErrorPage` ([`NAMESPACES.md`][namespaces-5i] §5i). There is no option
 and no other switch, so every other build prints the fixed sentence. **The client never receives a stack trace.** Consumers may override the page
 with `onError` on `createApp`, `definePage`, or `defineAction`.
@@ -425,6 +425,7 @@ parameter and never supply their own (`passkeyTtlSeconds(operation, requested)`)
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [boundaries-5]: ../warden/canon/libs/BOUNDARIES.md#5-fail-closed
 [boundaries-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
+[cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [eh-1a]: ../warden/canon/libs/ERROR_HANDLING.md#1a-the-unified-result-primitive
 [eh-1b]: ../warden/canon/libs/ERROR_HANDLING.md#1b-narrowing-a-result
 [eh-3a]: ../warden/canon/libs/ERROR_HANDLING.md#3a-fragment-versus-full-page

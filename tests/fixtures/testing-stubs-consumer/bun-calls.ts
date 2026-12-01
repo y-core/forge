@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest, mock, setSystemTime, spyOn, test } from "bun:test";
 import { Buffer } from "node:buffer";
 
 // The `bun`, `bun:test` and `bun:sqlite` calls the fleet's tests make.
-import { file, spawnSync, write } from "bun";
+import { build, file, fileURLToPath, inspect, JSONC, sleep, spawn, spawnSync, TOML, write } from "bun";
 
 beforeAll(() => setSystemTime(new Date("2026-01-01")));
 afterAll(() => setSystemTime());
@@ -65,6 +65,74 @@ describe("stubs", () => {
   it.skipIf(false)("runs unless the condition holds", () => undefined);
   it.todo("is pending without a body");
   test.todo("is pending with a body", () => undefined);
+  it("names its failure", () => expect(1, "one is one").toBe(1));
+  it("pins the actual's type", async () => {
+    expect<unknown>(await new Response("{}").json()).toEqual({});
+    expect<number[]>([1]).toEqual([1]);
+    // @ts-expect-error -- the actual must be the pinned type
+    expect<number>("1");
+  });
+  it.each([
+    [[1], true],
+    [[], false],
+  ] as const)("reads readonly rows %j", (list, flag) => {
+    const length: number = list.length;
+    const held: boolean = flag;
+    expect([length, held]).toHaveLength(2);
+  });
+  it.each([["traps", { trap: "encode" }, "a sentence"]] as const)("reads a readonly row of mixed cells", (_name, options, sentence) => {
+    const trap: "encode" = options.trap;
+    expect(`${trap}${sentence}`).toBe("encodea sentence");
+  });
+  it.each([
+    ["a", 1, "one"],
+    ["b", 2, "two"],
+  ] as const)("names fewer cells than its rows hold", (label, count) => {
+    const cells: ["a" | "b", 1 | 2] = [label, count];
+    expect(cells).toHaveLength(2);
+  });
+  test.each(["a", "b"] as const)("reads readonly values %s", (label) => {
+    const named: "a" | "b" = label;
+    expect(named).toBe(label);
+  });
+  test("rejects and records contexts", async () => {
+    const failing = mock(async () => 1).mockRejectedValue(new Error("refused"));
+    expect(failing()).rejects.toThrow("refused");
+    const bound = mock(function (this: { id: number }) {
+      return this.id;
+    });
+    bound.call({ id: 1 });
+    const ids: number[] = bound.mock.contexts.map((context) => context.id);
+    expect(ids).toEqual([1]);
+  });
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    warn = spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => warn.mockRestore());
+  it("drives fake timers through jest", () => {
+    jest.useFakeTimers();
+    jest.advanceTimersByTime(10);
+    jest.useRealTimers().fn(() => 1);
+  });
+  it("reaches the bun functions", async () => {
+    await sleep(1);
+    await sleep(new Date());
+    const path: string = fileURLToPath(new URL("file:///a.ts"));
+    const shown: string = inspect({ a: 1 }, { depth: 2 });
+    const config: unknown = JSONC.parse("{ // comment\n }");
+    const manifest: object = TOML.parse("a = 1");
+    const holder = spawn(["bun", "-e", "1"], { stdout: "pipe" });
+    const read = await holder.stdout.getReader().read();
+    holder.kill("SIGKILL");
+    const code: number = await holder.exited;
+    const quiet = spawn(["bun"], { stdout: "ignore", cwd: "." });
+    const none: undefined = quiet.stdout;
+    const bundle = await build({ entrypoints: ["a.ts"], conditions: ["workerd"], define: {}, target: "browser", format: "esm" });
+    const [output] = bundle.outputs;
+    const text: string | undefined = await output?.text();
+    expect([path, shown, config, manifest, read, code, none, text, bundle.success, bundle.logs]).toHaveLength(10);
+  });
 });
 
 describe.each([["a", 1]])("table %s", (label, count) => {
@@ -72,6 +140,13 @@ describe.each([["a", 1]])("table %s", (label, count) => {
 });
 describe.each(["a"])("value %s", (label) => {
   it("reads its value", () => expect(label.length).toBe(1));
+});
+describe.each(["a", "b"] as const)("readonly value %s", (label) => {
+  const named: "a" | "b" = label;
+  it("reads its readonly value", () => expect(named).toBe(label));
+});
+describe.each([["a", 1]] as const)("readonly table %s", (label, count) => {
+  it("reads its readonly row", () => expect(`${label}${count.toFixed(0)}`).toBe("a1"));
 });
 describe.only("runs alone", () => undefined);
 describe.skip("is skipped", () => undefined);

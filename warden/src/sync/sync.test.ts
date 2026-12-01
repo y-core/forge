@@ -617,19 +617,37 @@ describe("the shipped fleet settings", () => {
       "Bash(gh *)",
       "Bash(wrangler deploy*)",
       "Bash(wrangler secret *)",
+      "Bash(wrangler versions upload*)",
+      "Bash(wrangler preview*)",
+      "Bash(forge cf deploy*)",
+      "Bash(forge cf upload*)",
+      "Bash(forge cf preview*)",
       "Bash(bun x wrangler deploy*)",
       "Bash(bun x wrangler secret *)",
+      "Bash(bun x wrangler versions upload*)",
+      "Bash(bun x wrangler preview*)",
+      "Bash(bun x forge cf deploy*)",
+      "Bash(bun x forge cf upload*)",
+      "Bash(bun x forge cf preview*)",
       "Bash(bunx wrangler deploy*)",
       "Bash(bunx wrangler secret *)",
+      "Bash(bunx wrangler versions upload*)",
+      "Bash(bunx wrangler preview*)",
+      "Bash(bunx forge cf deploy*)",
+      "Bash(bunx forge cf upload*)",
+      "Bash(bunx forge cf preview*)",
       "Bash(rm -rf *)",
       "Read(**/.dev.vars)",
       "Read(**/.env)",
       "Read(**/.env.*)",
       "Edit(**/.git/**)",
-      "Write(**/.git/**)",
     ]) {
       expect(settings.permissions.deny).toContain(rule);
     }
+  });
+
+  it("holds no Write(path) deny rule, which Claude Code never consults: Edit(path) covers Write", () => {
+    expect(settings.permissions.deny.filter((rule: string) => rule.startsWith("Write("))).toEqual([]);
   });
 
   it("enables both MCP servers the agents reach", () => {

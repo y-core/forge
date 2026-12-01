@@ -14,6 +14,8 @@ function appendForgeDev(current) {
   const kept = listed.filter((condition) => condition.length > 0 && condition !== DEV_CONDITION);
   return [...kept, DEV_CONDITION].join(",");
 }
+var FORGE_DEV_DEFINE = { name: "__FORGE_DEV__", value: "true" };
+var FORGE_DEV_DEFINE_ARG = `${FORGE_DEV_DEFINE.name}:${FORGE_DEV_DEFINE.value}`;
 
 // src/testing/harness.ts
 function derivedConfig(raw, entry, armed = false) {
@@ -22,7 +24,7 @@ function derivedConfig(raw, entry, armed = false) {
   return {
     ...rest,
     ...entry === void 0 ? {} : { main: resolve(entry) },
-    ...armed ? { define: { ...raw.define, __FORGE_DEV__: "true" } } : {},
+    ...armed ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
     ...Object.keys(dev).length > 0 ? { dev } : {}
   };
 }

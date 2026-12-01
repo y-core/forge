@@ -5,12 +5,12 @@ import { pathToFileURL } from "node:url";
 
 import type { EsbuildBuildOptions, EsbuildModule } from "../../assets/types";
 import { listDeployments } from "../../cf/config/environment";
-import { DEV_CONDITION, WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
+import { DEV_MODULE, WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
 import type { WranglerConfig } from "../../cf/types";
 import { checkResult, fail } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { hasEsbuild, importEsbuild } from "./bundle";
-import { DEV_MODULE, isForbidden, manifestPath } from "./dev-boundary";
+import { isForbidden, manifestPath } from "./dev-boundary";
 import type { BundleMetafile, DevBundleCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
@@ -146,20 +146,6 @@ function bundledInputs(root: string, metafile: BundleMetafile): { reported: stri
   return [...seen].map(([reported, path]) => ({ reported, path }));
 }
 
-/** A finding when the ambient `WRANGLER_BUILD_CONDITIONS` would resolve every `#relax` import to its development module. */
-function ambientDevCondition(env: Readonly<Record<string, string | undefined>>): Finding[] {
-  const declared = (env.WRANGLER_BUILD_CONDITIONS ?? "").split(",").map((condition) => condition.trim());
-  if (!declared.includes(DEV_CONDITION)) return [];
-  return [
-    fail(`\`WRANGLER_BUILD_CONDITIONS\` carries \`${DEV_CONDITION}\`, so a deploy from this shell bundles every development module`, {
-      detail: [
-        `\`forge cf dev\` sets \`${DEV_CONDITION}\` in its child process only, so an exported variable that carries it is one a deploy inherits`,
-        `unset \`WRANGLER_BUILD_CONDITIONS\`, or drop \`${DEV_CONDITION}\` from it`,
-      ],
-    }),
-  ];
-}
-
 /** A finding for every bundled input that is development code, naming the entry that reaches it. */
 function devInputs(inputs: readonly { reported: string; path: string }[], forbidden: readonly string[], main: string): Finding[] {
   return inputs.flatMap(({ reported, path }) => {
@@ -179,9 +165,6 @@ function devInputs(inputs: readonly { reported: string; path: string }[], forbid
 
 /** Fails when the bundle of any deployment's `main` contains a `*.dev.ts` module, or one from a dev-only directory a dependency publishes. @public */
 export async function checkDevBundle(config: DevBundleCheckConfig): Promise<CheckResult> {
-  const ambient = ambientDevCondition(config.env ?? process.env);
-  if (ambient.length > 0) return checkResult(ambient, "");
-
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
   const read = readWorkerConfig(config.root, workerConfig, "dev-bundle");
   if (!("config" in read)) return read;

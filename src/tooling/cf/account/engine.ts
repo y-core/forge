@@ -82,6 +82,7 @@ function mergeEntries(config: WranglerConfig, type: ResourceType, entries: unkno
     case "secrets":
     case "rotatable_secrets":
     case "build_vars":
+    case "build_commands":
     case "ratelimits":
     case "durable_objects":
     case "hyperdrive":

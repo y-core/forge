@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { worktreeHash } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
 import { gateFixtureRoot } from "./checks/gate.fixture";
-import { clearReceipt, readReceipt, receiptCovers, recordReceipt } from "./receipt";
+import { readReceipt, readStamps, receiptCovers, recordReceipt, withdrawReceipt } from "./receipt";
 import type { GateReceipt } from "./types";
 
 const roots: string[] = [];
@@ -70,6 +70,9 @@ describe("readReceipt()", () => {
     ["a non-hex base", JSON.stringify({ tree: TREE, tier: "runtime", base: "HEAD", labels: [] })],
     ["a non-hex tree", JSON.stringify({ tree: "z".repeat(40), tier: "unit", labels: [] })],
     ["a non-array labels", JSON.stringify({ tree: TREE, tier: "unit", labels: "lint" })],
+    ["stamps as an array", JSON.stringify({ tree: TREE, tier: "unit", labels: [], stamps: ["1.0.0"] })],
+    ["a stamp that is not a string", JSON.stringify({ tree: TREE, tier: "unit", labels: [], stamps: { db: 1 } })],
+    ["a withdrawn receipt, its stamps alone", JSON.stringify({ stamps: { db: "1.0.0" } })],
   ];
   for (const [name, contents] of malformed) {
     it(`reads ${name} as no receipt`, () => {
@@ -79,6 +82,20 @@ describe("readReceipt()", () => {
       expect(readReceipt(root)).toBeUndefined();
     });
   }
+
+  it("reads back the stamps recordReceipt wrote", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { "db:lint": "0.7.8" } }));
+
+    expect(readReceipt(root)).toEqual(receipt({ stamps: { "db:lint": "0.7.8" } }));
+  });
+
+  it("reads a receipt with no stamps as having none", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, RECEIPT_PATH), JSON.stringify({ tree: TREE, tier: "unit", labels: ["lint"] }));
+
+    expect(readReceipt(root)?.stamps).toBeUndefined();
+  });
 
   it("reads back the base a runtime receipt was recorded against", () => {
     const root = worktreeClone();
@@ -96,12 +113,62 @@ describe("readReceipt()", () => {
 });
 
 describe("recordReceipt()", () => {
+  it("carries forward the stamps a withdrawn receipt kept, and records the new verdict", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } }));
+    withdrawReceipt(root);
+    recordReceipt(root, receipt({ tree: OTHER, tier: "static", stamps: { "db:schema:digests": "0.7.9" } }));
+
+    expect(readReceipt(root)).toEqual(receipt({ tree: OTHER, tier: "static", stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.9" } }));
+  });
+
   it("keeps a higher-tier receipt for the same tree over a lower-tier one", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt({ tier: "scheduled" }));
     recordReceipt(root, receipt({ tier: "static" }));
 
     expect(readReceipt(root)?.tier).toBe("scheduled");
+  });
+
+  it("keeps a higher-tier receipt for the same tree when the stamps are equal, and replaces it when they differ", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "scheduled", stamps: { db: "1.0.0" } }));
+    recordReceipt(root, receipt({ tier: "static", stamps: { db: "1.0.0" } }));
+
+    expect(readReceipt(root)?.tier).toBe("scheduled");
+
+    recordReceipt(root, receipt({ tier: "static", stamps: { db: "1.0.1" } }));
+
+    expect(readReceipt(root)).toEqual(receipt({ tier: "static", stamps: { db: "1.0.1" } }));
+  });
+
+  it("keeps a runtime receipt when a unit pass stamps a subset of its rows with the same values", () => {
+    const root = worktreeClone();
+    const runtime = receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } });
+    recordReceipt(root, runtime);
+    recordReceipt(root, receipt({ stamps: { "db:schema:digests": "0.7.8" } }));
+
+    expect(readReceipt(root)).toEqual(runtime);
+  });
+
+  it("replaces a runtime receipt when a unit pass stamps one of its rows with a different value", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } }));
+    recordReceipt(root, receipt({ stamps: { "db:schema:digests": "0.7.9" } }));
+
+    expect(readReceipt(root)).toEqual(receipt({ stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.9" } }));
+  });
+
+  it("carries forward the stamps of a receipt for another tree that the new one does not record", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } }));
+    recordReceipt(root, receipt({ tree: OTHER, tier: "static", stamps: { "db:schema:digests": "0.7.9" } }));
+
+    expect(readReceipt(root)).toEqual(receipt({ tree: OTHER, tier: "static", stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.9" } }));
+
+    recordReceipt(root, receipt({ tree: TREE, tier: "static" }));
+
+    expect(readReceipt(root)?.stamps).toEqual({ "db:lint": "0.7.8", "db:schema:digests": "0.7.9" });
   });
 
   it("replaces a receipt for a different tree, whatever its tier", () => {
@@ -146,20 +213,62 @@ describe("recordReceipt()", () => {
   });
 });
 
-describe("clearReceipt()", () => {
-  it("removes a recorded receipt", () => {
+describe("withdrawReceipt()", () => {
+  it("removes a recorded receipt that holds no stamps", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt());
-    clearReceipt(root);
+    withdrawReceipt(root);
 
     expect(existsSync(join(root, RECEIPT_PATH))).toBe(false);
+  });
+
+  it("withdraws the verdict of a stamped receipt and keeps its stamps on record", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8" } }));
+    withdrawReceipt(root);
+
+    expect(readReceipt(root)).toBeUndefined();
+    expect(readStamps(root)).toEqual({ "db:lint": "0.7.8" });
+  });
+
+  it("keeps the stamps through a second withdrawal", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { "db:lint": "0.7.8" } }));
+    withdrawReceipt(root);
+    withdrawReceipt(root);
+
+    expect(readStamps(root)).toEqual({ "db:lint": "0.7.8" });
   });
 
   it("does nothing when there is no receipt", () => {
     const root = worktreeClone();
 
-    expect(() => clearReceipt(root)).not.toThrow();
-    expect(() => clearReceipt(fixtureRoot())).not.toThrow();
+    expect(() => withdrawReceipt(root)).not.toThrow();
+    expect(() => withdrawReceipt(fixtureRoot())).not.toThrow();
+    expect(existsSync(join(root, RECEIPT_PATH))).toBe(false);
+  });
+});
+
+describe("readStamps()", () => {
+  it("reads the stamps of a standing receipt", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { db: "1.0.0" } }));
+
+    expect(readStamps(root)).toEqual({ db: "1.0.0" });
+  });
+
+  it("answers undefined with no receipt, a receipt without stamps, or a file that is neither shape", () => {
+    const root = worktreeClone();
+    expect(readStamps(root)).toBeUndefined();
+
+    recordReceipt(root, receipt());
+    expect(readStamps(root)).toBeUndefined();
+
+    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ stamps: { db: "1.0.0" }, tier: "nope" })}\n`);
+    expect(readStamps(root)).toBeUndefined();
+
+    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ stamps: { db: 1 } })}\n`);
+    expect(readStamps(root)).toBeUndefined();
   });
 });
 

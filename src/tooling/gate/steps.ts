@@ -1,7 +1,7 @@
 import { matchesGlob } from "node:path";
 
 import { splitList } from "../cli/parse";
-import type { CheckStep, GateTier, ResolvedTiers, Selection, Step, StepReach } from "./types";
+import type { CheckStep, GateTier, ResolvedTiers, Selection, Step, StepReach, StepRequirement } from "./types";
 import { GATE_TIERS } from "./types";
 
 /** Paths every step reads, so a change to one selects the whole table under `--affected`. @public */
@@ -10,6 +10,17 @@ export const DEFAULT_GATE_INPUTS: readonly string[] = ["package.json", "bun.lock
 /** Narrows a step to the in-process variant. @public */
 export function isCheckStep(step: Step): step is CheckStep {
   return step.run !== undefined;
+}
+
+/** A step's dependencies as a list, in the order they are probed: none, one, or each of a list. @internal */
+export function requirementsOf(step: Step): readonly StepRequirement[] {
+  const required = step.requires;
+  if (required === undefined) return [];
+  return isRequirementList(required) ? required : [required];
+}
+
+function isRequirementList(required: StepRequirement | readonly StepRequirement[]): required is readonly StepRequirement[] {
+  return Array.isArray(required);
 }
 
 function rank(tier: GateTier): number {
@@ -73,12 +84,18 @@ function matchesAny(changed: readonly string[], globs: readonly string[]): boole
   return changed.some((path) => globs.some((glob) => matchesGlob(path, glob)));
 }
 
-function reachOf(step: Step, tier: GateTier, pending: readonly string[] | undefined, gateWide: boolean, home: GateTier | undefined): StepReach {
-  if (tier !== "runtime" || pending === undefined || home !== "runtime" || gateWide) return "whole";
+function reachOf(
+  step: Step,
+  tier: GateTier,
+  pending: readonly string[] | undefined,
+  wide: { gate: boolean; forced: boolean },
+  home: GateTier | undefined,
+): StepReach {
+  if (tier !== "runtime" || pending === undefined || home !== "runtime" || wide.gate || wide.forced) return "whole";
   return touches(step, pending) ? "whole" : "untouched";
 }
 
-/** Resolves which rows of a resolved table to run at `tier` and how each runs: the tier's own order, filtered by `--only` and by the paths `changed` touches, at `runtime` left untouched when the `pending` changes miss a row whose home tier is `runtime`, and refused when a nested glob matches none of `files`. @public */
+/** Resolves which rows of a resolved table to run at `tier` and how each runs: the tier's own order, filtered by `--only` and by the paths `changed` touches, at `runtime` left untouched when the `pending` changes miss a row whose home tier is `runtime` and `--only` does not name it, and refused when a nested glob matches none of `files`. @public */
 export function selectSteps(
   table: ResolvedTiers,
   opts: {
@@ -107,9 +124,8 @@ export function selectSteps(
   const only = opts.only !== undefined && opts.only.length === 0 ? undefined : opts.only;
 
   let selected = inTier;
+  const wanted = only === undefined ? [] : splitList(only);
   if (only !== undefined) {
-    const wanted = splitList(only);
-
     for (const label of wanted) {
       if (!known.includes(label)) {
         return { ok: false, error: `Unknown --only label: "${label}". Known labels for ${describe(opts.tier)}: ${known.join(", ")}` };
@@ -131,7 +147,12 @@ export function selectSteps(
 
   const pending = opts.pending;
   const gateWide = pending !== undefined && matchesAny(pending, inputs);
-  const reach = Object.fromEntries(selected.map((step) => [step.label, reachOf(step, opts.tier, pending, gateWide, run.home[step.label])]));
+  const reach = Object.fromEntries(
+    selected.map((step) => [
+      step.label,
+      reachOf(step, opts.tier, pending, { gate: gateWide, forced: wanted.includes(step.label) }, run.home[step.label]),
+    ]),
+  );
 
   return { ok: true, steps: selected, reach, total: inTier.length, scoped: changed !== undefined || selected.length < inTier.length };
 }

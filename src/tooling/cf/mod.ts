@@ -22,6 +22,7 @@ export {
   RING_MARKER,
   writeDevVars,
 } from "./account/handlers/devvars";
+export { createBuildCommandsHandler } from "./account/handlers/build-commands";
 export { createBuildVarsHandler } from "./account/handlers/build-vars";
 export { createLocalVarsHandler } from "./account/handlers/localvars";
 export { dnsName, prefixedName, sanitizeName } from "./account/handlers/naming";
@@ -41,7 +42,12 @@ export { classifyCfError, describeCfFailure } from "./api/errors";
 export type { CfApiClientErrorKind } from "./api/types";
 export { CfApiClientError } from "./api/types";
 export { createCfCommands } from "./commands";
+export { judgeDeployCommand, readPackageScripts } from "./deploy-command";
 export type { ConfigDiff } from "./config/types";
+export { ARMED_BANNER, ARMED_MARKER, markArmedOutput } from "./dev/armed";
+export { createBuildCommand } from "./dev/build";
+export { isDevModule } from "./dev/conditions";
+export { createDeployCommand, createPreviewCommand, createUploadCommand } from "./dev/deploy";
 export { createDevCommand } from "./dev/command";
 export { diffConfig } from "./config/diff";
 export type { LoadedWranglerConfig, WriteOutcome } from "./config/types";
@@ -54,6 +60,10 @@ export { renderSections, renderTable } from "./table";
 export { refusePagesConfig } from "./target";
 export type {
   CfAuth,
+  DeployCommandVerdict,
+  DeployScope,
+  ForgeDeployVerb,
+  PackageScripts,
   PrefixStrategy,
   ResourceType,
   SyncAction,

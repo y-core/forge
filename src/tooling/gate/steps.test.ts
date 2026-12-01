@@ -477,6 +477,19 @@ describe("selectSteps() — how each step reaches the pending changes", () => {
     expect(Object.values(reachAt("runtime", undefined)).every((reach) => reach === "whole")).toBe(true);
   });
 
+  it("runs a row --only names whole on a clean tree, so naming an untouched row forces it", () => {
+    const result = selectSteps(RUNTIME, { tier: "runtime", only: ["db"], pending: [] });
+
+    expect(result.ok && result.reach).toEqual({ db: "whole" });
+  });
+
+  it("forces only the rows --only names, leaving the others it selects to the pending changes", () => {
+    const result = selectSteps(RUNTIME, { tier: "runtime", only: ["browser,db"], pending: ["docs/A.md"] });
+
+    expect(result.ok && result.reach).toEqual({ browser: "whole", db: "whole" });
+    expect(selectSteps(RUNTIME, { tier: "runtime", only: ["browser"], pending: [] })).toMatchObject({ reach: { browser: "whole" } });
+  });
+
   it("keeps an untouched row in the selection and leaves the run unscoped, since the narrowing is the tier's own", () => {
     const result = selectSteps(RUNTIME, { tier: "runtime", pending: [] });
 

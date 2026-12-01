@@ -955,7 +955,15 @@ export interface DevBundleCheckConfig {
   packages?: readonly string[];
   /** Replaces the esbuild run, so a test can judge a fixed metafile. */
   bundler?: WorkerBundler;
-  /** The environment a deploy from this shell inherits, read for `WRANGLER_BUILD_CONDITIONS`. Defaults to `process.env`. */
+}
+
+/** What the deploy-unarmed check reads. @public */
+export interface DeployUnarmedCheckConfig {
+  /** Repository root; every reported path is relative to it. */
+  root: string;
+  /** Worker config judged; defaults to `wrangler.jsonc`; `null` judges the shell and the deploy command lines alone. */
+  workerConfig?: string | null;
+  /** The environment a deploy from this shell inherits; defaults to `process.env`. */
   env?: Readonly<Record<string, string | undefined>>;
 }
 

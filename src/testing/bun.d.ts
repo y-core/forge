@@ -6,20 +6,28 @@ declare module "bun:test" {
 
   export interface Mock<T extends AnyFn = AnyFn> {
     (...args: Parameters<T>): ReturnType<T>;
-    mock: { calls: Parameters<T>[]; results: { type: "return" | "throw"; value: ReturnType<T> }[] };
+    mock: { calls: Parameters<T>[]; contexts: ThisParameterType<T>[]; results: { type: "return" | "throw"; value: ReturnType<T> }[] };
     mockImplementation(fn: T): this;
     mockReturnValue(value: ReturnType<T>): this;
     mockReturnValueOnce(value: ReturnType<T>): this;
     mockResolvedValue(value: Awaited<ReturnType<T>>): this;
     mockResolvedValueOnce(value: Awaited<ReturnType<T>>): this;
+    mockRejectedValue(value: unknown): this;
     mockClear(): this;
     mockReset(): this;
-    mockRestore(): this;
+    mockRestore(): void;
   }
 
   export const mock: { <T extends AnyFn>(fn?: T): Mock<T>; module(id: string, factory: () => any): void | Promise<void>; restore(): void };
 
   export function spyOn<T extends object, K extends keyof T>(object: T, method: K): Mock<T[K] extends AnyFn ? T[K] : AnyFn>;
+
+  export namespace jest {
+    function fn<T extends AnyFn>(fn?: T): Mock<T>;
+    function useFakeTimers(): typeof jest;
+    function useRealTimers(): typeof jest;
+    function advanceTimersByTime(milliseconds: number): typeof jest;
+  }
 
   interface AsymmetricMatchers {
     any(constructor: AnyFn | (new (...args: any[]) => any)): any;
@@ -32,7 +40,7 @@ declare module "bun:test" {
   }
 
   export interface Expect extends AsymmetricMatchers {
-    (value?: any): any;
+    <T = unknown>(value?: T, message?: string): any;
     not: Omit<AsymmetricMatchers, "any" | "anything">;
     assertions(count: number): void;
     hasAssertions(): void;
@@ -42,6 +50,8 @@ declare module "bun:test" {
   export const expect: Expect;
 
   type TestFn = () => void | Promise<void>;
+  // Each cell's type is the union of that cell across every row, as bun-types' `Flatten` builds it, so a callback may name fewer cells than a row holds.
+  type Cells<Row extends readonly unknown[], Every extends Row = Row> = { [Cell in keyof Row]: Every[Cell] };
   export interface Test<Args extends readonly unknown[] = []> {
     (name: string, fn: (...args: Args) => void | Promise<void>, timeout?: number): void;
     only: Test<Args>;
@@ -50,8 +60,8 @@ declare module "bun:test" {
     failing: Test<Args>;
     if(condition: boolean): Test<Args>;
     skipIf(condition: boolean): Test<Args>;
-    each<Row extends readonly [unknown, ...unknown[]]>(table: readonly Row[]): Test<Row>;
-    each<Row extends readonly unknown[]>(table: readonly Row[]): Test<Row>;
+    each<Row extends readonly [unknown, ...unknown[]]>(table: readonly Row[]): Test<Cells<[...Row]>>;
+    each<Row extends readonly unknown[]>(table: readonly Row[]): Test<Cells<[...Row]>>;
     each<const Row>(table: readonly Row[]): Test<[Row]>;
   }
 
@@ -62,8 +72,8 @@ declare module "bun:test" {
     todo: ((name: string | number) => void) & Describe<Args>;
     if(condition: boolean): Describe<Args>;
     skipIf(condition: boolean): Describe<Args>;
-    each<Row extends readonly [unknown, ...unknown[]]>(table: readonly Row[]): Describe<Row>;
-    each<Row extends readonly unknown[]>(table: readonly Row[]): Describe<Row>;
+    each<Row extends readonly [unknown, ...unknown[]]>(table: readonly Row[]): Describe<Cells<[...Row]>>;
+    each<Row extends readonly unknown[]>(table: readonly Row[]): Describe<Cells<[...Row]>>;
     each<const Row>(table: readonly Row[]): Describe<[Row]>;
   }
 
@@ -155,4 +165,41 @@ declare module "bun" {
     cmd: readonly string[],
     options?: { cwd?: string; env?: Record<string, string | undefined> },
   ): { stdout: { toString(): string }; exitCode: number };
+
+  function sleep(ms: number | Date): Promise<void>;
+  function fileURLToPath(url: URL | string): string;
+  function inspect(value: unknown, options?: { colors?: boolean; depth?: number; sorted?: boolean }): string;
+  function spawn<const Out extends "pipe" | "inherit" | "ignore" = "pipe", const Err extends "pipe" | "inherit" | "ignore" = "inherit">(
+    cmd: readonly string[],
+    options?: { cwd?: string; env?: Record<string, string | undefined>; stdout?: Out; stderr?: Err },
+  ): {
+    readonly pid: number;
+    readonly exited: Promise<number>;
+    readonly exitCode: number | null;
+    readonly stdout: Out extends "pipe" ? ReadableStream<Uint8Array> : undefined;
+    readonly stderr: Err extends "pipe" ? ReadableStream<Uint8Array> : undefined;
+    kill(signal?: number | string): void;
+  };
+  function build(config: {
+    entrypoints: string[];
+    outdir?: string;
+    target?: "browser" | "bun" | "node";
+    format?: "esm" | "cjs" | "iife";
+    conditions?: string | string[];
+    define?: Record<string, string>;
+    external?: string[];
+    minify?: boolean;
+    splitting?: boolean;
+    sourcemap?: "none" | "linked" | "inline" | "external";
+  }): Promise<{
+    readonly success: boolean;
+    readonly outputs: readonly (Blob & { readonly path: string; readonly kind: string })[];
+    readonly logs: readonly { readonly message: string; readonly level: string }[];
+  }>;
+  namespace JSONC {
+    function parse(input: string): unknown;
+  }
+  namespace TOML {
+    function parse(input: string): object;
+  }
 }

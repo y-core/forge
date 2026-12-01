@@ -14,7 +14,7 @@ import { createGateCommand } from "./command";
 import { checkResult, fail } from "./finding";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { cloudflareWorkerSteps } from "./presets";
-import { clearReceipt, readReceipt, recordReceipt } from "./receipt";
+import { withdrawReceipt, readReceipt, recordReceipt } from "./receipt";
 import { tier } from "./tiers";
 import type { CommandStep, GateRunReport, Step, StepResults, StepTiers, TestFailure } from "./types";
 
@@ -303,6 +303,54 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
     expect(code).toBe(1);
   });
 
+  describe("a step requiring a list of tools", () => {
+    const SERVER = { tool: "Playwright server", probe: () => false, hint: "start the sidecar" };
+    const CARGO = { tool: "cargo", probe: () => true, hint: "install rustup" };
+
+    it("reports the first absent tool's hint when an earlier one is present", async () => {
+      const { logs } = await run([passing("delta", [CARGO, SERVER])], { tier: "unit" });
+
+      expect(logs).toContain("○ delta — skipped (Playwright server not found; start the sidecar)");
+    });
+
+    it("reports the first tool's hint when every tool is absent", async () => {
+      const { logs } = await run([passing("delta", [ABSENT, SERVER])], { tier: "unit" });
+
+      expect(logs).toContain("○ delta — skipped (tailwindcss not found; run `bun add -d tailwindcss`)");
+    });
+
+    it("skips below the runtime tier and fails from it up", async () => {
+      for (const runTier of ["static", "unit"]) {
+        const { logs, code } = await run([passing("alpha"), passing("delta", [CARGO, SERVER])], { tier: runTier });
+
+        expect(logs.at(-1)?.startsWith(`○ verify --tier ${runTier} — 1 step passed, 1 step skipped`)).toBe(true);
+        expect(code).toBe(1);
+      }
+      for (const runTier of ["runtime", "scheduled"]) {
+        const { logs, code } = await run([passing("alpha"), passing("delta", [CARGO, SERVER])], { tier: runTier });
+
+        expect(logs).toContain("✗ delta — Playwright server not found; start the sidecar");
+        expect(logs.at(-1)).toContain("failed at `delta` (step 2 of 2");
+        expect(code).toBe(1);
+      }
+    });
+
+    it("runs it when every tool is present", async () => {
+      const { logs, code } = await run([passing("delta", [CARGO, PRESENT])]);
+
+      expect(logs.some((line) => line.startsWith("✓ delta"))).toBe(true);
+      expect(code).toBeUndefined();
+    });
+
+    it("probes a tool once when one step requires it alone and another in a list", async () => {
+      let probes = 0;
+      const counted = { tool: "cargo", probe: () => ((probes += 1), true), hint: "install rustup" };
+      await run([passing("alpha", counted), passing("beta", [counted, PRESENT])], { tier: "unit" });
+
+      expect(probes).toBe(1);
+    });
+  });
+
   it("counts a skip in the failure line, and states the failing step's position rather than a run count", async () => {
     const { logs, code } = await run([passing("alpha"), passing("skipped", ABSENT), failing("beta"), passing("gamma")], { tier: "unit" });
 
@@ -504,7 +552,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     await run([failing("cross-engine")], {}, { cwd: root, receipt: false });
     expect(readReceipt(root)).toEqual(standing);
 
-    clearReceipt(root);
+    withdrawReceipt(root);
     await run(steps, {}, { cwd: root, receipt: false });
     expect(readReceipt(root)).toBeUndefined();
   });
@@ -585,7 +633,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual(["alpha"]);
 
-    clearReceipt(root);
+    withdrawReceipt(root);
     calls.length = 0;
     recordReceipt(root, { tree, tier: "scheduled", base: "0".repeat(40), labels: ["alpha"] });
     const { logs } = await run(steps, { reuse: true }, { cwd: root });
@@ -867,6 +915,28 @@ describe("createGateCommand() — the runtime tier's reach", () => {
     expect(readReceipt(root)?.labels).toEqual(["lint"]);
   });
 
+  it("runs an untouched row that --only names, and leaves the receipt to the unscoped run", async () => {
+    const root = worktreeClone();
+    await run(table(), {}, { cwd: root });
+    const { logs, code } = await run(table(), { only: ["db"] }, { cwd: root });
+
+    expect(spawnedWith(root, "db")).toBe("whole");
+    expect(spawnedWith(root, "browser")).toBeUndefined();
+    expect(logs.at(-1)).toStartWith("✓ verify — 1 step passed (");
+    expect(code).toBeUndefined();
+    expect(readReceipt(root)?.labels).toEqual(["lint"]);
+  });
+
+  it("refuses --only with --reuse, so a row --only forces is never vouched for by a receipt that left it untouched", async () => {
+    const root = worktreeClone();
+    await run(table(), {}, { cwd: root });
+    const { logs, code } = await run(table(), { only: ["db"], reuse: true }, { cwd: root });
+
+    expect(logs).toEqual(["--reuse stands in for a whole gate run, so it takes no --only."]);
+    expect(code).toBe(1);
+    expect(spawnedWith(root, "db")).toBeUndefined();
+  });
+
   it("records a runtime run's receipt against HEAD, naming only the rows that ran", async () => {
     const root = worktreeClone();
     writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
@@ -1071,6 +1141,340 @@ describe("createGateCommand() — a runtime row whose `widen` traces paths its w
 
     expect(logs.at(-1)).toStartWith("✓ verify — reused the passing runtime run");
     expect(seen).toEqual([]);
+  });
+});
+
+describe("createGateCommand() — a runtime row whose `stamp` names an input outside the tree", () => {
+  const TEMPLATE = worktreeRoot({ "src/ui/a.ts": "a\n", "docs/A.md": "a\n" });
+  const out = fixtureRoot();
+
+  function cleanClone(): string {
+    const root = cloneWorktree(TEMPLATE);
+    roots.push(root);
+    return root;
+  }
+
+  const stamped = (stamp?: Step["stamp"]): CommandStep => ({
+    label: "db",
+    tail: 5,
+    cmd: ["sh", "-c", `printf '%s ' "$@" > "${out}/$(basename "$PWD").args"`, "sh", "whole"],
+    watches: ["docs/**"],
+    ...(stamp === undefined ? {} : { stamp }),
+  });
+
+  const table = (stamp?: Step["stamp"]): StepTiers => ladder([passing("lint")], [stamped(stamp)]);
+
+  // Reads and removes the row's args file, so a later run in the same clone answers for itself.
+  const spawned = (root: string): string | undefined => {
+    const args = join(out, `${basename(root)}.args`);
+    if (!existsSync(args)) return undefined;
+    const text = readFileSync(args, "utf-8").trim();
+    rmSync(args);
+    return text;
+  };
+
+  it("runs the row whole when no receipt records a stamp, and records the stamp under the row's label", async () => {
+    const root = cleanClone();
+    const { code } = await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+    expect(readReceipt(root)).toMatchObject({ labels: ["lint", "db"], stamps: { db: "1.0.0" } });
+    expect(code).toBeUndefined();
+  });
+
+  it("leaves the row untouched when its stamp matches the recorded one, and keeps the stamp recorded", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    const { logs } = await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBeUndefined();
+    expect(logs).toContain("○ db — untouched by 0 changes");
+    expect(readReceipt(root)?.stamps).toEqual({ db: "1.0.0" });
+  });
+
+  it("runs the row whole when its stamp differs from the recorded one, and records the new stamp", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    await run(
+      table(() => "1.0.1"),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+    expect(readReceipt(root)?.stamps).toEqual({ db: "1.0.1" });
+  });
+
+  it("runs the row whole when the receipt records no stamps, as one written before stamps were", async () => {
+    const root = cleanClone();
+    const base = worktreeHead(root);
+    recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "runtime", ...(base === undefined ? {} : { base }), labels: ["lint", "db"] });
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+  });
+
+  it("runs the row whole when its stamp throws, and records no stamp", async () => {
+    const root = cleanClone();
+    const stamp = (): string => {
+      throw new Error("no manifest");
+    };
+    await run(table(stamp), {}, { cwd: root });
+
+    expect(spawned(root)).toBe("whole");
+    expect(readReceipt(root)?.stamps).toBeUndefined();
+  });
+
+  it("runs the row whole when its stamp rejects, and records no stamp", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => Promise.reject(new Error("no manifest"))),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBe("whole");
+    expect(readReceipt(root)?.stamps).toBeUndefined();
+  });
+
+  it("leaves the row to its watches when its stamp returns undefined, and records no stamp", async () => {
+    const root = cleanClone();
+    const { logs } = await run(
+      table(() => undefined),
+      {},
+      { cwd: root },
+    );
+
+    expect(spawned(root)).toBeUndefined();
+    expect(logs).toContain("○ db — untouched by 0 changes");
+    expect(readReceipt(root)?.labels).toEqual(["lint"]);
+    expect(readReceipt(root)?.stamps).toBeUndefined();
+  });
+
+  it("runs the gate under --reuse when the stamp changed on the same tree, and reuses it once the stamp matches", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    const missed = await run(
+      table(() => "1.0.1"),
+      { reuse: true },
+      { cwd: root },
+    );
+
+    expect(missed.logs[0]).toBe(`○ no passing run of tree ${worktreeHash(root) ?? ""} on record at runtime or above; running the gate`);
+    expect(spawned(root)).toBe("whole");
+
+    const reused = await run(
+      table(() => "1.0.1"),
+      { reuse: true },
+      { cwd: root },
+    );
+
+    expect(reused.logs.at(-1)).toStartWith("✓ verify — reused the passing runtime run");
+    expect(spawned(root)).toBeUndefined();
+  });
+
+  describe("after a static pass on an edited tree", () => {
+    const digests = (): Step => ({ ...passing("digests"), stamp: () => "1.0.0" });
+    const tiered = (stamp: string): StepTiers => ladder([digests()], [stamped(() => stamp)]);
+
+    async function staticPassAfterRuntime(): Promise<string> {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
+      await run(tiered("1.0.0"), { tier: "static" }, { cwd: root });
+      return root;
+    }
+
+    it("leaves the runtime row untouched when its stamp is the same", async () => {
+      const root = await staticPassAfterRuntime();
+      const { logs } = await run(tiered("1.0.0"), {}, { cwd: root });
+
+      expect(spawned(root)).toBeUndefined();
+      expect(logs).toContain("○ db — untouched by 1 change");
+    });
+
+    it("runs the runtime row whole when its stamp has changed", async () => {
+      const root = await staticPassAfterRuntime();
+      await run(tiered("1.0.1"), {}, { cwd: root });
+
+      expect(spawned(root)).toBe("whole");
+      expect(readReceipt(root)?.stamps).toEqual({ digests: "1.0.0", db: "1.0.1" });
+    });
+  });
+
+  describe("after a red unscoped run", () => {
+    const digests = (): Step => ({ ...passing("digests"), stamp: () => "1.0.0" });
+    const tiered = (stamp: string, statics: readonly Step[] = [digests()]): StepTiers => ladder(statics, [stamped(() => stamp)]);
+    const red = (stamp: string): StepTiers => tiered(stamp, [digests(), failing("lint")]);
+
+    // A green runtime run, an edit, then a red static run: the write loop's lint failure.
+    async function redStaticAfterRuntime(): Promise<string> {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
+      const { code } = await run(red("1.0.0"), { tier: "static" }, { cwd: root });
+      expect(code).toBe(1);
+      return root;
+    }
+
+    it("leaves the runtime row untouched once a green static run follows, when its stamp is the same", async () => {
+      const root = await redStaticAfterRuntime();
+      await run(tiered("1.0.0"), { tier: "static" }, { cwd: root });
+      const { logs } = await run(tiered("1.0.0"), {}, { cwd: root });
+
+      expect(spawned(root)).toBeUndefined();
+      expect(logs).toContain("○ db — untouched by 1 change");
+    });
+
+    it("runs the runtime row whole once a green static run follows, when its stamp has changed", async () => {
+      const root = await redStaticAfterRuntime();
+      await run(tiered("1.0.1"), { tier: "static" }, { cwd: root });
+      await run(tiered("1.0.1"), {}, { cwd: root });
+
+      expect(spawned(root)).toBe("whole");
+      expect(readReceipt(root)?.stamps).toEqual({ digests: "1.0.0", db: "1.0.1" });
+    });
+
+    it("leaves the runtime row untouched in the very next runtime run, with no green run between", async () => {
+      const root = await redStaticAfterRuntime();
+      const { logs } = await run(tiered("1.0.0"), {}, { cwd: root });
+
+      expect(spawned(root)).toBeUndefined();
+      expect(logs).toContain("○ db — untouched by 1 change");
+    });
+
+    it("lists the runtime row untouched, from the stamps the red run kept", async () => {
+      const root = await redStaticAfterRuntime();
+      const { logs } = await run(tiered("1.0.0"), { list: true }, { cwd: root });
+
+      expect(logs.at(-1)).toContain("db (untouched)");
+    });
+
+    it("withdraws the verdict, so --reuse on the red tree runs the gate", async () => {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      await run(red("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      const { logs, code } = await run(red("1.0.0"), { reuse: true }, { cwd: root });
+
+      expect(readReceipt(root)).toBeUndefined();
+      expect(logs[0]).toBe(`○ no passing run of tree ${worktreeHash(root) ?? ""} on record at runtime or above; running the gate`);
+      expect(code).toBe(1);
+    });
+
+    it("never records the red run's own stamps, so the changed row stays whole until a green run passes it", async () => {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      await run(red("1.0.1"), {}, { cwd: root });
+
+      await run(tiered("1.0.1"), {}, { cwd: root });
+      expect(spawned(root)).toBe("whole");
+      expect(readReceipt(root)?.stamps).toEqual({ digests: "1.0.0", db: "1.0.1" });
+    });
+
+    it("keeps the stamps through a run that skips a step", async () => {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      spawned(root);
+      writeFileSync(join(root, "src/ui/a.ts"), "edited\n");
+      await run(tiered("1.0.0", [digests(), passing("css", ABSENT)]), { tier: "static" }, { cwd: root });
+      const { logs } = await run(tiered("1.0.0"), {}, { cwd: root });
+
+      expect(spawned(root)).toBeUndefined();
+      expect(logs).toContain("○ db — untouched by 1 change");
+    });
+
+    it("leaves the receipt, verdict and stamps, as it was after a red --only run", async () => {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      const standing = readReceipt(root);
+      await run(red("1.0.1"), { only: ["lint"] }, { cwd: root });
+
+      expect(readReceipt(root)).toEqual(standing);
+    });
+
+    it("leaves the receipt, verdict and stamps, as it was after a red run of a table that keeps none", async () => {
+      const root = cleanClone();
+      await run(tiered("1.0.0"), {}, { cwd: root });
+      const standing = readReceipt(root);
+      await run(red("1.0.1"), {}, { cwd: root, receipt: false });
+
+      expect(readReceipt(root)).toEqual(standing);
+    });
+  });
+
+  it("keeps the last passing stamp through a run whose stamp throws, so the row is untouched once the stamp reads the same", async () => {
+    const root = cleanClone();
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    spawned(root);
+    const stamp = (): string => {
+      throw new Error("no manifest");
+    };
+    await run(table(stamp), {}, { cwd: root });
+    expect(spawned(root)).toBe("whole");
+    expect(readReceipt(root)?.stamps).toEqual({ db: "1.0.0" });
+
+    await run(
+      table(() => "1.0.0"),
+      {},
+      { cwd: root },
+    );
+    expect(spawned(root)).toBeUndefined();
+  });
+
+  it("never asks the stamp of a table that keeps no receipt", async () => {
+    const root = cleanClone();
+    const seen: string[] = [];
+    const { logs } = await run(
+      table((cwd) => (seen.push(cwd), "1.0.0")),
+      {},
+      { cwd: root, receipt: false },
+    );
+
+    expect({ seen, args: spawned(root) }).toEqual({ seen: [], args: undefined });
+    expect(logs).toContain("○ db — untouched by 0 changes");
+  });
+
+  it("lists a row whose stamp is stale as reached", async () => {
+    const root = cleanClone();
+    const { logs } = await run(ladder([], [stamped(() => "1.0.0")]), { list: true }, { cwd: root });
+
+    expect(logs).toEqual(["verify — 1 step\n  db"]);
   });
 });
 

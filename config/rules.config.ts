@@ -2662,7 +2662,22 @@ export default defineRules([
   {
     id: "forge-cf-no-ambient-dev-condition",
     statement: "A shell that builds or deploys shall not export `forge-dev` in `WRANGLER_BUILD_CONDITIONS`.",
-    detectors: [{ kind: "test", path: "src/tooling/gate/checks/dev-bundle.test.ts" }],
+    detectors: [{ kind: "test", path: "src/tooling/cf/dev/unarmed.test.ts" }],
+  },
+  {
+    id: "forge-cf-armed-never-deployed",
+    statement:
+      "No deploy shall read an armed artifact or carry a development setting: no `forge-dev` condition, no `__FORGE_DEV__` define, no development module alias and no development-only binding.",
+    detectors: [
+      { kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" },
+      { kind: "test", path: "src/tooling/cf/dev/deploy.test.ts" },
+    ],
+  },
+  {
+    id: "forge-cf-deploy-through-forge",
+    statement:
+      "A deploy command a repository commits shall run `forge cf deploy`, `forge cf upload` or `forge cf preview`, never `wrangler deploy`, `wrangler versions upload`, `wrangler preview` or `cloudflare/wrangler-action`.",
+    detectors: [{ kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" }],
   },
   {
     id: "forge-ratelimit-one-period",

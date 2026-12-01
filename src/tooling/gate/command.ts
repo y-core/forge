@@ -11,7 +11,7 @@ import type { CaptureResult, Command } from "../cli/types";
 import { worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
 import { PLAIN } from "../term/color";
 import type { Colorize } from "../term/types";
-import { clearReceipt, readReceipt, receiptCovers, recordReceipt } from "./receipt";
+import { readReceipt, readStamps, receiptCovers, recordReceipt, withdrawReceipt } from "./receipt";
 import {
   commandFailures,
   findingFailures,
@@ -31,7 +31,7 @@ import {
   formatSummary,
   formatUntouched,
 } from "./report";
-import { failsWhenAbsent, isCheckStep, selectSteps } from "./steps";
+import { failsWhenAbsent, isCheckStep, requirementsOf, selectSteps } from "./steps";
 import { isStepsConfig, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
@@ -140,12 +140,13 @@ function captureStep(
 // Asked once per tool per run, because `hasTool` shells out and several steps name the same one.
 // What an absent dependency means is the tier's answer: no runtime is promised below `runtime`.
 async function absentRequirement(step: Step, probed: Map<string, boolean>): Promise<StepRequirement | undefined> {
-  const required = step.requires;
-  if (required === undefined) return undefined;
-  const cached = probed.get(required.tool);
-  const present = cached ?? (required.probe === undefined ? hasTool(required.tool) : await required.probe());
-  probed.set(required.tool, present);
-  return present ? undefined : required;
+  for (const required of requirementsOf(step)) {
+    const cached = probed.get(required.tool);
+    const present = cached ?? (required.probe === undefined ? hasTool(required.tool) : await required.probe());
+    probed.set(required.tool, present);
+    if (!present) return required;
+  }
+  return undefined;
 }
 
 async function widenedBy(step: Step, pending: readonly string[], cwd: string): Promise<boolean> {
@@ -159,15 +160,35 @@ async function widenedBy(step: Step, pending: readonly string[], cwd: string): P
   }
 }
 
+type Stamped = { readonly recorded: Readonly<Record<string, string>>; readonly stale: ReadonlySet<string> };
+
+async function stampSteps(steps: readonly Step[], cwd: string, standing: Readonly<Record<string, string>> | undefined): Promise<Stamped> {
+  const recorded: Record<string, string> = {};
+  const stale = new Set<string>();
+  for (const step of steps) {
+    if (step.stamp === undefined) continue;
+    try {
+      const value = await step.stamp(cwd);
+      if (value === undefined) continue;
+      recorded[step.label] = value;
+      if (standing?.[step.label] !== value) stale.add(step.label);
+    } catch {
+      stale.add(step.label);
+    }
+  }
+  return { recorded, stale };
+}
+
 async function settleReach(
   steps: readonly Step[],
   reach: Readonly<Record<string, StepReach>>,
   pending: readonly string[],
   cwd: string,
+  stale: ReadonlySet<string>,
 ): Promise<Record<string, StepReach>> {
   const settled: Record<string, StepReach> = { ...reach };
   for (const step of steps) {
-    if (reach[step.label] === "untouched" && (await widenedBy(step, pending, cwd))) settled[step.label] = "whole";
+    if (reach[step.label] === "untouched" && (stale.has(step.label) || (await widenedBy(step, pending, cwd)))) settled[step.label] = "whole";
   }
   return settled;
 }
@@ -318,8 +339,9 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
 
       const { steps, total, scoped } = selection;
       insertPath(binDir);
+      const stamped: Stamped = keepsReceipt ? await stampSteps(steps, cwd, readStamps(cwd)) : { recorded: {}, stale: new Set() };
       const settle = async (): Promise<Record<string, StepReach>> =>
-        pending === undefined ? { ...selection.reach } : settleReach(steps, selection.reach, pending, cwd);
+        pending === undefined ? { ...selection.reach } : settleReach(steps, selection.reach, pending, cwd, stamped.stale);
 
       if (flags.list) {
         const reach = await settle();
@@ -401,7 +423,12 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
         // A receipt of this tree and base settled its late rows over the same changes, so it is not asked to have run them.
         const required = steps.filter((step) => selection.reach[step.label] !== "untouched").map((step) => step.label);
         const receipt = tree === undefined ? undefined : readReceipt(cwd);
-        if (receipt !== undefined && tree !== undefined && receiptCovers(receipt, { tree, tier, base, labels: required })) {
+        if (
+          receipt !== undefined &&
+          tree !== undefined &&
+          stamped.stale.size === 0 &&
+          receiptCovers(receipt, { tree, tier, base, labels: required })
+        ) {
           log(formatReused(banner, receipt, style));
           if (flags.json === true) console.log("[]");
           return;
@@ -509,8 +536,15 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
         writeFileSync(join(reportDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf-8");
       }
       if (unscoped && tree !== undefined && keepsReceipt) {
-        if (!green) clearReceipt(cwd);
-        else if (worktreeHash(cwd) === tree) recordReceipt(cwd, { tree, tier, ...(base === undefined ? {} : { base }), labels });
+        if (!green) withdrawReceipt(cwd);
+        else if (worktreeHash(cwd) === tree)
+          recordReceipt(cwd, {
+            tree,
+            tier,
+            ...(base === undefined ? {} : { base }),
+            labels,
+            ...(Object.keys(stamped.recorded).length === 0 ? {} : { stamps: stamped.recorded }),
+          });
         else log(formatReceiptWithheld(style));
       }
 

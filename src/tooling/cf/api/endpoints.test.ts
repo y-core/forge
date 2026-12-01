@@ -9,6 +9,8 @@ import {
   r2ObjectsPath,
   WORKER_PERMISSION,
   workerBuildSettings,
+  workerPreview,
+  workerPreviews,
   WORKERS_CI_PERMISSION,
   workerScripts,
   workerSecrets,
@@ -74,6 +76,22 @@ describe("workerBuildSettings", () => {
 
   it("encodes both interpolated segments", () => {
     expect(workerBuildSettings("a c", "t 1")).toBe("/accounts/a%20c/builds/workers/t%201");
+  });
+});
+
+describe("workerPreviews", () => {
+  it("builds a Worker's Previews path under its Workers Builds settings", () => {
+    expect(workerPreviews("acc", "t1")).toBe("/accounts/acc/builds/workers/t1/previews");
+  });
+});
+
+describe("workerPreview", () => {
+  it("builds one Preview's path under the Previews path", () => {
+    expect(workerPreview("acc", "t1", "p1")).toBe("/accounts/acc/builds/workers/t1/previews/p1");
+  });
+
+  it("encodes a slash or query introducer in the preview id", () => {
+    expect(workerPreview("acc", "t1", "p/../x?y=1")).toBe("/accounts/acc/builds/workers/t1/previews/p%2F..%2Fx%3Fy%3D1");
   });
 });
 

@@ -1,19 +1,20 @@
 ---
 title: Development Relaxations for an App
-description: "Giving an app's own code a development-only behaviour that `forge cf dev` arms and a deploy never bundles."
+description: "Giving an app's own code a development-only behaviour that an armed build turns on and a deploy never bundles."
 audience: consumer
 ---
 
 # `@y-core/forge/relax`
 
 Some of your own code behaves differently while you develop: a debug banner, a live-reload hash in the CSP, a local tooling origin. This
-namespace tells that code whether `forge cf dev` armed the build. The development behaviour then stays out of every deployed Worker.
+namespace tells that code whether the build is armed ([`src/tooling/cf/README.md`][cf-local] lists the armed builds).
+The development behaviour then stays out of every deployed Worker.
 
 ```ts
 import { isDevBuildArmed, whenArmed } from "@y-core/forge/relax";
 ```
 
-Import it only from a `*.dev.ts` module. A Worker built without `forge cf dev` cannot resolve it.
+Import it only from a `*.dev.ts` module. A Worker no armed build produced cannot resolve it.
 
 ---
 
@@ -103,10 +104,10 @@ describe("developmentBanner", () => {
 
 ## Gotchas
 
-- **A plain `wrangler dev` answers strict.** Only `forge cf dev` both selects `relax.dev.ts` and arms it. A build that selects the dev file without
-  arming it still gets the strict answer.
+- **A plain `wrangler dev` answers strict.** Only the armed builds both select `relax.dev.ts` and arm it
+  ([`src/tooling/cf/README.md`][cf-local] lists them). A build that selects the dev file without arming it still gets the strict answer.
 - **Importing `@y-core/forge/relax` from a production module fails twice.** `validate-dev-boundary` fails a value import of it outside a `*.dev.ts`
-  ([`src/tooling/gate/README.md`][gate-preset]), and a Worker built without `forge cf dev` fails to resolve it.
+  ([`src/tooling/gate/README.md`][gate-preset]), and a Worker no armed build produced fails to resolve it.
 - **A fake binding is not a relaxation.** Stand one in with `@y-core/forge/testing` instead.
 
 ---

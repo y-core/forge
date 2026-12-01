@@ -77,7 +77,11 @@ const d1Statement = jsonTable(
 
 const buildVariable = v.object({ value: v.nullish(v.string()), is_secret: v.optional(v.boolean(), false) });
 
-const buildScope = jsonTable(v.object({ environment_variables: v.nullish(jsonTable(v.record(v.string(), buildVariable))) }));
+const buildScope = jsonTable(
+  v.object({ environment_variables: v.nullish(jsonTable(v.record(v.string(), buildVariable))), deploy_command: v.nullish(v.string()) }),
+);
+
+const previewSummary = jsonTable(v.object({ preview_id: v.string(), branch: v.string(), auto_build: v.optional(v.boolean(), true) }));
 
 const BUILD_SETTINGS = "/accounts/{account_id}/builds/workers/{external_script_id}";
 
@@ -144,6 +148,8 @@ export const CF_OPERATIONS = {
       }),
     ),
   },
+  listWorkerPreviews: { name: `GET ${BUILD_SETTINGS}/previews`, paging: "page", result: v.array(previewSummary) },
+  getWorkerPreview: { name: `GET ${BUILD_SETTINGS}/previews/{preview_id}`, result: jsonTable(v.object({ settings: v.nullish(buildScope) })) },
   patchWorkerBuildSettings: { name: `PATCH ${BUILD_SETTINGS}`, result: v.unknown() },
   getZoneEntrypointRuleset: { name: `GET ${ZONE_ENTRYPOINT}`, result: jsonTable(v.object({ rules: v.optional(v.array(zoneRule), []) })) },
   putZoneEntrypointRuleset: { name: `PUT ${ZONE_ENTRYPOINT}`, result: v.unknown() },

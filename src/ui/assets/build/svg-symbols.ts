@@ -346,10 +346,67 @@ interface ElementStack {
   popTo(depth: number): string[];
 }
 
-/** Creates an empty element stack. */
-function createElementStack(): ElementStack {
-  const names: string[] = [];
-  const depths = new Map<string, number[]>();
+/** A tally of the tokens the admit loop reads and the units of work it and its element stacks do. */
+interface SanitizeSteps {
+  tokens: number;
+  steps: number;
+}
+
+/** Where an element stack keeps its open elements. */
+interface StackStore {
+  list<T>(): T[];
+  map<K, V>(): Map<K, V>;
+}
+
+/** Plain arrays and maps, for the sanitizer as it runs in production. */
+const PLAIN_STORE: StackStore = { list: () => [], map: () => new Map() };
+
+/** An array index as a property key, the only key whose read touches one element. */
+const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/;
+
+/** A map that adds a step to `counter` for each key it reads or writes. */
+class CountedMap<K, V> extends Map<K, V> {
+  readonly #counter: SanitizeSteps;
+
+  constructor(counter: SanitizeSteps) {
+    super();
+    this.#counter = counter;
+  }
+
+  override get(key: K): V | undefined {
+    this.#counter.steps++;
+    return super.get(key);
+  }
+
+  override has(key: K): boolean {
+    this.#counter.steps++;
+    return super.has(key);
+  }
+
+  override set(key: K, value: V): this {
+    this.#counter.steps++;
+    return super.set(key, value);
+  }
+}
+
+/** Storage that adds a step to `counter` for every element read, however the stack reaches it, so a scan cannot go uncounted. */
+function countStackReads(counter: SanitizeSteps): StackStore {
+  return {
+    list: <T>() =>
+      new Proxy<T[]>([], {
+        get(target, key, receiver) {
+          if (typeof key === "string" && ARRAY_INDEX.test(key)) counter.steps++;
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    map: <K, V>() => new CountedMap<K, V>(counter),
+  };
+}
+
+/** Creates an empty element stack over `store`. */
+function createElementStack(store: StackStore): ElementStack {
+  const names = store.list<string>();
+  const depths = store.map<string, number[]>();
   let textOnly = 0;
   return {
     get size() {
@@ -360,9 +417,12 @@ function createElementStack(): ElementStack {
     },
     push(name) {
       const lower = name.toLowerCase();
-      const at = depths.get(lower);
-      if (at === undefined) depths.set(lower, [names.length]);
-      else at.push(names.length);
+      let at = depths.get(lower);
+      if (at === undefined) {
+        at = store.list<number>();
+        depths.set(lower, at);
+      }
+      at.push(names.length);
       if (TEXT_ONLY_ELEMENTS.has(lower)) textOnly++;
       names.push(name);
     },
@@ -389,15 +449,19 @@ function admitsElement(token: SvgToken & { kind: "start" }, insideTextOnly: bool
 }
 
 /** Keeps what the allowlists admit, balanced: a dropped element goes with everything up to its own close or its parent's, each close names its start tag, and the first kept tag is the root. */
-function admitTokens(tokens: readonly SvgToken[]): SvgToken[] {
+function admitTokens(tokens: readonly SvgToken[], counter?: SanitizeSteps): SvgToken[] {
+  const store = counter === undefined ? PLAIN_STORE : countStackReads(counter);
+  const tally = counter ?? { tokens: 0, steps: 0 };
   const kept: SvgToken[] = [];
-  const open = createElementStack();
-  const dropping = createElementStack();
+  const open = createElementStack(store);
+  const dropping = createElementStack(store);
   const closeTo = (depth: number): void => {
     for (const name of open.popTo(depth)) kept.push({ kind: "end", name });
   };
   let started = false;
   for (const token of tokens) {
+    tally.tokens++;
+    tally.steps++;
     if (dropping.size > 0) {
       if (token.kind === "text") continue;
       if (token.kind === "start") {
@@ -434,9 +498,9 @@ function admitTokens(tokens: readonly SvgToken[]): SvgToken[] {
   return kept;
 }
 
-/** Reads markup into the tokens the sanitizer keeps. */
-function tokenize(markup: string): SvgToken[] {
-  return admitTokens(lexSvg(markup));
+/** Reads markup into the tokens the sanitizer keeps, adding the admit loop's work to `counter` when one is given. */
+function tokenize(markup: string, counter?: SanitizeSteps): SvgToken[] {
+  return admitTokens(lexSvg(markup), counter);
 }
 
 /** Whether a reference resolves to a `#` fragment of this document. */
@@ -493,6 +557,11 @@ function serialize(tokens: readonly SvgToken[]): string {
 /** Re-serializes SVG markup from one tokenizer pass, emitting only what the allowlists admit. @public */
 export function sanitizeSVG(content: string): string {
   return serialize(tokenize(content));
+}
+
+/** Sanitizes as `sanitizeSVG` does, adding each token admitted, and each step of the admit loop and each element read from its stacks, to `counter`. @internal */
+export function sanitizeSVGCountingSteps(content: string, counter: { tokens: number; steps: number }): string {
+  return serialize(tokenize(content, counter));
 }
 
 const PROPAGATABLE_ATTRS = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"] as const;

@@ -24,6 +24,7 @@ export {
   cssSourcesStep,
   cssTokensStep,
   designScaleStep,
+  deployUnarmedStep,
   devBoundaryStep,
   devBundleStep,
   exportsStep,
@@ -129,9 +130,11 @@ export {
   parseDeclaredCustomProperties,
 } from "./checks/design-parse";
 export type { DevBoundaryCheckConfig } from "./checks/types";
-export { checkDevBoundary, devOnlySpecifiers, isDevModule } from "./checks/dev-boundary";
+export { checkDevBoundary, devOnlySpecifiers } from "./checks/dev-boundary";
 export type { BundleMetafile, DevBundleCheckConfig, WorkerBundler } from "./checks/types";
 export { bundleWorker, checkDevBundle } from "./checks/dev-bundle";
+export type { DeployUnarmedCheckConfig } from "./checks/types";
+export { checkDeployUnarmed } from "./checks/deploy-unarmed";
 export type { ExportsCheckConfig, ExportsMap, PackageImports } from "./checks/types";
 export { checkExports, isBrowserSubpath, isPublished, parseSubpathPatterns } from "./checks/exports";
 export type { ExposureCheckConfig, ExposurePosture } from "./checks/types";

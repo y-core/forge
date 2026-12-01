@@ -278,7 +278,7 @@ import type { SecurityHeadersOptions } from "@y-core/forge/security";
 export const devCspSources = (): Partial<SecurityHeadersOptions> => ({});
 ```
 
-The dev file answers with the extra sources only in a build `forge cf dev` armed:
+The dev file answers with the extra sources only in an armed build ([`src/tooling/cf/README.md`][cf-dev] lists them):
 
 ```ts
 // src/app/relax.dev.ts
@@ -615,8 +615,9 @@ deriveAllowedOrigins(parseUrl("https://example.com:8443"), { includeWww: true })
 // ["https://example.com:8443", "https://www.example.com:8443"]
 ```
 
-**`forge cf dev` can admit more origins, and nothing else can.** Under [`forge cf dev`][cf-dev], `originProtection` and `originGuard` admit,
-beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated, in `.dev.vars`:
+**Only an armed build can admit more origins.** In one ([`src/tooling/cf/README.md`][cf-dev] lists the armed builds),
+`originProtection` and `originGuard` admit, beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated, in
+`.dev.vars`:
 
 ```bash
 # .dev.vars — browser at https://localhost:8787, no proxy in front

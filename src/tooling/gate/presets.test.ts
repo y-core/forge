@@ -14,8 +14,9 @@ import type { SpawnSync } from "../cli/types";
 import { CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "../curate/curate.fixture";
 import { importBoundaryStep } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
+import type { ContrastCheckConfig } from "./checks/types";
 import { appContrast, cloudflareWorkerSteps, forgeChecks, generateRuntimeTypes } from "./presets";
-import { isCheckStep, selectSteps } from "./steps";
+import { isCheckStep, requirementsOf, selectSteps } from "./steps";
 import { declaredSteps, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
@@ -118,6 +119,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "format",
       "lint:types",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -138,6 +140,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "lint:types",
       "validate-consumer-css-sources",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -205,8 +208,8 @@ describe("cloudflareWorkerSteps() — the §6c property", () => {
     const gated = workerRows({ browser: true, design: DESIGN }).filter((step) => step.requires !== undefined);
 
     expect(labelsOf(gated)).toEqual(["validate-class-tokens", "validate-css-coverage", "validate-css-tokens", "test:browser"]);
-    expect(gated.slice(0, 3).map((step) => step.requires?.tool)).toEqual(["tailwindcss", "tailwindcss", "tailwindcss"]);
-    expect(gated.at(-1)?.requires?.probe).toBeFunction();
+    expect(gated.slice(0, 3).map((step) => requirementsOf(step)[0]?.tool)).toEqual(["tailwindcss", "tailwindcss", "tailwindcss"]);
+    expect(gated.flatMap(requirementsOf).at(-1)?.probe).toBeFunction();
   });
 });
 
@@ -223,6 +226,7 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
       "validate-exposure",
       "validate-compatibility",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -232,11 +236,12 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-7)).toEqual([
+    expect(labels.slice(-8)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -276,7 +281,12 @@ describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
   // Default-on: the forbidden specifiers come from forge's own installed manifest, so an app that
   // configures nothing still fails on `@y-core/forge/testing` in a deployed module.
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
-    expect(entriesOf(cloudflareWorkerSteps().static).at(-2)).toBe("validate-dev-boundary");
+    expect(entriesOf(cloudflareWorkerSteps().static).at(-3)).toBe("validate-dev-boundary");
+  });
+
+  it("emits validate-deploy-unarmed directly after it, with no option that removes it", () => {
+    const labels = entriesOf(cloudflareWorkerSteps().static);
+    expect(labels.indexOf("validate-deploy-unarmed")).toBe(labels.indexOf("validate-dev-boundary") + 1);
   });
 
   it("orders it after the two rows read from the worker config", () => {
@@ -349,7 +359,7 @@ describe("cloudflareWorkerSteps() — the browser row", () => {
 
     expect(browser?.label).toBe("test:browser");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser"]);
-    expect(browser?.requires?.probe).toBeFunction();
+    expect((browser === undefined ? [] : requirementsOf(browser))[0]?.probe).toBeFunction();
     expect(browser !== undefined && !isCheckStep(browser) ? browser.cmd : undefined).toEqual(["playwright", "test", "--project=chromium"]);
   });
 
@@ -366,7 +376,7 @@ describe("cloudflareWorkerSteps() — the workerd row", () => {
 
     expect(workerd?.label).toBe("test:workerd");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:workerd"]);
-    expect(workerd?.requires?.tool).toBe("workerd");
+    expect((workerd === undefined ? [] : requirementsOf(workerd))[0]?.tool).toBe("workerd");
   });
 
   it("declares no `widen`, so every run of the row is whole", () => {
@@ -404,7 +414,7 @@ describe("cloudflareWorkerSteps() — the db rows", () => {
 
     expect(entriesOf(tiers.static).at(-1)).toBe("db:schema:digests");
     expect(entriesOf(tiers.runtime)).toEqual([{ tier: "unit" }, "db:lint", "db:schema", "db:types"]);
-    expect(rows.map((step) => [step.label, step.requires?.tool])).toEqual([
+    expect(rows.map((step) => [step.label, requirementsOf(step)[0]?.tool])).toEqual([
       ["db:schema:digests", undefined],
       ["db:lint", "workerd"],
       ["db:schema", "workerd"],
@@ -577,6 +587,7 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
       "format",
       "lint:types",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test:unit",
       "test:seam",
@@ -639,6 +650,7 @@ describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-vendor-boundary",
       "validate-contrast",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -901,6 +913,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-class-tokens",
       "validate-css-coverage",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -923,6 +936,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-css-coverage",
       "validate-css-tokens",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -945,6 +959,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "lint:types",
       "validate-consumer-css-sources",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1285,6 +1300,7 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
       "validate-markdown",
       "lint:types",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1321,6 +1337,7 @@ describe("cloudflareWorkerSteps() — the warden step", () => {
       "lint:types",
       "warden",
       "validate-dev-boundary",
+      "validate-deploy-unarmed",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1610,6 +1627,7 @@ describe("cloudflareWorkerSteps() — watches", () => {
       "validate-contrast",
       "validate-consumer-css-sources",
       "validate-asset-root",
+      "validate-deploy-unarmed",
       "db:schema:digests",
       "test",
       "db:lint",
@@ -1769,5 +1787,79 @@ describe("appContrast()", () => {
     expect(existsSync(contrast.palettePath?.() ?? "")).toBe(true);
     expect(contrast).not.toHaveProperty("accepted");
     expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], accepted: [] }).accepted).toEqual([]);
+  });
+
+  it("keeps every default when no mapping, criteria or pair replacement is stated", () => {
+    const { palettePath, ...contrast } = appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], pairs: [] });
+
+    expect(contrast).toEqual({
+      cssDir: "x",
+      tokenFiles: [`${FORGE_CSS}/theme-neutral.css`, `${FORGE_CSS}/theme-colors.css`, `${FORGE_CSS}/theme-base.css`, "y.css"],
+      mappingFile: `${FORGE_CSS}/theme-base.css`,
+      pairs: [...CONTRAST_PAIRS],
+      criteria: CRITERION,
+    });
+    expect(palettePath).toBeFunction();
+  });
+
+  it("maps through the application's own file when `mappingFile` is given, leaving the token cascade alone", () => {
+    const contrast = appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], mappingFile: "src/assets/tailwind.css" });
+
+    expect(contrast.mappingFile).toBe("src/assets/tailwind.css");
+    expect(contrast.tokenFiles).toEqual(appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"] }).tokenFiles);
+  });
+
+  it("measures against the application's floors alone when `criteria` is given", () => {
+    const criteria = { "1.4.3": { floor: 7, name: "Contrast (Enhanced)" } };
+
+    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], criteria }).criteria).toBe(criteria);
+  });
+
+  it("measures only the application's pairs under `replacePairs`, and forge's alone when it states none", () => {
+    const own = { ...(CONTRAST_PAIRS[0] as (typeof CONTRAST_PAIRS)[number]), token: "--section" };
+
+    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: true }).pairs).toEqual([own]);
+    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], replacePairs: true }).pairs).toEqual([]);
+    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: false }).pairs).toEqual([...CONTRAST_PAIRS, own]);
+  });
+
+  it("expresses an application's own mapping layer, pairs and floors as the raw row it replaces", () => {
+    const pairs = [
+      { token: "--color-foreground", criterion: "text", foreground: { token: "--color-foreground" }, background: { token: "--color-background" } },
+      { token: "--color-muted", criterion: "text", foreground: { token: "--color-muted-foreground" }, background: { token: "--color-muted" } },
+      { token: "--color-ring", criterion: "ui", foreground: { token: "--color-ring", alpha: 0.5 }, background: { token: "--color-background" } },
+    ];
+    const criteria = { text: { floor: 4.5, name: "Body text" }, ui: { floor: 3, name: "Focus ring" } };
+    const accepted = [
+      {
+        token: "--color-placeholder",
+        step: "--slate-400",
+        value: { light: "#94a3b8", dark: "#64748b" },
+        measured: "2.6:1",
+        reason: "placeholder text is an inactive hint, which WCAG 1.4.3 exempts",
+      },
+    ];
+    const raw: Omit<ContrastCheckConfig, "root"> = {
+      cssDir: "src/assets",
+      tokenFiles: [`${FORGE_CSS}/theme-neutral.css`, `${FORGE_CSS}/theme-colors.css`, `${FORGE_CSS}/theme-base.css`, "src/assets/tailwind.css"],
+      mappingFile: "src/assets/tailwind.css",
+      pairs,
+      criteria,
+      accepted,
+    };
+
+    const { palettePath, ...built } = appContrast({
+      root: ROOT,
+      cssDir: "src/assets",
+      tokenFiles: ["src/assets/tailwind.css"],
+      mappingFile: "src/assets/tailwind.css",
+      pairs,
+      replacePairs: true,
+      criteria,
+      accepted,
+    });
+
+    expect(built).toEqual(raw);
+    expect(palettePath).toBeFunction();
   });
 });

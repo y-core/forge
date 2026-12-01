@@ -25,6 +25,7 @@ import {
   cssTokensStep,
   dbSteps,
   designScaleStep,
+  deployUnarmedStep,
   devBoundaryStep,
   devBundleStep,
   exportsStep,
@@ -56,7 +57,7 @@ import { hasTailwind } from "./checks/design-system";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { PlaywrightServerStatus } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
-import { isCheckStep } from "./steps";
+import { isCheckStep, requirementsOf } from "./steps";
 import type { Step } from "./types";
 
 const EXPORTS = { ".": "./src/mod.ts" };
@@ -269,11 +270,20 @@ describe("browserStep() — its command and requirement", () => {
   });
 
   it("carries the browser requirement when the caller states none", () => {
-    expect(browserStep().requires?.probe).toBeFunction();
+    expect(requirementsOf(browserStep())[0]?.probe).toBeFunction();
   });
 
   it("carries the requirement the caller states over its own", () => {
     const requires = { tool: "Playwright server", hint: "start the sidecar" };
+
+    expect(browserStep({ requires }).requires).toBe(requires);
+  });
+
+  it("carries a list of requirements the caller states, in its order", () => {
+    const requires = [
+      { tool: "cargo", hint: "install rustup" },
+      { tool: "Playwright server", hint: "start the sidecar" },
+    ];
 
     expect(browserStep({ requires }).requires).toBe(requires);
   });
@@ -400,7 +410,7 @@ describe("crossEngineStep()", () => {
   it("puts the compat server behind the row, and carries the requirement the caller states", () => {
     const requires = { tool: "Playwright compat server", hint: "start it" };
 
-    expect(crossEngineStep().requires?.tool.startsWith("Playwright compat server")).toBe(true);
+    expect(requirementsOf(crossEngineStep())[0]?.tool.startsWith("Playwright compat server")).toBe(true);
     expect(crossEngineStep({ requires }).requires).toBe(requires);
   });
 });
@@ -487,11 +497,11 @@ describe("workerdStep()", () => {
   });
 
   it("names the runtime as the prerequisite, not the playwright CLI that is always installed", () => {
-    expect(workerdStep().requires?.tool).toBe("workerd");
+    expect(requirementsOf(workerdStep())[0]?.tool).toBe("workerd");
   });
 
   it("probes for the runtime itself rather than spawning a command that could pass vacuously", () => {
-    expect(workerdStep().requires?.probe).toBe(hasWorkerd);
+    expect(requirementsOf(workerdStep())[0]?.probe).toBe(hasWorkerd);
   });
 
   it("leaves a run's temp leftovers unjudged unless the caller opts in", () => {
@@ -513,6 +523,7 @@ describe("builders — tier", () => {
       crossEngineStep(),
       workerdStep(),
       devBundleStep({ root: "/nowhere" }),
+      deployUnarmedStep({ root: "/nowhere" }),
       configFileStep({ root: "/nowhere" }),
       ...dbSteps().static,
       ...dbSteps().runtime,
@@ -532,7 +543,7 @@ describe("bundleStep()", () => {
   it("requires esbuild, naming the command that installs it, and carries no in-process fixer", () => {
     const step = bundleStep("validate-a", BUNDLE);
 
-    expect([step.requires?.tool, step.requires?.hint, step.fix]).toEqual(["esbuild", "run `bun add -d esbuild`", undefined]);
+    expect([requirementsOf(step)[0]?.tool, requirementsOf(step)[0]?.hint, step.fix]).toEqual(["esbuild", "run `bun add -d esbuild`", undefined]);
   });
 });
 
@@ -546,7 +557,7 @@ describe("builders — conditional on tailwindcss", () => {
   ];
 
   it("names tailwindcss and the command that installs it on every design-system step", () => {
-    expect(conditional().map((step) => [step.label, step.requires?.tool, step.requires?.hint])).toEqual([
+    expect(conditional().map((step) => [step.label, requirementsOf(step)[0]?.tool, requirementsOf(step)[0]?.hint])).toEqual([
       ["validate-class-groups", "tailwindcss", "run `bun add -d tailwindcss`"],
       ["validate-design-scale", "tailwindcss", "run `bun add -d tailwindcss`"],
       ["validate-class-tokens", "tailwindcss", "run `bun add -d tailwindcss`"],
@@ -558,7 +569,7 @@ describe("builders — conditional on tailwindcss", () => {
   // The default probe spawns `tailwindcss --version`, and the package has no guaranteed bin — it would
   // report the dependency absent on a machine that has it.
   it("probes for the resolvable package rather than a command that may not exist", () => {
-    expect(conditional().every((step) => step.requires?.probe === hasTailwind)).toBe(true);
+    expect(conditional().every((step) => requirementsOf(step)[0]?.probe === hasTailwind)).toBe(true);
   });
 
   it("gives each step a requirement of its own, so no two steps alias one record", () => {
@@ -579,7 +590,7 @@ describe("builders — conditional on tailwindcss", () => {
     });
     const without = contrastStep({ root: "/nowhere", cssDir: "css", tokenFiles: [], mappingFile: "css/theme.css", pairs: [], criteria: {} });
 
-    expect(withPalette.requires?.tool).toBe("tailwindcss");
+    expect(requirementsOf(withPalette)[0]?.tool).toBe("tailwindcss");
     expect(Object.hasOwn(without, "requires")).toBe(false);
   });
 
@@ -741,6 +752,11 @@ describe("builders — derived watches", () => {
     expect(Object.hasOwn(formatStep({ watches: null }), "watches")).toBe(false);
   });
 
+  it("labels the deploy-unarmed row and declares it no watches, so it runs on every change", () => {
+    const step = deployUnarmedStep({ root: "/nowhere" });
+    expect([step.label, step.watches]).toEqual(["validate-deploy-unarmed", undefined]);
+  });
+
   it("declares watches on a builder that derives none", () => {
     expect(typecheckStep({ watches: ["src/**"] }).watches).toEqual(["src/**"]);
     expect(contrastStep(CONTRAST, { watches: ["css/**"] }).watches).toEqual(["css/**"]);
@@ -776,6 +792,30 @@ describe("builders — derived watches", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("stamps every row with the forge version installed under the gate's root, through one shared function", () => {
+    const db = dbSteps();
+    const rows = [...db.static, ...db.runtime];
+    const root = gateFixtureRoot({ "node_modules/@y-core/forge/package.json": '{"version":"0.7.8"}' });
+
+    expect(rows.map((step) => step.stamp?.(root))).toEqual(["0.7.8", "0.7.8", "0.7.8", "0.7.8"]);
+    expect(rows.every((step) => step.stamp === rows[0]?.stamp)).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("stamps nothing where no forge is installed, as in forge's own repository", () => {
+    const root = gateFixtureRoot();
+
+    expect(dbSteps().runtime[0].stamp?.(root)).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("throws when the installed forge manifest names no version", () => {
+    const root = gateFixtureRoot({ "node_modules/@y-core/forge/package.json": '{"name":"@y-core/forge"}' });
+
+    expect(() => dbSteps().runtime[0].stamp?.(root)).toThrow("node_modules/@y-core/forge/package.json names no version");
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("refuses a namespace the graph does not declare, and `exercises` without a graph", () => {
     expect(() => dbSteps({ root: "/app", exercises: ["a", "nope"], graph: GRAPH })).toThrow(
       'dbSteps: `exercises` names "nope", which the namespace graph does not declare',
@@ -790,7 +830,7 @@ describe("builders — derived watches", () => {
       ["db:schema:digests"],
       ["db:lint", "db:schema", "db:types"],
     ]);
-    expect([...db.static, ...db.runtime].map((step) => step.requires?.tool)).toEqual([undefined, "workerd", "workerd", "workerd"]);
+    expect([...db.static, ...db.runtime].map((step) => requirementsOf(step)[0]?.tool)).toEqual([undefined, "workerd", "workerd", "workerd"]);
   });
 
   it("passes --root and the forge command to every row", () => {

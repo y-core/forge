@@ -10,3 +10,17 @@ export function appendForgeDev(current: string | undefined): string {
   const kept = listed.filter((condition) => condition.length > 0 && condition !== DEV_CONDITION);
   return [...kept, DEV_CONDITION].join(",");
 }
+
+/** The build-time define that arms forge's development modules: `__FORGE_DEV__` replaced by `true`. @internal */
+export const FORGE_DEV_DEFINE = { name: "__FORGE_DEV__", value: "true" } as const;
+
+/** `FORGE_DEV_DEFINE` as the value of wrangler's `--define` flag. @internal */
+export const FORGE_DEV_DEFINE_ARG = `${FORGE_DEV_DEFINE.name}:${FORGE_DEV_DEFINE.value}`;
+
+/** The filename suffix that marks a development module — an entry point, or a relaxation beside its concern. @internal */
+export const DEV_MODULE = /\.dev\.tsx?$/;
+
+/** Whether `file` is a development module by its `*.dev.ts` suffix. @public */
+export function isDevModule(file: string): boolean {
+  return DEV_MODULE.test(file);
+}

@@ -358,7 +358,9 @@ Every app runs the same lifecycle, so the scripts are the same in each. Copy the
 | `db:schema:check` | `forge db schema check` | Confirms the schema files, the snapshot and the migrations agree |
 | `db:migrate` | `forge db migrate` | Applies pending migrations to the local database |
 | `db:migrate:remote` | `forge db migrate --target remote` | Applies pending migrations to the deployed database, under a bookmark |
-| `deploy` | `forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && wrangler deploy` | Applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
+| `deploy` | `forge cf deploy --check && forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && forge cf deploy` | Refuses an armed deploy, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
+| `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behaviour |
+| `upload` | `forge cf upload` | Uploads a preview version after the same refusals — the non-production branch deploy command for a team that switched to version uploads |
 | `db:standby` | `forge db standby reset` | Rebuilds the standby database from the migrations and the seeds |
 | `db:backup` | `forge db backup` | Exports the local database through D1's own dumper into R2, beside its sidecar |
 | `db:backup:list` | `forge db backup list` | Lists the database's dumps in R2, newest first, each marked complete or not |
@@ -380,11 +382,12 @@ refusal or a failed apply ships nothing. Why the command takes this form is [`DA
 
 **When the `deploy` command fails, the half that failed decides the repair:**
 
+- **`forge cf deploy --check` refused:** nothing was applied or deployed. Remove what it names and run the command again.
 - **The migrate refused:** it applied nothing and nothing was deployed. Fix the cause and run the command again.
 - **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the run printed, adding `--account-id` and `--api-token`,
   then fix the cause and run the command again.
-- **`wrangler deploy` failed after the migrate succeeded:** fix the deploy and run the same command as it is. The migrate finds nothing pending and
-  exits 0, so only the deploy runs.
+- **`forge cf deploy` failed or refused after the migrate succeeded:** fix the deploy and run the same command as it is. The migrate finds
+  nothing pending and exits 0, so only the deploy runs.
 
 Why the previous Worker keeps serving safely on the new schema in the meantime is [`DATABASE_MANAGEMENT.md`][dm-9c] §9c.
 

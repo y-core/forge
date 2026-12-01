@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { listDeployments } from "../../cf/config/environment";
-import { DEV_CONDITION } from "../../cf/dev/conditions";
+import { DEV_CONDITION, isDevModule } from "../../cf/dev/conditions";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports, resolveSpecifier } from "./namespace-graph-parse";
@@ -15,14 +15,6 @@ import { readWorkerConfig } from "./worker-config";
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
 const SCANNED = (name: string): boolean => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext)) && !isTestSource(name);
-
-/** The filename suffix that marks a development module — an entry point, or a relaxation beside its concern. @internal */
-export const DEV_MODULE = /\.dev\.tsx?$/;
-
-/** Whether `file` is a development module by its `*.dev.ts` suffix. @public */
-export function isDevModule(file: string): boolean {
-  return DEV_MODULE.test(file);
-}
 
 /** Whether `file` lives in one of this repository's own dev-only trees. @internal */
 export function isDevOnly(file: string, devOnlyDirs: readonly string[]): boolean {
@@ -106,7 +98,7 @@ function judgeImportsMap(imports: PackageImports): Finding[] {
         file: "package.json",
         detail: [
           "the condition the deployed bundle resolves `imports` under picks a `*.dev.ts` module, so every importer of the entry deploys it",
-          "point that condition at a module without the suffix, and keep the development one behind the `forge-dev` condition, which only `forge cf dev` sets",
+          "point that condition at a module without the suffix, and keep the development one behind the `forge-dev` condition, which only the armed builds set: `forge cf dev`, `forge cf build --dev` and the test harness's `serveWorker({ dev: true })`",
         ],
       }),
     ];

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { createDevCommand } from "./command";
+import { FORGE_DEV_DEFINE_ARG } from "./conditions";
 
 class ExitSignal extends Error {}
 
@@ -64,6 +65,11 @@ describe("createDevCommand — the child process", () => {
   it("passes `dev` and the `__FORGE_DEV__` define ahead of anything else", async () => {
     await runDev([]);
     expect(spawned().args).toEqual(["dev", "--define", "__FORGE_DEV__:true"]);
+  });
+
+  it("passes the same define `forge cf build --dev` passes", async () => {
+    await runDev([]);
+    expect(spawned().args.slice(1, 3)).toEqual(["--define", FORGE_DEV_DEFINE_ARG]);
   });
 
   it("gives the child wrangler's default conditions plus forge-dev when the variable is unset", async () => {

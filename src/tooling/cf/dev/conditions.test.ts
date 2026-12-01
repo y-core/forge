@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { appendForgeDev, DEV_CONDITION, WRANGLER_CONDITIONS } from "./conditions";
+import { appendForgeDev, DEV_CONDITION, FORGE_DEV_DEFINE, FORGE_DEV_DEFINE_ARG, isDevModule, WRANGLER_CONDITIONS } from "./conditions";
 
 const WRANGLER_CLI = fileURLToPath(import.meta.resolve("wrangler"));
 
@@ -49,5 +49,28 @@ describe("the condition constants", () => {
 
   it("name forge's development condition", () => {
     expect(DEV_CONDITION).toBe("forge-dev");
+  });
+});
+
+describe("the forge-dev define", () => {
+  it("replaces `__FORGE_DEV__` with `true`", () => {
+    expect(FORGE_DEV_DEFINE).toEqual({ name: "__FORGE_DEV__", value: "true" });
+  });
+
+  it("is spelled for wrangler's --define as `name:value`", () => {
+    expect(FORGE_DEV_DEFINE_ARG).toBe("__FORGE_DEV__:true");
+  });
+});
+
+describe("isDevModule", () => {
+  it("derives a development module from the `*.dev.ts` suffix, in either extension", () => {
+    expect(isDevModule("src/worker.dev.ts")).toBe(true);
+    expect(isDevModule("src/controllers/logs.dev.tsx")).toBe(true);
+  });
+
+  it("does not mistake a production module or a lookalike name for one", () => {
+    expect(isDevModule("src/worker.ts")).toBe(false);
+    expect(isDevModule("src/dev-tools.ts")).toBe(false);
+    expect(isDevModule("src/security/dev-allowance.ts")).toBe(false);
   });
 });

@@ -1205,8 +1205,8 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 
 A test reads the same keys from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them.
 
-Under `forge cf dev` the hostname, action and cdata checks are skipped for a testing secret and for nothing else, so a real secret in `.dev.vars`
-is still checked in full ([`INPUT_VALIDATION.md`][iv-4a] §4a).
+In an armed Worker ([armed builds][cf-dev]), the hostname, action and cdata checks are skipped for a testing secret and for
+nothing else, so a real secret in `.dev.vars` is still checked in full ([`INPUT_VALIDATION.md`][iv-4a] §4a).
 
 **A view you replace through `views` renders the widget itself.** Its props carry `turnstile`, and on the verify page `resendTurnstile`, whenever
 that form is guarded. A replacement whose forms swap a refusal into the view the way the shipped ones do gives its root `AUTH_SIGNIN_ID`,

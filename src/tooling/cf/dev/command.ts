@@ -4,7 +4,7 @@ import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CommandBase, SpawnSync } from "../../cli/types";
-import { appendForgeDev } from "./conditions";
+import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
 
 /** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition with `__FORGE_DEV__` defined, exiting as wrangler exits. @public */
 export function createDevCommand(spawn?: SpawnSync): CommandBase {
@@ -16,7 +16,7 @@ export function createDevCommand(spawn?: SpawnSync): CommandBase {
     run(args, _flags, ctx) {
       const quit: (code: number) => never = ctx?.io.exit ?? exit;
       const env = { ...process.env, WRANGLER_BUILD_CONDITIONS: appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS) };
-      const outcome = runUnchecked("wrangler", ["dev", "--define", "__FORGE_DEV__:true", ...args], { env }, spawn);
+      const outcome = runUnchecked("wrangler", ["dev", "--define", FORGE_DEV_DEFINE_ARG, ...args], { env }, spawn);
       if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);
       if (outcome.code !== 0) quit(outcome.code);
     },

@@ -12,6 +12,13 @@ export const workerScripts = (accountId: string) => `${acct(accountId)}/workers/
 /** A Worker's Workers Builds settings, addressed by script tag — GET reads them; PATCH merges into them. */
 export const workerBuildSettings = (accountId: string, tag: string) => `${acct(accountId)}/builds/workers/${encodeURIComponent(tag)}`;
 
+/** A Worker's Workers Builds Previews — GET lists each with its branch and whether pushes build it. */
+export const workerPreviews = (accountId: string, tag: string) => `${workerBuildSettings(accountId, tag)}/previews`;
+
+/** One Workers Builds Preview — GET returns the build settings it currently uses. */
+export const workerPreview = (accountId: string, tag: string, previewId: string) =>
+  `${workerPreviews(accountId, tag)}/${encodeURIComponent(previewId)}`;
+
 /** Worker secrets — GET lists `{ name, type }`; PUT upserts one. Values are never returned. */
 export const workerSecrets = (accountId: string, scriptName: string) =>
   `${acct(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/secrets`;

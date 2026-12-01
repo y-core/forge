@@ -20,6 +20,20 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`cloudflareWorkerSteps` adds `validate-deploy-unarmed` to `static`, and no option removes it; `validate-dev-bundle` no longer reads
+  `WRANGLER_BUILD_CONDITIONS`, and `DevBundleCheckConfig` loses `env`.** The row fails a deploy that would read an armed artifact or carry a
+  development setting: a `forge-dev` shell, a `__FORGE_DEV__` define, a `*.dev.ts` alias, an armed `build.command`, `FORGE_DEV_ORIGINS` in
+  `vars`, a `main` or asset directory under `.forge/` or marked armed, a script or workflow line deploying any of these, a script or workflow
+  line that runs `wrangler deploy`, `wrangler versions upload`, `wrangler preview` or `cloudflare/wrangler-action` at all, and `forge-dev` in a
+  root `.env*` file. **Migration:** remove the setting it names; pass the shell check's `env` to `checkDeployUnarmed` instead of
+  `checkDevBundle`; replace each `wrangler deploy` with `forge cf deploy`, each `wrangler versions upload` with `forge cf upload` and each
+  `wrangler preview` with `forge cf preview`, wrangler's flags after `--`; replace a `cloudflare/wrangler-action` step with
+  `run: bunx forge cf deploy`; set the Workers Builds deploy command to the `src/tooling/db/README.md` `deploy` row, and its Preview command to
+  `forge cf preview`.
+
+- **`isDevModule` moves from `@y-core/forge/tooling/gate` to `@y-core/forge/tooling/cf`.** **Migration:** import it from
+  `@y-core/forge/tooling/cf`.
+
 - **`forge release` no longer refuses a patch release when the export surface shrinks, and `--allow-semver` is removed.** **Migration:** drop
   `--allow-semver` from any release invocation; a `minor:` or `major:` subject still asks for that bump.
 
@@ -27,6 +41,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   on every resolution in a deployed Worker and its `patch` output skipped validation (`NAMESPACES.md` §5i). **Migration:** move the patch to the
   app's `#app/relax` pair, an identity `patchConfig` in `src/app/relax.strict.ts` with a `whenArmed` twin in `src/app/relax.dev.ts`, and
   apply it as `createConfig(map, v.pipe(schema, v.transform(patchConfig)))`; see `src/config/README.md`.
+
+- **`StepBase.requires` and `StepOptions.requires` may now be a list**, so code that reads a step's requirement (`step.requires?.tool`,
+  `browserStep().requires?.probe`, `.hint`) no longer type-checks. **Migration:** handle the array arm, e.g.
+  `const [first] = [step.requires ?? []].flat()`, or pass both requirements as a list instead of combining their probes by hand.
 
 - **`@y-core/forge/context` no longer exports `EnvKey` or `ExecutionContextKey`.** Both were internal keys forge sets for each
   request. **Migration:** read `env` and `executionCtx` off `getAppContext(context)`, and build a test context with `createTestContext`.
@@ -76,9 +94,55 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`appContrast()` takes `mappingFile`, `criteria` and `replacePairs`**, so an application that maps tokens in its own stylesheet and measures
+  its own pairs against its own floors builds its contrast row through the helper instead of a raw `contrast` config. Each defaults to what
+  `appContrast()` did before: forge's `theme-base.css`, forge's `CRITERION`, and `pairs` measured after forge's `CONTRAST_PAIRS`.
+
+- **`forge cf build --dev --outdir <dir>` writes the dev-armed Worker bundle without deploying it**: `wrangler deploy --dry-run` with the
+  `__FORGE_DEV__` define and the `forge-dev` build condition that `forge cf dev` uses, passing `--config`, `--env` and `--alias` on to wrangler.
+  A frozen dev preview no longer sets `WRANGLER_BUILD_CONDITIONS` or `--define` itself. `@y-core/forge/tooling/cf` exports `createBuildCommand`.
+  `--outdir` must lie under `.forge/`. The command writes a `.forge-armed` marker beside the bundle and a `//! forge:armed` line, which survives
+  a re-bundle, into each module, which `validate-deploy-unarmed` refuses to deploy. `@y-core/forge/tooling/cf` also exports `markArmedOutput`,
+  `ARMED_MARKER` and `ARMED_BANNER`.
+
+- **`forge cf deploy`, `forge cf upload` and `forge cf preview` run `wrangler deploy`, `wrangler versions upload` and `wrangler preview` only
+  after refusing anything armed**:
+  - `forge-dev` in the shell or a `.env*` file;
+  - `__FORGE_DEV__`, a development `alias`, `FORGE_DEV_ORIGINS` or an armed path in their arguments or the wrangler config, its `previews`
+    block included;
+  - then any `*.dev.ts`, `.forge/` file, marked file or armed banner in the bundle a `wrangler deploy --dry-run` of the same arguments builds.
+
+  No flag permits one. `--check` judges and deploys nothing. Each refuses `--dry-run`, `--outdir`, `--outfile`, `--metafile`, `--cwd`, an
+  unbundled deploy, `wrangler.toml` and a redirected config. `@y-core/forge/tooling/cf` exports `createDeployCommand`, `createUploadCommand` and
+  `createPreviewCommand`. `forge cf preview` also refuses a config with no `previews` block for the selected environment, its own or the
+  top level's it inherits, since `wrangler preview` would otherwise build with the dashboard's Preview base config, which forge never judges.
+
+- **`forge cf sync` checks the Workers Builds deploy commands.** It reports a row for the production deploy command, and for the Preview
+  command when previews are enabled. Production accepts only `forge cf deploy`. The Preview command accepts `forge cf preview`, or `forge cf
+  upload` for a team that switched to version uploads. The row is `drift`, and `--check` exits 1, when the command runs `wrangler deploy`,
+  `wrangler versions upload` or `wrangler preview` directly, runs a forge verb its scope rejects, or runs none its scope accepts, whether
+  directly or through a `package.json` script. A Preview command that reaches `forge cf deploy` is therefore drift, since it would replace
+  production. `--commit` never changes them. `--resources ci` selects them. The token needs Workers CI Read on a user-scoped token;
+  without it the commands go unchecked, with a note. `@y-core/forge/tooling/cf` exports `createBuildCommandsHandler`, `judgeDeployCommand`,
+  `readPackageScripts` and the `DeployScope` and `ForgeDeployVerb` types.
+
+- **`forge cf sync` checks each existing Workers Builds Preview's own deploy command.** Each Preview keeps its own copy of the Preview
+  command, so fixing the base command leaves earlier Previews running the old one. With previews enabled, sync reports one `build_commands`
+  row per Preview that pushes build, labelled with its branch and judged like the base command. `--check` exits 1 while any of them is
+  drift. Previews that pushes do not build are counted in a note, not checked.
+
 - **`createApp`'s `logger` may be a function of the env**, `(env) => Logger`, called with the request's env for a record no request logger
   takes. A throw before the chain, such as a config that fails to resolve, then reaches the channels the env decides, where a fixed `Logger`
   printed it to the console. A throw from the function falls back to `createLogger("app")`, which records it before the `Unhandled error`.
+
+- **A gate step's `requires` takes a list of requirements**, as `StepRequirement | readonly StepRequirement[]` on `StepBase` and
+  `StepOptions`. The gate probes each in order through the run's shared probe cache and reports the first absent one with its own hint, so a
+  step needing two tools no longer combines their probes by hand. `--list` names every tool of the list.
+
+- **A gate step's `stamp` names an input outside the work tree, and a change to it runs the step whole at `runtime`.** `stamp(cwd)` returns a
+  string, such as an installed package's version, and a green run of the whole gate records it in the receipt under the step's label. A row that
+  no pending change reaches still runs whole when its stamp differs from the recorded one, when no receipt records one, or when `stamp` throws. A
+  row whose stamp returns `undefined` is left to its `watches`. `--reuse` runs the gate when a stamp has changed.
 
 - **`testStep` takes `timeoutMs`**, passed to `bun test` as `--timeout`, so a parallel suite whose subprocess tests run longer under
   load can raise the default per-test timeout in one place; a non-positive or fractional value is refused when the table loads.
@@ -127,10 +191,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `Default:`. The ratchet's review-only share and `warden rules --stats`'s `review share` count every rule but guidance, so the 250 Default design
   rules no longer dilute it and forge's baseline reads 28 of 300.
 
+- **`testing/bun` declares more of `bun:test` and `"bun"`**: `expect<T>(value, message)`, `mockRejectedValue`, `mock.contexts`, a `jest`
+  namespace (`fn`, `useFakeTimers`, `useRealTimers`, `advanceTimersByTime`), and `"bun"`'s `sleep`, `fileURLToPath`, `inspect`, `spawn`,
+  `build`, `JSONC.parse` and `TOML.parse`, each merging with `bun-types` 1.4.4. `hash`, `version`, `Glob`, `CryptoHasher` and `Transpiler`
+  stay out, because `bun-types` declares them as constants or classes that no stub declaration merges with (`TEST_RUNNERS.md` §1b).
+  `testing/node`'s `BufferEncoding` takes `utf16le`.
+
 - **`Finding.rule`, in `@y-core/forge/tooling/gate`**: the id of the rule a finding breaks. `formatFinding` prints it as `[rule] ` before
   the message when it is set, and a finding without one prints as before.
 
 ### Changed
+
+- `forge cf sync` refuses to push `FORGE_DEV_ORIGINS` as a secret: only an armed build reads it.
 
 - **`forge release` keeps its gate record in `forge-release/<tag>.json` in the clone's shared git directory**, not in `.forge/release/` in the
   work tree, so a run in any worktree of the clone reuses a gate another one passed. A record under `.forge/release/` is no longer read and can
@@ -139,9 +211,25 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **`forge verify --only <step>` runs the step whole at `runtime`, even when no pending change reaches it.** Before, a row that `--only` named and
+  the pending changes missed was reported `untouched`, so `--only db:lint` ran nothing and the run failed as one that ran no step. `--reuse` still
+  refuses `--only`, so no receipt vouches for a forced row.
+
+- **A committed `@y-core/forge` bump runs `db:lint`, `db:schema` and `db:types` under plain `forge verify`.** `dbSteps` stamps its rows with the
+  version installed in `node_modules`, so the first run after an upgrade runs them whole, without `--only`. The first run after this release also
+  runs them once, because older receipts record no stamp.
+
 - **`forge release` under `tagOn: "pushed"` recovers a previous tag whose release commit the squash push re-made.** When the remote lacks the
   tag and the publishing branch carries exactly one commit with its subject, `package.json` version and tree, the run re-points the local tag
   there, pushes it and stops, rather than refusing as `history-rewritten` or `tag-unpushed`. Any other mismatch still refuses as `tag-unpushed`.
+
+- **`testing/bun`'s `.each` takes `as const` rows**, including a callback that names fewer cells than a row holds. `mockRestore()` returns
+  `void`, as it does in `bun-types`, so `afterEach(() => spy.mockRestore())` typechecks.
+
+- **`testing/node`'s `readFileSync(path)` returns a `Buffer` backed by an `ArrayBuffer`**, so it passes as a `BufferSource` or a `BlobPart`
+  (`WebAssembly.compile`, `new Blob([…])`, `new Response(…)`) and takes `.toString(encoding)`. `Buffer` now extends `Uint8Array<ArrayBuffer>`
+  and declares `readUInt32LE`, a `subarray` that returns a `Buffer`, and `toString(encoding, start, end)`. In a program that also loads
+  `@types/node`, it still does not satisfy the global `Buffer` (`TEST_RUNNERS.md` §1b).
 
 ---
 

@@ -5,7 +5,7 @@ import process from "node:process";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import type { TestHarness, TestHarnessOptions } from "wrangler";
 
-import { appendForgeDev } from "../tooling/cf/dev/conditions";
+import { appendForgeDev, FORGE_DEV_DEFINE } from "../tooling/cf/dev/conditions";
 
 /** The Worker a test serves, and what it is told that its wrangler config does not say. @public */
 export interface ServeWorkerOptions {
@@ -38,7 +38,7 @@ export function derivedConfig(raw: RawConfig, entry?: string, armed = false): Ra
   return {
     ...rest,
     ...(entry === undefined ? {} : { main: resolve(entry) }),
-    ...(armed ? { define: { ...raw.define, __FORGE_DEV__: "true" } } : {}),
+    ...(armed ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
     ...(Object.keys(dev).length > 0 ? { dev } : {}),
   };
 }

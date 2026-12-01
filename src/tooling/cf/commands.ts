@@ -1,7 +1,9 @@
 import { addCommand, createCommand } from "../cli/command";
 import type { CliContext, CommandBase } from "../cli/types";
 import { createSyncAccountCommand, runSyncAccount, SYNC_ACCOUNT_DESCRIPTION, SYNC_ACCOUNT_FLAGS } from "./account/commands";
+import { createBuildCommand } from "./dev/build";
 import { createDevCommand } from "./dev/command";
+import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./dev/deploy";
 import { createGenEnvCommand } from "./gen/cf-env-command";
 import { createSyncLifecycleCommand } from "./lifecycle/commands";
 import { createSyncZoneCommand } from "./zone/commands";
@@ -32,6 +34,10 @@ export function createCfCommands(): CommandBase {
   addCommand(gen, createGenEnvCommand());
   addCommand(cf, gen);
   addCommand(cf, createDevCommand());
+  addCommand(cf, createBuildCommand());
+  addCommand(cf, createDeployCommand());
+  addCommand(cf, createUploadCommand());
+  addCommand(cf, createPreviewCommand());
 
   return cf;
 }

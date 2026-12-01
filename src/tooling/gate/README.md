@@ -92,6 +92,17 @@ verify --list` prints the rows that a tier resolves to.
 `runtime`. The pending changes are the working tree against `HEAD`, read as `--affected` reads them (below). **A run that leaves a row untouched is
 still the gate**, not a scoped run, and it records a receipt.
 
+**A row that `--only` names runs whole**, whatever the pending changes reach, so `--only db:lint` checks a row that the run would leave untouched.
+That run is scoped, and it records no receipt.
+
+**A row with a `stamp` also runs whole when its stamp has changed.** `stamp(cwd)` names an input outside the work tree, such as an installed
+package's version. A green run of the whole gate records each row's stamp in the receipt, and carries forward the stamp on record for each row it
+did not stamp, whatever tree that stamp came from, so a `--tier static` pass keeps the runtime rows' stamps. A red or skipped run of the whole gate
+records no stamp of its own and keeps the ones on record, so each stamp is the one under which the row last passed. A later run runs the row
+whole if it finds a different stamp, no stamp on record, or a stamp that throws. A row whose stamp returns `undefined` is left to its `watches`.
+`dbSteps` stamps its rows with the installed `@y-core/forge` version, so the first run after an upgrade checks the database again. A table named
+with `--config` keeps no receipt, so its stamps are never read.
+
 **Leave `watches` off a Playwright row** ([`TEST_RUNNERS.md`][testing-6] §6).
 
 **The gate holds every `watches` glob to a file in the work tree**, tracked or untracked. A glob that matches nothing, usually a directory you
@@ -182,17 +193,25 @@ Most rows are opt-in, and each option is a question about your repository, not a
 | Cloned `.claude/` trees | `warden: true` | The `warden sync --check` row |
 | D1 schemas, Playwright specs, workerd specs | `db`, `browser`, `workerd` | The prerequisite-bearing rows: the database rows close `static` and follow `tier("unit")` in `runtime`, and `test:browser` and `test:workerd` close `scheduled` |
 
-**`validate-dev-boundary` is the one row that an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest. An app
+**`validate-dev-boundary` is a row that an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest. An app
 that configures nothing therefore still fails on a deployed module that imports `@y-core/forge/testing`, whose fakes lose every write. Name the
 app's own dev-only code `*.dev.ts`, and put code that the shared path calls behind the app's `#app/relax` alias
 ([`src/relax/README.md`][relax-readme]). [`NAMESPACES.md`][namespaces-5i] §5i owns what the row fails.
 
+**`validate-deploy-unarmed` follows it on the `static` tier, declares no `watches`, and has no opt-out.** It runs on every gate run, because what
+it judges lives in the shell and in gitignored files that no changed path names. It fails when the shell's `WRANGLER_BUILD_CONDITIONS` names
+`forge-dev`; `WRANGLER_BUILD_CONDITIONS` is read from the shell and from every root `.env*` file, which wrangler loads. It fails when a
+deployment's `define` or `previews.define` sets `__FORGE_DEV__`, an `alias` targets a `*.dev.ts`, or `build.command` builds armed; when `main` or
+`assets.directory` reads `.forge/` or a bundle `forge cf build --dev` marked; and when `vars` or `previews.vars` declares `FORGE_DEV_ORIGINS`. It
+fails a `package.json` script or `.github/workflows` line that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` (none
+under `--dry-run`) or `cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a
+`forge cf deploy` line that carries a development setting. [`NAMESPACES.md`][namespaces-5i] §5i owns the rule.
+
 **`validate-dev-bundle` follows `validate-dev-boundary`, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild, from the
 project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,
-or a module from a directory that a `forge.devOnly` subpath is published from. A module that tree-shaking removed does not count. The row also fails
-when the shell's `WRANGLER_BUILD_CONDITIONS` names `forge-dev`, because a deploy from that shell would bundle every development module. `forge cf
-dev` sets it in wrangler's child process only ([`NAMESPACES.md`][namespaces-5i] §5i). The row refuses `alias` at the top level, and `build`,
-`define`, `rules` or a `compatibility_flags` that carries `nodejs_compat` or `nodejs_compat_v2` in any deployment, because it models none of them.
+or a module from a directory that a `forge.devOnly` subpath is published from. A module that tree-shaking removed does not count. The row refuses
+`alias` at the top level, and `build`, `define`, `rules` or a `compatibility_flags` that carries `nodejs_compat` or `nodejs_compat_v2` in any
+deployment, because it models none of them.
 
 **`validate-consumer-css-sources` fails a stylesheet entry that would render forge's markup unstyled.** When your non-test source imports a
 namespace's markup, the row requires `@import "@y-core/forge/<ns>/sources.css";` verbatim in a `css[].input` of your assets config. Your source
@@ -224,6 +243,10 @@ cloudflareWorkerSteps({
   contrast: appContrast({ root: ROOT, cssDir: "src/assets/css", tokenFiles: ["src/assets/css/custom.css"], accepted: ACCEPTED }),
 });
 ```
+
+An application with a mapping layer of its own states it as `mappingFile`, relative to `root`, in place of forge's `theme-base.css`. `criteria`
+replaces forge's floors, and `replacePairs: true` measures `pairs` alone instead of after forge's `CONTRAST_PAIRS`. Forge's three token files
+still cascade before `tokenFiles` either way.
 
 `design.sources` does not fall back to the table's top-level `sources`. `design.deferred` defaults to `[]`, not to forge's own list
 (`MODERN_CSS_DEFERRED`), because that list is keyed to paths in forge's own tree.
@@ -360,9 +383,9 @@ blocks a red gate. The gate writes a failing step's untruncated output to one lo
 which the step's next failure overwrites, and prints the log's path under the excerpt. A signal outside the `tail` window is therefore still
 recoverable. A run filtered by `--only` or `--affected` brands its summary as scoped, so a scoped green never reads as a green gate.
 
-**`--only` and `--fix` are the two halves of a dev loop, and they are different verbs.** `--only lint` runs the check and writes nothing, and
-`--fix` writes and checks nothing and closes by naming the run that confirms it. Script them as `lint` and `fix`, so the distinction shows where
-they are called.
+**`--only` and `--fix` are the two halves of a dev loop, and they are different verbs.** `--only lint` runs the check
+([what a named row runs](#deciding-which-runtime-rows-a-change-reaches)) and writes nothing, and `--fix` writes and checks nothing and closes by
+naming the run that confirms it. Script them as `lint` and `fix`, so the distinction shows where they are called.
 
 **`createGateCommand` stays published** for the case that the binary cannot serve. It takes the bin's flags except `--config` and `--root`:
 
@@ -394,16 +417,20 @@ Otherwise it says why and runs the gate as if the flag were absent:
 
 **Only a green run of the whole gate records a receipt.** That run is unscoped (no `--only` and no `--affected`), passes at least one step, and
 fails and skips none. `--fix` and `--list` never record a receipt, and `--reuse` refuses to combine with any of these flags, because it stands in
-for a whole gate run. A red or skipped unscoped run deletes the receipt it finds, so the newest verdict on a tree is the one that stands. A scoped
-run leaves the receipt alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes a receipt.
+for a whole gate run. A red or skipped unscoped run withdraws the receipt it finds, so the newest verdict on a tree is the one that stands, and
+keeps its stamps ([Deciding which runtime rows a change reaches](#deciding-which-runtime-rows-a-change-reaches)). A scoped run leaves the receipt
+alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes a receipt.
 
 **The receipt names a hash of the working tree.** The hash covers tracked and untracked files but not ignored files, so an edit, a new untracked
 file or a deletion makes the next `--reuse` run the gate, and reverting the change makes the old receipt answer again. If something writes into the
 tree while the gate runs, the run records nothing and prints `○ the tree changed during the run — no receipt written`.
 
 **A receipt answers its own tier and every tier below it.** A `scheduled` pass answers `verify --reuse` and `verify --tier static --reuse`, and a
-`static` pass never answers `verify --reuse`. A later lower-tier pass on the same tree keeps the higher-tier receipt instead of replacing it. The
-receipt also lists the steps it ran, so a table that now selects a step the receipt does not name runs the gate again.
+`static` pass never answers `verify --reuse`. A later lower-tier pass on the same tree keeps the higher-tier receipt, unchanged, when each stamp
+it records matches the higher-tier receipt's stamp for that row, and replaces it otherwise. A row that only the higher-tier pass stamped does not
+count as a difference. The receipt also lists the steps it ran, so a table that now selects a step the receipt does not name runs the gate again.
+The receipt also records each stamped row's stamp, so `--reuse` runs the gate when a stamp has changed even though the tree has not. Which stamps
+a receipt keeps is set out under [Deciding which runtime rows a change reaches](#deciding-which-runtime-rows-a-change-reaches).
 
 **A `runtime` receipt also names the `HEAD` that it read your changes against, and it answers only on that commit.** What its runtime rows ran
 depended on those changes, so the same tree on another commit runs the gate again. A `scheduled` receipt ran every row whole and has no such limit.
@@ -460,6 +487,10 @@ import { cloudflareWorkerSteps, defineSteps } from "@y-core/forge/tooling/gate";
 export default defineSteps({ inputs: ["tools/gate/**"], tiers: cloudflareWorkerSteps() });
 ```
 
+**An input widens the run only while its change is pending, unless a row stamps it.** A dependency bump you have committed reaches no row through
+the lockfile. A row whose `stamp` reads the dependency runs whole on its own, as the database rows do after a forge bump. A row without one needs
+`--only`.
+
 **When no step is touched, nothing runs and the exit is 0.** A clean tree prints `○ verify --affected — no change against HEAD; nothing ran ⚠ scoped
 run (0 of N steps) — not the gate`. A change that matches no step says how many paths it saw instead. Neither line is a green gate.
 
@@ -482,6 +513,10 @@ dependency that only a request can find.
 `hint` is **printed verbatim**, so it carries its own verb and backticks:
 `` requires: { tool: "esbuild", hint: "run `bun add -d esbuild`" } ``. Probe for the **thing**, not the CLI that uses it: `hasWorkerd` answers
 for the runtime, not for `bun`. A CLI probe would pass vacuously and let every spec fail at launch.
+
+**A step that needs several tools lists them: `requires: [cargo, playwrightServer]`.** The gate probes them in order and reports the
+first absent one, with that requirement's own hint, under the same tier rule. Each tool is probed once per run, whether a step names it alone or in
+a list, and `--list` names every tool the step requires.
 
 **`browserStep` requires the Playwright server that `PW_TEST_CONNECT_WS_ENDPOINT` names, and never a local browser.** If the variable is unset, the
 step fails instead of letting Playwright launch a local browser. Otherwise the step asks the server whether the installed `@playwright/test` may

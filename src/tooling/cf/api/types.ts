@@ -9,6 +9,9 @@ export interface CfApiError {
 
 export type CfD1Database = v.InferOutput<typeof CF_OPERATIONS.createD1Database.result>;
 
+/** The Workers Builds settings of one Worker. @internal */
+export type CfWorkerBuildSettings = v.InferOutput<typeof CF_OPERATIONS.getWorkerBuildSettings.result>;
+
 export type CfWorkerBinding = v.InferOutput<typeof CF_OPERATIONS.getWorkerSettings.result>["bindings"][number];
 
 export type CfApiClientErrorKind = "network" | "api" | "parse" | "paging" | "schema";

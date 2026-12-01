@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { extractRootAttrs, extractViewBoxes, sanitizeSVG, splitSvgRoot, svgToSymbol, wrapRootAttrs } from "./svg-symbols";
+import { extractRootAttrs, extractViewBoxes, sanitizeSVG, sanitizeSVGCountingSteps, splitSvgRoot, svgToSymbol, wrapRootAttrs } from "./svg-symbols";
 
 // Adversarial fixtures: a `<` no tag follows sits before a dropped element, so dropping it would
 // leave that `<` beside the text after it.
@@ -686,12 +686,10 @@ describe("sanitizeSVG() attribute allowlist", () => {
   });
 });
 
-const SMALL_MARKUP = 4 * 1024;
-const MARKUP_GROWTH = 8;
-const MAX_TIME_GROWTH = 2 * MARKUP_GROWTH;
-const TIMED_RUNS = 5;
-// A pause from the collector or the rest of the gate only ever adds time, so the bound is held by the fastest of several runs.
-const TIMING_ATTEMPTS = 3;
+const MARKUP_SIZES = [1024, 8 * 1024, 64 * 1024];
+// Every stack element read is counted. An end tag costs a loop step plus up to three two-read depth lookups (absent from `dropping`,
+// found open, then closed): 7. A start tag costs a loop step, a push of at most two reads and its one pop's three: 6.
+const MAX_STEPS_PER_TOKEN = 7;
 
 const NESTING_SHAPES = [
   { name: "unclosed kept elements", markup: (bytes: number) => `<svg>${"<g>".repeat(Math.ceil(bytes / 3))}` },
@@ -705,32 +703,16 @@ const NESTING_SHAPES = [
   },
 ];
 
-function sanitizeElapsed(markup: string, times: number): number {
-  const started = performance.now();
-  for (let run = 0; run < times; run++) sanitizeSVG(markup);
-  return performance.now() - started;
-}
-
-function fastestGrowth(small: string, large: string): number {
-  sanitizeSVG(small);
-  sanitizeSVG(large);
-  let fastestSmalls = Infinity;
-  let fastestLarge = Infinity;
-  for (let attempt = 0; attempt < TIMING_ATTEMPTS; attempt++) {
-    for (let run = 0; run < TIMED_RUNS; run++) {
-      fastestSmalls = Math.min(fastestSmalls, sanitizeElapsed(small, MARKUP_GROWTH));
-      fastestLarge = Math.min(fastestLarge, sanitizeElapsed(large, 1));
-    }
-    if ((MARKUP_GROWTH * fastestLarge) / fastestSmalls <= MAX_TIME_GROWTH) break;
-  }
-  return (MARKUP_GROWTH * fastestLarge) / fastestSmalls;
-}
-
 describe("sanitizeSVG() grows linearly with nesting depth", () => {
   for (const shape of NESTING_SHAPES) {
-    it(`${shape.name}: growing the markup ${MARKUP_GROWTH}× costs at most ${MAX_TIME_GROWTH}× the time`, () => {
-      expect(fastestGrowth(shape.markup(SMALL_MARKUP), shape.markup(SMALL_MARKUP * MARKUP_GROWTH))).toBeLessThanOrEqual(MAX_TIME_GROWTH);
-    }, 60_000);
+    it(`${shape.name}: admitting costs at most ${MAX_STEPS_PER_TOKEN} steps per token at every size`, () => {
+      for (const bytes of MARKUP_SIZES) {
+        const counter = { tokens: 0, steps: 0 };
+        expect(sanitizeSVGCountingSteps(shape.markup(bytes), counter)).toBe(sanitizeSVG(shape.markup(bytes)));
+        expect(counter.tokens).toBeGreaterThan(bytes / 10);
+        expect(counter.steps).toBeLessThanOrEqual(MAX_STEPS_PER_TOKEN * counter.tokens);
+      }
+    });
   }
 });
 

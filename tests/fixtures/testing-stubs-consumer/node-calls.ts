@@ -16,6 +16,16 @@ const url: URL = pathToFileURL(here);
 const text: string = readFileSync(new URL("./a.txt", import.meta.url), "utf-8");
 const utf8: string = readFileSync(join(here, "a.txt"), "utf8");
 const bytes: Uint8Array = readFileSync(resolve(here, "a.bin"));
+const wasm = readFileSync(join(here, "a.wasm"));
+const compiled: Promise<WebAssembly.Module> = WebAssembly.compile(wasm);
+const module = new WebAssembly.Module(wasm);
+const blob = new Blob([readFileSync(join(here, "a.bin"))]);
+const served = new Response(readFileSync(join(here, "a.bin")));
+const base64: string = readFileSync(join(here, "a.bin")).toString("base64");
+const wide: string = readFileSync(join(here, "a.bin")).toString("utf16le");
+const magic: number = readFileSync(join(here, "a.glb")).readUInt32LE(0);
+const header: string = readFileSync(join(here, "a.glb")).subarray(0, 4).toString("utf8");
+const sliced: string = readFileSync(join(here, "a.glb")).toString("utf8", 0, 4);
 const names: string[] = readdirSync(url);
 const made: string | undefined = mkdirSync(join(here, "out"), { recursive: true });
 const scratch = mkdtempSync(join(tmpdir(), "stubs-"));
@@ -61,4 +71,30 @@ const args: readonly string[] = argv.length > 0 ? argv : process.argv;
 const cwd: string = process.cwd();
 const quit: (code?: number) => never = exit;
 
-export const used = [made, names, bytes, exists, parts, status, failed, listed, killed, digest, digestBytes, internal, mode, args, cwd, quit];
+export const used = [
+  compiled,
+  module,
+  blob,
+  served,
+  base64,
+  wide,
+  magic,
+  header,
+  sliced,
+  made,
+  names,
+  bytes,
+  exists,
+  parts,
+  status,
+  failed,
+  listed,
+  killed,
+  digest,
+  digestBytes,
+  internal,
+  mode,
+  args,
+  cwd,
+  quit,
+];

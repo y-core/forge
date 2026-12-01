@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkDevBoundary, devOnlySpecifiers, isDevModule } from "./dev-boundary";
+import { checkDevBoundary, devOnlySpecifiers } from "./dev-boundary";
 import { gateFixtureRoot } from "./gate.fixture";
 import type { DevBoundaryCheckConfig } from "./types";
 
@@ -20,19 +20,6 @@ function project(files: Record<string, string>, config: Partial<DevBoundaryCheck
   roots.push(root);
   return { root, sources: ["src"], devOnlyDirs: ["src/dev"], ...config };
 }
-
-describe("isDevModule", () => {
-  it("derives a development module from the `*.dev.ts` suffix, in either extension", () => {
-    expect(isDevModule("src/worker.dev.ts")).toBe(true);
-    expect(isDevModule("src/controllers/logs.dev.tsx")).toBe(true);
-  });
-
-  it("does not mistake a production module or a lookalike name for one", () => {
-    expect(isDevModule("src/worker.ts")).toBe(false);
-    expect(isDevModule("src/dev-tools.ts")).toBe(false);
-    expect(isDevModule("src/security/dev-allowance.ts")).toBe(false);
-  });
-});
 
 describe("devOnlySpecifiers", () => {
   it("spells each declared subpath as a consumer would import it", () => {
@@ -307,7 +294,7 @@ describe("checkDevBoundary — rule C, only a dev module imports a dev-only one"
     expect(result.ok).toBe(true);
   });
 
-  it("does not scan a `*.fixture.ts`, which is excluded from `files` and so is never deployed", () => {
+  it("does not scan a `*.fixture.ts`, which is excluded from `files` and so is never published", () => {
     const result = checkDevBoundary(
       project(
         {

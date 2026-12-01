@@ -282,8 +282,10 @@ itself ([`AUTH_MOUNTING.md`][am-8] §8).
 site carries that site's hostname. Called directly with an empty `expectedHostname`, `verifyTurnstile` answers `hostname-mismatch` without calling
 siteverify.
 
-**Cloudflare's testing secrets are accepted only in a Worker run by `forge cf dev`, and only those literals.** They make siteverify answer a fixed
-`hostname` and no `action` or `cdata`, so an app pinning its own hostname would refuse **every** local submission. Under `forge cf dev`,
+**Cloudflare's testing secrets are accepted only in an armed Worker, and only those literals.** [`src/tooling/cf/README.md`][cf-armed] lists
+the builds that arm one. They make siteverify answer a fixed `hostname` and no `action` or `cdata`, so an app pinning its own hostname would
+refuse **every** local submission.
+In an armed build,
 `verifyTurnstile` skips the hostname, action and cdata comparisons **only when `secretKey` is one of those literals**; a real secret is compared
 normally there too. Every other build — `wrangler deploy`, and a plain `wrangler dev` — compares every secret normally. The `success` check and
 `expectedHostname`'s fail-closed guard still run.
@@ -349,6 +351,7 @@ surface each step calls.
 [boundaries-3]: ../warden/canon/libs/BOUNDARIES.md#3-validate-at-the-boundary
 [boundaries-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [boundaries-apps-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+[cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [eh-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
 [fr-3b]: ./FORGE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
 [namespaces-5i]: ./NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option

@@ -2,30 +2,24 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { createCfClient } from "../../api/client";
-import { WORKERS_CI_PERMISSION, workerBuildSettings, workerScripts } from "../../api/endpoints";
-import { classifyCfError, describeCfFailure } from "../../api/errors";
+import { WORKERS_CI_PERMISSION } from "../../api/endpoints";
+import { describeCfFailure } from "../../api/errors";
 import { CF_OPERATIONS } from "../../api/operations";
 import { surfaceDetail } from "../../target";
 import type { SyncResult } from "../../types";
+import { readBuildSettings } from "./build-settings";
 import { failureRows } from "./rows";
-import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
+import type { BuildScope, HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 const VARIABLE = "BUN_VERSION";
 
 const CI = { permission: WORKERS_CI_PERMISSION } as const;
-
-const SCOPES = [
-  { key: "production_settings", label: "production" },
-  { key: "previews_base_config", label: "previews" },
-] as const;
 
 const PATCH_EXISTING_PREVIEWS = "?patch_existing_previews=true";
 
 const EXACT_BUN = /^bun@(\d+\.\d+\.\d+)(?:\+.+)?$/;
 
 type BunPin = { kind: "exact"; version: string } | { kind: "refused"; detail: string };
-
-type BuildScope = (typeof SCOPES)[number];
 
 type RemoteVariable = { value?: string | null | undefined; is_secret: boolean };
 
@@ -90,30 +84,17 @@ function unavailableRow(detail: string): SyncResult {
 
 async function reconcileBuildVars(pin: Extract<BunPin, { kind: "exact" }>, ctx: HandlerContext): Promise<SyncResult[]> {
   const client = createCfClient(ctx.auth, ctx.fetch);
-  const scripts = await client.get(workerScripts(ctx.auth.accountId), CF_OPERATIONS.listWorkerScripts);
-  if (!scripts.ok) return failureRows("build_vars", [{ binding: VARIABLE }], scripts.error, ctx);
-
-  const tag = scripts.data.find((s) => s.id === ctx.scriptName)?.tag;
-  if (tag === undefined) return [unavailableRow(`not deployed: ${ctx.scriptName}`)];
-
-  const noBuildConfig = unavailableRow(`no Workers Builds configuration for ${ctx.scriptName}`);
-  const settingsPath = workerBuildSettings(ctx.auth.accountId, tag);
-  const settings = await client.get(settingsPath, CF_OPERATIONS.getWorkerBuildSettings);
-  if (!settings.ok) {
-    if (classifyCfError(settings.error) === "not-found") return [noBuildConfig];
-    const detail = surfaceDetail(describeCfFailure(settings.error, ctx.scriptName, CI));
+  const read = await readBuildSettings(client, ctx);
+  if (read.kind === "scripts-failed") return failureRows("build_vars", [{ binding: VARIABLE }], read.error, ctx);
+  if (read.kind === "unavailable") return [unavailableRow(read.detail)];
+  if (read.kind === "settings-failed") {
+    const detail = surfaceDetail(describeCfFailure(read.error, ctx.scriptName, CI));
     return [{ resourceType: "build_vars", binding: VARIABLE, action: "error", local: true, detail }];
   }
 
-  const scopes = SCOPES.filter((scope) => {
-    if (settings.data[scope.key] == null) return false;
-    return scope.key === "production_settings" || settings.data.previews_enabled;
-  });
-  if (scopes.length === 0) return [noBuildConfig];
-
   const results: SyncResult[] = [];
-  for (const scope of scopes) {
-    const remote = settings.data[scope.key]?.environment_variables?.[VARIABLE];
+  for (const scope of read.scopes) {
+    const remote = read.settings[scope.key]?.environment_variables?.[VARIABLE];
     const plan = planScope(scope, remote, pin.version, ctx.dryRun);
     if (plan.kind === "row") {
       results.push(plan.result);
@@ -122,7 +103,7 @@ async function reconcileBuildVars(pin: Extract<BunPin, { kind: "exact" }>, ctx: 
 
     const query = scope.key === "previews_base_config" ? PATCH_EXISTING_PREVIEWS : "";
     const body = { [scope.key]: { environment_variables: { [VARIABLE]: { value: pin.version, is_secret: false } } } };
-    const written = await client.patch(`${settingsPath}${query}`, body, CF_OPERATIONS.patchWorkerBuildSettings);
+    const written = await client.patch(`${read.path}${query}`, body, CF_OPERATIONS.patchWorkerBuildSettings);
     const failure = written.ok ? undefined : surfaceDetail(describeCfFailure(written.error, ctx.scriptName, CI));
     results.push(writeRow(plan, pin.version, failure));
   }

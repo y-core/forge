@@ -175,6 +175,21 @@ describe("listLabel()", () => {
     for (const tier of ["runtime", "scheduled"] as const) expect(listLabel(browser, tier)).toBe("test:browser (requires chromium)");
   });
 
+  it("names every tool of a step that requires a list, in order", () => {
+    const pair: Step = {
+      label: "test:browser:cargo",
+      tail: 10,
+      cmd: ["cargo"],
+      requires: [
+        { tool: "cargo", hint: "x" },
+        { tool: "chromium", hint: "y" },
+      ],
+    };
+
+    expect(listLabel(pair, "unit")).toBe("test:browser:cargo (conditional — cargo, chromium required)");
+    expect(listLabel(pair, "runtime")).toBe("test:browser:cargo (requires cargo, chromium)");
+  });
+
   it("leaves a step with no dependency its bare label in every tier", () => {
     for (const tier of GATE_TIERS) expect(listLabel({ label: "lint", tail: 10, cmd: ["oxlint"] }, tier)).toBe("lint");
   });

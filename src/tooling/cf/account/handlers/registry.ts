@@ -1,4 +1,5 @@
 import type { ResourceType } from "../../types";
+import { createBuildCommandsHandler } from "./build-commands";
 import { createBuildVarsHandler } from "./build-vars";
 import { createD1Handler } from "./d1";
 import {
@@ -37,6 +38,7 @@ export function buildHandlers(opts: HandlerBuildOptions): ResourceHandler[] {
     createSecretsHandler(opts.configPath),
     createRotatableSecretsHandler(opts.configPath),
     createBuildVarsHandler(opts.configPath),
+    createBuildCommandsHandler(opts.configPath),
     rateLimitsHandler,
     durableObjectsHandler,
     hyperdriveHandler,

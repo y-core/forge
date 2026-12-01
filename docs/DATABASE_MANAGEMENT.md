@@ -39,9 +39,9 @@ audience: consumer
 - §7b A Generated Fixture Seed: rows in memory emitted as SQL, proved against the declared schema
 - §8 Every Position Is Declared: the host config names every file forge reads, and nothing else is read
 - §9 The CI Gate: the two lines that belong before a deploy, and why neither covers the other
-- §9a The Workers Builds Deploy Command: migrate the deployed database, then `wrangler deploy`, joined so a refusal ships nothing
+- §9a The Workers Builds Deploy Command: refuse an armed deploy, migrate the deployed database, then deploy, joined so a refusal ships nothing
 - §9b The Migration Contract: each pending file diffed on a scratch copy of the target's schema, and every drop or rename refused without its line
-- §9c Recovering From a Torn Deploy: a failed apply, and a `wrangler deploy` that failed after the migrate
+- §9c Recovering From a Torn Deploy: a failed apply, and a `forge cf deploy` that failed after the migrate
 
 ---
 
@@ -473,8 +473,11 @@ expects a column no migration has applied, at the last cheap place to catch it.
 
 ### 9a. The Workers Builds Deploy Command
 
-**The Workers Builds deploy command is the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]): a remote migrate, then
-`&& wrangler deploy`.
+**The Workers Builds deploy command is the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]): `forge cf deploy --check`,
+a remote migrate, then `&& forge cf deploy`.
+
+**`forge cf deploy --check` comes first, so an armed deploy is refused before anything is applied**, and `forge cf deploy` judges again before it
+uploads (`NAMESPACES.md` §5i).
 
 **`&&` is what stops the deploy, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having applied
 nothing, and a failed apply exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
@@ -559,7 +562,7 @@ which no analysis could make for them.
 
 ### 9c. Recovering From a Torn Deploy
 
-**A failed apply** stops the command at the migrate, so nothing was deployed (§9a). **A `wrangler deploy` that fails after the migrate
+**A failed apply** stops the command at the migrate, so nothing was deployed (§9a). **A `forge cf deploy` that fails after the migrate
 succeeded** leaves the new schema under the previous Worker, which §9b keeps safe, so the same command finishes the deploy unchanged. The recovery
 steps for each case are in the README's [Wiring it into scripts and CI][db-readme-ci].
 

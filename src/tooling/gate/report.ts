@@ -1,7 +1,7 @@
 import { PLAIN } from "../term/color";
 import type { Colorize } from "../term/types";
 import { formatFinding } from "./finding";
-import { failsWhenAbsent } from "./steps";
+import { failsWhenAbsent, requirementsOf } from "./steps";
 import type { Finding, GateFailure } from "./types";
 import type { GateReceipt, GateTier, Step, StepReach } from "./types";
 import type { SummaryInput } from "./types";
@@ -108,8 +108,11 @@ export function formatList(
 /** The `--list` label of a step: its own, with how it reaches pending changes and the dependency it is conditional on below the `runtime` tier. */
 export function listLabel(step: Step, tier: GateTier, reach: StepReach = "whole"): string {
   const label = reach === "whole" ? step.label : `${step.label} (untouched)`;
-  if (step.requires === undefined) return label;
-  return failsWhenAbsent(tier) ? `${label} (requires ${step.requires.tool})` : `${label} (conditional — ${step.requires.tool} required)`;
+  const tools = requirementsOf(step)
+    .map((required) => required.tool)
+    .join(", ");
+  if (tools === "") return label;
+  return failsWhenAbsent(tier) ? `${label} (requires ${tools})` : `${label} (conditional — ${tools} required)`;
 }
 
 /** Formats the line shown for a step no pending change touches, which the `runtime` tier runs nothing for. */

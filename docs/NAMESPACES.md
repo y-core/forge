@@ -355,7 +355,8 @@ Nothing auth-specific goes in `ui/contracts` or `ui/client`.
 
 ### 5i. Dev-Only Relaxations — a `#relax` Module, Never a Boolean on a Production Option
 
-<!-- rule:forge-relax-dev-module --> `rateLimit`'s absent binding is the standing case: only a Worker built by `forge cf dev` admits it.
+<!-- rule:forge-relax-dev-module --> `rateLimit`'s absent binding is the standing case: a Worker admits it only when
+one of the armed builds [`src/tooling/cf/README.md`][cf-readme] lists built it.
 
 **The reason is where the boolean could be set from.** A boolean such as `rateLimit({ required: false })` would sit on a production
 option, so a shared middleware module both entries import could set it, and a missing `RATE_LIMITER` binding in production would then disable
@@ -370,7 +371,16 @@ relaxation logic at all. The two targets export the same name under one `@intern
 **The condition selects the module, and the `__FORGE_DEV__` define arms it.** A dev module answers relaxed only in a build that defines
 `__FORGE_DEV__` as `true`. `./relax` is that check's one home, and each dev module, forge's or an app's, routes its behaviour through `whenArmed`
 with the strict export as the other branch, so the strict answer has one home too. A bundle built under `forge-dev` without the define is still
-strict. `forge cf dev` sets both, in wrangler's child process only ([`src/tooling/cf/README.md`][cf-readme]).
+strict. Each armed build sets both, in wrangler's process only: `forge cf dev`, `forge cf build --dev` and the test harness's
+`serveWorker({ dev: true })` ([`src/tooling/cf/README.md`][cf-readme] is the one list).
+
+<!-- rule:forge-cf-armed-never-deployed --> **`validate-deploy-unarmed` refuses each way a deploy could ship an armed Worker**, on the `static`
+tier, with no option that removes it; `forge cf build --dev` writes only under `.forge/` and marks what it writes.
+
+<!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler
+uploads.** Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-readme] lists, refuses every setting above, then builds the
+Worker in a dry run and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler run
+directly, or through its GitHub action, uploads a bundle nothing judged.
 
 **The arming check is published on a subpath only a development build resolves.** `./relax` maps `types`, `forge-dev` and `bun`, and no `default`,
 so a Worker bundled without `forge-dev` fails to resolve it rather than shipping an arming check. Bun resolves it because an app's tests run there,
@@ -381,8 +391,9 @@ import the helper and deploy the relaxed function beside it. `forge.devOnly` lis
 parameter, bound where the `#relax` import is read — passed in by the hook, as `rateLimit` does to `limitRequests`, or bound as its own default, as
 `withExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
 
-**The check holds it in two places**: `validate-dev-boundary` fails a production module importing a `*.dev.ts` (rule B) and a value import of a
-dev-only subpath outside one (rule C), through `#` specifiers too, and `validate-dev-bundle` proves the built bundle on the `scheduled` tier.
+**The check holds it in three places**: `validate-dev-boundary` fails a production module importing a `*.dev.ts` (rule B) and a value import of a
+dev-only subpath outside one (rule C), through `#` specifiers too; `validate-dev-bundle` proves the built bundle on the `scheduled` tier; and
+`validate-deploy-unarmed` fails a deploy that would read an armed artifact or carry a development setting.
 
 <!-- rule:forge-relax-alias-import --> **An app has one relaxation alias, `#app/relax`, and a new relaxation is an export on its pair** —
 `./src/app/relax.dev.ts` under `forge-dev`, `./src/app/relax.strict.ts` under `default` — never a new alias or pair, so what a development build

@@ -1,5 +1,5 @@
 import type { Result } from "../../../../result/types";
-import type { CfApiClientError, CfD1Database } from "../../api/types";
+import type { CfApiClientError, CfD1Database, CfWorkerBuildSettings } from "../../api/types";
 import type { CfClient } from "../../api/types";
 import type { CfAuth, ResolvedPrefix, ResourceType, SyncResult, WranglerConfig } from "../../types";
 
@@ -101,3 +101,21 @@ export interface FailureRowOptions {
   /** Suppress the upstream message, since Cloudflare's rejection text can quote a secret the request carried. */
   redactMessage?: boolean;
 }
+
+/** One Workers Builds settings scope, by its API key and report label. @internal */
+export type BuildScope = { readonly key: "production_settings" | "previews_base_config"; readonly label: "production" | "previews" };
+
+/** What reading a Worker's Workers Builds settings found. @internal */
+export type BuildSettingsRead =
+  | { kind: "read"; path: string; tag: string; settings: CfWorkerBuildSettings; scopes: BuildScope[] }
+  | { kind: "unavailable"; detail: string }
+  | { kind: "scripts-failed"; error: CfApiClientError }
+  | { kind: "settings-failed"; error: CfApiClientError };
+
+/** One auto-building Preview: its own deploy command, or why it could not be read. @internal */
+export type PreviewSettings =
+  | { kind: "read"; branch: string; deployCommand: string | undefined }
+  | { kind: "failed"; branch: string; error: CfApiClientError };
+
+/** What reading a Worker's Workers Builds Previews found. @internal */
+export type PreviewsRead = { kind: "read"; previews: PreviewSettings[]; manualOnly: number } | { kind: "list-failed"; error: CfApiClientError };

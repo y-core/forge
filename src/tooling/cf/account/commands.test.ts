@@ -118,6 +118,11 @@ describe("parseResources()", () => {
     expect(parseResources("commit")).not.toContain("build_vars");
   });
 
+  it("expands ci to the Workers Builds deploy commands alone, which build does not claim", () => {
+    expect(parseResources("ci")).toEqual(["build_commands"]);
+    expect(parseResources("build")).not.toContain("build_commands");
+  });
+
   it("dedupes a category overlapping a type named alongside it", () => {
     // `-r commit,secrets` would otherwise run the secrets handler twice.
     expect(parseResources("commit,secrets")).toEqual(["secrets", "kv_namespaces", "d1_databases", "r2_buckets", "queues"]);
@@ -136,7 +141,7 @@ describe("parseResources()", () => {
   it("names every unknown type and lists the valid ones", () => {
     expect(() => parseResources("vars,nope,alsonope")).toThrow(/Unknown resources: nope, alsonope/);
     expect(() => parseResources("nope")).toThrow(
-      /Valid categories: local, deploy, secrets, provision, rotate, build, commit; types: kv_namespaces, /,
+      /Valid categories: local, deploy, secrets, provision, rotate, build, ci, commit; types: kv_namespaces, /,
     );
   });
 
@@ -888,5 +893,78 @@ describe("credentials, from flags alone", () => {
     const { error, requests } = await firstRequest({ CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" }, {});
     expect(requests).toEqual([]);
     expect(String(error)).toContain("--account-id and --api-token are not given. Pass both to a remote command");
+  });
+});
+
+describe("Workers Builds deploy commands under --check", () => {
+  const cmd = createSyncAccountCommand();
+  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
+
+  function makeProject(scripts: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
+    roots.push(dir);
+    writeFileSync(join(dir, "wrangler.jsonc"), `{ "name": "worker" }`, "utf-8");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", scripts }), "utf-8");
+    return join(dir, "wrangler.jsonc");
+  }
+
+  function answer(input: string | URL | Request, settings: unknown, previewCommand: string): unknown {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/workers/scripts")) return [{ id: "worker", tag: "t1" }];
+    if (path.endsWith("/previews")) return [{ preview_id: "p", branch: "feature/x", auto_build: true }];
+    if (path.endsWith("/previews/p")) return { settings: { deploy_command: previewCommand } };
+    return settings;
+  }
+
+  async function exitCodeOf(
+    deployCommand: string,
+    scripts: Record<string, string>,
+    flags: Record<string, unknown>,
+    previewCommand?: string,
+  ): Promise<number> {
+    const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode };
+    process.exitCode = 0;
+    const settings =
+      previewCommand === undefined
+        ? { production_settings: { deploy_command: deployCommand }, previews_enabled: false }
+        : {
+            production_settings: { deploy_command: deployCommand },
+            previews_base_config: { deploy_command: "forge cf preview" },
+            previews_enabled: true,
+          };
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const result = answer(input, settings, previewCommand ?? "");
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
+    }) as unknown as typeof globalThis.fetch;
+    console.log = () => {};
+    try {
+      const config = makeProject(scripts);
+      await cmd.run?.([], { config, resources: ["build_commands"], json: true, "account-id": "acc", "api-token": "tok", ...flags } as Flags);
+      return Number(process.exitCode ?? 0);
+    } finally {
+      globalThis.fetch = saved.fetch;
+      console.log = saved.log;
+      process.exitCode = saved.exitCode ?? 0;
+    }
+  }
+
+  it("exits 1 under --check while the deploy command runs wrangler directly", async () => {
+    expect(await exitCodeOf("npx wrangler deploy", {}, { check: true })).toBe(1);
+  });
+
+  it("exits 0 on a status run with the same command", async () => {
+    expect(await exitCodeOf("npx wrangler deploy", {}, {})).toBe(0);
+  });
+
+  it("exits 0 under --check when the deploy command runs forge through a script", async () => {
+    expect(await exitCodeOf("bun run deploy", { deploy: "forge cf deploy" }, { check: true })).toBe(0);
+  });
+
+  it("exits 1 under --check while a Preview's own command runs wrangler directly", async () => {
+    expect(await exitCodeOf("forge cf deploy", {}, { check: true }, "npx wrangler preview")).toBe(1);
+  });
+
+  it("exits 0 on a status run with the same Preview command", async () => {
+    expect(await exitCodeOf("forge cf deploy", {}, {}, "npx wrangler preview")).toBe(0);
   });
 });
