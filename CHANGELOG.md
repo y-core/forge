@@ -20,6 +20,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`rateLimit` and `rateLimitCheck` throw when `methods` lists `HEAD`, and `methods` matches the request method whatever its case.** A
+  lowercase `patch` request used to pass a limit configured with `["PATCH"]` without spending. HEAD reaches the chain as GET, so `GET` already
+  counts HEAD requests and a `HEAD` entry could never match. **Migration:** remove `HEAD` from `methods` and keep `GET`.
+
 - **`cloudflareWorkerSteps` adds `validate-deploy-unarmed` to `static`, and no option removes it; `validate-dev-bundle` no longer reads
   `WRANGLER_BUILD_CONDITIONS`, and `DevBundleCheckConfig` loses `env`.** The row fails a deploy that would read an armed artifact or carry a
   development setting: a `forge-dev` shell, a `__FORGE_DEV__` define, a `*.dev.ts` alias, an armed `build.command`, `FORGE_DEV_ORIGINS` in
@@ -202,6 +206,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **The fleet settings in `warden/claude/settings.json` no longer deny `gh` or wrangler's and `forge cf`'s deploy, secret, upload and preview
+  verbs.** The workspace an agent runs in has no GitHub CLI and no Cloudflare credential, so those rules guarded nothing, and
+  `Bash(forge cf deploy*)` blocked the local `forge cf deploy --check`. `bun x warden sync` writes the shorter list.
+
 - `forge cf sync` refuses to push `FORGE_DEV_ORIGINS` as a secret: only an armed build reads it.
 
 - **`forge release` keeps its gate record in `forge-release/<tag>.json` in the clone's shared git directory**, not in `.forge/release/` in the
@@ -210,6 +218,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   release in a fresh worktree at `origin/<publishing>` (`git worktree add --detach`) rather than switching and merging in the caller's tree.
 
 ### Fixed
+
+- **`judgeDeployCommand` and the `deploy-unarmed` gate check refuse a wrangler upload whose flags come before the verb**, such as
+  `npx wrangler --env production deploy`. Before, only a verb right after `wrangler` was recognised, so both let such a command through. A
+  `deploy` or `preview` before wrangler's verb counts even when it may be a flag's value: `wrangler --env preview dev` is refused, while
+  `wrangler dev --env preview` is not.
+
+- **`forge cf deploy`, `forge cf upload` and `forge cf preview` delete their temporary bundle directory when the dry run fails.** Before, a
+  failing `wrangler deploy --dry-run` exited the process before the cleanup ran, so each failed run left a `forge-cf-deploy-*` directory in the
+  system temp directory. The command still exits with wrangler's code.
 
 - **`forge verify --only <step>` runs the step whole at `runtime`, even when no pending change reaches it.** Before, a row that `--only` named and
   the pending changes missed was reported `untouched`, so `--only db:lint` ran nothing and the run failed as one that ran no step. `--reuse` still
@@ -230,6 +247,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`WebAssembly.compile`, `new Blob([…])`, `new Response(…)`) and takes `.toString(encoding)`. `Buffer` now extends `Uint8Array<ArrayBuffer>`
   and declares `readUInt32LE`, a `subarray` that returns a `Buffer`, and `toString(encoding, start, end)`. In a program that also loads
   `@types/node`, it still does not satisfy the global `Buffer` (`TEST_RUNNERS.md` §1b).
+
+- **`applyMiddlewareChain` names the fix when a contribution such as `createAuthGuards` needs a session lifetime and the session cookie sets
+  no `maxAge`.** The error asks for a `maxAge` of at least the seconds needed, and says a cookie's `expires` does not count: it is a fixed
+  date, so the time it leaves shrinks after each deploy. A cookie set with `expires` alone still fails the check.
 
 ---
 

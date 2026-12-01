@@ -144,7 +144,7 @@ function inWords(seconds: number): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-/** Throws, naming both values, where a contribution needs the session cookie to last longer than the slot's `maxAge` allows, or the slot sets none. */
+/** Throws, naming both values, where a contribution needs the session cookie to last longer than the slot's `maxAge` allows, or the slot sets none; a cookie's `expires` is a fixed date and never stands in for `maxAge`. */
 function assertSessionOutlives<Bindings>(session: SessionMiddleware | undefined, contributions: readonly MiddlewareContribution<Bindings>[]): void {
   const needs = contributions.map((contribution) => contribution.sessionMaxAgeAtLeastMs).filter((ms) => ms !== undefined);
   if (needs.length === 0) return;
@@ -157,7 +157,7 @@ function assertSessionOutlives<Bindings>(session: SessionMiddleware | undefined,
   }
   if (session.maxAge === undefined) {
     throw new Error(
-      `applyMiddlewareChain: a contribution needs the session cookie to last at least ${needed}, but the session slot's cookie sets no maxAge — set maxAge to at least ${neededSeconds}.`,
+      `applyMiddlewareChain: a contribution needs the session cookie to last at least ${needed}, but the session slot's cookie sets no maxAge — set maxAge to at least ${neededSeconds}. A cookie's expires is a fixed date and does not count.`,
     );
   }
   if (session.maxAge < neededSeconds) {

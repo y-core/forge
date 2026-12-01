@@ -1905,7 +1905,20 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
       applyMiddlewareChain(new Forge(), { securityHeaders: {}, session: lasting(), contributions: [{ sessionMaxAgeAtLeastMs: 1_000 }] }),
     ).toThrow(
       new Error(
-        "applyMiddlewareChain: a contribution needs the session cookie to last at least 1 seconds (1 second), but the session slot's cookie sets no maxAge — set maxAge to at least 1.",
+        "applyMiddlewareChain: a contribution needs the session cookie to last at least 1 seconds (1 second), but the session slot's cookie sets no maxAge — set maxAge to at least 1. A cookie's expires is a fixed date and does not count.",
+      ),
+    );
+  });
+
+  it("throws at registration on a session cookie that sets only expires, however far out it falls", () => {
+    const yearOut = new Date(Date.now() + 365 * 24 * HOUR_MS);
+    const session = sessionMiddleware(createCookieSessionStorage(), createSignedCookie("__session", { path: "/", ring, expires: yearOut }));
+
+    expect(() =>
+      applyMiddlewareChain(new Forge(), { securityHeaders: {}, session, contributions: [{ sessionMaxAgeAtLeastMs: 2 * HOUR_MS }] }),
+    ).toThrow(
+      new Error(
+        "applyMiddlewareChain: a contribution needs the session cookie to last at least 7200 seconds (2 hours), but the session slot's cookie sets no maxAge — set maxAge to at least 7200. A cookie's expires is a fixed date and does not count.",
       ),
     );
   });

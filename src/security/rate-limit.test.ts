@@ -7,7 +7,7 @@ import { refuseHookCtx } from "../context/refusal";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { Refusal, RefuseHook } from "../context/types";
 import { requestLog } from "../logging/request-logger";
-import { createTestContext } from "../testing/context";
+import { createTestContext, mockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import * as securityBarrel from "./mod";
@@ -16,6 +16,18 @@ import { cfHeadersTrustedCtx } from "./request-id";
 import type { RateLimit, RateLimitTable } from "./types";
 
 type Env = { LIMITER?: RateLimit };
+
+/** A request whose method reads back as written, as workerd's does: Bun's `Request` upper-cases `patch`, so it cannot carry one. */
+class AsWrittenMethodRequest extends Request {
+  readonly #method: string;
+  constructor(url: string, method: string) {
+    super(url, { method });
+    this.#method = method;
+  }
+  override get method(): string {
+    return this.#method;
+  }
+}
 
 /** Publishes trust in the CF headers on every request, as a trusting chain does. */
 const trustingCf: Middleware = (context, next) => {
@@ -677,6 +689,7 @@ describe("rateLimit — the methods it counts", () => {
     app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
     mapHandler(app, "GET", "/test", () => new Response("read"));
     mapHandler(app, "POST", "/test", () => new Response("written"));
+    mapHandler(app, "PATCH", "/test", () => new Response("patched"));
     return app;
   }
 
@@ -695,6 +708,7 @@ describe("rateLimit — the methods it counts", () => {
       expected: { status: 429, body: SPENT_BODY, spent: 1 },
     },
     { name: "counts a GET when no methods are given", methods: undefined, method: "GET", expected: { status: 429, body: SPENT_BODY, spent: 1 } },
+    { name: 'counts a HEAD request under ["GET"], with no body', methods: ["GET"], method: "HEAD", expected: { status: 429, body: "", spent: 1 } },
   ];
 
   for (const { name, methods, method, expected } of cases) {
@@ -722,6 +736,32 @@ describe("rateLimit — the methods it counts", () => {
       post: { status: 503, body: "Service Unavailable" },
     });
   });
+
+  it('counts a lower-cased patch request under ["PATCH"]', async () => {
+    let spent = 0;
+    const exhausted: RateLimit = {
+      limit: async () => {
+        spent += 1;
+        return { success: false };
+      },
+    };
+    const request = new AsWrittenMethodRequest("http://localhost/test", "patch");
+    const res = await methodApp(["PATCH"]).fetch(request, { LIMITER: exhausted }, mockExecutionContext());
+    expect({ method: request.method, status: res.status, body: await res.text(), spent }).toEqual({
+      method: "patch",
+      status: 429,
+      body: SPENT_BODY,
+      spent: 1,
+    });
+  });
+
+  for (const methods of [["HEAD"], ["head"], ["GET", "HEAD"]]) {
+    it(`refuses ${JSON.stringify(methods)} at construction, as HEAD reaches the chain as GET`, () => {
+      expect(() => rateLimit<Env>({ binding: "LIMITER", methods })).toThrow(
+        "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+      );
+    });
+  }
 
   it("refuses a GET 503 past an absent binding when no methods are given", async () => {
     const res = await methodApp(undefined).request("/test", { method: "GET" }, {});
@@ -899,7 +939,7 @@ describe("rateLimitCheck", () => {
   }
 
   async function check(env: Env, { method = "POST", methods }: { method?: string; methods?: readonly string[] } = {}) {
-    const c = createTestContext<Env>(new Request("http://test/notes", { method }), { env });
+    const c = createTestContext<Env>(new AsWrittenMethodRequest("http://test/notes", method), { env });
     const answer = await rateLimitCheck<Env>({ binding: "LIMITER", key: () => "user-7", ...(methods ? { methods } : {}) })(c);
     return answer === undefined ? undefined : { status: answer.status, body: await answer.text() };
   }
@@ -927,6 +967,20 @@ describe("rateLimitCheck", () => {
       answer: undefined,
       spent: [],
     });
+  });
+
+  it('spends on a lower-cased patch request under `methods` ["PATCH"]', async () => {
+    const spent: string[] = [];
+    expect({ answer: await check({ LIMITER: recording(spent, false) }, { method: "patch", methods: ["PATCH"] }), spent }).toEqual({
+      answer: { status: 429, body: "Too many requests. Please try again later." },
+      spent: ["user-7"],
+    });
+  });
+
+  it("refuses `methods` listing HEAD at construction", () => {
+    expect(() => rateLimitCheck<Env>({ binding: "LIMITER", methods: ["head"] })).toThrow(
+      "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+    );
   });
 
   it("stays off the security barrel", () => {

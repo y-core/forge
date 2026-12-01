@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { DRY_RUN, FORGE_DEPLOY, SHELL_SEPARATOR, WRANGLER_UPLOAD } from "../../cf/deploy-command";
+import { DRY_RUN, FORGE_DEPLOY, isWranglerUpload, SHELL_SEPARATOR } from "../../cf/deploy-command";
 import { DEV_ONLY_BINDINGS, isArmedDirectory, isArmedFile } from "../../cf/dev/armed";
 import { DEV_CONDITION, FORGE_DEV_DEFINE } from "../../cf/dev/conditions";
 import { configHazards, environmentHazards, UNARMED_DETAIL } from "../../cf/dev/unarmed";
@@ -54,7 +54,7 @@ function namesArmedPath(root: string, token: string): boolean {
 
 /** The segments of a command that upload with wrangler itself, a dry run aside. */
 function wranglerDeploys(command: string): string[] {
-  return command.split(SHELL_SEPARATOR).filter((segment) => WRANGLER_UPLOAD.test(segment) && !DRY_RUN.test(segment));
+  return command.split(SHELL_SEPARATOR).filter((segment) => isWranglerUpload(segment) && !DRY_RUN.test(segment));
 }
 
 function forgeDeploys(command: string): string[] {

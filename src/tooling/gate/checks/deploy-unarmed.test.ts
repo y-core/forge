@@ -78,6 +78,8 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
     "wrangler deploy --dry-run && wrangler deploy --define __FORGE_DEV__:true",
     "npx wrangler@4 deploy --alias x:./src/x.dev.ts",
     "forge cf deploy --check && wrangler versions upload",
+    "wrangler --env production deploy",
+    "npx wrangler -c wrangler.prod.jsonc versions upload",
   ];
 
   for (const command of bareScripts) {
@@ -102,6 +104,14 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
     ]);
   });
 
+  it("fails a workflow line whose wrangler takes a flag before the verb, naming its line", () => {
+    const workflow = "on: push\njobs:\n  ship:\n    steps:\n      - run: npx wrangler --env production deploy\n";
+    const result = judge({ ...wrangler({}), ".github/workflows/deploy.yml": workflow });
+    expect(result.findings.map((finding) => [finding.file, finding.line, finding.message])).toEqual([
+      [".github/workflows/deploy.yml", 5, BARE_STEP],
+    ]);
+  });
+
   it("fails a `cloudflare/wrangler-action` step, naming its line", () => {
     const workflow = "steps:\n  - uses: cloudflare/wrangler-action@v3\n    with:\n      apiToken: x\n";
     const [finding] = judge({ ...wrangler({}), ".github/workflows/deploy.yml": workflow }).findings;
@@ -122,12 +132,13 @@ describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", (
     ]);
   });
 
-  it("passes a dry run, a preview command that deploys nothing, a comment, and the forge deploy commands", () => {
+  it("passes a dry run, a preview command that deploys nothing, a dev server on the preview env, a comment, and the forge deploy commands", () => {
     const files = {
       ...wrangler({}),
       ...scripts({
         check: "wrangler deploy --dry-run --outdir dist",
         drop: "wrangler preview delete --name pr-1",
+        "dev:preview": "wrangler dev --env preview",
         deploy:
           'forge cf deploy --check && forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && forge cf deploy',
         preview: "forge cf preview",

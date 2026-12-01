@@ -52,6 +52,11 @@ export function limitRequests<Bindings = Record<string, unknown>>(
 function createLimitCheck<Bindings>(options: RateLimitOptions<Bindings>, admitsAbsent: RelaxAbsentLimiter): RateLimitCheck {
   const { binding: name } = options;
   const counted = options.methods === undefined ? null : new Set(options.methods.map((method) => method.toUpperCase()));
+  if (counted?.has("HEAD")) {
+    throw new Error(
+      "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+    );
+  }
   const trustedIpKey = defaultKey as (c: AppContext<Bindings>) => string;
   const { keySuffix } = options;
   if (keySuffix && options.key) {
@@ -67,7 +72,7 @@ function createLimitCheck<Bindings>(options: RateLimitOptions<Bindings>, admitsA
         `rateLimit: the binding "${name}" is not in the chain's \`rateLimits\` — declare it in wrangler.jsonc's \`ratelimits\` and regenerate RATELIMITS, or correct the name.`,
       );
     }
-    if (counted !== null && !counted.has(context.request.method)) return undefined;
+    if (counted !== null && !counted.has(context.method)) return undefined;
     const c = getAppContext<Bindings>(context);
     const binding = (c.env as Record<string, RateLimit | undefined>)[name];
     if (!binding) {

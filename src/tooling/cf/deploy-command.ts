@@ -7,8 +7,37 @@ import type { DeployCommandVerdict, DeployScope, ForgeDeployVerb, PackageScripts
 /** What splits a shell command into the segments a deploy is judged by. @internal */
 export const SHELL_SEPARATOR = /&&|\|\||[;|\n]/;
 
-/** A wrangler verb that uploads a Worker; `wrangler preview delete`, `secret` and `base-config` upload nothing. @internal */
-export const WRANGLER_UPLOAD = /\bwrangler(?:@\S+)?\s+(?:deploy|preview(?!\s+(?:delete|secret|base-config)\b)|versions\s+upload)\b/;
+const WRANGLER_BINARY = /\bwrangler(?:@\S+)?$/;
+const PREVIEW_WITHOUT_UPLOAD = /^(?:delete|secret|base-config)\b/;
+const leadingWord = (token: string): string | undefined => /^\w+/.exec(token)?.[0];
+
+const isFlag = (token: string | undefined): boolean => token?.startsWith("-") ?? false;
+
+/** Whether the non-flag token at `at` reads as a wrangler upload verb, `preview delete`, `secret` and `base-config` aside. */
+function readsAsUpload(rest: readonly string[], at: number): boolean {
+  const word = leadingWord(rest[at] ?? "");
+  if (word === "deploy") return true;
+  if (word === "preview") return !PREVIEW_WITHOUT_UPLOAD.test(rest[at + 1] ?? "");
+  return word === "versions" && rest.slice(at + 1).some((token) => !isFlag(token) && leadingWord(token) === "upload");
+}
+
+/** Whether wrangler's verb uploads, a token that may be a flag's value counted when it reads as one and skipped when not. */
+function namesUploadVerb(rest: readonly string[]): boolean {
+  for (const [at, token] of rest.entries()) {
+    if (isFlag(token)) continue;
+    if (readsAsUpload(rest, at)) return true;
+    const previous = rest[at - 1];
+    const mayBeFlagValue = isFlag(previous) && !previous?.includes("=");
+    if (!mayBeFlagValue) return false;
+  }
+  return false;
+}
+
+/** Whether a segment runs a wrangler upload verb, flags anywhere; fails closed, so a flag value reading as an upload counts. @internal */
+export function isWranglerUpload(segment: string): boolean {
+  const tokens = segment.trim().split(/\s+/);
+  return tokens.some((token, at) => WRANGLER_BINARY.test(token) && namesUploadVerb(tokens.slice(at + 1)));
+}
 
 /** A flag that makes a wrangler upload verb build without uploading. @internal */
 export const DRY_RUN = /--dry-run\b/;
@@ -54,7 +83,7 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
     const segment = raw.trim();
     if (segment === "") continue;
 
-    if (WRANGLER_UPLOAD.test(segment) && !DRY_RUN.test(segment)) {
+    if (isWranglerUpload(segment) && !DRY_RUN.test(segment)) {
       findings.wrangler ??= via === undefined ? { segment } : { segment, script: via };
       continue;
     }

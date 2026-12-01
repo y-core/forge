@@ -22,6 +22,7 @@ import { createRefusalAnswer } from "../../security/refusal";
 import { requestIdCtx } from "../../security/request-id";
 import type { RateLimit, RateLimitOptions } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
+import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx, sessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { fakeAuthD1 } from "../../testing/auth-fakes";
@@ -2309,7 +2310,29 @@ describe("createAuthGuards", () => {
         }),
       ).toThrow(
         new Error(
-          "applyMiddlewareChain: a contribution needs the session cookie to last at least 604800 seconds (7 days), but the session slot's cookie sets no maxAge — set maxAge to at least 604800.",
+          "applyMiddlewareChain: a contribution needs the session cookie to last at least 604800 seconds (7 days), but the session slot's cookie sets no maxAge — set maxAge to at least 604800. A cookie's expires is a fixed date and does not count.",
+        ),
+      );
+      expect(use).toHaveBeenCalledTimes(0);
+    });
+
+    it("throws at registration on a session cookie that sets only expires a year out, naming the 7 days its maxAge must last", () => {
+      const app = new Forge();
+      const use = spyOn(app, "use");
+      const yearOut = new Date(Date.now() + 365 * DAY_SECONDS * 1000);
+
+      expect(() =>
+        applyMiddlewareChain(app, {
+          securityHeaders: {},
+          session: sessionMiddleware(
+            createCookieSessionStorage(),
+            createSignedCookie("__session", { path: "/", ring: fakeWebRing, expires: yearOut }),
+          ),
+          contributions: [createAuthGuards(chain)],
+        }),
+      ).toThrow(
+        new Error(
+          "applyMiddlewareChain: a contribution needs the session cookie to last at least 604800 seconds (7 days), but the session slot's cookie sets no maxAge — set maxAge to at least 604800. A cookie's expires is a fixed date and does not count.",
         ),
       );
       expect(use).toHaveBeenCalledTimes(0);

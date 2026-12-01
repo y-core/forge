@@ -77,8 +77,12 @@ afterEach(() => {
   else process.env.WRANGLER_BUILD_CONDITIONS = ambient;
 });
 
-async function run(argv: string[], command = createDeployCommand): Promise<{ exits: number[]; out: string[]; err: string[] }> {
+async function run(
+  argv: string[],
+  command = createDeployCommand,
+): Promise<{ exits: number[]; outdirAtExit: boolean[]; out: string[]; err: string[] }> {
   const exits: number[] = [];
+  const outdirAtExit: boolean[] = [];
   const out: string[] = [];
   const err: string[] = [];
   let exited = false;
@@ -90,7 +94,10 @@ async function run(argv: string[], command = createDeployCommand): Promise<{ exi
       if (!exited) err.push(msg);
     },
     exit: (code) => {
-      if (!exited) exits.push(code);
+      if (!exited) {
+        exits.push(code);
+        outdirAtExit.push(calls().length > 0 && existsSync(dryRunDir()));
+      }
       exited = true;
       throw new ExitSignal();
     },
@@ -100,7 +107,7 @@ async function run(argv: string[], command = createDeployCommand): Promise<{ exi
   } catch (thrown) {
     if (!(thrown instanceof ExitSignal)) throw thrown;
   }
-  return { exits, out, err };
+  return { exits, outdirAtExit, out, err };
 }
 
 const calls = (): string[][] => spawn.mock.calls.map((call) => call[1]);
@@ -495,6 +502,12 @@ describe("forge cf deploy — exit and error paths", () => {
     bundle.status = 3;
     const { exits } = await run([]);
     expect([exits, calls().length, existsSync(dryRunDir())]).toEqual([[3], 1, false]);
+  });
+
+  it("removes the dry run's outdir before it exits with the dry run's failing code", async () => {
+    bundle.status = 1;
+    const { exits, outdirAtExit } = await run([]);
+    expect([exits, outdirAtExit, calls().length]).toEqual([[1], [false], 1]);
   });
 
   it("exits with the deploy's own code", async () => {

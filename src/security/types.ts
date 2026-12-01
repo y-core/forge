@@ -132,7 +132,7 @@ export type RateLimitTable = Readonly<Record<string, { readonly limit: number; r
 export type RateLimitOptions<Bindings = Record<string, unknown>> = {
   /** The binding's name on `env`, which must be a key of the chain's `rateLimits`. */
   binding: string;
-  /** The methods the limit counts; every method by default. A request by any other passes without spending. */
+  /** The methods the limit counts, matched whatever their case; every method by default. A request by any other passes without spending. HEAD is counted under `GET`, and listing `HEAD` throws. */
   methods?: readonly string[];
   /** Answers a `429` or `503` in place of the chain's hook, or declines with `undefined` to it; with neither answering, forge's plain-text default. */
   onRefuse?: RefuseHook<Bindings>;

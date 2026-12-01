@@ -315,10 +315,10 @@ function runJudged(
   const quit: (code: number) => never = ctx?.io.exit ?? exit;
   const stderr = ctx?.io.stderr ?? ((message: string) => process.stderr.write(`${message}\n`));
   const stdout = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));
-  const wrangler = (argv: string[]): void => {
+  const wrangler = (argv: string[]): number => {
     const outcome = runUnchecked("wrangler", argv, { cwd: root }, spawn);
     if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);
-    if (outcome.code !== 0) quit(outcome.code);
+    return outcome.code;
   };
 
   const parsed = parseDeployArgs(args);
@@ -333,19 +333,22 @@ function runJudged(
   if (judgedStatically.length > 0 || unconfigured) refuse(judgedStatically, word, stderr);
 
   const tmp = mkdtempSync(join(tmpdir(), "forge-cf-deploy-"));
-  let found: DeployHazard[];
+  let found: DeployHazard[] = [];
+  let dryRunCode = 0;
   try {
     const metafile = join(tmp, "bundle-meta.json");
-    wrangler(["deploy", "--dry-run", "--outdir", tmp, "--metafile", metafile, ...forDryRun(args)]);
-    found = bundleHazards(root, dirname(resolve(root, located.file)), tmp, metafile);
+    dryRunCode = wrangler(["deploy", "--dry-run", "--outdir", tmp, "--metafile", metafile, ...forDryRun(args)]);
+    if (dryRunCode === 0) found = bundleHazards(root, dirname(resolve(root, located.file)), tmp, metafile);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+  if (dryRunCode !== 0) quit(dryRunCode);
   if (found.length > 0) refuse(found, word, stderr);
 
   stdout(`nothing armed in the bundle wrangler built from \`${located.file}\``);
   if (check) return;
-  wrangler([...verb, ...args]);
+  const code = wrangler([...verb, ...args]);
+  if (code !== 0) quit(code);
 }
 
 const JUDGE_FLAGS = { check: { type: "boolean" as const, description: "Judge the bundle wrangler would upload and exit, deploying nothing" } };
