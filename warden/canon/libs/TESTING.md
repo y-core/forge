@@ -37,7 +37,7 @@ description: "Test placement, the exact-match assertion rule, fakes over mocks, 
 - §5a Both Pass and Fail Cases Required: the requirement matrix
 - §5b Negative Case Structure: assert status and body
 - §5c No Mocking of Security Primitives: a testability signal, not a mocking one
-- §6 The Verification Gate: what shall pass before a task closes, and before an epic does
+- §6 The Verification Gate: what shall pass before a task closes, and before a push to `main`
 - §6a One Command, Nested Tiers: which tier each moment runs, why `verify:scheduled` is never an agent's, and the daily cron
 - §6b What Each Tool Catches: the failure classes
 - §6c The Lines Between the Tiers: what a step needs, the heavy step, the price of running it late, and how a table nests its tiers
@@ -79,7 +79,7 @@ import too, since an imported name is a local binding the global ban never reach
 
 **The set sits outside `unit` because it needs a browser binary or server an install step provides, and at `scheduled` because a step that
 starts a browser is heavy (§6c).** Narrowing it would buy almost nothing, since a spec's reach covers nearly every source file; a broken behaviour
-is found by the next daily cron run or tag, not by the epic gate, and a tag never ships without the set.
+is found by the next daily cron run or tag, not by the promotion gate, and a tag never ships without the set.
 
 **Chromium is the set's engine, and another engine is a `scheduled` row of the same table** (§6a, §6c), added when consumers need wider
 compatibility. Where the environment serves the other engines from their own server, the browser config routes those projects there, and a
@@ -340,7 +340,7 @@ verbs sharing every flag and every line of behaviour, differing only in a member
 | --- | --- |
 | Interim, while writing | `verify:static`, as often as it helps; it closes nothing (`AGENT_WORKFLOW.md` §4) |
 | Task close, before review | `verify:unit` |
-| Epic close | `verify`, the `runtime` tier, by the verification runner |
+| Promotion, before every push to `main` | `verify`, the `runtime` tier, by the verification runner |
 | Tag | `verify:scheduled`, run by the release command before it tags; the remote CI then runs `verify:unit` on the tag |
 | Daily cron | `verify:scheduled`, run by the ledger host |
 
@@ -383,7 +383,7 @@ Keyed by tool rather than by step, because which steps exist drifts (§6e) and w
 suite executes what it builds. So a type-aware lint that takes seconds stays in `static` and a quick suite is still `unit`, which lets a writer
 trust one run to judge everything they just wrote. **Every step below `runtime` works on any machine with the repository's dependencies
 installed**, so anyone may run those tiers at any time; a step with a `requires` probe on an optional dependency runs wherever that dependency is
-installed, and §6e's tier-decided verdict keeps that from weakening the gate an epic closes on.
+installed, and §6e's tier-decided verdict keeps that from weakening the promotion gate.
 
 **A heavy step goes to `scheduled`, and that is the one line cost draws.** A step is heavy when any of these holds:
 
@@ -400,7 +400,7 @@ released sections are judged at `static`, and an empty `[Unreleased]` is refused
 **A heavy test inside `unit` is split out, never dropped**: it becomes a test set of its own in the `scheduled` tier, never deleted, skipped or
 ignored out of every automated run.
 
-**The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the epic gate.**
+**The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the promotion gate.**
 Another browser engine is such a step: Chromium proves the behaviour, and another engine proves only that it holds there too.
 
 <!-- rule:libs-testing-declares-scheduled --> The cron runs that script, so a repository without it is outside the cron, a gap rather than a choice.
@@ -444,8 +444,8 @@ one warning" is a failure.
 
 **A step may declare a prerequisite, and what an absent one means is the tier's answer rather than the step's**: below `runtime` the step is
 **skipped** with the hint that would install its dependency, and from `runtime` up it **fails** with that hint, because those tiers promise a
-runtime ran and an epic or a tag shall not close on a step nobody ran. **A run in which every selected step skipped is red**, for the reason a
-zero-step selection is refused (§6d).
+runtime ran and a push to `main` or a tag shall not land on a step nobody ran. **A run in which every selected step skipped is red**, for the reason
+a zero-step selection is refused (§6d).
 
 The runner reports each step as it finishes, stops at the first failure, and names it. **That name is the verdict**, read off the summary line and
 never inferred from raw tool output; the tier is part of it, because the tiers are different assurances, and so is **a skipped step** — a green

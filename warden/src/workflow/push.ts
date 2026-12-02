@@ -1,28 +1,29 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { env as processEnv } from "node:process";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { localPushTargets } from "../../../src/tooling/cli/remote";
-import {
-  changedFiles,
-  checkedGreen,
-  commitOf,
-  git,
-  gitWithInput,
-  isAncestor,
-  isClean,
-  mainWorktree,
-  runCheck,
-  treeOf,
-  type WorkflowEnv,
-} from "./git";
+import { checkedGreen, commitOf, git, gitWithInput, isAncestor, isClean, mainWorktree, treeOf, type WorkflowEnv, worktreeEntries } from "./git";
+import { type IntegratedTask, integratedTasks, mergeTree } from "./integrate";
 import { withMainLock } from "./lock";
 import { commitMessageFault, refuseMessage } from "./message";
-import { type Coverage, coverage, forgetScope, loadScope, type ReviewedTask, taskId } from "./scope";
+import {
+  type Coverage,
+  coverage,
+  forgetScope,
+  formatScope,
+  integratedRef,
+  loadScope,
+  type ReviewedTask,
+  reviewedScope,
+  scopeFiles,
+  taskId,
+} from "./scope";
+import { checkedOutAt, porcelain, removeReviewWorktree, removeTaskBranch, removeTaskWorktree } from "./tidy";
 
 /** The one push the script makes: no option, no refspec, no config. @public */
 export const PUSH_ARGV: readonly string[] = ["push", "origin", "main"];
@@ -31,40 +32,64 @@ export const PUSH_ARGV: readonly string[] = ["push", "origin", "main"];
 export const CLEAN_ATTENTION_PATHS: readonly string[] = ["tmp/doc-standard/claims", "tmp/doc-standard/locks"];
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
+const UPSTREAM = "origin/main";
+const DEV = "refs/heads/dev";
 const STALE_TMP_MS = 60 * 60 * 1000;
 const HOST_DIRTY = /\[remote rejected\] main -> main \(Working directory has (?:unstaged|staged) changes\)/;
 
+type PushMode = "promotion" | "hotfix";
+
 /** What a push of the candidate would meet, read without moving any ref. @public */
 export interface PushStatus {
+  /** Whether the push promotes `dev`, or carries a hotfix cut from `origin/main`. */
+  readonly mode: "promotion" | "hotfix";
   readonly x: string;
   readonly tree: string;
   readonly upstream: string;
+  readonly dev: string;
   /** Whether `upstream` is an ancestor of the candidate, so its tree loses nothing upstream holds. */
   readonly contained: boolean;
+  /** A promotion's tasks: each one whose integrated ref names a commit in `upstream..x`. */
+  readonly tasks: readonly IntegratedTask[];
   readonly coverage: Coverage;
+  /** The changed files that two or more of the covering tasks' scopes name. */
+  readonly overlap: readonly string[];
+  /** The tasks handed off but on no integrated ref and outside this push: each is in review, or closed and waiting to be integrated. */
+  readonly waiting: readonly string[];
+  /** The integrated review a promotion names, and why it does not cover the promotion when it does not. */
+  readonly integrated?: { readonly id: string; readonly tip: string; readonly fault?: string };
   readonly structure: readonly string[];
+  /** Why `dev` cannot be replayed onto the pushed commit; absent when it can. */
+  readonly realign?: string;
   /** Whether the task check already ran green on the candidate's tree. */
   readonly checked: boolean;
 }
 
-/** The candidate and the reviewed tips a status or a push is read against. @public */
+/** The candidate a status is read for, and what its coverage is read against. @public */
 export interface StatusOptions {
-  readonly x: string;
-  readonly reviewed: readonly ReviewedTask[];
+  /** Defaults to `dev`'s tip. */
+  readonly x?: string;
+  /** A hotfix's reviewed tips; a promotion reads its tasks from `refs/integrated` instead. */
+  readonly reviewed?: readonly ReviewedTask[];
+  /** A promotion's integrated review, whose recorded scope shall be exactly `origin/main..x`. */
+  readonly integrated?: ReviewedTask;
+  readonly hotfix?: boolean;
   /** Defaults to `origin/main`. */
   readonly upstream?: string;
 }
 
 /** A push of the candidate as one squashed commit on `origin/main`. @public */
 export interface PushOptions {
-  /** The candidate's full sha; it is the pushing worktree's branch or an ancestor of it. */
+  /** The candidate's full sha: `dev` or an ancestor of it, or a hotfix's reviewed tip. */
   readonly x: string;
   readonly subject: string;
-  readonly reviewed: readonly ReviewedTask[];
-  /** The push that closes an epic: the full gate is cc-tester's, so the push needs the sha it checked. */
-  readonly full?: boolean;
-  /** The sha `cc-tester` ran `bun run verify` on, green. */
-  readonly checked?: string;
+  /** The sha `cc-tester` ran `bun run verify` on, green; it shall be `x`. */
+  readonly checked: string;
+  /** A hotfix's reviewed tips. */
+  readonly reviewed?: readonly ReviewedTask[];
+  /** A promotion's integrated review. */
+  readonly integrated?: ReviewedTask;
+  readonly hotfix?: boolean;
   /** The user approved the new root files and directories the candidate adds. */
   readonly structureApproved?: boolean;
   /** Where the clean after the push sweeps stale `forge-workflow-*` directories; defaults to the system temp. */
@@ -88,7 +113,7 @@ export interface CleanReport {
 
 /** What `clean` may repair, and where it looks. @public */
 export interface CleanOptions {
-  /** The pushed task ids whose review refs, scopes and branches `clean` owns. */
+  /** The pushed task ids whose review refs, integrated refs, scopes and branches `clean` owns. */
   readonly ids?: readonly string[];
   /** Where stale `forge-workflow-*` directories are swept; defaults to the system temp. */
   readonly tmp?: string;
@@ -98,21 +123,32 @@ export interface CleanOptions {
   readonly pushed?: { readonly candidate: string; readonly commit: string };
 }
 
-/** The squashed commit pushed, the candidate it carries, and the clean that followed. @public */
+/** The squashed commit pushed, the candidate it carries, where `dev` went, and the clean that followed. @public */
 export interface PushReport {
+  readonly mode: "promotion" | "hotfix";
   readonly x: string;
   readonly s: string;
   readonly tree: string;
-  /** Local `main` after the push: the pushed commit, with the commits above the candidate replayed onto it when the push ran from `main`. */
+  /** Local `main` after the push: the pushed commit. */
   readonly main: string;
-  /** The branch the push ran from, whose commits above the candidate were replayed onto the pushed commit. */
-  readonly line: string;
+  /** `dev` after the push: its commits above the candidate, or above `origin/main` for a hotfix, replayed onto the pushed commit. */
+  readonly dev: string;
+  /** The hotfix branch the push ran from, when it held commits above the candidate that were replayed onto the pushed commit. */
+  readonly line?: string;
   readonly clean: CleanReport;
 }
 
+/** A replay: where the replayed line ends, and each replayed commit mapped to the commit that now carries it. */
+interface Realigned {
+  readonly tip: string;
+  readonly moved: ReadonlyMap<string, string>;
+}
+
+const nonEmpty = (text: string): string[] => text.split("\n").filter((line) => line !== "");
+
 function treeEntries(cwd: string, ref: string, ...args: string[]): Result<Set<string>, string> {
   const listed = git(cwd, "ls-tree", "--name-only", ...args, ref);
-  return listed.ok ? ok(new Set(listed.data.split("\n").filter((line) => line !== ""))) : err(listed.error);
+  return listed.ok ? ok(new Set(nonEmpty(listed.data))) : err(listed.error);
 }
 
 // A layout change outlives every task that made it, so no agent's judgement stands in for the user's.
@@ -131,73 +167,278 @@ export function addedStructure(cwd: string, upstream: string, main: string): Res
   ]);
 }
 
-/** Reads what a push of `x` would meet — coverage, structure and the check — after fetching, moving no local ref. @public */
-export function pushStatus(env: WorkflowEnv, options: StatusOptions): Result<PushStatus, string> {
+function replayCommit(cwd: string, sha: string, tree: string, parent: string): Result<string, string> {
+  const meta = git(cwd, "log", "-1", "--format=%an%x00%ae%x00%ad", "--date=raw", sha);
+  const message = git(cwd, "log", "-1", "--format=%B", sha);
+  if (!meta.ok || !message.ok) return err(`commit ${sha.slice(0, 8)} could not be read to replay it`);
+  const [name = "", email = "", date = ""] = meta.data.split("\0");
+  const env = { ...processEnv, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date };
+  const made = spawnSync("git", ["commit-tree", tree, "-p", parent, "-F", "-"], { cwd, env, encoding: "utf-8", input: `${message.data}\n` });
+  return made.status === 0 ? ok((made.stdout ?? "").trim()) : err(`replaying ${sha.slice(0, 8)} failed: ${(made.stderr ?? "").trim()}`);
+}
+
+// Each commit is merged onto the new line from its own parent, so it carries only its own change; one whose change the line already holds is dropped.
+/** Replays each commit of `from..until` onto `onto`, refusing a merge commit and naming the commit and files of the first conflict. @internal */
+export function realign(
+  cwd: string,
+  from: string,
+  onto: string,
+  until: string,
+): Result<{ tip: string; moved: ReadonlyMap<string, string> }, string> {
+  const shas = git(cwd, "rev-list", "--reverse", "--topo-order", `${from}..${until}`);
+  if (!shas.ok) return shas;
+  const moved = new Map<string, string>();
+  let parent = onto;
+  for (const sha of nonEmpty(shas.data)) {
+    const meta = git(cwd, "log", "-1", "--format=%P%x00%s", sha);
+    if (!meta.ok) return err(`commit ${sha.slice(0, 8)} could not be read to replay it`);
+    const [parents = "", subject = ""] = meta.data.split("\0");
+    const named = `${sha.slice(0, 8)} "${subject}"`;
+    if (parents === "" || parents.includes(" ")) return err(`${named} is a root or a merge commit, which is not replayed`);
+    const merged = mergeTree(cwd, parents, parent, sha);
+    if (!merged.ok) return merged;
+    if (merged.data.conflicts.length > 0) return err(`${named} conflicts on ${[...new Set(merged.data.conflicts)].join(", ")}`);
+    const lineTree = treeOf(cwd, parent);
+    if (lineTree.ok && merged.data.tree === lineTree.data) {
+      moved.set(sha, parent);
+      continue;
+    }
+    const made = replayCommit(cwd, sha, merged.data.tree, parent);
+    if (!made.ok) return made;
+    moved.set(sha, made.data);
+    parent = made.data;
+  }
+  return ok({ tip: parent, moved });
+}
+
+/** `dev` replayed onto `s`: a promotion's commits above `x` with `dev`'s tree kept, a hotfix's commits above `upstream`. */
+function devOnto(cwd: string, mode: PushMode, x: string, upstream: string, s: string, dev: string): Result<Realigned, string> {
+  if (mode === "promotion" && !isAncestor(cwd, x, dev)) return err(`${x.slice(0, 8)} is no longer dev or an ancestor of it`);
+  const replayed = realign(cwd, mode === "promotion" ? x : upstream, s, dev);
+  if (!replayed.ok || mode === "hotfix") return replayed;
+  const before = treeOf(cwd, dev);
+  const after = treeOf(cwd, replayed.data.tip);
+  return before.ok && after.ok && before.data === after.data ? replayed : err("replaying dev above the candidate would change its tree");
+}
+
+function remapIntegrated(cwd: string, moved: ReadonlyMap<string, string>): Result<void, string> {
+  const listed = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", "refs/integrated/");
+  if (!listed.ok) return listed;
+  for (const [ref = "", commit = ""] of nonEmpty(listed.data).map((line) => line.split(" "))) {
+    const next = moved.get(commit);
+    if (next === undefined || next === commit) continue;
+    const updated = git(cwd, "update-ref", "-m", "realign: remapped", ref, next, commit);
+    if (!updated.ok) return updated;
+  }
+  return ok(undefined);
+}
+
+function integratedFault(cwd: string, task: ReviewedTask, upstream: string, x: string): string | undefined {
+  const scope = reviewedScope(cwd, task);
+  if (!scope.ok) return scope.error;
+  const x8 = x.slice(0, 8);
+  if (scope.data.paths.length > 0) return `${task.id}'s scope names paths, but an integrated review covers origin/main..${x8} whole`;
+  if (scope.data.base !== upstream || scope.data.tip !== x)
+    return `${task.id} reviewed ${formatScope(scope.data, 8)}, not origin/main..${x8} (${upstream.slice(0, 8)}..${x8}) — hand it off again with that scope`;
+  return undefined;
+}
+
+function overlapOf(cwd: string, reviewed: readonly ReviewedTask[], changed: ReadonlySet<string>): Result<string[], string> {
+  const named = new Map<string, number>();
+  for (const task of reviewed) {
+    const scope = loadScope(cwd, task.id);
+    if (!scope.ok) return scope;
+    if (scope.data === undefined) continue;
+    const files = scopeFiles(cwd, scope.data);
+    if (!files.ok) return files;
+    for (const path of files.data.filter((file) => changed.has(file))) named.set(path, (named.get(path) ?? 0) + 1);
+  }
+  return ok([...named].filter(([, count]) => count > 1).map(([path]) => path));
+}
+
+function waitingOf(cwd: string, outside: ReadonlySet<string>): Result<string[], string> {
+  const listed = git(cwd, "for-each-ref", "--format=%(refname)", "refs/review/");
+  if (!listed.ok) return listed;
+  const ids = nonEmpty(listed.data).map((ref) => ref.slice("refs/review/".length));
+  return ok(ids.filter((id) => !outside.has(id) && !git(cwd, "rev-parse", "--verify", "--quiet", integratedRef(id)).ok).sort());
+}
+
+function simulatedRealign(cwd: string, mode: PushMode, x: string, tree: string, upstream: string, dev: string): string | undefined {
+  const s = git(cwd, "commit-tree", tree, "-p", upstream, "-m", "push status: the commit a push would make");
+  if (!s.ok) return s.error;
+  const replayed = devOnto(cwd, mode, x, upstream, s.data, dev);
+  return replayed.ok ? undefined : replayed.error;
+}
+
+/** Reads what a push of `x` would meet — its tasks, coverage, integrated review, `dev`'s realign, structure and the check — after fetching, moving no ref. @public */
+export function pushStatus(env: WorkflowEnv, options: StatusOptions = {}): Result<PushStatus, string> {
   const { cwd } = env;
-  const upstreamName = options.upstream ?? "origin/main";
+  const mode: PushMode = options.hotfix === true ? "hotfix" : "promotion";
+  const upstreamName = options.upstream ?? UPSTREAM;
   const fetched = git(cwd, "fetch", "--quiet", "origin");
   if (!fetched.ok) return fetched;
-  const x = commitOf(cwd, options.x);
-  if (!x.ok) return err(`${options.x} names no commit`);
+  const dev = commitOf(cwd, DEV);
+  if (!dev.ok) return err("there is no dev — run the workspace command to make it");
+  const x = commitOf(cwd, options.x ?? DEV);
+  if (!x.ok) return err(`${options.x ?? "dev"} names no commit`);
   const upstream = commitOf(cwd, upstreamName);
   if (!upstream.ok) return err(`${upstreamName} names no commit`);
+  if (mode === "promotion" && !isAncestor(cwd, x.data, dev.data))
+    return err(`${x.data.slice(0, 8)} is not dev or an ancestor of it — a promotion carries what dev holds`);
   const tree = treeOf(cwd, x.data);
   if (!tree.ok) return tree;
-  const covered = coverage(cwd, x.data, options.reviewed, upstream.data);
+  const tasks = mode === "promotion" ? integratedTasks(cwd, upstream.data, x.data) : ok<IntegratedTask[]>([]);
+  if (!tasks.ok) return tasks;
+  const reviewed = mode === "promotion" ? tasks.data.map(({ id, tip }) => ({ id, tip })) : (options.reviewed ?? []);
+  const covered = coverage(cwd, x.data, reviewed, upstream.data);
   if (!covered.ok) return covered;
+  const overlap = overlapOf(cwd, reviewed, new Set(covered.data.files.map((file) => file.path)));
+  if (!overlap.ok) return overlap;
+  const pushed = [...reviewed.map((task) => task.id), ...(options.integrated === undefined ? [] : [options.integrated.id])];
+  const waiting = waitingOf(cwd, new Set(pushed));
+  if (!waiting.ok) return waiting;
   const structure = addedStructure(cwd, upstream.data, x.data);
   if (!structure.ok) return structure;
+  const contained = isAncestor(cwd, upstream.data, x.data);
+  const fault = options.integrated === undefined ? undefined : integratedFault(cwd, options.integrated, upstream.data, x.data);
+  const realigned = contained ? simulatedRealign(cwd, mode, x.data, tree.data, upstream.data, dev.data) : undefined;
   return ok({
+    mode,
     x: x.data,
     tree: tree.data,
     upstream: upstream.data,
-    contained: isAncestor(cwd, upstream.data, x.data),
+    dev: dev.data,
+    contained,
+    tasks: tasks.data,
     coverage: covered.data,
+    overlap: overlap.data,
+    waiting: waiting.data,
+    ...(options.integrated === undefined ? {} : { integrated: { ...options.integrated, ...(fault === undefined ? {} : { fault }) } }),
     structure: structure.data,
+    ...(realigned === undefined ? {} : { realign: realigned }),
     checked: checkedGreen(env, tree.data),
   });
 }
 
-function gateFault(env: WorkflowEnv, status: PushStatus, options: PushOptions): string | undefined {
-  if (!status.contained)
-    return `origin/main ${status.upstream.slice(0, 8)} is not an ancestor of ${status.x.slice(0, 8)}, so its tree would drop upstream work — rebase the branch you push from onto origin/main and run status again`;
+function coverageFault(status: PushStatus): string | undefined {
   const { stale, uncovered } = status.coverage;
-  if (stale.length > 0)
+  if (status.mode === "hotfix" && stale.length > 0)
     return `the candidate drifted from what was reviewed on ${[...new Set(stale.flatMap((task) => task.files))].join(", ")}, so ${stale.length} task(s) reopen — run push status for the handoff command`;
   if (uncovered.length > 0) return `no reviewed scope covers ${uncovered.join(", ")}`;
-  if (status.structure.length > 0 && options.structureApproved !== true)
-    return `the candidate adds structure the user has not approved — ${status.structure.join("; ")}. Ask the user, and rerun with --structure-approved only once they say yes`;
-  if (options.full === true) {
-    if (options.checked === undefined) return `send \`bun run verify\` on ${status.x} to cc-tester, then rerun with --checked ${status.x}`;
-    if (options.checked !== status.x) return `--checked names ${options.checked}, but the candidate is ${status.x} — the full gate must run on it`;
-    return undefined;
-  }
-  const ran = runCheck(env, status.x);
-  return ran.ok ? undefined : ran.error;
+  if (status.mode === "hotfix") return undefined;
+  const { integrated } = status;
+  if (integrated === undefined)
+    return `a promotion needs its integrated review — hand off a "Promote dev to main" task with scope origin/main..${status.x} and --integrated, then rerun with --integrated <id>=${status.x}`;
+  return integrated.fault === undefined ? undefined : `the integrated review does not cover this promotion — ${integrated.fault}`;
 }
 
-function replayed(cwd: string, from: string, onto: string, until: string): Result<string, string> {
-  const shas = git(cwd, "rev-list", "--reverse", "--topo-order", `${from}..${until}`);
-  if (!shas.ok) return shas;
-  let parent = onto;
-  for (const sha of shas.data.split("\n").filter((line) => line !== "")) {
-    const meta = git(cwd, "log", "-1", "--format=%an%x00%ae%x00%ad%x00%P", "--date=raw", sha);
-    const message = git(cwd, "log", "-1", "--format=%B", sha);
-    const tree = treeOf(cwd, sha);
-    if (!meta.ok || !message.ok || !tree.ok) return err(`commit ${sha.slice(0, 8)} could not be read to replay it`);
-    const [name = "", email = "", date = "", parents = ""] = meta.data.split("\0");
-    if (parents.includes(" ")) return err(`${sha.slice(0, 8)} above the candidate is a merge, which is not replayed — rebase it away first`);
-    const env = { ...processEnv, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date };
-    const made = spawnSync("git", ["commit-tree", tree.data, "-p", parent, "-F", "-"], { cwd, env, encoding: "utf-8", input: `${message.data}\n` });
-    if (made.status !== 0) return err(`replaying ${sha.slice(0, 8)} failed: ${(made.stderr ?? "").trim()}`);
-    parent = (made.stdout ?? "").trim();
-  }
-  return ok(parent);
+function gateFault(status: PushStatus, options: PushOptions): string | undefined {
+  const x8 = status.x.slice(0, 8);
+  if (!status.contained)
+    return status.mode === "promotion"
+      ? `origin/main ${status.upstream.slice(0, 8)} is not an ancestor of ${x8}, so its tree would drop upstream work — run push.ts realign to rebase dev onto origin/main, then status again`
+      : `origin/main ${status.upstream.slice(0, 8)} is not an ancestor of ${x8}, so its tree would drop upstream work — rebase the hotfix onto origin/main and hand it off again`;
+  const covered = coverageFault(status);
+  if (covered !== undefined) return covered;
+  if (status.realign !== undefined) return `dev cannot be replayed onto the pushed commit — ${status.realign}`;
+  if (status.structure.length > 0 && options.structureApproved !== true)
+    return `the candidate adds structure the user has not approved — ${status.structure.join("; ")}. Ask the user, and rerun with --structure-approved only once they say yes`;
+  if (options.checked === "") return `send \`bun run verify\` on ${status.x} to cc-tester, then rerun with --checked ${status.x}`;
+  if (options.checked !== status.x) return `--checked names ${options.checked}, but the candidate is ${status.x} — the full gate must run on it`;
+  return undefined;
 }
 
 const short = (ref: string): string => ref.replace(/^refs\/heads\//, "");
 
-/** Pushes `x` as one commit on `origin/main` once every gate holds again, replays the commits above it on the pushing worktree's branch, and cleans what the push leaves. @public */
+interface Line {
+  readonly ref: string;
+  readonly tip: string;
+}
+
+/** The branch a hotfix is pushed from when it holds commits above the candidate, which the push replays onto the pushed commit. */
+function hotfixLine(cwd: string, x: string): Result<Line | undefined, string> {
+  const ref = git(cwd, "symbolic-ref", "--quiet", "HEAD");
+  if (!ref.ok || ref.data === DEV) return ok(undefined);
+  const tip = commitOf(cwd, ref.data);
+  if (!tip.ok || tip.data === x || !isAncestor(cwd, x, tip.data)) return ok(undefined);
+  return isClean(cwd)
+    ? ok({ ref: ref.data, tip: tip.data })
+    : err(
+        `${short(ref.data)} holds commits above the candidate and its worktree has uncommitted changes — somebody is working there, so nothing is pushed`,
+      );
+}
+
+function modeFault(options: PushOptions): string | undefined {
+  if (options.hotfix === true)
+    return options.integrated === undefined ? undefined : "a hotfix's coverage is strict, so it takes no integrated review";
+  return options.reviewed === undefined ? undefined : "a promotion reads its tasks from refs/integrated, so --reviewed belongs to a hotfix";
+}
+
+function preflight(cwd: string, x: string): Result<string, string> {
+  const main = commitOf(cwd, "refs/heads/main");
+  if (!main.ok) return err("there is no local main to push");
+  const x8 = x.slice(0, 8);
+  for (const [ref, name] of [
+    ["refs/heads/main", "main"],
+    [DEV, "dev"],
+  ] as const) {
+    const holder = checkedOutAt(cwd, ref)[0];
+    if (holder !== undefined)
+      return err(
+        `${name} is checked out at ${holder}, so moving it would change that worktree's files — run \`git -C ${holder} switch --detach\` there first`,
+      );
+  }
+  if (!isAncestor(cwd, main.data, x))
+    return err(`local main ${main.data.slice(0, 8)} holds commits ${x8} does not, and pushing ${x8} would drop them`);
+  return main;
+}
+
+interface Landing {
+  readonly main: string;
+  readonly s: string;
+  readonly line?: { readonly ref: string; readonly tip: string; readonly next: string };
+}
+
+function landed(cwd: string, landing: Landing, dev: Realigned, previous: string): Result<string, string> {
+  const { s, main } = landing;
+  const s8 = s.slice(0, 8);
+  const moved = git(cwd, "update-ref", "-m", "push: squashed candidate", "refs/heads/main", s, main);
+  if (!moved.ok) return err(`not pushed — main moved while the gates ran: ${moved.error}`);
+  const pushed = git(cwd, ...PUSH_ARGV);
+  if (!pushed.ok) {
+    git(cwd, "update-ref", "-m", "push: refused, main restored", "refs/heads/main", main, s);
+    const back = `main is back at ${main.slice(0, 8)} and dev is unchanged`;
+    if (HOST_DIRTY.test(pushed.error))
+      return err(`not pushed — the host has uncommitted changes on main; the user commits or stashes them on the host, and ${back}`);
+    if (/non-fast-forward|fetch first|\[rejected\]/.test(pushed.error))
+      return err(`origin/main moved while the push ran, so nothing is pushed, ${back} — run status again`);
+    return err(`the push failed, ${back} — ${pushed.error}`);
+  }
+  const devMoved = git(cwd, "update-ref", "-m", "push: dev replayed onto the pushed commit", DEV, dev.tip, previous);
+  if (!devMoved.ok) return err(`pushed ${s8}, but dev could not take the replayed ${dev.tip.slice(0, 8)} — ${devMoved.error}; run push.ts realign`);
+  const remapped = remapIntegrated(cwd, dev.moved);
+  if (!remapped.ok) return err(`pushed ${s8} and moved dev, but the integrated refs above the candidate were not remapped — ${remapped.error}`);
+  const { line } = landing;
+  if (line === undefined) return ok(dev.tip);
+  const replay = git(cwd, "update-ref", "-m", "push: replayed above the pushed commit", line.ref, line.next, line.tip);
+  return replay.ok
+    ? ok(dev.tip)
+    : err(`pushed ${s8}, but ${short(line.ref)} could not take the replayed ${line.next.slice(0, 8)} — ${replay.error}`);
+}
+
+function lineOnto(cwd: string, line: Line | undefined, x: string, s: string): Result<Landing["line"], string> {
+  if (line === undefined) return ok(undefined);
+  const next = realign(cwd, x, s, line.tip);
+  if (!next.ok) return err(`not pushed — ${next.error}`);
+  const before = treeOf(cwd, line.tip);
+  const after = treeOf(cwd, next.data.tip);
+  if (!before.ok || !after.ok || before.data !== after.data)
+    return err(`not pushed — replaying the commits above the candidate would change ${short(line.ref)}'s tree`);
+  return ok({ ...line, next: next.data.tip });
+}
+
+// Under the lock: dev is read again and replayed, main moves, the push runs, main is restored on a refusal, then dev and its integrated refs move.
+/** Pushes `x` as one commit on `origin/main` once every gate holds again, replays `dev` onto it, and cleans what the push leaves: a promotion of `dev` by default, a hotfix with `hotfix`. @public */
 export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport, string> {
   const { cwd } = env;
   if (!FULL_SHA.test(options.x)) return err(`${options.x} is not a full 40-hex sha — name the candidate status reported`);
@@ -206,162 +447,89 @@ export function push(env: WorkflowEnv, options: PushOptions): Result<PushReport,
     return err(
       `not pushed — ${origin.error}. The push script pushes only to a local origin, the host repo; publishing beyond it is the user's step on the host`,
     );
-  if (!isClean(cwd)) return err("the worktree you push from has uncommitted changes — somebody is working there, so nothing is pushed");
-  const line = git(cwd, "symbolic-ref", "--quiet", "HEAD");
-  if (!line.ok) return err("the worktree you push from has no branch checked out — push from main's worktree or the task's");
-  const onMain = line.data === "refs/heads/main";
-  const lineTip = commitOf(cwd, line.data);
-  if (!lineTip.ok) return err(`${short(line.data)} names no commit to push`);
-  const main = commitOf(cwd, "refs/heads/main");
-  if (!main.ok) return err("there is no local main to push");
-  const x8 = options.x.slice(0, 8);
-  if (!isAncestor(cwd, options.x, lineTip.data)) return err(`${x8} is not local ${short(line.data)} or an ancestor of it`);
-  if (!onMain) {
-    const holder = checkedOutAt(cwd, "refs/heads/main")[0];
-    if (holder !== undefined)
-      return err(
-        `main is checked out at ${holder}, so moving it would change that worktree's files — run \`git -C ${holder} switch --detach\` there first`,
-      );
-    if (!isAncestor(cwd, main.data, options.x))
-      return err(
-        `local main ${main.data.slice(0, 8)} holds commits ${x8} does not, and pushing from ${short(line.data)} would drop them — push them from main's worktree first`,
-      );
-  }
+  const wrongMode = modeFault(options);
+  if (wrongMode !== undefined) return err(`not pushed — ${wrongMode}`);
+  const main = preflight(cwd, options.x);
+  if (!main.ok) return main;
+  const line = options.hotfix === true ? hotfixLine(cwd, options.x) : ok(undefined);
+  if (!line.ok) return line;
   const fault = commitMessageFault(cwd, options.subject);
   if (fault !== undefined) return err(`not pushed — ${refuseMessage(fault)}`);
 
-  const status = pushStatus(env, { x: options.x, reviewed: options.reviewed });
+  const status = pushStatus(env, {
+    x: options.x,
+    ...(options.hotfix === true ? { hotfix: true, reviewed: options.reviewed ?? [] } : {}),
+    ...(options.integrated === undefined ? {} : { integrated: options.integrated }),
+  });
   if (!status.ok) return err(`not pushed — ${status.error}`);
-  const gate = gateFault(env, status.data, options);
+  const gate = gateFault(status.data, options);
   if (gate !== undefined) return err(`not pushed — ${gate}`);
+  const { mode, x, tree, upstream } = status.data;
 
-  const s = gitWithInput(cwd, `${options.subject}\n`, "commit-tree", status.data.tree, "-p", status.data.upstream, "-F", "-");
+  const s = gitWithInput(cwd, `${options.subject}\n`, "commit-tree", tree, "-p", upstream, "-F", "-");
   if (!s.ok) return s;
   const squashed = treeOf(cwd, s.data);
-  if (!squashed.ok || squashed.data !== status.data.tree)
-    return err(`not pushed — the squashed commit's tree is not ${status.data.x.slice(0, 8)}'s`);
-  const next = replayed(cwd, status.data.x, s.data, lineTip.data);
-  if (!next.ok) return err(`not pushed — ${next.error}`);
-  const nextTree = treeOf(cwd, next.data);
-  const lineTree = treeOf(cwd, lineTip.data);
-  if (!nextTree.ok || !lineTree.ok || nextTree.data !== lineTree.data)
-    return err(`not pushed — replaying the commits above the candidate would change ${short(line.data)}'s tree`);
+  if (!squashed.ok || squashed.data !== tree) return err(`not pushed — the squashed commit's tree is not ${x.slice(0, 8)}'s`);
+  const lineNext = lineOnto(cwd, line.data, x, s.data);
+  if (!lineNext.ok) return lineNext;
+  const landing: Landing = { main: main.data, s: s.data, ...(lineNext.data === undefined ? {} : { line: lineNext.data }) };
 
   let locked = false;
-  const landed = withMainLock(
+  const done = withMainLock(
     cwd,
     () => {
       locked = true;
-      const moved = git(cwd, "update-ref", "-m", "push: squashed candidate", "refs/heads/main", s.data, main.data);
-      if (!moved.ok) return err(`not pushed — main moved while the gates ran: ${moved.error}`);
-      const pushed = git(cwd, ...PUSH_ARGV);
-      if (!pushed.ok) {
-        git(cwd, "update-ref", "-m", "push: refused, main restored", "refs/heads/main", main.data, s.data);
-        if (HOST_DIRTY.test(pushed.error))
-          return err(
-            `not pushed — the host has uncommitted changes on main; the user commits or stashes them on the host, and local main is back at ${main.data.slice(0, 8)}`,
-          );
-        if (/non-fast-forward|fetch first|\[rejected\]/.test(pushed.error))
-          return err(`origin/main moved while the push ran, so nothing is pushed and main is back at ${main.data.slice(0, 8)} — run status again`);
-        return err(`the push failed, and main is back at ${main.data.slice(0, 8)} — ${pushed.error}`);
-      }
-      const replay = git(cwd, "update-ref", "-m", "push: replayed above the pushed commit", line.data, next.data, onMain ? s.data : lineTip.data);
-      if (!replay.ok)
-        return err(`pushed ${s.data.slice(0, 8)}, but ${short(line.data)} could not take the replayed ${next.data.slice(0, 8)} — ${replay.error}`);
-      return ok(undefined);
+      const previous = commitOf(cwd, DEV);
+      if (!previous.ok) return err("not pushed — dev is gone");
+      const dev = devOnto(cwd, mode, x, upstream, s.data, previous.data);
+      if (!dev.ok) return err(`not pushed — dev cannot be replayed onto the pushed commit: ${dev.error}`);
+      return landed(cwd, landing, dev.data, previous.data);
     },
     { ...(options.lockWaitMs === undefined ? {} : { waitMs: options.lockWaitMs }), ...(env.log === undefined ? {} : { log: env.log }) },
   );
-  if (!landed.ok) return locked ? landed : err(`not pushed — ${landed.error}`);
+  if (!done.ok) return locked ? done : err(`not pushed — ${done.error}`);
+  const ids =
+    mode === "promotion"
+      ? [...status.data.tasks.map((task) => task.id), ...(options.integrated === undefined ? [] : [options.integrated.id])]
+      : (options.reviewed ?? []).map((task) => task.id);
   return ok({
-    x: status.data.x,
+    mode,
+    x,
     s: s.data,
-    tree: status.data.tree,
-    main: onMain ? next.data : s.data,
-    line: short(line.data),
-    clean: clean(env, {
-      ids: options.reviewed.map((task) => task.id),
-      pushed: { candidate: status.data.x, commit: s.data },
-      ...(options.tmp === undefined ? {} : { tmp: options.tmp }),
-    }),
+    tree,
+    main: s.data,
+    dev: done.data,
+    ...(lineNext.data === undefined ? {} : { line: short(lineNext.data.ref) }),
+    clean: clean(env, { ids, pushed: { candidate: x, commit: s.data }, ...(options.tmp === undefined ? {} : { tmp: options.tmp }) }),
   });
 }
 
-function porcelain(cwd: string): string {
-  const listed = git(cwd, "status", "--porcelain");
-  return listed.ok ? listed.data : "unreadable";
-}
-
-function branchHeld(cwd: string, branch: string, upstream: string, carried?: string): boolean {
-  if (isAncestor(cwd, branch, upstream)) return true;
-  if (carried !== undefined && isAncestor(cwd, branch, carried)) return true;
-  const fork = git(cwd, "merge-base", branch, upstream);
-  if (!fork.ok) return false;
-  const files = changedFiles(cwd, fork.data, branch);
-  return files.ok && (files.data.length === 0 || git(cwd, "diff", "--quiet", branch, upstream, "--", ...files.data).ok);
-}
-
-interface WorktreeEntry {
-  readonly path: string;
-  readonly branch?: string;
-}
-
-function worktreeEntries(cwd: string): Result<WorktreeEntry[], string> {
-  const listed = git(cwd, "worktree", "list", "--porcelain");
-  if (!listed.ok) return listed;
-  return ok(
-    listed.data.split(/\n\n+/).flatMap((block): WorktreeEntry[] => {
-      const lines = block.split("\n");
-      const path = lines.find((entry) => entry.startsWith("worktree "))?.slice("worktree ".length);
-      const branch = lines.find((entry) => entry.startsWith("branch "))?.slice("branch ".length);
-      return path === undefined ? [] : [{ path, ...(branch === undefined ? {} : { branch }) }];
-    }),
+/** Rebases `dev` onto `origin/main` under the main lock when it no longer descends from it, pushing nothing; a conflict leaves `dev` unchanged. @public */
+export function realignDev(env: WorkflowEnv, options: { readonly lockWaitMs?: number } = {}): Result<{ previous: string; dev: string }, string> {
+  const { cwd } = env;
+  const fetched = git(cwd, "fetch", "--quiet", "origin");
+  if (!fetched.ok) return err(`not realigned — ${fetched.error}`);
+  const holder = checkedOutAt(cwd, DEV)[0];
+  if (holder !== undefined) return err(`not realigned — dev is checked out at ${holder}, so moving it would change that worktree's files`);
+  return withMainLock(
+    cwd,
+    () => {
+      const previous = commitOf(cwd, DEV);
+      if (!previous.ok) return err("not realigned — there is no dev; run the workspace command to make it");
+      const upstream = commitOf(cwd, UPSTREAM);
+      if (!upstream.ok) return err("not realigned — origin/main names no commit");
+      if (isAncestor(cwd, upstream.data, previous.data)) return ok({ previous: previous.data, dev: previous.data });
+      const replayed = realign(cwd, upstream.data, upstream.data, previous.data);
+      if (!replayed.ok) return err(`not realigned, dev is unchanged — ${replayed.error}`);
+      const moved = git(cwd, "update-ref", "-m", "realign: dev onto origin/main", DEV, replayed.data.tip, previous.data);
+      if (!moved.ok) return err(`not realigned — ${moved.error}`);
+      const remapped = remapIntegrated(cwd, replayed.data.moved);
+      return remapped.ok
+        ? ok({ previous: previous.data, dev: replayed.data.tip })
+        : err(`dev moved to ${replayed.data.tip.slice(0, 8)}, but its integrated refs were not remapped — ${remapped.error}`);
+    },
+    { ...(options.lockWaitMs === undefined ? {} : { waitMs: options.lockWaitMs }), ...(env.log === undefined ? {} : { log: env.log }) },
   );
-}
-
-function checkedOutAt(cwd: string, ref: string): string[] {
-  const entries = worktreeEntries(cwd);
-  return entries.ok ? entries.data.filter((entry) => entry.branch === ref).map((entry) => entry.path) : [];
-}
-
-/** The review worktree of task `id`: `<main worktree>-review-<id>` beside the clone's main worktree. @internal */
-export function reviewWorktreePath(cwd: string, id: string): Result<string, string> {
-  const checked = taskId(id);
-  if (!checked.ok) return checked;
-  const main = mainWorktree(cwd);
-  return main.ok ? ok(join(dirname(main.data), `${basename(main.data)}-review-${id}`)) : main;
-}
-
-function removeReviewWorktree(cwd: string, id: string): CleanItem {
-  const path = reviewWorktreePath(cwd, id);
-  if (!path.ok) return { item: `review worktree ${id}`, state: "attention", detail: path.error };
-  const item = `review worktree ${path.data}`;
-  if (!existsSync(path.data)) return { item, state: "ok", detail: "absent" };
-  const registered = worktreeEntries(cwd);
-  if (!registered.ok) return { item, state: "attention", detail: registered.error };
-  if (!registered.data.some((listed) => resolve(listed.path) === resolve(path.data)))
-    return { item, state: "attention", detail: "not a worktree of this clone, left as it is" };
-  if (porcelain(path.data) !== "") return { item, state: "attention", detail: "has changes, so it is left as it is" };
-  const removed = git(cwd, "worktree", "remove", path.data);
-  return removed.ok ? { item, state: "repaired", detail: "removed" } : { item, state: "attention", detail: removed.error };
-}
-
-function removeTaskWorktree(at: string, here: string, id: string, carried?: string): CleanItem[] {
-  const checked = taskId(id);
-  if (!checked.ok) return [{ item: `task worktree ${id}`, state: "attention", detail: checked.error }];
-  const branch = `task/${id}`;
-  return checkedOutAt(at, `refs/heads/${branch}`)
-    .filter((path) => resolve(path) !== resolve(at))
-    .map((path): CleanItem => {
-      const item = `task worktree ${path}`;
-      if (porcelain(path) !== "") return { item, state: "attention", detail: "has changes, so it is kept" };
-      if (!branchHeld(at, branch, "origin/main", carried))
-        return { item, state: "attention", detail: "its branch holds work origin/main does not, so it is kept" };
-      const removed = git(at, "worktree", "remove", path);
-      if (!removed.ok) return { item, state: "attention", detail: removed.error };
-      const moved = resolve(path) === resolve(here) ? `; work continues in ${at}` : "";
-      return { item, state: "repaired", detail: `removed${moved}` };
-    });
 }
 
 function cleanTask(at: string, here: string, id: string, carried?: string): CleanItem[] {
@@ -375,23 +543,10 @@ function cleanTask(at: string, here: string, id: string, carried?: string): Clea
       : { item: `review ${id}`, state: "attention", detail: forgot.error },
   );
   items.push(removeReviewWorktree(at, id));
-  const branch = `task/${id}`;
   const checked = taskId(id);
-  if (!checked.ok) return [...items, { item: branch, state: "attention", detail: checked.error }];
-  items.push(...removeTaskWorktree(at, here, id, carried));
-  if (!git(at, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).ok)
-    return [...items, { item: branch, state: "ok", detail: "no branch" }];
-  if (!branchHeld(at, branch, "origin/main", carried))
-    return [...items, { item: branch, state: "attention", detail: "holds work origin/main does not, so it is kept" }];
-  if (checkedOutAt(at, `refs/heads/${branch}`).length > 0)
-    return [...items, { item: branch, state: "attention", detail: "checked out in a worktree, so it is kept" }];
-  const deleted = git(at, "branch", "--quiet", "-D", branch);
-  return [
-    ...items,
-    deleted.ok
-      ? { item: branch, state: "repaired", detail: "deleted, its work is on origin/main" }
-      : { item: branch, state: "attention", detail: deleted.error },
-  ];
+  if (!checked.ok) return [...items, { item: `task/${id}`, state: "attention", detail: checked.error }];
+  items.push(...removeTaskWorktree(at, here, id, UPSTREAM, carried));
+  return [...items, removeTaskBranch(at, id, UPSTREAM, carried)];
 }
 
 function sweepTmp(dir: string): CleanItem {
@@ -460,6 +615,14 @@ function stashItem(cwd: string, ids: readonly string[]): CleanItem {
     : { item: "stash", state: "attention", detail: `holds ${ours} entr(ies) from this worktree` };
 }
 
+function devItem(cwd: string): CleanItem {
+  const dev = commitOf(cwd, DEV);
+  const upstream = commitOf(cwd, UPSTREAM);
+  if (!dev.ok) return { item: "dev", state: "ok", detail: "absent" };
+  if (upstream.ok && isAncestor(cwd, upstream.data, dev.data)) return { item: "dev", state: "ok", detail: "descends from origin/main" };
+  return { item: "dev", state: "attention", detail: `${dev.data.slice(0, 8)} does not descend from origin/main — run push.ts realign` };
+}
+
 function reported(cwd: string, attention: readonly string[], ids: readonly string[]): CleanItem[] {
   const items: CleanItem[] = [];
   const main = commitOf(cwd, "refs/heads/main");
@@ -469,6 +632,7 @@ function reported(cwd: string, attention: readonly string[], ids: readonly strin
       ? { item: "main", state: "ok", detail: "at origin/main" }
       : { item: "main", state: "attention", detail: "local main is not origin/main" },
   );
+  items.push(devItem(cwd));
   items.push(
     isClean(cwd)
       ? { item: "work tree", state: "ok", detail: "clean" }

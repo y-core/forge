@@ -70,7 +70,7 @@ describe("withMainLock()", () => {
       },
       { waitMs: 300 },
     );
-    expect(result.ok ? "" : result.error).toStartWith(`another push holds ${path} (pid ${pid} in elsewhere since `);
+    expect(result.ok ? "" : result.error).toStartWith(`another push or integration holds ${path} (pid ${pid} in elsewhere since `);
     expect(ran).toBe(false);
     expect((JSON.parse(readFileSync(path, "utf-8")) as { pid: number }).pid).toBe(pid);
   });
@@ -167,7 +167,7 @@ describe("withMainLock()", () => {
     utimesSync(path, modified, modified);
     expect(withMainLock(fixture.cwd, () => ok("ran"), { waitMs: 0 })).toEqual(
       err(
-        `another push holds ${path} (an unreadable lock, modified ${modified.toISOString()}) — main and origin/main are unchanged; run push again once it finishes`,
+        `another push or integration holds ${path} (an unreadable lock, modified ${modified.toISOString()}) — main, dev and origin/main are unchanged; run it again once it finishes`,
       ),
     );
   });

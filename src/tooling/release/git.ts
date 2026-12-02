@@ -1,4 +1,4 @@
-import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
@@ -115,11 +115,6 @@ export function readFileAtRef(cwd: string, ref: string, path: string, spawn?: Sp
   return null;
 }
 
-/** The commit sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */
-export function resolveCommit(cwd: string, ref: string, spawn?: SpawnSync): string {
-  return gitExec(["rev-parse", "--verify", `${ref}^{commit}`], cwd, spawn, worktreeGitEnv());
-}
-
 /** The tree sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */
 export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string {
   return gitExec(["rev-parse", "--verify", `${ref}^{tree}`], cwd, spawn, worktreeGitEnv());
@@ -128,23 +123,6 @@ export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string
 /** The absolute git directory every worktree of the clone at `cwd` shares. */
 export function gitCommonDir(cwd: string, spawn?: SpawnSync): string {
   return gitExec(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, spawn, worktreeGitEnv());
-}
-
-function writableDir(dir: string): boolean {
-  try {
-    accessSync(dir, constants.W_OK);
-    return true;
-  } catch (err) {
-    const code = (err as { code?: string }).code;
-    if (code === "EROFS" || code === "EACCES") return false;
-    throw new ReleaseError("git-error", `Cannot tell whether ${dir} is writable: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-/** False when the work tree's git directory, or the shared one its refs and tags live in, is read-only. */
-export function gitWritable(cwd: string, spawn?: SpawnSync): boolean {
-  const dir = gitExec(["rev-parse", "--absolute-git-dir"], cwd, spawn, worktreeGitEnv());
-  return writableDir(dir) && writableDir(gitCommonDir(cwd, spawn));
 }
 
 /** Returns the subject line of the most recent commit. */

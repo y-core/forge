@@ -132,14 +132,10 @@ export interface ReleaseDeps {
   runGate: (cwd: string, command: readonly string[]) => GateOutcome;
   /** The release moment. */
   now: () => Date;
-  /** False when `.git` is read-only, so the commit and the tag are left to the host. */
-  gitWritable: (cwd: string) => boolean;
   /** The file's exact contents at `ref`, `path` relative to `cwd`, or `null` when it did not exist there. */
   readFileAtRef: (cwd: string, ref: string, path: string) => string | null;
   /** The subject line of the HEAD commit. */
   lastCommitSubject: (cwd: string) => string;
-  /** The commit sha `ref` names. */
-  resolveCommit: (cwd: string, ref: string) => string;
   /** The tree sha `ref` names. */
   resolveTree: (cwd: string, ref: string) => string;
   /** Every path the working tree changes against HEAD, or `undefined` outside a work tree. */

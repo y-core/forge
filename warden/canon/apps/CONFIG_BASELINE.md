@@ -137,7 +137,7 @@ The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so tha
 
 | Script | Runs |
 | --- | --- |
-| `verify` | `forge verify` — the `runtime` tier, the gate an epic closes on |
+| `verify` | `forge verify` — the `runtime` tier, the promotion gate |
 | `verify:static` | `forge verify --tier static` — the interim check |
 | `verify:unit` | `forge verify --tier unit` — the task check |
 | `verify:scheduled` | `forge verify --tier scheduled` — what a tag and the daily cron run ([`TESTING.md`][testing-6a] §6a) |
@@ -146,7 +146,7 @@ The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so tha
 | `test` | `bun test` |
 | `test:browser` | `playwright test --project=chromium` |
 | `dev` | The asset build, then `forge cf dev` |
-| `dev:forge` | The local library sync, `bun run <library checkout>/src/tooling/dev/sync.ts`; `bun i` restores the pinned release |
+| `dev:forge` | `test -d /src/forge \|\| { echo "dev:forge: /src/forge is not available — nothing synced" >&2; exit 0; }; bun run /src/forge/src/tooling/dev/sync.ts`; `bun i` restores the pinned release |
 | `build:assets` | `forge assets build all` |
 | `types:assets` | `forge verify --only types:assets` |
 

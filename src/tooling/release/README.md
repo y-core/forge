@@ -85,57 +85,19 @@ A project with no changelog releases unchanged — promotion is skipped, not fai
 A release stays open until its tag exists. You can keep working after the first run, and each run brings the release up to date with the
 working tree. This sequence is supported:
 
-1. Run `bun run release`. It runs the gate, bumps `package.json` and promotes `[Unreleased]` into `[<version>]`. With `.git` read-only it
-   stops at the host steps instead of committing and tagging, which leaves the release open.
+1. Run `bun run release`. It runs the gate, bumps `package.json` and promotes `[Unreleased]` into `[<version>]`. When it stops before the
+   commit, because a pre-commit hook refused it for example, the release stays open.
 2. Commit more work, with or without the release files.
 3. Add changelog entries, under `[Unreleased]` or straight into `[<version>]`.
 4. Run `bun run release` again. It folds every new entry into the one `[<version>]` section, writes only the files that changed, runs the gate
-   over them, and prints fresh host steps.
-5. Run the printed host steps on the host.
-6. Run `bun run release` once more to confirm. It prints `Already at <version> — nothing to release.`
+   over them, then commits and tags.
+5. Run `bun run release` once more to confirm. It prints `Already at <version> — nothing to release.`
 
 **The date on `[<version>]` stays put unless the content changed.** A rerun with no new entry keeps it; a rerun that folds one in, or finds
 an entry written into `[<version>]` itself, takes today's date. **A release file you have already committed is not committed again**, and
-when every one of them is, the host step tags HEAD with no commit. The states behind this are [`BUILD_TOOLING.md`][bt-2a] §2a's.
+when every one of them is, the run tags HEAD with no commit. The states behind this are [`BUILD_TOOLING.md`][bt-2a] §2a's.
 
-**`.git` is read-only when the run cannot write the worktree's git directory, or the one every worktree of the clone shares.** A clone mounted into
-the workspace without write access is one; in a clone the workspace owns, both are writable and the run commits and tags itself. **When `.git` is
-read-only, the summary's `commit:` row reads `on the host (.git is read-only)` rather than `here`**, before the gate runs and under `--dry` too. The
-printed commands carry the real HEAD, version and blob ids, and name only the release files that differ from HEAD. On a first run of forge's own
-release the output reads:
-
-```text
-.git is read-only here, so commit and tag v<version> on the host:
-  test "$(git rev-parse HEAD)" = <sha> && git hash-object package.json CHANGELOG.md config/changelog-sections.json   # expect <ids>
-  git commit -m "chore: release <version>" -- package.json CHANGELOG.md config/changelog-sections.json
-  git tag v<version>
-  git push && git push --tags
-Then run `bun run release` here to confirm.
-```
-
-Run the indented lines on the host, one at a time. **If the first line prints nothing, or ids other than the ones it expects, stop**: HEAD or a
-release file has changed since the run, and committing now would release something the gate never saw. Run the release again for fresh steps.
-The commit names its paths, so nothing else you have staged goes into it, and repeating any of these commands does no harm.
-
-When HEAD already holds every release file, the steps tag HEAD after checking it is the commit the run saw:
-
-```text
-.git is read-only here, so tag v<version> on the host:
-  test "$(git rev-parse HEAD)" = <sha> && git tag v<version>
-  git push && git push --tags
-Then run `bun run release` here to confirm.
-```
-
-When HEAD is the release commit and only the tag was missed, the check is dropped:
-
-```text
-.git is read-only here, so tag v<version> on the host:
-  git tag v<version>
-  git push && git push --tags
-Then run `bun run release` here to confirm.
-```
-
-With `.git` writable, the run commits and tags itself and prints only the push to run on the host, unless `tagOn` is `"pushed"`.
+The run commits and tags itself and prints only the push to run on the host, unless `tagOn` is `"pushed"`.
 
 ### A clone that tags after the push
 
@@ -219,8 +181,8 @@ Some refusals have an `--allow-*` flag and some have none. Read the ones with no
 | The working tree is dirty | Commit or stash; `--allow-dirty` defeats the guard's only purpose |
 | `[Unreleased]` is empty and commits exist | Write the entry; `--allow-empty-changelog` is for a tooling release with no entry |
 | The changelog does not parse | Fix the document — no flag reaches this one |
-| The previous tag is not an ancestor of HEAD | Recover the rewritten commits with `git reflog` and rebuild HEAD on the tag — no flag reaches this one. With `tagOn: "pushed"` and `.git` writable, a previous tag that a reachable remote lacks is checked as the next row says, but it still refuses here once the publishing branch carries its commit: pushing that commit does not get past this one |
-| A reachable remote does not carry the previous tag | With `tagOn: "pushed"`, `.git` writable and a tag on the release commit that HEAD descends from, push that commit to the publishing branch, then release: the run pushes the tag itself. A tag whose release commit the push re-made, as the one commit with its subject, `package.json` version and tree, is re-pointed to it and pushed, and the run stops: release again. A tag on any other commit is the user's to check, then push or delete on the host. When the branch has commits with the release subject but not exactly one that matches, re-pointing, pushing or deleting the tag is the user's step on the host. Under any other `tagOn`, or with `.git` read-only, the user pushes it from the host with `git push origin refs/tags/<previous-tag>`, then releases |
+| The previous tag is not an ancestor of HEAD | Recover the rewritten commits with `git reflog` and rebuild HEAD on the tag — no flag reaches this one. With `tagOn: "pushed"`, a previous tag that a reachable remote lacks is checked as the next row says, but it still refuses here once the publishing branch carries its commit: pushing that commit does not get past this one |
+| A reachable remote does not carry the previous tag | With `tagOn: "pushed"` and a tag on the release commit that HEAD descends from, push that commit to the publishing branch, then release: the run pushes the tag itself. A tag whose release commit the push re-made, as the one commit with its subject, `package.json` version and tree, is re-pointed to it and pushed, and the run stops: release again. A tag on any other commit is the user's to check, then push or delete on the host. When the branch has commits with the release subject but not exactly one that matches, re-pointing, pushing or deleting the tag is the user's step on the host. Under any other `tagOn`, the user pushes it from the host with `git push origin refs/tags/<previous-tag>`, then releases |
 | HEAD is detached | Check out the branch you are releasing; `--allow-branch` if you meant it |
 | The remote names no publishing branch, with `tagOn: "pushed"` | `git remote set-head origin --auto`, then release — no flag reaches this one |
 | `publishing-mismatch`: the publishing branch's tip is not the gated release commit | Act on what the error names; no tag is cut — no flag reaches this one |
@@ -229,7 +191,7 @@ Some refusals have an `--allow-*` flag and some have none. Read the ones with no
 | The gate failed | Fix what it reported; `--allow-unverified` tags a tree no gate has passed |
 | The gate could not be run | Name this project's gate with `gateCommand`; `--allow-unverified` releases without one |
 | The commit failed with the version already written | Fix the cause (a pre-commit hook, most often) and run the release again; it writes only what still differs |
-| `release-partial`: `package.json` changes more than its version, or the changelog edits a section that already shipped | Commit a `package.json` change of your own first, or restore the file from HEAD with `git show HEAD:./<file> > <file>`, which works with `.git` read-only — no flag reaches this one |
+| `release-partial`: `package.json` changes more than its version, or the changelog edits a section that already shipped | Commit a `package.json` change of your own first, or restore the file from HEAD with `git show HEAD:./<file> > <file>` — no flag reaches this one |
 | `version-mismatch`: another version is already written, or committed and untagged | Run the release again with that version to finish it, then release the next one |
 | The release commit changed a path it never staged, or none | `git reset HEAD^`, which the error names; no tag is cut — no flag reaches this one |
 
@@ -346,8 +308,7 @@ the release again: it finds the release commit at HEAD, writes and commits nothi
 gate record covers that commit.
 
 **The gate record lives in the git directory every worktree of the clone shares**, as `forge-release/<tag>.json`, so a run in any of its worktrees
-reuses a gate another one passed — the tag run in a fresh worktree at `origin/<publishing>` among them. Where `.git` is read-only no record is
-kept, and each run gates again.
+reuses a gate another one passed — the tag run in a fresh worktree at `origin/<publishing>` among them.
 
 ---
 

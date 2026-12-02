@@ -201,7 +201,7 @@ describe("warden — dispatch", () => {
   });
 
   it("declares --root once and shares it, so no verb can describe the same flag differently", () => {
-    const commands = createWardenCommands().commands.filter((command) => command.name !== "show");
+    const commands = createWardenCommands().commands.filter((command) => !["show", "workspace"].includes(command.name));
     const [first] = commands.map((command) => command.flags.root);
 
     expect(first).toBeDefined();
@@ -210,5 +210,9 @@ describe("warden — dispatch", () => {
 
   it("gives `show` no --root, because it writes a shipped example rather than reading a repository", () => {
     expect(createWardenCommands().commands.find((command) => command.name === "show")?.flags.root).toBeUndefined();
+  });
+
+  it("gives `workspace` no --root, because it acts on the checkout it runs in", () => {
+    expect(createWardenCommands().commands.find((command) => command.name === "workspace")?.flags.root).toBeUndefined();
   });
 });

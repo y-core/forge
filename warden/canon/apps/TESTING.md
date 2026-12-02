@@ -41,7 +41,7 @@ description: "The app-request pattern, environment fixtures, exact-match asserti
 - §5c Negative Case Structure: assert status and body
 - §5d No 200 on Guard Failure: never adjust the assertion to match
 - §5e No Mocking of Security Primitives: a testability signal, not a mocking one
-- §6 The Verification Gate: what shall pass before a task closes, and before an epic does
+- §6 The Verification Gate: what shall pass before a task closes, and before a push to `main`
 - §6a One Command, Nested Tiers: what a step needs, the heavy step, what an absent prerequisite means, and how a table nests its tiers
 - §6b What Each Tool Catches: the failure classes
 - §6c A Scoped Run Is Not a Gate Run: why a narrowed selection brands itself, and where a runtime row's reach comes from
@@ -351,7 +351,7 @@ licence to mock. A mocked guard is a test that passes when the guard is deleted.
 ### 6a. One Command, Nested Tiers
 
 **There is one gate command, and its tiers — `static`, `unit`, `runtime` and `scheduled` — are selected with `--tier`, not commands.** They are
-nested: `static ⊆ unit ⊆ runtime ⊆ scheduled`. **A bare invocation is `runtime`**, the gate an epic closes on; §6e says which tier each other
+nested: `static ⊆ unit ⊆ runtime ⊆ scheduled`. **A bare invocation is `runtime`**, the promotion gate; §6e says which tier each other
 moment takes. The step table is owned by its config file; read it there, not from a prose copy.
 
 **A task is complete only when every step the run executed passes with zero errors**; "types pass, lint has one warning" is a failure.
@@ -378,15 +378,15 @@ whose membership follows taste is a tier nobody can predict.
 <!-- rule:apps-testing-split-not-dropped --> The `unit` row's sources leave a heavy test out — the deliberate tier split §2b allows — and a
 `testStep` with its own label and sources runs it.
 
-**The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the epic gate.** A
-step worth proving only periodically — another browser engine — goes in the `scheduled` tier of `config/steps.config.ts`, which a tag and the cron
+**The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the promotion gate.**
+A step worth proving only periodically — another browser engine — goes in the `scheduled` tier of `config/steps.config.ts`, which a tag and the cron
 both run (§6e).
 
 <!-- rule:apps-testing-declares-scheduled --> The cron runs that script, so an application without it is outside the cron, and that is a gap
 rather than a choice (`CONFIG_BASELINE.md` §4).
 
-**An absent prerequisite is a skip below `runtime` and a failure from `runtime` up**, because those tiers promise that a runtime ran, and an epic
-shall not be closed on a step nobody ran.
+**An absent prerequisite is a skip below `runtime` and a failure from `runtime` up**, because those tiers promise that a runtime ran, and `main`
+shall not take a push on a step nobody ran.
 
 **The tier is part of the verdict**, since the tiers are different assurances — and so is a skipped step: a green that skipped one is not the green
 that ran it.
@@ -472,7 +472,7 @@ records the exception with its compensating control.
 | --- | --- | --- |
 | Interim, while writing | `bun run verify:static`, as often as it helps | every row that judges the source; it closes nothing |
 | Task close, before review | `bun run verify:unit` | every static row, and the unit and seam sets whole |
-| Epic close | `bun run verify`, by the verification runner | the unit tier, plus every runtime row the pending changes touch; no Playwright spec |
+| Promotion, before every push to `main` | `bun run verify`, by the verification runner | the unit tier, plus every runtime row the pending changes touch; no Playwright spec |
 | Tag | `bun run verify:scheduled`, run by `forge release` before it tags | every runtime row whole, every browser spec on Chromium and on each other engine the table declares, the Worker-runtime suite, every heavy row, and the rows that judge a finished change; the remote CI then runs `verify:unit` on the tag |
 | Daily cron | `bun run verify:scheduled`, run by the ledger host | the tag's run, over the default branch as committed |
 

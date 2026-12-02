@@ -16,6 +16,8 @@ export interface Scope {
 export interface RecordedScope extends Scope {
   readonly id: string;
   readonly since?: string;
+  /** The base of the reviewed scope `since` ends, present when a rebase left `since` no ancestor of the tip, so the review reads `sinceBase..since` against `base..tip` by range-diff. */
+  readonly sinceBase?: string;
 }
 
 /** A task the reviewer closed, and the tip its review covered. @public */
@@ -62,6 +64,11 @@ export function reviewRef(id: string): string {
   return `refs/review/${id}`;
 }
 
+/** The ref that marks a task as landed on `dev`, at the commit that landed it. @internal */
+export function integratedRef(id: string): string {
+  return `refs/integrated/${id}`;
+}
+
 /** Writes a scope as `<base>..<tip>[ -- <paths>]`, with shas cut to `short` characters when given. @public */
 export function formatScope(scope: Scope, short?: number): string {
   const cut = (sha: string): string => (short === undefined ? sha : sha.slice(0, short));
@@ -100,39 +107,57 @@ export function loadScope(cwd: string, id: string): Result<RecordedScope | undef
   const [line = "", sinceLine] = readFileSync(path.data, "utf-8").split("\n");
   const scope = /^([0-9a-f]{40})\.\.([0-9a-f]{40})(?: -- (.+))?$/.exec(line);
   if (scope === null) return err(`${path.data} holds no scope — hand ${id} off again`);
-  const since = /^since ([0-9a-f]{40})$/.exec(sinceLine ?? "")?.[1];
+  const since = /^since (?:([0-9a-f]{40})\.\.)?([0-9a-f]{40})$/.exec(sinceLine ?? "");
   return ok({
     id,
     base: scope[1] ?? "",
     tip: scope[2] ?? "",
     paths: (scope[3] ?? "").split(" ").filter((entry) => entry !== ""),
-    ...(since === undefined ? {} : { since }),
+    ...sinceOf(since?.[2], since?.[1]),
   });
 }
 
+function sinceOf(since?: string, sinceBase?: string): Pick<RecordedScope, "since" | "sinceBase"> {
+  if (since === undefined) return {};
+  return sinceBase === undefined ? { since } : { since, sinceBase };
+}
+
+function sinceFault(cwd: string, since?: string, sinceBase?: string): string | undefined {
+  if (since === undefined) return sinceBase === undefined ? undefined : "a since base needs the since tip it starts";
+  for (const sha of sinceBase === undefined ? [since] : [sinceBase, since]) {
+    if (!/^[0-9a-f]{40}$/.test(sha)) return `since \`${sha}\` is not a full sha`;
+    if (!commitOf(cwd, sha).ok) return `since ${sha.slice(0, 8)} names no commit`;
+  }
+  if (sinceBase !== undefined && !isAncestor(cwd, sinceBase, since))
+    return `the since base ${sinceBase.slice(0, 8)} is not an ancestor of the since tip ${since.slice(0, 8)}`;
+  return undefined;
+}
+
 // `since` is never inferred from an earlier record: a tip handed off but never judged is no reviewed tip, and a brief naming it would skip review.
-/** Records `scope` as `id`'s, pointing `refs/review/<id>` at its tip; `since` is the reviewed tip a reopened task was judged at. @public */
-export function recordScope(cwd: string, id: string, scope: Scope, since?: string): Result<RecordedScope, string> {
+/** Records `scope` as `id`'s, pointing `refs/review/<id>` at its tip; `since` is the reviewed tip a reopened task was judged at, and `sinceBase` the base of that reviewed scope once a rebase left `since` off the tip's history. @public */
+export function recordScope(cwd: string, id: string, scope: Scope, since?: string, sinceBase?: string): Result<RecordedScope, string> {
   const path = scopeFile(cwd, id);
   if (!path.ok) return path;
   if (!isAncestor(cwd, scope.base, scope.tip))
     return err(`${id}: the scope's base ${scope.base.slice(0, 8)} is not an ancestor of its tip ${scope.tip.slice(0, 8)}`);
-  if (since !== undefined && !/^[0-9a-f]{40}$/.test(since)) return err(`${id}: since \`${since}\` is not a full sha`);
-  if (since !== undefined && !commitOf(cwd, since).ok) return err(`${id}: since ${since.slice(0, 8)} names no commit`);
+  const fault = sinceFault(cwd, since, sinceBase);
+  if (fault !== undefined) return err(`${id}: ${fault}`);
   const moved = git(cwd, "update-ref", "--create-reflog", "-m", `review scope of ${id}`, reviewRef(id), scope.tip);
   if (!moved.ok) return moved;
   mkdirSync(join(path.data, ".."), { recursive: true });
-  writeFileSync(path.data, `${formatScope(scope)}\n${since === undefined ? "" : `since ${since}\n`}`, "utf-8");
-  return ok({ id, ...scope, ...(since === undefined ? {} : { since }) });
+  const sinceLine = since === undefined ? "" : `since ${sinceBase === undefined ? "" : `${sinceBase}..`}${since}\n`;
+  writeFileSync(path.data, `${formatScope(scope)}\n${sinceLine}`, "utf-8");
+  return ok({ id, ...scope, ...sinceOf(since, sinceBase) });
 }
 
-/** Deletes `id`'s review ref and recorded scope. @internal */
+/** Deletes `id`'s review ref, integrated ref and recorded scope. @internal */
 export function forgetScope(cwd: string, id: string): Result<void, string> {
   const path = scopeFile(cwd, id);
   if (!path.ok) return path;
   rmSync(path.data, { force: true });
-  if (git(cwd, "rev-parse", "--verify", "--quiet", reviewRef(id)).ok) {
-    const deleted = git(cwd, "update-ref", "-d", reviewRef(id));
+  for (const ref of [reviewRef(id), integratedRef(id)]) {
+    if (!git(cwd, "rev-parse", "--verify", "--quiet", ref).ok) continue;
+    const deleted = git(cwd, "update-ref", "-d", ref);
     if (!deleted.ok) return deleted;
   }
   return ok(undefined);
@@ -149,7 +174,8 @@ interface Reviewed {
   readonly blobs: ReadonlyMap<string, string>;
 }
 
-function reviewedTask(cwd: string, task: ReviewedTask, changed: ReadonlySet<string>): Result<Reviewed, string> {
+/** `task`'s recorded scope, once the given tip, the recorded tip and `refs/review/<id>` all name the same commit. @internal */
+export function reviewedScope(cwd: string, task: ReviewedTask): Result<RecordedScope, string> {
   const recorded = loadScope(cwd, task.id);
   if (!recorded.ok) return recorded;
   if (recorded.data === undefined) return err(`${task.id} has no recorded scope — hand it off first`);
@@ -161,6 +187,12 @@ function reviewedTask(cwd: string, task: ReviewedTask, changed: ReadonlySet<stri
   const held = git(cwd, "rev-parse", "--verify", "--quiet", reviewRef(task.id));
   if (!held.ok || held.data !== recorded.data.tip)
     return err(`${task.id}: ${reviewRef(task.id)} does not point at the reviewed tip ${recorded.data.tip.slice(0, 8)} — hand it off again`);
+  return ok(recorded.data);
+}
+
+function reviewedTask(cwd: string, task: ReviewedTask, changed: ReadonlySet<string>): Result<Reviewed, string> {
+  const recorded = reviewedScope(cwd, task);
+  if (!recorded.ok) return recorded;
   const files = scopeFiles(cwd, recorded.data);
   if (!files.ok) return files;
   const shared = files.data.filter((path) => changed.has(path));

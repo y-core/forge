@@ -47,6 +47,25 @@ describe("handoff()", () => {
     expect(repo.git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
   });
 
+  it("marks an integrated review in the brief, and refuses one whose scope names paths, recording nothing", () => {
+    const repo = withTask(2);
+    const base = repo.git("rev-parse", "main");
+    const tip = repo.git("rev-parse", "task/feat-1");
+    const env = { cwd: repo.cwd, check: ["true"], log: () => {} };
+    const result = handoff(env, [{ id: "p", scope: "main..task/feat-1", integrated: true }, { id: "feat-1" }]);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.brief.split("\n").slice(2)).toEqual([
+      `scope: p ${base.slice(0, 8)}..${tip.slice(0, 8)} integrated`,
+      `scope: feat-1 ${base.slice(0, 8)}..${tip.slice(0, 8)}`,
+    ]);
+
+    expect(handoff(env, [{ id: "q", scope: "main..task/feat-1 -- lib", integrated: true }])).toEqual({
+      ok: false,
+      error: "q: an integrated review reads the promotion whole, so its scope `main..task/feat-1 -- lib` names no paths",
+    });
+    expect(repo.git("for-each-ref", "refs/review/q")).toBe("");
+  });
+
   it("hands off tasks that share commits under path-limited scopes, checking their shared tree once", () => {
     const repo = withTask(2);
     const { check, runs } = counting(repo);
@@ -88,8 +107,48 @@ describe("handoff()", () => {
     expect(again.ok && again.data.tasks[0]?.cached).toBe(true);
 
     const reopened = handoff(env, [{ id: "feat-1", since: first }]);
-    expect(reopened.ok && reopened.data.brief.split("\n").at(-1)).toEndWith(`..${second.slice(0, 8)} since ${first.slice(0, 8)}`);
+    expect(reopened.ok && reopened.data.brief.split("\n").at(-1)).toEndWith(
+      `..${second.slice(0, 8)} since ${repo.git("rev-parse", "main").slice(0, 8)}..${first.slice(0, 8)}`,
+    );
     expect(runs()).toBe(1);
+  });
+
+  it("names the reviewed scope after a rebase onto a moved dev, so the range-diff holds the task's change and its resolution and none of dev's", () => {
+    const repo = fixtureRepo();
+    repos.push(repo);
+    const env = { cwd: repo.cwd, check: ["true"], log: () => {} };
+    const lines = (at: number, line: string): string => Array.from({ length: 12 }, (_, i) => (i === at ? line : `line ${i}`)).join("\n") + "\n";
+    repo.git("switch", "--quiet", "--detach", "dev");
+    const oldBase = repo.commit("lib/shared.txt", lines(-1, ""), "Add shared");
+    repo.git("update-ref", "refs/heads/dev", oldBase);
+    repo.git("switch", "--quiet", "-c", "task/feat-1", "dev");
+    repo.commit("lib/own.txt", "own\n", "Add own");
+    const oldTip = repo.commit("lib/shared.txt", lines(5, "task 5"), "Edit shared");
+    expect(handoff(env, [{ id: "feat-1" }]).ok).toBe(true);
+    repo.git("switch", "--quiet", "--detach", "dev");
+    repo.commit("lib/other.txt", "other\n", "Integrate another task");
+    const newBase = repo.commit("lib/shared.txt", lines(6, "dev 6"), "Integrate a third task");
+    repo.git("update-ref", "refs/heads/dev", newBase);
+    repo.git("switch", "--quiet", "-C", "task/feat-1", "dev");
+    repo.commit("lib/own.txt", "own\n", "Add own");
+    const newTip = repo.commit("lib/shared.txt", lines(6, "dev 6").replace("line 5", "task 5"), "Edit shared");
+    repo.git("switch", "--quiet", "main");
+    expect(repo.git("diff", "--name-only", oldTip, newTip)).toContain("lib/other.txt");
+
+    const reopened = handoff(env, [{ id: "feat-1", since: oldTip }]);
+    if (!reopened.ok) throw new Error(reopened.error);
+    expect(reopened.data.tasks[0]?.scope).toMatchObject({ base: newBase, tip: newTip, since: oldTip, sinceBase: oldBase });
+    expect(reopened.data.brief.split("\n").at(-1)).toBe(
+      `scope: feat-1 ${newBase.slice(0, 8)}..${newTip.slice(0, 8)} since ${oldBase.slice(0, 8)}..${oldTip.slice(0, 8)}`,
+    );
+    const interdiff = repo.git("range-diff", `${oldBase}..${oldTip}`, `${newBase}..${newTip}`);
+    expect(interdiff).toContain(" ! 2:  ");
+    expect(interdiff).toContain("\n    + dev 6\n");
+    expect(interdiff).not.toContain("lib/other.txt");
+
+    expect(handoff(env, [{ id: "feat-1" }]).ok).toBe(true);
+    const unjudged = handoff(env, [{ id: "feat-1", since: oldTip }]);
+    expect(unjudged.ok && unjudged.data.tasks[0]?.scope.sinceBase).toBe(oldBase);
   });
 
   it("hands off from a dirty caller tree on another branch, checking the tip's tree and leaving the caller's HEAD and file alone", () => {
@@ -139,5 +198,58 @@ describe("handoff()", () => {
     expect(result.ok ? "" : result.error).toStartWith(
       `feat-1: commit ${bad.slice(0, 8)}: the commit message ends in the trailer \`Co-Authored-By: A <a@example.com>\``,
     );
+  });
+});
+
+describe("handoff()'s default scope", () => {
+  const env = (repo: FixtureRepo) => ({ cwd: repo.cwd, check: ["true"], log: () => {} });
+
+  it("starts at dev when dev is an ancestor of the task's tip", () => {
+    const repo = withTask(1);
+    const dev = repo.commit("lib/dev.txt", "d\n", "Integrate another task");
+    repo.git("update-ref", "refs/heads/dev", dev);
+    repo.git("switch", "--quiet", "task/feat-1");
+    repo.git("rebase", "--quiet", "dev");
+    repo.git("switch", "--quiet", "main");
+    const result = handoff(env(repo), [{ id: "feat-1" }]);
+    expect(result.ok && result.data.tasks[0]?.scope.base).toBe(dev);
+  });
+
+  it("starts at the fork point after a promotion rewrote dev under the branch, so the scope holds only the task's own commits", () => {
+    const repo = fixtureRepo();
+    repos.push(repo);
+    const upstream = repo.git("rev-parse", "origin/main");
+    repo.git("switch", "--quiet", "--detach", "dev");
+    const integrated = repo.commit("lib/other.txt", "o\n", "Integrate another task");
+    repo.git("update-ref", "refs/heads/dev", integrated);
+    repo.git("switch", "--quiet", "-c", "task/feat-1", "dev");
+    repo.commit("lib/own.txt", "own\n", "Add own");
+    const tip = repo.commit("lib/own2.txt", "own2\n", "Add more");
+    repo.git("switch", "--quiet", "main");
+    const promoted = repo.git("commit-tree", `${integrated}^{tree}`, "-p", upstream, "-m", "Promote dev");
+    repo.git("update-ref", "refs/heads/dev", promoted);
+    expect(() => repo.git("merge-base", "--is-ancestor", "dev", "task/feat-1")).toThrow();
+
+    const result = handoff(env(repo), [{ id: "feat-1" }]);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.tasks[0]?.scope).toMatchObject({ base: integrated, tip, paths: [] });
+    expect(repo.git("diff", "--name-only", integrated, tip).split("\n")).toEqual(["lib/own.txt", "lib/own2.txt"]);
+  });
+
+  it("refuses, asking for the scope, when the branch has no fork point in dev and when there is no dev", () => {
+    const repo = withTask(1);
+    repo.git("switch", "--quiet", "--orphan", "task/feat-2");
+    repo.commit("lone.txt", "l\n", "Start alone");
+    repo.git("switch", "--quiet", "main");
+    expect(handoff(env(repo), [{ id: "feat-2" }])).toEqual({
+      ok: false,
+      error: "feat-2: dev is not an ancestor of task/feat-2 and has no fork point with it — name the scope as feat-2=<base>..task/feat-2",
+    });
+    repo.git("update-ref", "-d", "refs/heads/dev");
+    expect(handoff(env(repo), [{ id: "feat-1" }])).toEqual({
+      ok: false,
+      error: "feat-1: there is no dev to take the scope's base from — name the scope as feat-1=<base>..task/feat-1",
+    });
+    expect(() => repo.git("rev-parse", "--verify", "--quiet", "refs/review/feat-1")).toThrow();
   });
 });

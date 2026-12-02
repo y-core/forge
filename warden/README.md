@@ -50,7 +50,25 @@ warden natives               # place the editor architecture's prebuilt native b
   --arch=<platform-arch>     # the target to fetch, overriding this machine's
 
 warden show --zed            # write the Zed user settings to stdout, to merge by hand
+
+warden workspace             # print the clone under ~/work that agents work in, cloning the host checkout there or fetching it, and make its dev at origin/main if absent
+warden workspace task <id>   # print task/<id>'s worktree, <clone>.task-<id>, cutting the branch from dev if it is new
+  --from main                # cut a new branch from origin/main instead, for a hotfix
+warden workspace review <id> <tip>  # print the task's review worktree, <clone>-review-<id>, detached at <tip>, moving it there if clean
 ```
+
+**Reviewed work lands on `dev` through the handoff skill's `integrate.ts`, never by hand.** `integrate.ts <id>=<reviewed tip> --subject "<task
+summary>"` merges the task's recorded scope onto the clone's `dev` from the scope's own base, keeping only the scope's files when it names paths.
+It runs the task check on the merged tree and lands it as one commit with the summary as its subject. It then removes the review worktree, and the
+task's worktree and branch once `dev` holds them. A conflict in the scope, a red check, a tip the review did not cover, or `dev` checked out
+anywhere moves nothing. `refs/integrated/<id>` marks the commit that landed the task.
+
+**`dev` reaches `main` through the push skill's `push.ts`, as one squash per promotion.** `push.ts status [<X>] [--integrated <P>=<X>]` reads
+the tasks integrated in `origin/main..<X>`, their coverage, the files two tasks combined, the tasks still waiting, and whether `dev` replays onto
+the pushed commit. `push.ts push <X> --subject <s> --checked <X> --integrated <P>=<X>` pushes `commit-tree tree(X) -p origin/main` once the
+integrated review `P` covers exactly `origin/main..<X>` and `bun run verify` ran green on `X`. It then replays `dev` above `X` onto the pushed
+commit. `--hotfix --reviewed <id>=<tip> …` in place of `--integrated` pushes a branch cut from `origin/main` and replays `dev` onto it, refusing
+first when that would conflict. `push.ts realign` rebases `dev` onto `origin/main` and pushes nothing.
 
 **A synced tree is layered from more than one source, and replaced as one.** `.claude/agents` is `agents/shared/` then `agents/<kind>/`, and
 `.claude/skills` is layered the same way. A file that both trees carry lands as the kind tree's copy. **A kind's `X.overlay.md` fills the slots of

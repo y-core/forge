@@ -33,8 +33,8 @@ audience: internal
 - §2g cloudflareWorkerSteps — the Fleet Preset: a step-table factory, not new machinery
 - §2h Roots Are Stated or Derived, Never Discovered: no function walks the disk to find the project
 - §2i Checks Are Functions, Not Scripts: the published validators, the verb vocabulary, and what a drift check compares
-- §2j Task Branches and the Amend Floor: a clone whose `origin` is the host repository, a worktree per task, the lock on `main`, one squashed
-  commit per push, and what may still be rewritten
+- §2j Task Branches and the Amend Floor: sessions in the host repository and agents in a clone they make, a worktree per task, the `dev`
+  trunk, the lock on `main` and `dev`, one squashed commit per promotion, and what may still be rewritten
 - §2k `dev:forge` Is Asked For, Never Automatic: why replacing a consumer's installed forge is a command and not a hook
 - §2l A Forge Release Never Waits on Consumers: why the release gate is `verify:scheduled` alone, and where component coverage is checked
 - §2m The Bun Floor Is the Gate's Bun: why `engines.bun` equals `packageManager`, and what raising it takes
@@ -155,7 +155,7 @@ dropping a line, and `promoteUnreleased` cuts exactly one `[V]` from the result,
 `package.json` is the working file with `version` set to V, and the sections file is built from the rebuilt changelog. Only a file whose rebuilt
 content differs is written, before the gate, so the gate runs over the bytes the commit carries. **The date changes only when the content does**: a
 rebuild that reproduces the working changelog under `[V]`'s own date, with `[V]`'s body still matching its recorded digest, keeps the date; one that
-folds in a new entry or finds `[V]`'s body edited takes today's.
+folds in a new entry or finds `[V]`'s body edited takes today's. The run sequence is [`src/tooling/release/README.md`][release-reopen]'s.
 
 **The release commit carries only the release files that differ from HEAD**, and when none differ HEAD is tagged with no commit. A staged path
 outside the release files, such as a lockfile named in `stageFiles`, is committed only when the working tree changes it; any other changed path is
@@ -171,26 +171,22 @@ refused as `working-tree-dirty`, and `--allow-dirty` keeps its meaning. An open 
 worktrees share, binds the version to the base tree, a hash of each staged file as committed, and the gate command. The base is HEAD's tree, or for
 _committed_ `HEAD^`'s tree with HEAD's blobs. A squash keeps every tree and no sha ([`AGENT_WORKFLOW.md`][aw-5b] §5b), so the record survives the
 push. Forge only reads the record, never executes it, and a record it cannot write is reported, not refused. A run in another worktree of the
-clone, such as a tag run at `origin/main`, reuses it; where `.git` is read-only none is kept, so each run gates again.
-
-**When `.git` is read-only, the run stops before the commit and prints the host's steps** — printed, never written as a script, because a script the
-workspace writes and the host runs is workspace code the host executes. Each set re-checks HEAD and the blob ids it commits before it writes, so it
-is harmless to repeat; the output and the run sequence are [`src/tooling/release/README.md`][release-reopen]'s.
+clone, such as a tag run at `origin/main`, reuses it.
 
 **Where the clone's push flow may replace the release commit's sha, `tagOn: "pushed"` tags the commit it pushed.** The mode is stated in the release
-config. The run that commits cuts no tag, since the push may still replace the sha, and prints what it waits on: the commit reaches `main` as a task
-under no epic in a push of its own (§2j), whose approved subject is forge's release subject verbatim. Only a run with nothing to commit fetches
-`origin`, and it tags the tip of the branch the remote publishes from, never HEAD, once that tip carries HEAD's tree and the release subject, or the
-tree alone where the release files were committed under another subject. With no override, it refuses three cases as `publishing-mismatch`: the
-release subject over another tree, the gated tree under another subject, and a branch moved past the release commit. It refuses a missing publishing
-branch as `wrong-branch`. A refused tag push is `tag-push-failed`, and deletes the local tag again. A previous tag the remote lacks is pushed the
-same way when it names forge's release commit for its version and `origin/<publishing>` carries that commit. **When the branch instead carries
-exactly one commit with that subject, `package.json` version and tree, the squash re-made the release commit under a new sha**: the run moves the
-local tag there with `update-ref` against the sha it read, pushes it, and stops, because the version it resolved counted the re-made commit as new
-work. The next run resolves from the moved tag. This holds whether or not HEAD carries the old commit, since a tag the remote lacks was never
-installed. Any other mismatch is refused as `tag-unpushed` (§2j). When no commit there has the subject, the refusal names the push flow; otherwise
-it names re-pointing, pushing or deleting the tag as the user's step on the host. The tag the run pushes lands on `origin`, the host repository
-(§2j), so `tag-unpushed` finds it there, and the user publishes from the host with `git push && git push --tags`.
+config. The run that commits cuts no tag, since the push may still replace the sha, and prints what it waits on: once `dev` is promoted, the commit
+reaches `main` alone through the push script's hotfix mode with `--checked`, under forge's release subject verbatim (§2j). Only a run with nothing
+to commit fetches `origin`, and it tags the tip of the branch the remote publishes from, never HEAD, once that tip carries HEAD's tree and the
+release subject, or the tree alone where the release files were committed under another subject. With no override, it refuses three cases as
+`publishing-mismatch`: the release subject over another tree, the gated tree under another subject, and a branch moved past the release commit. It
+refuses a missing publishing branch as `wrong-branch`. A refused tag push is `tag-push-failed`, and deletes the local tag again. A previous tag the
+remote lacks is pushed the same way when it names forge's release commit for its version and `origin/<publishing>` carries that commit. **When the
+branch instead carries exactly one commit with that subject, `package.json` version and tree, the squash re-made the release commit under a new
+sha**: the run moves the local tag there with `update-ref` against the sha it read, pushes it, and stops, because the version it resolved counted
+the re-made commit as new work. The next run resolves from the moved tag. This holds whether or not HEAD carries the old commit, since a tag the
+remote lacks was never installed. Any other mismatch is refused as `tag-unpushed` (§2j). When no commit there has the subject, the refusal names the
+push flow; otherwise it names re-pointing, pushing or deleting the tag as the user's step on the host. The tag the run pushes lands on `origin`, the
+host repository (§2j), so `tag-unpushed` finds it there, and the user publishes from the host with `git push && git push --tags`.
 
 ### 2c. Git and Manifest Internals
 
@@ -430,44 +426,64 @@ stale one: an escape nobody can see the need for is one nobody notices going wro
 ### 2j. Task Branches and the Amend Floor
 
 <!-- rule:forge-handoff-scope-recorded --> <!-- rule:forge-review-drift-reopens --> <!-- rule:forge-workflow-commit-message-clean -->
-**Forge works each task on a `task/<id>` branch in a worktree of its own, reviews it as a scope, and pushes one squashed commit per approved sha
-to `main`**; the flow is [`AGENT_WORKFLOW.md`][aw-4b] §4b and [`AGENT_WORKFLOW.md`][aw-5b] §5b's. A branch above the floor is rewritten at will,
-which is why the scope is held by full shas and a ref: a branch name or a short sha would name other code after an amend, and an unreferenced tip is
-garbage that git may collect. The push reads coverage by file content for the same reason, so a rebase costs no review, and only a file changed
-after its review reopens a task. A commit message stays bare because the ledger and git already hold the ids and the files.
+**Forge works each task on a `task/<id>` branch in a worktree of its own, reviews it as a scope, lands it on `dev` on a clean verdict, and
+promotes `dev` to `main` as one squashed commit per approved sha**; the flow is [`AGENT_WORKFLOW.md`][aw-4b] §4b and
+[`AGENT_WORKFLOW.md`][aw-5b] §5b's. A branch above the floor is rewritten at will, which is why the scope is held by full shas and a ref: a
+branch name or a short sha would name other code after an amend, and an unreferenced tip is garbage that git may collect. Integration and the
+push read coverage by file content for the same reason, so a rebase costs no review. A commit message stays bare because the ledger and git
+already hold the ids and the files.
 
-**Forge's sessions work in `~/work/forge`, a clone on the container volume whose `origin` is `/src/forge`**, the host repository mounted
-read-write. Every branch, worktree, review ref, scope and check stays in the clone; only the approved squash on `main` and the release tag reach
-`/src/forge` ([`AGENT_WORKFLOW.md`][aw-4b] §4b). No session edits files or runs git in `/src/forge`, which is the user's checkout. Publishing to
-GitHub stays the user's, from the host. `/src/forge` is a non-bare checkout with `receive.denyCurrentBranch updateInstead`, so the push of `main`
-updates the host's files. Git refuses that push as a non-fast-forward, and refuses it while the host's checkout has uncommitted changes, for
-which the push script reports `the host has uncommitted changes on main; the user commits or stashes them on the host`. The push script also
-refuses unless `origin` is a local directory, so a push run inside `/src/forge`, whose `origin` is GitHub, stops.
+**Forge's sessions start and stay in `/src/forge`, the host repository mounted read-write, and agents work in `~/work/forge`, a clone on the
+container volume whose `origin` is `/src/forge`** ([`AGENT_WORKFLOW.md`][aw-4b] §4b). The workspace command makes the clone on first use and
+fetches it after: `bun warden/src/bin.ts workspace` from a terminal, and `bun .claude/skills/handoff/scripts/workspace.ts` from a skill or an
+agent, whose `task <id>` and `review <id> <tip>` print a task worktree and a review worktree under `~/work/`. Every branch, worktree, review ref,
+scope and check stays in the clone; only the approved squash on `main` and the release tag reach `/src/forge`. No session edits files or runs
+git in `/src/forge`, which is the user's checkout, apart from what the workspace command runs there as child processes: the clone made from it,
+a fetch from it, and `receive.denyCurrentBranch`, which it sets to `updateInstead` when unset and otherwise leaves with a note. That key lets
+the push of `main` update the host's files. Git refuses that push as a non-fast-forward, and refuses it while the host's checkout has
+uncommitted changes, for which the push script reports `the host has uncommitted changes on main; the user commits or stashes them on the
+host`. The push script also refuses unless `origin` is a local directory. So the handoff, integrate and push scripts run in `/src/forge`, whose
+`origin` is GitHub, act on the clone instead. Publishing to GitHub stays the user's, from the host. The fleet settings still deny `git clone` to
+an agent: no permission pattern can tell a clone under `~/work/` from any other, and the workspace command's clone runs as a child process the
+deny does not see.
 
-The setup is the user's, and is done once:
+<!-- rule:forge-integrate-reviewed-only --> <!-- rule:forge-integrate-conflict-refuses -->
+**`dev` is the trunk, and it lives only in the clone.** It is never pushed and never checked out, so moving it changes no worktree's files.
+A clean verdict lands the task through the handoff skill's `integrate.ts`, as one commit under the task's ledger summary, so `dev`'s log reads
+as the tasks integrated since the last promotion. The merge runs from the scope's own base, which is why a task cut from an older `dev` lands
+without a rebase. A conflict stops it rather than resolving it, because a resolved file is content no reviewer read. The task check runs again
+on the merged tree, because two trees green apart are not one tree green together.
 
-1. devctl reverts its split between the `main` and `dev` users.
-2. On the host, run `git -C <repo> config receive.denyCurrentBranch updateInstead` on the forge repository.
-3. In the container, run `! git clone /src/forge ~/work/forge` from the Claude Code prompt. The fleet settings deny `git clone` to an agent.
+<!-- rule:forge-promote-integrated-review --> <!-- rule:forge-push-full-gate -->
+**A promotion carries everything `dev` integrated since the last one as one squash, so it needs a review and a gate of the whole.** Each task
+was reviewed alone, and a file two of them changed holds a merge no single review saw. The push reports it as `combined`, and only the
+promotion's integrated review, a "Promote dev to main" chore in no epic, covers it. The task check ran on each task's tree, never on the tree
+that becomes `main`, so cc-tester runs `bun run verify` on the candidate before every push to `main`, a hotfix and a release commit included.
+
+<!-- rule:forge-dev-realigned -->
+**`dev` follows `main` by replay, never by a merge back.** After a promotion, `dev`'s commits above the candidate sit on the pushed commit, so
+`dev` since its fork from `origin/main` is exactly the work integrated and not yet promoted. A hotfix cut with `workspace.ts task <id>
+--from main` goes to `main` first, and `dev` replays onto it. When `origin/main` moves any other way, `push.ts realign` rebases `dev` onto it
+and pushes nothing.
 
 <!-- rule:forge-handoff-resolution-opens-scope --> <!-- rule:forge-push-refuses-unreviewed -->
-There are no pull requests. No workflow runs on a branch or a pull request — the release workflow fires only on a pushed `v*` tag — so the two
-gates are split. **`origin`'s gate is on refs**: it takes `main` by fast-forward only, and never checks the code
-([`AGENT_WORKFLOW.md`][aw-4b] §4b). **Forge's gate is on checks**: review is the reviewer session's verdict on a scope, and the check is the one
-the push script runs on the approved sha. Several
-sessions share one clone, and a gate run reads only the files of the worktree it runs in ([`TESTING.md`][testing-6d] §6d). That is why each task
-has a worktree of its own: in one checkout shared by two sessions, each check would judge the other session's edits, and a branch switched there
-would change the files the other session is editing.
+There are no pull requests. No workflow runs on a branch or a pull request — the release workflow fires only on a pushed `v*` tag — so the two gates
+are split. **`origin`'s gate is on refs**: it takes `main` by fast-forward only, and never checks the code ([`AGENT_WORKFLOW.md`][aw-4b] §4b).
+**Forge's gate is on checks**: review is the reviewer session's verdict on a scope, and the check is the full gate cc-tester runs on the approved
+sha, which the push script requires. Several sessions share one clone, and a gate run reads only the files of the worktree it runs in
+([`TESTING.md`][testing-6d] §6d). That is why each task has a worktree of its own: in one checkout shared by two sessions, each check would judge
+the other session's edits, and a branch switched there would change the files the other session is editing.
 
-**The clone's main worktree stays detached, so no worktree has `main` checked out.** A push from a task's worktree moves local `main` as a ref
-alone. Moving a branch that another worktree has checked out moves the commit under that worktree's files, so its status shows the push undone as
-uncommitted changes. The push script therefore refuses while
-any other worktree has `main` checked out, and the refusal names the `git switch --detach` that clears it.
+**The clone's main worktree stays detached, so no worktree has `main` or `dev` checked out.** The integrate and push scripts move those
+branches as refs alone. Moving a branch that a worktree has checked out moves the commit under that worktree's files, so its status shows the
+move undone as uncommitted changes. Both scripts therefore refuse while any worktree has the branch they move checked out, and the push's
+refusal names the `git switch --detach` that clears it.
 
 <!-- rule:forge-push-main-lock -->
-**The push moves local `main` only while it holds the main lock**, a file in the git directory that every worktree of the clone shares
-(`git rev-parse --git-common-dir`); `warden/src/workflow/lock.ts` owns its name and its timeouts. The push moves `main` before `origin` answers
-and puts it back when `origin` refuses, so a second push between the move and the put-back would build on a commit `origin` never took. A lock
+**The integrate and push scripts move `dev` and local `main` only under the main lock**, a file in the git directory that every worktree of
+the clone shares (`git rev-parse --git-common-dir`); `warden/src/workflow/lock.ts` owns its name and its timeouts. The push moves `main` before
+`origin` answers and puts it back when `origin` refuses, so a second push between the move and the put-back would build on a commit `origin`
+never took, and an integration between them would land on a `dev` the push is about to replace. A lock
 in one worktree's own git directory would be invisible to a push from another worktree, which is why it lives in the shared one. A push that finds
 the lock held waits for it, then refuses and names the holder, and a lock whose process has ended, or that has outlived its lifetime, is broken
 rather than waited on.
@@ -508,10 +524,10 @@ cut the next release on it regardless. Neither is a gate step. Both are properti
 is where they can still be answered. A network-dependent step would break an offline `verify:scheduled` for a reason unrelated to the code. An
 unreachable remote is reported and non-fatal.
 
-Under `tagOn: "pushed"` with `.git` writable, a tag that HEAD does not descend from and that a reachable remote lacks, which no consumer then
+Under `tagOn: "pushed"`, a tag that HEAD does not descend from and that a reachable remote lacks, which no consumer then
 installed, goes through the checks for an unpushed previous tag below. Of those checks, the one that finds `origin/<publishing>` carrying the tag's
 commit still refuses it as `history-rewritten`. A tag that HEAD does not descend from also refuses as `history-rewritten` when the remote carries
-it, when the remote is unreachable, when `.git` is read-only, and under any other `tagOn`.
+it, when the remote is unreachable, and under any other `tagOn`.
 
 The session never pushes a tag by hand ([`AGENT_WORKFLOW.md`][aw-4b] §4b), so under `tagOn: "pushed"` the run pushes the previous tag itself
 through the command's own tag push. It does so only when the tag names its release commit for that version, by subject and `package.json` version,
@@ -519,7 +535,7 @@ and `origin/<publishing>` carries that commit. A tag on any other commit is refu
 since CI publishes every pushed tag and a hand-cut tag never passed the gate. A tag whose release commit the push re-made, the one commit on the
 branch with its subject, `package.json` version and tree, is re-pointed there and pushed, and the run stops (§2a). When the branch carries no commit
 with that subject, the refusal names the push flow. When it carries such commits but not exactly one that matches, the refusal names re-pointing,
-pushing or deleting the tag as the user's step on the host. Under any other `tagOn`, or with `.git` read-only, the refusal names the push as the
+pushing or deleting the tag as the user's step on the host. Under any other `tagOn`, the refusal names the push as the
 user's step on the host. When the unpushed tag is the version being released, the run is _tagged_ (§2a) and, under `tagOn: "pushed"`, prints the
 `git tag -d` that lets the next run check the tip and push it, or otherwise names the push as the user's step on the host. A tag the release pushes
 names a commit already on `main`, so it never names history above the amend floor.
@@ -537,6 +553,8 @@ These habits carry the rest:
 
 **`syncForge` replaces the forge under a consumer's `node_modules` with this checkout, packed as it would be published** (`bun pm pack`,
 `--ignore-scripts`); a consumer runs it as its `dev:forge` script, never a `forge` subcommand, to exercise an unreleased change without a tag.
+An app's `dev:forge` syncs from `/src/forge`, the host checkout a workspace mounts, and warns and exits 0 without syncing when that
+checkout is absent ([`CONFIG_BASELINE.md`][cb-4] §4).
 
 **It is deliberately not a `postinstall` hook**, because the result disagrees with the lockfile on purpose. Made automatic, every `bun i` would
 silently swap a published dependency for a working copy. A plain `bun i` restores the pinned tag, since the sync deletes the `.bun-tag` file bun
@@ -631,6 +649,7 @@ flags from source, not from any config, and this check cannot see it.
 [aw-4b]: ../warden/canon/shared/AGENT_WORKFLOW.md#4b-commits-and-the-push
 [aw-5b]: ../warden/canon/shared/AGENT_WORKFLOW.md#5b-a-tasks-path-to-main
 [canon-testing-6]: ../warden/canon/libs/TESTING.md#6-the-verification-gate
+[cb-4]: ../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
 [cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules
 [cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-pre-review-preparation
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library

@@ -89,6 +89,7 @@ section that a reader can act on cold.
 <task id> → <lane>, or "no ledger item"
 ```
 
-Update the ledger when the doc pass closes a task. Commit on the `task/<id>` branch that you were given. **Never switch branch, rebase, push or
-touch `main`** (`AGENT_WORKFLOW.md` §5b). Delegate only sizeable claim-checking. Never delegate the decision of which file owns a rule: when two
-files could own it, decide or escalate (`AGENT_WORKFLOW.md` §4a).
+Update the ledger when the doc pass closes a task. Work only in the worktree under `~/work/` that you were given, and never in `/src/forge`: your
+shell starts each command in the session's checkout, so `cd` into the worktree in the same command. Commit on the `task/<id>` branch that you were
+given. **Never switch branch, rebase, push or touch `main`** (`AGENT_WORKFLOW.md` §5b). Delegate only sizeable claim-checking. Never delegate the
+decision of which file owns a rule: when two files could own it, decide or escalate (`AGENT_WORKFLOW.md` §4a).

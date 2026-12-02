@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
 
+import { ok } from "../../../src/result/result";
+import type { Result } from "../../../src/result/types";
 import { parseCorpus } from "../corpus/ident";
 import { changed } from "../impact/git";
 import { impact } from "../impact/impact";
@@ -13,6 +15,7 @@ import { related } from "../search/related";
 import { renderHit } from "../search/render";
 import { corpusLabel, search } from "../search/search";
 import { CORPORA } from "../types";
+import { cloneWorktree, diffRoot } from "../workflow/workspace";
 import { truncate } from "./truncate";
 
 /** What a host may assume about a tool without calling it, as MCP's `tools/list` returns it. @public */
@@ -122,13 +125,14 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
       name: "warden_check",
       annotations: reading("Sweep files with the register's patterns"),
       description:
-        "The Tier-2 review sweep in one call: the register's rg patterns over the tree, `files` or a `diff`. Returns JSON hits { rule, level, file, line, match } and, once per rule, its statement, rationale chunk id and triage. A `fail` hit breaks a gated rule; read a `warn` hit against its triage.",
+        "The Tier-2 review sweep in one call: the register's rg patterns over the tree, `files` or a `diff`. Returns JSON hits { rule, level, file, line, match } and, once per rule, its statement, rationale chunk id and triage. A `fail` hit breaks a gated rule; read a `warn` hit against its triage. From a host checkout, a `diff` needs `root`.",
       inputSchema: {
         type: "object",
         properties: {
           files: { type: "array", items: STRING, description: "Repository-relative files to check instead of the tree" },
           diff: { ...STRING, description: "Check only files changed against this git ref, e.g. `main`" },
           rules: { type: "array", items: STRING, description: "Rule ids to run instead of every rule in scope" },
+          root: { ...STRING, description: "A worktree of the ~/work clone whose files are judged, e.g. the task's" },
         },
       },
     },
@@ -200,12 +204,20 @@ function scopeKind(knowledge: Knowledge): "libs" | "apps" {
   return knowledge.kind === "libs" ? "libs" : "apps";
 }
 
-/** Runs one tool against an open index; `steps` is the repository's step table, which `warden_query` exposes. @public */
+// The register is read from the server's root; only the files judged and the refs a diff names move to the worktree `root` names.
+function sweepRoot(knowledge: Knowledge, args: Record<string, unknown>, workRoot: string | undefined): Result<string, string> {
+  const env = { cwd: knowledge.root, ...(workRoot === undefined ? {} : { workRoot }) };
+  if (typeof args.root === "string") return cloneWorktree(env, args.root);
+  return typeof args.diff === "string" ? diffRoot(env) : ok(knowledge.root);
+}
+
+/** Runs one tool against an open index; `steps` is the repository's step table, which `warden_query` exposes, and `workRoot` holds the clone whose worktrees `root` may name, `~/work` by default. @public */
 export async function callTool(
   knowledge: Knowledge,
   name: string,
   args: Record<string, unknown>,
   steps: readonly StepSummary[] = [],
+  workRoot?: string,
 ): Promise<ToolResult> {
   const advisory = knowledge.advisory === "" ? "" : `! ${knowledge.advisory}\n\n`;
 
@@ -277,10 +289,12 @@ export async function callTool(
     case "warden_check": {
       const rules = rulesInScope(knowledge.root, scopeKind(knowledge));
       if (!rules.ok) return failure(rules.error);
+      const root = sweepRoot(knowledge, args, workRoot);
+      if (!root.ok) return failure(`warden_check: ${root.error}`);
       const files = strings(args.files);
       const ids = strings(args.rules);
       const report = sweepRules({
-        root: knowledge.root,
+        root: root.data,
         rules: rules.data,
         ...(files === undefined ? {} : { files }),
         ...(typeof args.diff === "string" ? { diff: args.diff } : {}),

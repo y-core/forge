@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import type { Mock } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,10 +49,8 @@ interface MockDeps {
   defaultBranch: Mock<(cwd: string) => string | null>;
   runGate: Mock<(cwd: string, command: readonly string[]) => GateOutcome>;
   now: Mock<() => Date>;
-  gitWritable: Mock<(cwd: string) => boolean>;
   readFileAtRef: Mock<(cwd: string, ref: string, path: string) => string | null>;
   lastCommitSubject: Mock<(cwd: string) => string>;
-  resolveCommit: Mock<(cwd: string, ref: string) => string>;
   resolveTree: Mock<(cwd: string, ref: string) => string>;
   worktreeChanges: Mock<(cwd: string) => readonly string[] | undefined>;
   readWorkingFile: Mock<(cwd: string, path: string) => string | null>;
@@ -87,12 +85,10 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     defaultBranch: mock((_cwd: string): string | null => "main"),
     runGate: mock((_cwd: string, _command: readonly string[]): GateOutcome => "passed"),
     now: mock((): Date => new Date(2026, 1, 3)),
-    gitWritable: mock((_cwd: string): boolean => true),
     readFileAtRef: mock((_cwd: string, _ref: string, path: string): string | null =>
       path === "package.json" ? '{ "version": "1.0.0" }\n' : WRITTEN,
     ),
     lastCommitSubject: mock((_cwd: string): string => "feat: a thing"),
-    resolveCommit: mock((_cwd: string, ref: string): string => (ref === "HEAD" ? "a".repeat(40) : "b".repeat(40))),
     resolveTree: mock((_cwd: string, ref: string): string => (ref === "HEAD" ? "c".repeat(40) : "d".repeat(40))),
     worktreeChanges: mock((_cwd: string): readonly string[] | undefined => []),
     readWorkingFile: mock((_cwd: string, path: string): string | null => (path === "package.json" ? '{ "version": "1.0.0" }\n' : null)),
@@ -614,18 +610,6 @@ describe("createReleaseCommand() — amend floor preflight", () => {
       }).toEqual({ note: true, spelled: false, fetch: 0, pushTag: 0 });
     });
 
-    it("with .git read-only, names the push as the user's step on the host", () => {
-      const deps = unpushed({ gitWritable: mock((_cwd: string): boolean => false) });
-      const run = thrownBy(deps);
-
-      expect({ message: run.error?.message, pushTag: deps.pushTag.mock.calls.length }).toEqual({
-        message:
-          "v1.0.0 exists locally but not on the remote, so no consumer can fetch it, and 1.1.0 is not cut on top of it.\n" +
-          "The user pushes it from the host, then runs `bun run release` again:\n  git push origin refs/tags/v1.0.0",
-        pushTag: 0,
-      });
-    });
-
     const TAGGED = "e".repeat(40);
     const SQUASHED = "9".repeat(40);
     const OTHER = "8".repeat(40);
@@ -796,7 +780,6 @@ describe("createReleaseCommand() — amend floor preflight", () => {
       ["the remote carries the tag", remade({ ...offHead(), remoteTags: mock((_cwd: string): string[] | null => ["v1.0.0"]) }), 1, 0],
       ["the remote is unreachable", remade({ ...offHead(), remoteTags: mock((_cwd: string): string[] | null => null) }), 1, 0],
       ["origin's publishing branch carries the tag's commit", unpushed(offHead()), 1, 1],
-      [".git is read-only", remade({ ...offHead(), gitWritable: mock((_cwd: string): boolean => false) }), 0, 0],
     ])("still refuses a tag HEAD does not descend from as history-rewritten when %s", (_case, deps, asked, fetched) => {
       const run = thrownBy(deps);
 
@@ -1317,7 +1300,6 @@ interface Repo {
   committed: string[];
   tags: string[];
   remote: string[] | null;
-  writable: boolean;
   today: Date;
   untracked: string[];
   records: Map<string, GateRecord>;
@@ -1351,7 +1333,6 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     committed: ["src/a.ts"],
     tags: ["v1.0.0"],
     remote: ["v1.0.0"],
-    writable: true,
     today: new Date(2026, 1, 3),
     untracked: [],
     records: new Map(),
@@ -1434,17 +1415,11 @@ function fakeRepo(seed: Partial<Repo> = {}) {
     defaultBranch: mock((_cwd: string): string | null => "main"),
     runGate: mock((_cwd: string, _command: readonly string[]): GateOutcome => "passed"),
     now: mock((): Date => repo.today),
-    gitWritable: mock((_cwd: string): boolean => repo.writable),
     readFileAtRef: mock((_cwd: string, ref: string, path: string): string | null => {
       if (ref !== "HEAD") throw new Error(`the fake answers HEAD only, not ${ref}`);
       return repo.head[path] ?? null;
     }),
     lastCommitSubject: mock((_cwd: string): string => repo.subject),
-    resolveCommit: mock((_cwd: string, ref: string): string => {
-      if (ref === "HEAD") return repo.headSha;
-      if (ref === "HEAD^") return repo.parentSha;
-      throw new Error(`the fake resolves HEAD and HEAD^ only, not ${ref}`);
-    }),
     resolveTree: mock((_cwd: string, ref: string): string => {
       if (ref === "HEAD") return treeOf(repo.head);
       if (ref === "HEAD^") return treeOf(repo.parentHead);
@@ -1506,23 +1481,6 @@ function sha256Hex(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-/** git's own answer for each content's blob id, so the printed `# expect` is checked against git rather than against the formula. */
-function gitBlobIds(contents: readonly string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "forge-release-blob-"));
-  try {
-    const paths = contents.map((content, i) => {
-      const path = join(dir, String(i));
-      writeFileSync(path, content);
-      return path;
-    });
-    const result = spawnSync("git", ["hash-object", ...paths], { encoding: "utf-8", env: worktreeGitEnv() });
-    if (result.status !== 0) throw new Error(`git hash-object failed: ${result.stderr}`);
-    return result.stdout.trim().split("\n").join(" ");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 function releaseCalls(deps: MockDeps): Record<string, number> {
   return {
     updatePackageVersion: deps.updatePackageVersion.mock.calls.length,
@@ -1532,10 +1490,14 @@ function releaseCalls(deps: MockDeps): Record<string, number> {
   };
 }
 
-/** A fake left where a read-only release stops: the release written, nothing committed. */
-function writtenRepo(seed: Partial<Repo> = {}) {
-  const fake = fakeRepo({ ...seed, writable: false });
-  fake.run();
+/** A fake left where an interrupted release stops: the release written, nothing committed. */
+function writtenRepo(seed: Partial<Repo> = {}, flags = RESUME_FLAGS) {
+  const fake = fakeRepo(seed);
+  fake.deps.commit.mockImplementation((): boolean => {
+    throw new ReleaseError("git-error", "git commit-tree failed: interrupted");
+  });
+  outcomeOf(() => fake.run([], flags));
+  fake.deps.commit.mockImplementation((_cwd: string, message: string, files: string[]): boolean => fake.land(message, files));
   fake.clear();
   return fake;
 }
@@ -1546,17 +1508,12 @@ function committedRepo(seed: Partial<Repo> = {}) {
   return fake;
 }
 
-function hostStepsIn(logs: readonly string[]): string[] {
-  const start = logs.findIndex((line) => line.startsWith("\n.git is read-only here"));
-  return start === -1 ? [] : logs.slice(start);
-}
-
 const PUSHED = { tagOn: "pushed" as const };
 
 describe("createReleaseCommand() — resuming a release from the state the repository is in", () => {
   type Start = "fresh" | "written" | "committed" | "tagged" | "bumped-only" | "version-mismatch";
 
-  function startIn(start: Start, writable: boolean) {
+  function startIn(start: Start) {
     const fake =
       start === "fresh" || start === "bumped-only"
         ? fakeRepo()
@@ -1565,29 +1522,22 @@ describe("createReleaseCommand() — resuming a release from the state the repos
           : committedRepo();
     if (start === "tagged") fake.repo.tags.push("v1.1.0");
     if (start === "bumped-only") fake.repo.work["package.json"] = MANIFEST_1_1_0;
-    fake.repo.writable = writable;
     return { fake, args: start === "version-mismatch" ? ["1.2.0"] : [] };
   }
 
   const none = { updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 0 };
-  const cases: { start: Start; writable: boolean; outcomes: string[]; calls: Record<string, number> }[] = [
-    { start: "fresh", writable: true, outcomes: ["ok", "ok"], calls: { updatePackageVersion: 1, writeChangelog: 1, commit: 1, createTag: 1 } },
-    { start: "fresh", writable: false, outcomes: ["ok", "ok"], calls: { updatePackageVersion: 1, writeChangelog: 1, commit: 0, createTag: 0 } },
-    { start: "written", writable: true, outcomes: ["ok", "ok"], calls: { ...none, commit: 1, createTag: 1 } },
-    { start: "written", writable: false, outcomes: ["ok", "ok"], calls: none },
-    { start: "committed", writable: true, outcomes: ["ok", "ok"], calls: { ...none, createTag: 1 } },
-    { start: "committed", writable: false, outcomes: ["ok", "ok"], calls: none },
-    { start: "tagged", writable: true, outcomes: ["ok", "ok"], calls: none },
-    { start: "tagged", writable: false, outcomes: ["ok", "ok"], calls: none },
-    { start: "bumped-only", writable: true, outcomes: ["ok", "ok"], calls: { ...none, writeChangelog: 1, commit: 1, createTag: 1 } },
-    { start: "bumped-only", writable: false, outcomes: ["ok", "ok"], calls: { ...none, writeChangelog: 1 } },
-    { start: "version-mismatch", writable: true, outcomes: ["version-mismatch", "version-mismatch"], calls: none },
-    { start: "version-mismatch", writable: false, outcomes: ["version-mismatch", "version-mismatch"], calls: none },
+  const cases: { start: Start; outcomes: string[]; calls: Record<string, number> }[] = [
+    { start: "fresh", outcomes: ["ok", "ok"], calls: { updatePackageVersion: 1, writeChangelog: 1, commit: 1, createTag: 1 } },
+    { start: "written", outcomes: ["ok", "ok"], calls: { ...none, commit: 1, createTag: 1 } },
+    { start: "committed", outcomes: ["ok", "ok"], calls: { ...none, createTag: 1 } },
+    { start: "tagged", outcomes: ["ok", "ok"], calls: none },
+    { start: "bumped-only", outcomes: ["ok", "ok"], calls: { ...none, writeChangelog: 1, commit: 1, createTag: 1 } },
+    { start: "version-mismatch", outcomes: ["version-mismatch", "version-mismatch"], calls: none },
   ];
 
-  for (const { start, writable, outcomes, calls } of cases) {
-    it(`${start}, .git ${writable ? "writable" : "read-only"}: two consecutive runs write and commit and tag at most once`, () => {
-      const { fake, args } = startIn(start, writable);
+  for (const { start, outcomes, calls } of cases) {
+    it(`${start}: two consecutive runs write and commit and tag at most once`, () => {
+      const { fake, args } = startIn(start);
 
       const seen = [outcomeOf(() => fake.run(args)), outcomeOf(() => fake.run(args))];
 
@@ -1605,8 +1555,8 @@ describe("createReleaseCommand() — resuming a release from the state the repos
   ];
 
   for (const { start, outcomes, calls } of pushedCases) {
-    it(`${start}, .git writable, tagOn pushed: two consecutive runs before the push write and commit at most once and never tag or push`, () => {
-      const { fake, args } = startIn(start, true);
+    it(`${start}, tagOn pushed: two consecutive runs before the push write and commit at most once and never tag or push`, () => {
+      const { fake, args } = startIn(start);
 
       const seen = [outcomeOf(() => fake.run(args, RESUME_FLAGS, PUSHED)), outcomeOf(() => fake.run(args, RESUME_FLAGS, PUSHED))];
 
@@ -1616,77 +1566,12 @@ describe("createReleaseCommand() — resuming a release from the state the repos
       });
     });
   }
-
-  it("leaves exactly one [1.1.0] heading in the changelog after a read-only run, its rerun, the host commit and the tag", () => {
-    const fake = fakeRepo({ writable: false });
-    const headings = (): number => (fake.repo.work["CHANGELOG.md"] ?? "").split("\n").filter((line) => line.startsWith("## [1.1.0]")).length;
-
-    fake.run();
-    fake.run();
-    fake.land("chore: release 1.1.0", RELEASE_FILES);
-    fake.run();
-    fake.repo.tags.push("v1.1.0");
-    fake.run();
-
-    expect({ headings: headings(), headVersion: JSON.parse(fake.repo.head["package.json"] ?? "{}").version }).toEqual({
-      headings: 1,
-      headVersion: "1.1.0",
-    });
-  });
-});
-
-describe("createReleaseCommand() — the steps it prints for the host when .git is read-only", () => {
-  it("prints the commit, the tag and the push for a written release, with HEAD and each file's blob id filled in", () => {
-    const fake = writtenRepo();
-
-    const steps = hostStepsIn(fake.run());
-
-    const ids = gitBlobIds(RELEASE_FILES.map((path) => fake.repo.work[path] ?? ""));
-    expect(steps).toEqual([
-      "\n.git is read-only here, so commit and tag v1.1.0 on the host:",
-      `  test "$(git rev-parse HEAD)" = ${FIRST_HEAD} && git hash-object package.json CHANGELOG.md config/changelog-sections.json   # expect ${ids}`,
-      '  git commit -m "chore: release 1.1.0" -- package.json CHANGELOG.md config/changelog-sections.json',
-      "  git tag v1.1.0",
-      "  git push && git push --tags",
-      "Then run `bun run release` here to confirm.",
-    ]);
-  });
-
-  it("prints the same steps on the fresh run that wrote the release as on its rerun", () => {
-    const fake = fakeRepo({ writable: false });
-
-    const first = hostStepsIn(fake.run());
-    const second = hostStepsIn(fake.run());
-
-    expect(first).toEqual(second);
-    expect(first).toHaveLength(6);
-  });
-
-  it("prints only the tag and the push for a release the host already committed", () => {
-    const fake = committedRepo();
-
-    expect(hostStepsIn(fake.run())).toEqual([
-      "\n.git is read-only here, so tag v1.1.0 on the host:",
-      "  git tag v1.1.0",
-      "  git push && git push --tags",
-      "Then run `bun run release` here to confirm.",
-    ]);
-  });
-
-  it("quotes a staged path the shell would split", () => {
-    const fake = writtenRepo({ head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": WRITTEN, "my notes.md": "x\n", [SECTIONS_FILE]: "{}\n" } });
-    fake.repo.work["my notes.md"] = "y\n";
-
-    const steps = hostStepsIn(fake.run([], RESUME_FLAGS, { stageFiles: ["package.json", "CHANGELOG.md", "my notes.md"] }));
-
-    expect(steps[2]).toBe("  git commit -m \"chore: release 1.1.0\" -- package.json CHANGELOG.md 'my notes.md' config/changelog-sections.json");
-  });
 });
 
 describe("createReleaseCommand() — the commit row", () => {
   const DRY = { ...RESUME_FLAGS, dry: true };
 
-  it("reads `here` on a dry run with a writable .git", () => {
+  it("reads `here` on a dry run", () => {
     expect(fakeRepo().run([], DRY)).toEqual([
       "  previous:  v1.0.0",
       "  next:      1.1.0  (auto-minor)",
@@ -1697,21 +1582,10 @@ describe("createReleaseCommand() — the commit row", () => {
     ]);
   });
 
-  it("reads `on the host` on a dry run with a read-only .git", () => {
-    expect(fakeRepo({ writable: false }).run([], DRY)).toEqual([
-      "  previous:  v1.0.0",
-      "  next:      1.1.0  (auto-minor)",
-      "  tag:       v1.1.0",
-      "  changelog: [Unreleased] → [1.1.0] — 2026-02-03",
-      "  commit:    on the host (.git is read-only)",
-      "\nDry run — no changes made.",
-    ]);
-  });
-
   it("is printed on a resumed run too, beside the changelog it found already written", () => {
     const logs = writtenRepo().run([], DRY);
 
-    expect(logs.slice(3, 5)).toEqual(["  changelog: [1.1.0] — 2026-02-03  (already written)", "  commit:    on the host (.git is read-only)"]);
+    expect(logs.slice(3, 5)).toEqual(["  changelog: [1.1.0] — 2026-02-03  (already written)", "  commit:    here"]);
   });
 
   it("is printed on a run that commits and tags", () => {
@@ -1737,7 +1611,6 @@ describe("createReleaseCommand() — the release date on a resumed run", () => {
 
   it("resumes a written release on a later day instead of refusing it as partial", () => {
     const fake = writtenRepo();
-    fake.repo.writable = true;
     fake.repo.today = new Date(2026, 2, 9);
 
     fake.run();
@@ -1756,7 +1629,6 @@ describe("createReleaseCommand() — the release date on a resumed run", () => {
 describe("createReleaseCommand() — the explicit version on a resumed run", () => {
   it("resumes a written release named by its own version", () => {
     const fake = writtenRepo();
-    fake.repo.writable = true;
 
     fake.run(["1.1.0"]);
 
@@ -1794,7 +1666,6 @@ describe("createReleaseCommand() — the explicit version on a resumed run", () 
   it("releases on top of a release commit that was tagged", () => {
     const fake = committedRepo();
     fake.repo.tags.push("v1.1.0");
-    fake.repo.writable = true;
     fake.deps.resolveVersion.mockImplementation((): VersionResult => ({ version: "1.2.0", reason: "explicit", previous: "v1.1.0" }));
     fake.repo.remote = ["v1.0.0", "v1.1.0"];
 
@@ -1825,7 +1696,7 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
       kind: "release-partial",
       message:
         "CHANGELOG.md changes [1.0.0] against HEAD, and those sections shipped with their tags, so the release will not carry the edit.\n" +
-        "Restore them from HEAD (`git show HEAD:./CHANGELOG.md` prints it, and works with .git read-only), then release again.",
+        "Restore them from HEAD (`git show HEAD:./CHANGELOG.md` prints it), then release again.",
     });
   });
 
@@ -1845,8 +1716,8 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     expect({ ...releaseCalls(fake.deps), sections: fake.deps.writeChangelogSections.mock.calls.length }).toEqual({
       updatePackageVersion: 1,
       writeChangelog: 0,
-      commit: 0,
-      createTag: 0,
+      commit: 1,
+      createTag: 1,
       sections: 0,
     });
   });
@@ -1860,14 +1731,14 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     expect({ ...releaseCalls(fake.deps), sections: fake.deps.writeChangelogSections.mock.calls.length }).toEqual({
       updatePackageVersion: 0,
       writeChangelog: 0,
-      commit: 0,
-      createTag: 0,
+      commit: 1,
+      createTag: 1,
       sections: 1,
     });
   });
 
   it("writes what a bumped package.json lacks once, and nothing on the run after", () => {
-    const fake = fakeRepo({ writable: false });
+    const fake = fakeRepo();
     fake.repo.work["package.json"] = MANIFEST_1_1_0;
 
     fake.run();
@@ -1876,7 +1747,7 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     fake.run();
 
     expect({ first, second: { ...releaseCalls(fake.deps), sections: fake.deps.writeChangelogSections.mock.calls.length } }).toEqual({
-      first: { updatePackageVersion: 0, writeChangelog: 1, commit: 0, createTag: 0, sections: 1 },
+      first: { updatePackageVersion: 0, writeChangelog: 1, commit: 1, createTag: 1, sections: 1 },
       second: { updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 0, sections: 0 },
     });
   });
@@ -1885,20 +1756,18 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     const fake = writtenRepo();
     fake.land("chore: bump", RELEASE_FILES);
 
-    expect(hostStepsIn(fake.run())).toEqual([
-      "\n.git is read-only here, so tag v1.1.0 on the host:",
-      `  test "$(git rev-parse HEAD)" = ${fake.repo.headSha} && git tag v1.1.0`,
-      "  git push && git push --tags",
-      "Then run `bun run release` here to confirm.",
-    ]);
-    expect(releaseCalls(fake.deps)).toEqual({ updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 0 });
+    fake.run();
+
+    expect({ calls: releaseCalls(fake.deps), tags: fake.repo.tags }).toEqual({
+      calls: { updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 1 },
+      tags: ["v1.0.0", "v1.1.0"],
+    });
   });
 
   it("tags a release commit that also changed a path outside the staged set, without a second commit", () => {
     const fake = writtenRepo();
     fake.repo.work["src/a.ts"] = "export {};\n";
     fake.land("chore: release 1.1.0", [...RELEASE_FILES, "src/a.ts"]);
-    fake.repo.writable = true;
 
     fake.run();
 
@@ -1908,7 +1777,6 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
   it("commits the file a release commit left out, then tags", () => {
     const fake = writtenRepo();
     fake.land("chore: release 1.1.0", ["package.json", "CHANGELOG.md"]);
-    fake.repo.writable = true;
 
     fake.run();
 
@@ -1921,7 +1789,6 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
   it("accepts a release commit that is a subset of the staged set holding every file forge writes", () => {
     const fake = writtenRepo({ head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": WRITTEN, "bun.lock": "lock\n", [SECTIONS_FILE]: "{}\n" } });
     fake.land("chore: release 1.1.0", ["package.json", "CHANGELOG.md", "bun.lock", SECTIONS_FILE]);
-    fake.repo.writable = true;
 
     fake.run([], RESUME_FLAGS, { stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] });
 
@@ -1957,7 +1824,6 @@ describe("createReleaseCommand() — the clean-tree check on a written release",
   it("commits only the release files past that change under --allow-dirty", () => {
     const fake = writtenRepo();
     fake.repo.untracked = ["src/new.ts"];
-    fake.repo.writable = true;
 
     fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
 
@@ -2015,7 +1881,7 @@ describe("createReleaseCommand() — the gate record", () => {
   const SKIPPED = "\n`bun run verify` already passed on these v1.1.0 files — not running it again.";
 
   it("records the version, HEAD's tree, each staged file's sha256, the gate command and when it passed", () => {
-    const fake = fakeRepo({ writable: false });
+    const fake = fakeRepo();
     const baseTree = treeOf(fake.repo.head);
 
     fake.run();
@@ -2115,7 +1981,6 @@ describe("createReleaseCommand() — the gate record", () => {
   it("reopens a committed release whose [V] body was edited after the host commit, and gates the new bytes", () => {
     const fake = committedRepo();
     fake.repo.work["CHANGELOG.md"] = (fake.repo.work["CHANGELOG.md"] ?? "").replace("- a thing", "- a thing\n- edited after the host commit");
-    fake.repo.writable = true;
 
     fake.run();
 
@@ -2135,7 +2000,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 
   it("never consults a record on a fresh release", () => {
-    const fake = fakeRepo({ writable: false });
+    const fake = fakeRepo();
     fake.repo.records.set("v1.1.0", {
       version: "1.1.0",
       baseTree: treeOf(fake.repo.head),
@@ -2220,22 +2085,6 @@ describe("createReleaseCommand() — the gate record", () => {
     });
   });
 });
-
-function chmodDeniesWrites(): boolean {
-  const dir = mkdtempSync(join(tmpdir(), "forge-release-probe-"));
-  try {
-    chmodSync(dir, 0o555);
-    writeFileSync(join(dir, "probe"), "");
-    return false;
-  } catch {
-    return true;
-  } finally {
-    chmodSync(dir, 0o755);
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const CHMOD_DENIES = chmodDeniesWrites();
 
 describe("createReleaseCommand() — tagging the pushed release commit from the clone", () => {
   const SKIPPED = "\n`bun run verify` already passed on these v1.1.0 files — not running it again.";
@@ -2573,7 +2422,6 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
   it("matches the tree alone when the release files were committed under another subject, tagging a tip that carries it", () => {
     const fake = writtenRepo();
     fake.land("chore: bump", RELEASE_FILES);
-    fake.repo.writable = true;
     publish(fake, { commit: "d".repeat(40), tree: treeOf(fake.repo.head), subject: "chore: bump" });
 
     const logs = fake.run([], RESUME_FLAGS, PUSHED);
@@ -2594,7 +2442,6 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
   it("waits on the push when the release files were committed under another subject and main carries another tree", () => {
     const fake = writtenRepo();
     fake.land("chore: bump", RELEASE_FILES);
-    fake.repo.writable = true;
 
     const logs = fake.run([], RESUME_FLAGS, PUSHED);
 
@@ -2630,20 +2477,6 @@ describe("createReleaseCommand() — tagging the pushed release commit from the 
       calls: { updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 0 },
       fetch: 0,
     });
-  });
-
-  it("keeps the read-only host steps when .git is read-only, fetching nothing", () => {
-    const fake = fakeRepo({ writable: false });
-
-    const logs = fake.run([], RESUME_FLAGS, PUSHED);
-
-    expect({
-      steps: hostStepsIn(logs),
-      row: logs.includes("  commit:    on the host (.git is read-only)"),
-      fetch: fake.deps.fetchRemote.mock.calls.length,
-      read: fake.deps.commitSummary.mock.calls.length,
-      pushTag: fake.deps.pushTag.mock.calls.length,
-    }).toEqual({ steps: hostSteps(fake, RELEASE_FILES), row: true, fetch: 0, read: 0, pushTag: 0 });
   });
 
   it("names the pushed tag in the commit row of a dry run, writing and fetching nothing", () => {
@@ -2753,9 +2586,6 @@ describe("forge release end to end in a real repository", () => {
     return logs;
   }
 
-  const lock = (root: string): void => chmodSync(join(root, ".git"), 0o555);
-  const unlock = (root: string): void => chmodSync(join(root, ".git"), 0o755);
-
   function releaseHeadings(source: string): string[] {
     return source.split("\n").filter((line) => line.startsWith("## [1.0.1]"));
   }
@@ -2772,7 +2602,6 @@ describe("forge release end to end in a real repository", () => {
   }
 
   function cleanup(fixture: { root: string; scratch: string }): void {
-    unlock(fixture.root);
     rmSync(fixture.root, { recursive: true, force: true });
     rmSync(fixture.scratch, { recursive: true, force: true });
   }
@@ -2896,7 +2725,7 @@ describe("forge release end to end in a real repository", () => {
     }
   });
 
-  it("commits and tags once with a writable .git, and a rerun finds it already released", async () => {
+  it("commits and tags once, and a rerun finds it already released", async () => {
     const fixture = releaseRepo();
     try {
       await release(fixture.root);
@@ -2918,216 +2747,20 @@ describe("forge release end to end in a real repository", () => {
     }
   });
 
-  it.skipIf(!CHMOD_DENIES)("with .git read-only: writes once, then resumes through the host's commit and tag without writing again", async () => {
-    const fixture = releaseRepo();
-    const { root, gateLog } = fixture;
-    try {
-      const before = git(root, ["rev-parse", "HEAD"]).trim();
-      lock(root);
-
-      const first = hostStepsIn(await release(root));
-      const afterFirst = { ...snapshot(root, gateLog), head: git(root, ["rev-parse", "HEAD"]).trim() };
-
-      const written = hostStepsIn(await release(root));
-      const afterWritten = snapshot(root, gateLog);
-
-      unlock(root);
-      const verify = (written[1] ?? "").trim();
-      const commitLine = (written[2] ?? "").trim();
-      const [check, expected] = verify.split("   # expect ");
-      const ids = sh(root, check ?? "")
-        .trim()
-        .split("\n")
-        .join(" ");
-      sh(root, commitLine);
-      lock(root);
-      const committed = hostStepsIn(await release(root));
-      const afterCommitted = snapshot(root, gateLog);
-
-      unlock(root);
-      sh(root, (committed[1] ?? "").trim());
-      lock(root);
-      const tagged = await release(root);
-
-      expect({
-        first: { steps: first.length, ...afterFirst },
-        rerunPrintsTheSameSteps: written,
-        ids,
-        afterWritten,
-        committed,
-        afterCommitted,
-        tagged,
-        final: snapshot(root, gateLog),
-      }).toEqual({
-        first: { steps: 6, workHeadings: 1, headHeadings: 0, version: "1.0.1", tagged: false, gateRuns: 1, head: before },
-        rerunPrintsTheSameSteps: first,
-        ids: expected,
-        afterWritten: { workHeadings: 1, headHeadings: 0, version: "1.0.1", tagged: false, gateRuns: 2 },
-        committed: [
-          "\n.git is read-only here, so tag v1.0.1 on the host:",
-          "  git tag v1.0.1",
-          "  git push && git push --tags",
-          "Then run `bun run release` here to confirm.",
-        ],
-        afterCommitted: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: false, gateRuns: 3 },
-        tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 3 },
-      });
-    } finally {
-      cleanup(fixture);
-    }
-  });
-
-  // The gate record lives in the git directory, so a work tree that ignores nothing is left holding no
-  // record file; with that directory read-only none is kept, and every run gates again.
-  it.skipIf(!CHMOD_DENIES)("leaves no gate record in a work tree that ignores nothing", async () => {
+  it("leaves no gate record in a work tree that ignores nothing, since the record lives in the git directory", async () => {
     const fixture = releaseRepo({ ignoresForge: false });
     const { root, gateLog } = fixture;
     try {
-      lock(root);
-      const first = hostStepsIn(await release(root));
-      const written = hostStepsIn(await release(root));
-
-      unlock(root);
-      sh(root, (written[2] ?? "").trim());
-      lock(root);
-      const committed = hostStepsIn(await release(root));
-
-      unlock(root);
       await release(root);
 
-      expect({
-        rerunPrintsTheSameSteps: written,
-        committed: committed.length,
-        changed: git(root, ["diff", "--name-only", "HEAD^", "HEAD"]).trim().split("\n").sort(),
-        untracked: git(root, ["ls-files", "--others", "--exclude-standard"]).trim(),
-        final: snapshot(root, gateLog),
-      }).toEqual({
-        rerunPrintsTheSameSteps: first,
-        committed: 4,
-        changed: ["CHANGELOG.md", SECTIONS_FILE, "package.json"],
+      expect({ untracked: git(root, ["ls-files", "--others", "--exclude-standard"]).trim(), final: snapshot(root, gateLog) }).toEqual({
         untracked: "",
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
+        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 1 },
       });
     } finally {
       cleanup(fixture);
     }
   });
-
-  it.skipIf(!CHMOD_DENIES)("commits and tags a release written under a read-only .git once .git is writable again", async () => {
-    const fixture = releaseRepo();
-    try {
-      lock(fixture.root);
-      await release(fixture.root);
-      unlock(fixture.root);
-
-      await release(fixture.root);
-
-      expect({
-        subject: git(fixture.root, ["log", "-1", "--format=%s"]).trim(),
-        changed: git(fixture.root, ["diff", "--name-only", "HEAD^", "HEAD"]).trim().split("\n").sort(),
-        state: snapshot(fixture.root, fixture.gateLog),
-      }).toEqual({
-        subject: "chore: release 1.0.1",
-        changed: ["CHANGELOG.md", SECTIONS_FILE, "package.json"],
-        state: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 2 },
-      });
-    } finally {
-      cleanup(fixture);
-    }
-  });
-
-  const LONG_AGO = new Date(2020, 0, 1);
-
-  /** Runs the release a second time and answers which release files it wrote, by stamping each with an old mtime first. */
-  async function rewrittenBy(root: string): Promise<string[]> {
-    const files = ["package.json", "CHANGELOG.md", SECTIONS_FILE];
-    for (const file of files) utimesSync(join(root, file), LONG_AGO, LONG_AGO);
-    await release(root);
-    return files.filter((file) => statSync(join(root, file)).mtimeMs !== LONG_AGO.getTime());
-  }
-
-  /** Runs the host's commit, then its tag, from the steps a read-only run printed. */
-  function runHostSteps(root: string, steps: readonly string[]): void {
-    unlock(root);
-    for (const line of steps.slice(1, -2)) sh(root, line.trim().split("   # expect ")[0] ?? "");
-    lock(root);
-  }
-
-  function releasedBody(root: string): string[] {
-    const head = git(root, ["show", "HEAD:CHANGELOG.md"]);
-    const lines = head.split("\n");
-    const from = lines.findIndex((line) => line.startsWith("## [1.0.1]"));
-    const to = lines.findIndex((line, i) => i > from && line.startsWith("## ["));
-    return lines.slice(from + 1, to).filter((line) => line.startsWith("- "));
-  }
-
-  it.skipIf(!CHMOD_DENIES)("re-cuts a release after everything was committed and an [Unreleased] entry added, through the host steps", async () => {
-    const fixture = releaseRepo();
-    const { root, gateLog } = fixture;
-    try {
-      lock(root);
-      await release(root);
-      unlock(root);
-      writeFileSync(join(root, "src/a.ts"), "export const a = 2;\n");
-      git(root, ["commit", "-q", "-am", "fix: more work"]);
-      const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf-8");
-      writeFileSync(join(root, "CHANGELOG.md"), changelog.replace("## [Unreleased]\n\n_Nothing yet._", "## [Unreleased]\n\n- a later thing"));
-      lock(root);
-
-      const steps = hostStepsIn(await release(root));
-      const rewritten = await rewrittenBy(root);
-      const again = hostStepsIn(await release(root));
-      runHostSteps(root, steps);
-      const tagged = await release(root);
-
-      expect({ files: steps[2], again, rewritten, body: releasedBody(root), tagged, final: snapshot(root, gateLog) }).toEqual({
-        files: '  git commit -m "chore: release 1.0.1" -- CHANGELOG.md config/changelog-sections.json',
-        again: steps,
-        rewritten: [],
-        body: ["- a thing", "- a later thing"],
-        tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-        final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
-      });
-    } finally {
-      cleanup(fixture);
-    }
-  });
-
-  it.skipIf(!CHMOD_DENIES)(
-    "re-cuts a release after only code was committed and an entry added to its [V] body, through the host steps",
-    async () => {
-      const fixture = releaseRepo();
-      const { root, gateLog } = fixture;
-      try {
-        lock(root);
-        await release(root);
-        unlock(root);
-        writeFileSync(join(root, "src/a.ts"), "export const a = 2;\n");
-        git(root, ["commit", "-q", "-m", "fix: more work", "--", "src/a.ts"]);
-        const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf-8");
-        writeFileSync(join(root, "CHANGELOG.md"), changelog.replace("- a thing", "- a thing\n- another thing"));
-        lock(root);
-
-        const steps = hostStepsIn(await release(root));
-        const rewritten = await rewrittenBy(root);
-        const again = hostStepsIn(await release(root));
-        runHostSteps(root, steps);
-        const tagged = await release(root);
-
-        expect({ files: steps[2], again, rewritten, body: releasedBody(root), tagged, final: snapshot(root, gateLog) }).toEqual({
-          files: '  git commit -m "chore: release 1.0.1" -- package.json CHANGELOG.md config/changelog-sections.json',
-          again: steps,
-          rewritten: [],
-          body: ["- a thing", "- another thing"],
-          tagged: ["  (remote unreachable — could not confirm v1.0.1 is pushed)", "Already at 1.0.1 — nothing to release."],
-          final: { workHeadings: 1, headHeadings: 1, version: "1.0.1", tagged: true, gateRuns: 4 },
-        });
-      } finally {
-        cleanup(fixture);
-      }
-    },
-  );
 
   describe("forge release across linked worktrees", () => {
     const ALLOW_BRANCH = { "allow-branch": true };
@@ -3428,7 +3061,7 @@ const LATER_DAY = new Date(2026, 2, 9);
 
 type Workflow = "commit-all" | "commit-code-only" | "unreleased-entry" | "v-body-entry" | "edit-after-host-commit";
 
-/** A read-only release written on 2026-02-03, then moved on by the user the way `workflow` names, with the clock on a later day. */
+/** A release written on 2026-02-03 and never committed, then moved on by the user the way `workflow` names, with the clock on a later day. */
 function afterWorkflow(workflow: Workflow) {
   const fake = writtenRepo();
   const changelog = (): string => fake.repo.work["CHANGELOG.md"] ?? "";
@@ -3463,21 +3096,6 @@ function writesBy(deps: MockDeps): number {
   return deps.updatePackageVersion.mock.calls.length + deps.writeChangelog.mock.calls.length + deps.writeChangelogSections.mock.calls.length;
 }
 
-function hostSteps(fake: ReturnType<typeof fakeRepo>, files: readonly string[]): string[] {
-  const head = fake.repo.headSha;
-  const tail = ["  git push && git push --tags", "Then run `bun run release` here to confirm."];
-  if (files.length === 0)
-    return ["\n.git is read-only here, so tag v1.1.0 on the host:", `  test "$(git rev-parse HEAD)" = ${head} && git tag v1.1.0`, ...tail];
-  const ids = gitBlobIds(files.map((path) => fake.repo.work[path] ?? ""));
-  return [
-    "\n.git is read-only here, so commit and tag v1.1.0 on the host:",
-    `  test "$(git rev-parse HEAD)" = ${head} && git hash-object ${files.join(" ")}   # expect ${ids}`,
-    `  git commit -m "chore: release 1.1.0" -- ${files.join(" ")}`,
-    "  git tag v1.1.0",
-    ...tail,
-  ];
-}
-
 describe("createReleaseCommand() — re-cutting an open release after the user moved on", () => {
   const cases: { workflow: Workflow; commits: string[]; date: string; entries: string[] }[] = [
     { workflow: "commit-all", commits: [], date: "2026-02-03", entries: ["- a thing"] },
@@ -3488,26 +3106,8 @@ describe("createReleaseCommand() — re-cutting an open release after the user m
   ];
 
   for (const { workflow, commits, date, entries } of cases) {
-    it(`${workflow}, .git read-only: one dated [1.1.0] holding every entry, the exact host steps, and no write on the identical rerun`, () => {
+    it(`${workflow}: commits only what differs from HEAD, tags once, and the rerun writes nothing`, () => {
       const fake = afterWorkflow(workflow);
-      fake.repo.writable = false;
-
-      const first = hostStepsIn(fake.run());
-      const expected = hostSteps(fake, commits);
-      fake.clear();
-      const second = hostStepsIn(fake.run());
-
-      expect({ first, second, writes: writesBy(fake.deps), section: releaseSection(fake.repo.work["CHANGELOG.md"] ?? "") }).toEqual({
-        first: expected,
-        second: expected,
-        writes: 0,
-        section: { headings: [`## [1.1.0] — ${date}`], entries },
-      });
-    });
-
-    it(`${workflow}, .git writable: commits only what differs from HEAD, tags once, and the rerun writes nothing`, () => {
-      const fake = afterWorkflow(workflow);
-      fake.repo.writable = true;
 
       fake.run();
       const commitCalls = fake.deps.commit.mock.calls.map((call) => call[2]);
@@ -3669,7 +3269,7 @@ describe("createReleaseCommand() — what an open release refuses", () => {
       kind: "release-partial",
       message:
         "CHANGELOG.md changes [1.0.0] against HEAD, and those sections shipped with their tags, so the release will not carry the edit.\n" +
-        "Restore them from HEAD (`git show HEAD:./CHANGELOG.md` prints it, and works with .git read-only), then release again.",
+        "Restore them from HEAD (`git show HEAD:./CHANGELOG.md` prints it), then release again.",
       writes: 0,
       commits: 0,
       gate: 0,
@@ -3723,9 +3323,10 @@ describe("createReleaseCommand() — what an open release refuses", () => {
   }
 
   it("refuses a release left empty once reopened, unless --allow-empty-changelog", () => {
-    const fake = fakeRepo({ head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": EMPTY, [SECTIONS_FILE]: "{}\n" }, writable: false });
-    fake.run([], { ...RESUME_FLAGS, "allow-empty-changelog": true });
-    fake.clear();
+    const fake = writtenRepo(
+      { head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": EMPTY, [SECTIONS_FILE]: "{}\n" } },
+      { ...RESUME_FLAGS, "allow-empty-changelog": true },
+    );
 
     const refused = refusal(fake);
     const allowed = outcomeOf(() => fake.run([], { ...RESUME_FLAGS, "allow-empty-changelog": true }));
@@ -3760,7 +3361,6 @@ describe("createReleaseCommand() — what an open release refuses", () => {
   it("does not count a path the config stages as stray", () => {
     const fake = writtenRepo({ head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": WRITTEN, "bun.lock": "lock\n", [SECTIONS_FILE]: "{}\n" } });
     fake.repo.work["bun.lock"] = "lock, updated\n";
-    fake.repo.writable = true;
 
     fake.run([], RESUME_FLAGS, { stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] });
 
@@ -3823,7 +3423,6 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
       seen.push(fake.repo.work["CHANGELOG.md"]);
       return "passed";
     });
-    fake.repo.writable = true;
 
     fake.run();
 
@@ -3871,9 +3470,10 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
 
   it("records a re-cut's gate against HEAD, not HEAD^", () => {
     const fake = afterWorkflow("edit-after-host-commit");
+    const head = treeOf(fake.repo.head);
 
     fake.run();
 
-    expect(fake.repo.records.get("v1.1.0")?.baseTree).toBe(treeOf(fake.repo.head));
+    expect(fake.repo.records.get("v1.1.0")?.baseTree).toBe(head);
   });
 });

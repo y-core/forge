@@ -59,7 +59,7 @@ equivalent exists.
 ## Verification
 
 Before the task goes to review, run `bun run verify:unit` and stream its output to a file. Then report `task check: verify --tier unit green`
-(`AGENT_WORKFLOW.md` §4). The epic gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
+(`AGENT_WORKFLOW.md` §4). The promotion gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
 `TESTING.md` §6e.
 
 ## When to Stop
@@ -95,6 +95,7 @@ Before the task goes to review, run `bun run verify:unit` and stream its output 
 <task id> → <lane>, or "no ledger item"
 ```
 
-Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5). Commit on the `task/<id>` branch you were given as often as helps;
-**never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, and read what comes back.
-Never delegate a signature, a placement or a boundary call (§4a).
+Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5). Work only in the worktree under `~/work/` that you were given, and never in
+`/src/forge-eval-consumer`: your shell starts each command in the session's checkout, so `cd` into the worktree in the same command. Commit on the `task/<id>`
+branch you were given as often as helps; **never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, and
+read what comes back. Never delegate a signature, a placement or a boundary call (§4a).

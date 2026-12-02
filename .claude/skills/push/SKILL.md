@@ -1,70 +1,102 @@
 ---
 name: push
 description: >
-  Push reviewed work to `origin` as one commit the user approved — read the reviewed tips, report what a candidate sha would push, reopen each
-  task the candidate drifted from, ask the user to approve the sha and its subject, then push with the push script and report what its clean
-  found. Use on a `cc-reviewer` verdict that closed tasks, or when asked to push. Takes a candidate sha, and defaults to the tip of the branch
-  checked out here.
+  Promote `dev` to `origin/main` as one commit the user approved — read what the promotion would carry, integrate the closed tasks still
+  waiting, hand off an integrated review, run the full gate through `cc-tester`, ask the user to approve the sha and its subject, then push with
+  the push script and report what its clean found. Also pushes a hotfix cut from `origin/main`. Use when asked to push or promote, or when the
+  handoff skill's verdict closes a hotfix or a promotion's integrated review. Takes a candidate sha, and defaults to the tip of `dev`.
 argument-hint: "[sha]"
 ---
 
 # Push
 
-This skill pushes one candidate, a sha on the branch checked out here, to `origin/main` as one commit. Pushing is yours alone
-(`AGENT_WORKFLOW.md` §4b), the user approves each push, and **what is pushed is what was reviewed**, file by file (§5b). The script holds every
-gate and runs them again at the push; this skill orders the steps and asks the question. The wave is not the push unit: a push is a decision the
-user makes per sha.
+This skill pushes one candidate `<X>` to `origin/main` as one squash commit. A **promotion** carries `<X>`, which is `dev`'s tip or an ancestor
+of it. A **hotfix** carries the tip of a task branch cut from `origin/main`. Pushing is yours alone (`AGENT_WORKFLOW.md` §4b), the user
+approves each push, and **what is pushed is what was reviewed**, file by file (§5b). Every push to `main` needs the full gate on `<X>` (§4).
+The script holds every gate and runs them again at the push; this skill orders the steps and asks the question.
 
-1. **Settle this session's ids, then read their reviewed tips.** Take the ids you were given. With none, take the tasks this session handed
-   off that the reviewer closed; an epic or a wave this session worked names a set through `list_tasks { lane: "done", epic, wave }`. Keep
-   an id only while `git rev-parse --verify --quiet refs/review/<id>` succeeds. **Never take every `refs/review/*`**: the clone is shared,
-   and another session's reviewed tasks are its own to push. Call `get_task` for each id. A `done` task's resolution starts
-   `reviewed <tip>;`, and that pair is one `--reviewed <id>=<tip>`. Leave out a task in any other lane: it is not reviewed.
-2. **Read the status** of the candidate `<X>`: the tip of the branch checked out where you push from — the task's worktree, or `main`'s —
-   unless you were given another sha on it:
+Run every command from the session's checkout, `/src/forge`: the script acts on the clone under `~/work`. The push refuses while `main` or
+`dev` is checked out in any worktree. The candidate is always the full sha that `status` prints on its `candidate:` line.
+
+## Promote dev
+
+1. **Read the status:**
 
    ```bash
-   bun .claude/skills/push/scripts/push.ts status <X> --reviewed <id>=<tip> …
+   bun .claude/skills/push/scripts/push.ts status [<X>] [--integrated <P>=<X>]
    ```
 
-   The script fetches and moves no ref. It prints the candidate's full sha and tree, the coverage, each stale task, each uncovered file, new
-   structure and whether the check is already green on the tree.
-   - If `origin/main` is not an ancestor of the candidate, rebase the branch you push from onto it and read the status again.
+   The script fetches and moves no ref. It prints `mode:`, `candidate:`, `upstream:`, `dev:`, one `task:` line per task integrated in
+   `origin/main..<X>`, the coverage, `combined:` (files two tasks changed and `dev` merged), `uncovered:`, `overlap:` (files in two or more
+   scopes), `integrated:`, `waiting:`, `realign:`, `structure:` and `check:`.
+   - If `upstream:` says `origin/main` is not an ancestor of the candidate, run `push.ts realign`, which rebases `dev` onto `origin/main` and
+     pushes nothing, then read the status again. If the realign refuses, report it and stop.
    - If a file is uncovered, no reviewed scope holds it. Hand off the task that owns it, or take an earlier candidate that leaves it out.
-3. **Reopen each stale task.** A `stale:` line names the task, its drifted files and the scope that reopens it on the candidate. Invoke the
-   `handoff` skill with the printed `'<id>=<scope>' --since <id>=<reviewed tip>`, exactly as printed.
-   Then stop: the push waits for the verdict, and starts again at step 1.
-4. **Ask the user** with `AskUserQuestion` to approve the candidate's full sha and the subject. Show what the push would carry:
-   - the coverage, and the tasks it carries with their epics and waves — an incomplete wave is information, never a hold;
+2. **Integrate the waiting tasks.** `waiting:` lists tasks that were handed off but are on no integrated ref: a session that ended left them.
+   Call `get_task` for each. Integrate each `done` task as the handoff skill's "On the verdict" does, and leave a task in `review`, whose verdict
+   is pending. Then read the status again.
+3. **Hand off the integrated review.** File a chore `Promote dev to main` under no epic, as `<P>`, and move it to `doing`. Invoke the `handoff`
+   skill with `'<P>=origin/main..<X>' --integrated <P>`. The reviewer reads the promotion whole for coherence across its tasks. Stop until the
+   verdict. A finding against `<P>` is fixed on a task cut from `dev` and integrated, and `<P>` is handed off again at the new `<X>`.
+4. **Run the full gate.** Once `<P>` is closed, run `bun .claude/skills/handoff/scripts/workspace.ts review <P> <X>`, which prints `<P>`'s review
+   worktree at `<X>`, and `bun install --frozen-lockfile` in it. Send `bun run verify` in that worktree to `cc-tester`. A red verdict is filed as
+   a bug, fixed on a task cut from `dev`, and the promotion starts again at step 1.
+5. **Ask the user** with `AskUserQuestion` to approve `<X>`'s full sha and the subject. Read the status with `--integrated <P>=<X>` first, and
+   show what the push would carry:
+   - each task with its `dev` subject, its epic and its wave, from `get_task` — an incomplete wave is information, never a hold;
+   - the files, the `overlap:` files and the `combined:` files;
    - the new structure, which the user approves or refuses by name;
-   - whether the push closes an epic, which it does when it carries the last open task of one;
-   - the check.
+   - the `waiting:` tasks, which this push does not carry;
+   - the integrated review's verdict and the full gate's verdict.
 
-   The user chooses the subject: propose a short why with no task id, trailer or file list.
-   **The approval binds the candidate's tree and the subject**: if either changes, ask again. Pass `--structure-approved` only when the user
-   approved the structure listed in this question.
-5. **If the push closes an epic, run the full gate.** Send `bun run verify` on the candidate to `cc-tester`. A red verdict is filed as a bug in
-   the same wave, and the push waits for it. On a green verdict, step 6 adds `--full --checked <X>`.
+   The user chooses the subject: propose a short why with no task id, trailer or file list. **The approval binds `<X>`'s tree and the
+   subject**: if either changes, ask again. Pass `--structure-approved` only when the user approved the structure listed in this question.
 6. **Push** with one call:
 
    ```bash
-   bun .claude/skills/push/scripts/push.ts push <X> --subject "<approved subject>" --reviewed <id>=<tip> … [--full --checked <X>] [--structure-approved]
+   bun .claude/skills/push/scripts/push.ts push <X> --subject "<approved subject>" --checked <X> --integrated <P>=<X> [--structure-approved]
    ```
 
-   Run it from the worktree whose branch holds the candidate; local `main` must not be checked out in any other worktree.
-   The script runs every gate of step 2 again, and the task check through its cache. It makes the commit, moves `main` and runs
-   `git push origin main`, then its clean step. Report the candidate, the pushed commit and `tree equal` from its first line. It holds a lock
-   on local `main`, in the git directory every worktree of the clone shares, from the move until the push lands or `main` is put back; a push
-   that finds it held waits for it. `origin` refuses the push while its checkout has uncommitted changes: the script then puts `main` back,
-   pushes nothing and says so. That checkout is the user's, so the user commits or stashes the changes there and you run step 6 again.
-7. **Report the clean.** The push ends with the clean report; `push.ts clean --ids <id>,<id>` runs it alone, for this session's ids only. A
-   `repaired` item is done. Report each `attention` item to the user, who owns it. If it removed the worktree you pushed from, `cd` to the
-   main worktree its line names before the next command.
+   The script runs every gate of step 1 again. It makes the commit, replays `dev`'s commits above `<X>` onto it, moves `main`, runs
+   `git push origin main`, then moves `dev` and runs its clean step. Report the candidate, the pushed commit and `tree equal` from its first
+   line. It holds a lock on local `main` and `dev`, in the git directory every worktree of the clone shares, until the push lands or `main` is
+   put back; a push or an integration that finds it held waits for it.
+7. **Report the clean.** The clean covers the promoted tasks and `<P>`; `push.ts clean --ids <id>,<id>` runs it alone, for this session's ids
+   only. A `repaired` item is done. Report each `attention` item to the user, who owns it.
+
+## Push a hotfix
+
+A hotfix is a task cut with `workspace.ts task <id> --from main` and handed off with the scope `<id>=origin/main..task/<id>`. Its coverage is
+strict: a drifted file reopens its task.
+
+1. **Read the reviewed tips.** Call `get_task` for each hotfix id. A `done` task's resolution starts `reviewed <tip>;`, and that pair is one
+   `--reviewed <id>=<tip>`. Keep an id only while `git -C ~/work/forge rev-parse --verify --quiet refs/review/<id>` succeeds. **Never take
+   every `refs/review/*`**: the clone is shared, and another session's tasks are its own.
+2. **Read the status:** `push.ts status <X> --hotfix --reviewed <id>=<tip> …`, where `<X>` is the tip of `task/<id>`.
+   - If `origin/main` is not an ancestor of the candidate, rebase the branch onto it in its worktree and hand it off again.
+   - A `stale:` line names a task, its drifted files and the scope that reopens it. Invoke the `handoff` skill with the printed
+     `'<id>=<scope>' --since <id>=<reviewed tip>`, exactly as printed, and stop until the verdict.
+   - If `realign:` says `dev` cannot be replayed onto the pushed commit, it names the commit and files: report it and stop.
+3. **Run the full gate.** Send `bun run verify` in the hotfix's worktree to `cc-tester`.
+4. **Ask the user** as in step 5 of the promotion, with the hotfix's tasks, files, structure and full gate.
+5. **Push:**
+
+   ```bash
+   bun .claude/skills/push/scripts/push.ts push <X> --hotfix --subject "<approved subject>" --checked <X> --reviewed <id>=<tip> … [--structure-approved]
+   ```
+
+   The script runs in the one worktree whose branch holds `<X>`, and replays `dev` onto the pushed commit after the push. Report the clean as
+   in step 7 of the promotion.
+
+## A refused push
 
 **A refused push is information. Never force past it:**
 
-- If `origin/main` moved while the push ran, the script has put `main` back. Go back to step 2.
-- If the worktree you push from has uncommitted changes, stop and tell the user.
-- If `origin`'s checkout has uncommitted changes, stop and tell the user. Never edit or run git in `origin`'s checkout to clear it.
-- If another push held the lock past the wait, the script names the lock and its holder: report it to the user and stop.
+- If `origin/main` moved while the push ran, the script has put `main` back and left `dev` unchanged. Go back to reading the status.
+- If `origin`'s checkout, `/src/forge`, has uncommitted changes, the script puts `main` back and pushes nothing. That checkout is the
+  user's: tell the user, who commits or stashes the changes there, then push again. Never edit or run git in it to clear it.
+- If the hotfix's branch holds commits above the candidate and its worktree has uncommitted changes, somebody is working there: stop and tell
+  the user.
+- If another push or an integration held the lock past the wait, the script names the lock and its holder: report it to the user and stop.
+- If the push landed but `dev` could not move, run `push.ts realign`.
 - For any other refusal, report the script's words and stop.

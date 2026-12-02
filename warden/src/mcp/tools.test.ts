@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { openIndex } from "../index/open";
 import { CORPORA } from "../types";
+import { hostFixture } from "../workflow/repo.fixture";
+import { resolveWorkspace, taskWorktree } from "../workflow/workspace";
 import { callTool, knowledgeTools } from "./tools";
 
 const roots: string[] = [];
@@ -212,5 +214,50 @@ describe("warden_check and warden_query", () => {
       content: [{ type: "text", text: "the query threw — Error: no" }],
       isError: true,
     });
+  });
+});
+
+describe("warden_check from a host checkout", () => {
+  function registered() {
+    const fixture = hostFixture();
+    roots.push(fixture.top);
+    fixture.commit("docs/RULES.md", "## 1. Rules\n\n<!-- rule:forge-no-todo --> Because.\n", "rules");
+    fixture.commit(
+      "config/rules.config.ts",
+      `export default [{ id: "forge-no-todo", statement: "Never leave a TODO.", detectors: [{ kind: "rg", pattern: "TODO", paths: ["src/"], level: "fail" }] }];\n`,
+      "register",
+    );
+    const index = openIndex(fixture.host, "libs", { path: ":memory:", canonVersion: "1.0.0" });
+    index.refresh();
+    return { fixture, index, env: { cwd: fixture.host, workRoot: fixture.workRoot } };
+  }
+
+  it("reads a diff in the host while it has no clone, and refuses a root, making no clone", async () => {
+    const { fixture, index } = registered();
+    expect((await callTool(index, "warden_check", { diff: "dev" }, [], fixture.workRoot)).content[0]?.text).toContain("is `dev` a ref in");
+    expect((await callTool(index, "warden_check", { root: fixture.clone }, [], fixture.workRoot)).content[0]?.text).toBe(
+      `warden_check: ${fixture.host} has no clone at ${fixture.clone} yet`,
+    );
+    expect(readdirSync(fixture.top)).toEqual(["src"]);
+  });
+
+  it("refuses a diff without `root` once the host has a clone, naming the worktrees, and judges the files of the worktree `root` names", async () => {
+    const { fixture, index, env } = registered();
+    const workspace = resolveWorkspace(env);
+    const task = taskWorktree(env, "feat-1");
+    if (!workspace.ok || !task.ok) throw new Error("no workspace");
+    fixture.bind(task.data).commit("src/a.ts", "// TODO later\n", "Add a");
+
+    const unrooted = await callTool(index, "warden_check", { diff: "dev" }, [], fixture.workRoot);
+    expect(unrooted.isError).toBe(true);
+    expect(unrooted.content[0]?.text).toBe(
+      `warden_check: a diff from the host checkout ${fixture.host} needs \`root\`, the worktree of ${fixture.clone} whose files are judged: ${task.data}`,
+    );
+
+    const onTask = await callTool(index, "warden_check", { diff: "dev", root: task.data }, [], fixture.workRoot);
+    expect(JSON.parse(onTask.content[0]?.text ?? "").findings).toEqual([
+      { rule: "forge-no-todo", level: "fail", file: "src/a.ts", line: 1, match: "// TODO later" },
+    ]);
+    expect((await callTool(index, "warden_check", { root: fixture.host }, [], fixture.workRoot)).isError).toBe(true);
   });
 });

@@ -569,6 +569,36 @@ describe("the shipped fleet settings", () => {
     }
   });
 
+  // No permission pattern can confine a clone target to ~/work, so every agent clone is denied and provisioning goes through `warden workspace`.
+  it("denies every agent clone, into /src, a relative or parent path, and ~/work alike", () => {
+    for (const command of [
+      "git clone /src/forge /src/y",
+      "git clone x ../y",
+      "git clone x y",
+      "git clone x",
+      "cd /src && git clone x y",
+      "git clone x ~/work/y",
+      "git clone x ~/work/../../src/y",
+      "git clone x $HOME/work/y",
+      "git -C /src clone x y",
+      "git clone -c alias.p=push x ~/work/y",
+      "git clone --template=/tmp/t x ~/work/y",
+    ]) {
+      expect([command, denies(command)]).toEqual([command, true]);
+    }
+  });
+
+  it("leaves the workspace command an agent provisions with usable", () => {
+    for (const command of [
+      "bun warden/src/bin.ts workspace",
+      "bun x warden workspace",
+      "bun .claude/skills/handoff/scripts/workspace.ts task feat-1",
+      "cd ~/work/forge && git worktree add --detach ~/work/forge.release origin/main",
+    ]) {
+      expect([command, denies(command)]).toEqual([command, false]);
+    }
+  });
+
   // No deny list enumerates every spelling of a push, so every `git push` is denied; the git an agent does run stays usable.
   it("leaves the non-push git an agent runs usable, plainly and behind `-C`", () => {
     const spellings = ["status", "log --oneline -3", "fetch origin", "commit -m x", "worktree add ../w task/x", "rebase origin/main"].flatMap(

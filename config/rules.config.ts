@@ -2759,7 +2759,8 @@ export default defineRules([
   },
   {
     id: "forge-push-refuses-unreviewed",
-    statement: "The push script shall refuse a candidate while any file it changes over `origin/main` is stale or uncovered.",
+    statement:
+      "The push script shall refuse a candidate while any file it changes over `origin/main` is uncovered, and a hotfix while any such file is stale.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {
@@ -2771,7 +2772,7 @@ export default defineRules([
   {
     id: "forge-push-cleanup-verified",
     statement:
-      "After a push, the clean step shall change only the pushed tasks' review refs and scopes, their clean review worktrees, their clean task worktrees and the task branches the pushed commit contains, stale worktree records, stale `forge-workflow-` and `forge-check-` temp directories other than fixtures, and the detached HEAD of the clone's clean main worktree, which it moves to the pushed commit when that commit contains it.",
+      "After a push, the clean step shall change only the pushed tasks' and the integrated review's review refs, integrated refs and scopes, their clean review worktrees, their clean task worktrees and the task branches the pushed commit contains, stale worktree records, stale `forge-workflow-` and `forge-check-` temp directories other than fixtures, and the detached HEAD of the clone's clean main worktree, which it moves to the pushed commit when that commit contains it.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {
@@ -2788,16 +2789,45 @@ export default defineRules([
   {
     id: "forge-push-main-lock",
     statement:
-      "The push script shall move local `main` and push only while it holds the lock file in the git common directory, refusing with nothing moved when a live holder outlasts the wait, and breaking a lock whose holder has exited or whose age exceeds the lock's limit.",
+      "The integrate and push scripts shall move `dev` or local `main`, and push, only while they hold the lock file in the git common directory, refusing with nothing moved when a live holder outlasts the wait, and breaking a lock whose holder has exited or whose age exceeds the lock's limit.",
     detectors: [
       { kind: "test", path: "warden/src/workflow/lock.test.ts" },
+      { kind: "test", path: "warden/src/workflow/integrate.test.ts" },
       { kind: "test", path: "warden/src/workflow/push.test.ts" },
     ],
   },
   {
     id: "forge-push-session-ids",
     statement:
-      "The push script and its clean step shall delete only the given ids' review refs, scope files, task branches and their review and task worktrees, leaving every other task's intact.",
+      "The push script and its clean step shall delete only the given ids' review refs, integrated refs, scope files, task branches and their review and task worktrees, leaving every other task's intact.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-integrate-reviewed-only",
+    statement:
+      "The integrate script shall land a task on `dev` only when its recorded scope, `refs/review/<id>` and the given tip agree, `dev` is checked out in no worktree and the task check is green on the merged tree, as one commit on the old `dev` under the given subject.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/integrate.test.ts" }],
+  },
+  {
+    id: "forge-integrate-conflict-refuses",
+    statement: "The integrate script shall refuse a task whose merge onto `dev` conflicts in the scope's files, moving no ref.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/integrate.test.ts" }],
+  },
+  {
+    id: "forge-promote-integrated-review",
+    statement:
+      "The push script shall refuse a promotion of `<X>` unless it names an integrated review whose recorded scope is exactly `origin/main..<X>` with no paths and whose review ref is `<X>`.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-push-full-gate",
+    statement: "The push script shall refuse every push, a promotion or a hotfix, unless `--checked` names the candidate's full sha.",
+    detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
+  },
+  {
+    id: "forge-dev-realigned",
+    statement:
+      "The push script shall replay `dev` onto each commit it pushes, keeping a promotion's `dev` tree unchanged and refusing a hotfix before `main` moves when the replay conflicts, and its realign step shall rebase `dev` onto `origin/main` or leave `dev` unchanged on a conflict.",
     detectors: [{ kind: "test", path: "warden/src/workflow/push.test.ts" }],
   },
   {

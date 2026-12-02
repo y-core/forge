@@ -20,6 +20,35 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **The handoff and push scripts act on the clone under `~/work` when run from the host checkout, and a task's default scope starts at
+  `dev`.** Run in `/src/<repo>`, `handoff.ts` and every step of `push.ts` move to the clone the workspace command makes; a hotfix push from there
+  runs in the one worktree whose branch holds the candidate, and stops when none or several do. The workspace makes the clone's `dev` trunk at
+  `origin/main` once and never moves it, with a note when it does not descend from `origin/main`, and `Workspace` gains `dev`. A handoff with
+  no scope now reviews `dev..task/<id>`; once `dev` was rewritten under the branch, it starts at the branch's fork point from `dev`, and with
+  neither it stops and asks for the scope. `warden workspace task <id> [--from main]` and `review <id> <tip>`, and the handoff skill's new
+  `workspace.ts`, print a task worktree cut from `dev` (or `origin/main`) and a detached review worktree, both under the work root. **Migration:** run
+  `bun warden/src/bin.ts workspace` (in an app, `bun x warden workspace`) once, so the clone has `dev`, or name each scope as
+  `<id>=<base>..task/<id>`.
+
+- **`push.ts` promotes `dev` to `main` as one squash, after an integrated review and the full gate, and pushes a hotfix with `--hotfix`.**
+  A promotion's candidate is `dev` or an ancestor of it, and its tasks are the `refs/integrated/<id>` in `origin/main..<X>`. A file no task's
+  review covers is refused. A file two tasks combined on `dev` is allowed only with `--integrated <P>=<X>`, which names a review whose recorded
+  scope is exactly `origin/main..<X>` with no paths. A promotion is refused without that review. `--checked <X>`, from cc-tester's
+  `bun run verify` on `X`, is required on every push; `--full` and the push-time unit check are gone. Under the main lock the push replays
+  `dev`'s commits above `X` onto the pushed commit with `dev`'s tree unchanged. It then moves `main`, pushes, and restores `main` on a refusal
+  with `dev` unchanged. Last, it moves `dev` and remaps the integrated refs above `X`. `--hotfix --reviewed <id>=<tip> …` pushes a branch cut
+  from `origin/main` under strict coverage. It refuses before anything moves when `dev` cannot be replayed onto the hotfix, naming the commit and
+  files, and replays `dev` onto it after the push. `push.ts realign` rebases `dev` onto `origin/main` under the lock and pushes nothing.
+  `status` prints `mode:`, `dev:`, `task:`, `combined:`, `overlap:`, `integrated:`, `waiting:` and `realign:`, and the clean reports whether `dev`
+  descends from `origin/main`. `handoff.ts --integrated <id>` marks a promotion's review in the brief and refuses one whose scope names paths.
+  `PushOptions` loses `full` and needs `checked`, `PushStatus` and `PushReport` gain `mode` and `dev`, and `@y-core/forge/warden` exports
+  `realignDev`. **Migration:** run `push.ts status`, hand off a "Promote dev to main" review with `--integrated`, send `bun run verify` on `X` to
+  cc-tester, then push with `--checked <X> --integrated <P>=<X>`; push a branch cut from `origin/main` with `--hotfix`.
+
+- **The main lock guards `dev` as well as `main`, and its refusal says so.** A held `forge-main.lock` now refuses with "another push or
+  integration holds … — main, dev and origin/main are unchanged; run it again once it finishes". **Migration:** match the new text where a
+  script reads the old one.
+
 - **`rateLimit` and `rateLimitCheck` throw when `methods` lists `HEAD`, and `methods` matches the request method whatever its case.** A
   lowercase `patch` request used to pass a limit configured with `["PATCH"]` without spending. HEAD reaches the chain as GET, so `GET` already
   counts HEAD requests and a `HEAD` entry could never match. **Migration:** remove `HEAD` from `methods` and keep `GET`.
@@ -97,6 +126,31 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `enforcer` from a hand-built `ModernCssRule`, and drop `oxlintConfig` from a `checkDesign` config.
 
 ### Added
+
+- **A clean review verdict lands the task on `dev` as one commit, through the handoff skill's new `integrate.ts`.**
+  `integrate.ts <id>=<reviewed tip> --subject "<task summary>"` refuses unless the recorded scope, `refs/review/<id>` and the given tip agree,
+  and while `dev` is checked out anywhere. It merges the scope onto `dev` with a three-way merge from the scope's own base, taking only the
+  scope's files when it names paths, so a conflict outside them is ignored. When `dev` already holds the change, it sets
+  `refs/integrated/<id>` and makes no commit. Otherwise it runs the task check on the new commit, moves `dev` by compare-and-swap under the
+  main lock, and sets `refs/integrated/<id>`. When `dev` moves meanwhile, it rebuilds the merge, up to three attempts. A conflict or a red check
+  exits 1 and moves nothing. It then removes the review worktree, and the task's worktree and branch once `dev` holds them, keeping the review
+  ref and scope. Clearing a reviewed task's scope also deletes its `refs/integrated/<id>`. `@y-core/forge/warden` exports `integrate`,
+  `integrateScript` and the `IntegrateOptions`, `IntegrateReport` and `IntegratedTask` types.
+
+- **`warden workspace` provisions and resolves the clone agents work in, `~/work/<repo>`.** Run in the host checkout, it clones that checkout
+  there with its main worktree detached, or fetches the clone it already made, and prints the clone's path. Run in the clone or one of its
+  worktrees, it fetches and prints the clone. It refuses a directory at the target that is not a clone of the host, and sets the host's
+  `receive.denyCurrentBranch` to `updateInstead` when it is unset, so a push of main updates the host's files; a value already set is left
+  alone, with a note. `@y-core/forge/warden` exports `resolveWorkspace`, `workspaceScript` and the `Workspace` type, and `WorkflowEnv` takes
+  `workRoot`.
+
+- **`warden_check` takes a `root` argument, and refuses a `diff` from a host checkout without it.** `root` names a worktree of the `~/work`
+  clone, such as a task's or a review's, whose files and refs are judged; one outside the clone is refused. When the MCP server starts in a
+  host checkout that has a clone, a `diff` without `root` returns an error that asks for `root` and lists the clone's worktrees; it never
+  sweeps the clone's main worktree. A `diff` runs in place when the server starts inside the clone or one of its worktrees, or in a host
+  checkout with no clone yet, and a sweep with neither `diff` nor `root` judges the server's root as before. The register is still read from
+  the server's root. `callTool` takes the work root that holds the clone as an optional fifth `workRoot` argument, `~/work` by default; the
+  clone is `<workRoot>/<repo>`.
 
 - **`appContrast()` takes `mappingFile`, `criteria` and `replacePairs`**, so an application that maps tokens in its own stylesheet and measures
   its own pairs against its own floors builds its contrast row through the helper instead of a raw `contrast` config. Each defaults to what
@@ -206,6 +260,33 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **A re-review after a rebase onto a moved `dev` reads only the task's own change.** When `--since <id>=<reviewed tip>` names a tip that is
+  no ancestor of the new tip, `handoff.ts` also resolves the base of that reviewed scope. It takes the recorded scope's base when the record
+  still ends at that tip, and otherwise the merge base of the two tips. It records the pair as `since <old base>..<old tip>` in the scope
+  file, and the brief's scope line ends `since <old base>..<old tip>`. `cc-reviewer` then reviews
+  `git range-diff <old base>..<old tip> <base>..<tip>`, which holds each commit's change against the reviewed one and the conflict
+  resolution, and none of what `dev` gained between the two bases. A `since` that is an ancestor of the tip reads `<old tip>..<tip>` as
+  before. `RecordedScope` gains `sinceBase`, and `recordScope` takes it as an optional fifth argument.
+
+- **The synced skills and agents follow the `dev` trunk.** The handoff skill cuts a task's worktree with `workspace.ts task <id>` and, on a
+  clean verdict, lands each task on `dev` with `integrate.ts`; a refused integration sends the task back to `doing`, rebased onto `dev`, and
+  hands it off again with `--since`. The push skill promotes `dev`: it reads the status, integrates the closed `waiting:` tasks, hands off a
+  "Promote dev to main" review with `--integrated`, sends `bun run verify` to `cc-tester`, and asks the user to approve the sha and subject
+  before `push.ts push <X> --checked <X> --integrated <P>=<X>`; a hotfix has its own section. The release skill promotes first and pushes the
+  release commit as a hotfix. `cc-reviewer` makes its review worktree with `workspace.ts review <id> <tip>`, reviews a scope marked
+  `integrated` whole for coherence across tasks, and passes `warden_check` a `root` naming the review worktree. `cc-tester` runs the full gate
+  before every push to main, and `cc-dev`, `cc-test` and `cc-doc` work only in their worktree under `~/work`. **Migration:** run
+  `bun x warden sync` in an app.
+
+- **The canon, the `CLAUDE.md` seeds and the app script baseline state the self-provisioning workspace and the `dev` trunk.** Sessions start
+  and stay in `/src/<repo>`; agents work in `~/work/<repo>`, which the workspace command makes and fetches, so there is no setup step and no
+  hand clone. `AGENT_WORKFLOW.md` §4b, §5a and §5b say that a clean verdict lands a task on `dev`, which lives only in the clone, and that one
+  squash per promotion reaches `main` after an integrated review. §4 runs the full gate before every push to `main`, a hotfix and a release
+  commit included, and `TESTING.md` calls it the promotion gate. The seeds' Checks tables replace the Push and Epic rows with Integrate and
+  Promotion. `CONFIG_BASELINE.md` §4 gives an app's `dev:forge` as `test -d /src/forge || { echo "dev:forge: /src/forge is not available —
+  nothing synced" >&2; exit 0; }; bun run /src/forge/src/tooling/dev/sync.ts`. **Migration:** in an app, set `dev:forge` in `package.json` to
+  that value, and bring `CLAUDE.md`'s session paragraph and Checks table in line with the seed.
+
 - **The fleet settings in `warden/claude/settings.json` no longer deny `gh` or wrangler's and `forge cf`'s deploy, secret, upload and preview
   verbs.** The workspace an agent runs in has no GitHub CLI and no Cloudflare credential, so those rules guarded nothing, and
   `Bash(forge cf deploy*)` blocked the local `forge cf deploy --check`. `bun x warden sync` writes the shorter list.
@@ -214,8 +295,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **`forge release` keeps its gate record in `forge-release/<tag>.json` in the clone's shared git directory**, not in `.forge/release/` in the
   work tree, so a run in any worktree of the clone reuses a gate another one passed. A record under `.forge/release/` is no longer read and can
-  be deleted. Where `.git` is read-only no record is kept, so each run gates again. A `publishing-mismatch` over another tree now advises a
-  release in a fresh worktree at `origin/<publishing>` (`git worktree add --detach`) rather than switching and merging in the caller's tree.
+  be deleted. A `publishing-mismatch` over another tree now advises a release in a fresh worktree at `origin/<publishing>`
+  (`git worktree add --detach`) rather than switching and merging in the caller's tree.
+
+- **`forge release` no longer has a read-only `.git` mode.** It served only a clone mounted into the workspace without write access; a release
+  now runs in a clone the workspace owns, so the run always commits and tags itself. The `commit:` row no longer reads
+  `on the host (.git is read-only)`, and the printed host commit and tag steps are gone. A run that stops before its commit, when a pre-commit hook
+  refuses it for example, still leaves the release open for the next run to finish.
 
 ### Fixed
 

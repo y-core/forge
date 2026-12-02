@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { blobs, changedFiles, checkedGreen, git, isClean, mainWorktree, runCheck } from "./git";
+import { blobs, changedFiles, checkedGreen, git, gitWithEnv, isClean, mainWorktree, runCheck, worktreeEntries } from "./git";
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
 
 const repos: FixtureRepo[] = [];
@@ -35,6 +35,33 @@ describe("git()", () => {
     expect(git(cwd, "rev-parse", "--abbrev-ref", "HEAD")).toEqual({ ok: true, data: "main" });
     const missing = git(cwd, "rev-parse", "--verify", "no-such-ref");
     expect(missing.ok ? "" : missing.error).toStartWith("git rev-parse --verify no-such-ref failed (exit 128)");
+  });
+});
+
+describe("gitWithEnv()", () => {
+  it("lays its variables over the environment for that one run, and names git's failure", () => {
+    const fixture = repo();
+    const index = join(fixture.top, "scratch.index");
+    expect(gitWithEnv(fixture.cwd, { GIT_INDEX_FILE: index }, "read-tree", "HEAD").ok).toBe(true);
+    expect(existsSync(index)).toBe(true);
+    expect(gitWithEnv(fixture.cwd, { GIT_INDEX_FILE: index }, "ls-files")).toEqual({ ok: true, data: "base.txt\nlib/base.txt" });
+    expect(fixture.git("status", "--porcelain")).toBe("");
+    const failed = gitWithEnv(fixture.cwd, {}, "rev-parse", "--verify", "no-such-ref");
+    expect(failed.ok ? "" : failed.error).toStartWith("git rev-parse --verify no-such-ref failed (exit 128)");
+  });
+});
+
+describe("worktreeEntries()", () => {
+  it("lists every worktree, the main one first, with the branch each has checked out and none for a detached one", () => {
+    const fixture = repo();
+    const task = join(fixture.top, "work.task-a");
+    const detached = join(fixture.top, "work-review-a");
+    fixture.git("worktree", "add", "--quiet", "-b", "task/a", task, "origin/main");
+    fixture.git("worktree", "add", "--quiet", "--detach", detached, "origin/main");
+    expect(worktreeEntries(fixture.cwd)).toEqual({
+      ok: true,
+      data: [{ path: fixture.cwd, branch: "refs/heads/main" }, { path: detached }, { path: task, branch: "refs/heads/task/a" }],
+    });
   });
 });
 

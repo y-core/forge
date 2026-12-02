@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { type FixtureRepo, fixtureRepo } from "./repo.fixture";
-import { coverage, forgetScope, formatScope, loadScope, parseScope, recordScope, type Scope } from "./scope";
+import { coverage, forgetScope, formatScope, integratedRef, loadScope, parseScope, recordScope, type Scope } from "./scope";
 
 const repos: FixtureRepo[] = [];
 afterAll(() => {
@@ -58,6 +58,27 @@ describe("parseScope() and recordScope()", () => {
     expect(recordScope(fixture.cwd, "feat-1", scope.data, "abc").ok).toBe(false);
   });
 
+  it("records and reads the reviewed scope's base with since, and refuses one without since or off since's history", () => {
+    const fixture = repo();
+    const base = fixture.git("rev-parse", "HEAD");
+    const first = fixture.commit("lib/a.txt", "a\n");
+    fixture.git("switch", "--quiet", "--detach", base);
+    const side = fixture.commit("lib/b.txt", "b\n");
+    fixture.git("switch", "--quiet", "main");
+    const scope = parseScope(fixture.cwd, `${base}..${side}`);
+    if (!scope.ok) throw new Error(scope.error);
+    expect(recordScope(fixture.cwd, "feat-1", scope.data, first, base)).toMatchObject({ ok: true, data: { since: first, sinceBase: base } });
+    expect(loadScope(fixture.cwd, "feat-1")).toMatchObject({ ok: true, data: { tip: side, since: first, sinceBase: base } });
+    expect(recordScope(fixture.cwd, "feat-1", scope.data, undefined, base)).toEqual({
+      ok: false,
+      error: "feat-1: a since base needs the since tip it starts",
+    });
+    expect(recordScope(fixture.cwd, "feat-1", scope.data, first, side)).toEqual({
+      ok: false,
+      error: `feat-1: the since base ${side.slice(0, 8)} is not an ancestor of the since tip ${first.slice(0, 8)}`,
+    });
+  });
+
   it("refuses a base that is not an ancestor of the tip, a malformed scope and a name that is no commit", () => {
     const fixture = repo();
     fixture.git("switch", "--quiet", "-c", "side");
@@ -88,13 +109,15 @@ describe("parseScope() and recordScope()", () => {
     expect(fixture.git("rev-parse", "refs/review/a")).toBe(tip);
   });
 
-  it("forgets a scope's ref and file", () => {
+  it("forgets a scope's ref, its integrated ref and its file", () => {
     const fixture = repo();
     fixture.commit("lib/a.txt", "a\n");
     record(fixture, "feat-1", "origin/main..main");
+    fixture.git("update-ref", integratedRef("feat-1"), "main");
     expect(forgetScope(fixture.cwd, "feat-1").ok).toBe(true);
     expect(loadScope(fixture.cwd, "feat-1")).toEqual({ ok: true, data: undefined });
     expect(() => fixture.git("rev-parse", "--verify", "--quiet", "refs/review/feat-1")).toThrow();
+    expect(() => fixture.git("rev-parse", "--verify", "--quiet", "refs/integrated/feat-1")).toThrow();
   });
 });
 

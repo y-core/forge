@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { env as processEnv } from "node:process";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
@@ -21,6 +22,8 @@ export interface WorkflowEnv {
   readonly install?: readonly string[];
   /** Where the throwaway check worktree is made; defaults to the system temp directory. */
   readonly checkTmp?: string;
+  /** Where the workspace command makes the clone and its worktrees; defaults to `~/work`. */
+  readonly workRoot?: string;
 }
 
 /** The task check every script runs unless told otherwise. @public */
@@ -47,6 +50,14 @@ export function git(cwd: string, ...args: string[]): Result<string, string> {
     const said = `${run.stderr ?? ""}${run.stdout ?? ""}`.trim();
     return err(`git ${args.join(" ")} failed (exit ${String(run.status)})${said === "" ? "" : `: ${said}`}`);
   }
+  return ok((run.stdout ?? "").trim());
+}
+
+/** Runs git in `cwd` with `extra` laid over the process environment, as `GIT_INDEX_FILE` points git at a throwaway index. @internal */
+export function gitWithEnv(cwd: string, extra: Readonly<Record<string, string>>, ...args: string[]): Result<string, string> {
+  const run = spawnSync("git", args, { cwd, env: { ...processEnv, ...extra }, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
+  if (run.error !== undefined) return err(`git ${args.join(" ")} did not start: ${run.error.message}`);
+  if (run.status !== 0) return err(`git ${args.join(" ")} failed (exit ${String(run.status)}): ${(run.stderr ?? "").trim()}`);
   return ok((run.stdout ?? "").trim());
 }
 
@@ -109,6 +120,26 @@ export function mainWorktree(cwd: string): Result<string, string> {
   if (!listed.ok) return listed;
   const first = listed.data.split("\n").find((line) => line.startsWith("worktree "));
   return first === undefined ? err("git worktree list named no worktree") : ok(first.slice("worktree ".length));
+}
+
+/** One worktree `git worktree list` names, and the branch ref it has checked out, if any. @internal */
+export interface WorktreeEntry {
+  readonly path: string;
+  readonly branch?: string;
+}
+
+/** Every worktree of the clone, the main one first. @internal */
+export function worktreeEntries(cwd: string): Result<WorktreeEntry[], string> {
+  const listed = git(cwd, "worktree", "list", "--porcelain");
+  if (!listed.ok) return listed;
+  return ok(
+    listed.data.split(/\n\n+/).flatMap((block): WorktreeEntry[] => {
+      const lines = block.split("\n");
+      const path = lines.find((entry) => entry.startsWith("worktree "))?.slice("worktree ".length);
+      const branch = lines.find((entry) => entry.startsWith("branch "))?.slice("branch ".length);
+      return path === undefined ? [] : [{ path, ...(branch === undefined ? {} : { branch }) }];
+    }),
+  );
 }
 
 /** The absolute git directory every worktree of the clone shares. @internal */

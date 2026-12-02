@@ -7,7 +7,7 @@ import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { commonDir, git } from "./git";
 
-/** The lock file, in the clone's shared git directory, that lets one process at a time move local `main`. @internal */
+/** The lock file, in the clone's shared git directory, that lets one process at a time move local `main` or `dev`. @internal */
 export const MAIN_LOCK = "forge-main.lock";
 
 /** How long a taker waits for the holder of the main lock to let go before it refuses. @internal */
@@ -168,7 +168,9 @@ export function withMainLock<T>(cwd: string, run: () => Result<T, string>, optio
     }
     const elapsed = Date.now() - start;
     if (elapsed >= waitMs)
-      return err(`another push holds ${path.data} (${heldBy(path.data)}) — main and origin/main are unchanged; run push again once it finishes`);
+      return err(
+        `another push or integration holds ${path.data} (${heldBy(path.data)}) — main, dev and origin/main are unchanged; run it again once it finishes`,
+      );
     sleep(Math.min(pollMs, waitMs - elapsed));
   }
 }

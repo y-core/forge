@@ -24,14 +24,12 @@ import {
   fetchRemote,
   getLastCommitMessage,
   gitCommonDir,
-  gitWritable,
   isAncestor,
   isWorkingTreeClean,
   moveTag,
   pushTag,
   readFileAtRef,
   remoteTags,
-  resolveCommit,
   resolveTree,
   tagExists,
   tagIsAncestorOfHead,
@@ -109,11 +107,6 @@ const GATE_RECORD_DIR = "forge-release";
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-function blobId(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
 }
 
 function shellWord(word: string): string {
@@ -252,10 +245,8 @@ export function createReleaseCommand(
     defaultBranch,
     runGate,
     now: () => new Date(),
-    gitWritable,
     readFileAtRef: (cwd, ref, path) => readFileAtRef(cwd, ref, `./${path}`),
     lastCommitSubject: getLastCommitMessage,
-    resolveCommit,
     resolveTree,
     worktreeChanges,
     readWorkingFile: readChangelog,
@@ -488,7 +479,7 @@ export function createReleaseCommand(
     throw new ReleaseError(
       "release-partial",
       `${changelogFile} changes ${edited.map((key) => `[${key}]`).join(", ")} against HEAD, and those sections shipped with their tags, so the release will not carry the edit.\n` +
-        `Restore them from HEAD (\`git show HEAD:./${changelogFile}\` prints it, and works with .git read-only), then release again.`,
+        `Restore them from HEAD (\`git show HEAD:./${changelogFile}\` prints it), then release again.`,
     );
   }
 
@@ -590,16 +581,16 @@ export function createReleaseCommand(
       let previousToPush: CarriedTag | null = null;
       if (result.previous !== null) {
         const previous = result.previous;
-        const pushable = (): boolean => tagOn === "pushed" && deps.gitWritable(cwd);
+        const pushable = tagOn === "pushed";
         const rewritten = !deps.tagIsAncestorOfHead(cwd, previous);
-        if (rewritten && !pushable()) throw historyRewritten(previous);
+        if (rewritten && !pushable) throw historyRewritten(previous);
 
         published = deps.remoteTags(cwd);
         if (rewritten && (published === null || published.includes(previous))) throw historyRewritten(previous);
         if (published === null) {
           console.log(`  (remote unreachable — could not confirm ${previous} is pushed)`);
         } else if (!published.includes(previous) && (rewritten || result.reason !== "in-sync")) {
-          if (!pushable()) {
+          if (!pushable) {
             throw new ReleaseError(
               "tag-unpushed",
               `${previous} exists locally but not on the remote, so no consumer can fetch it, and ${result.version} is not cut on top of it.\n` +
@@ -711,8 +702,7 @@ export function createReleaseCommand(
           changelogNote = `[${version}] — ${target.date ?? ""}  (${toWrite.length === 0 ? "already written" : `rewrites ${toWrite.join(", ")}`})${allowed}`;
       }
 
-      const writable = deps.gitWritable(cwd);
-      const pushedTag = tagOn === "pushed" && writable;
+      const pushedTag = tagOn === "pushed";
 
       // One definition list rather than four literals whose alignment lived inside the label
       // strings, where renaming one silently misaligned the other three.
@@ -723,10 +713,7 @@ export function createReleaseCommand(
           ...(result.evidence ? [{ term: "because:", description: becauseRow(result.evidence, result.previous) }] : []),
           { term: "tag:", description: tag },
           { term: "changelog:", description: changelogNote },
-          {
-            term: "commit:",
-            description: !writable ? "on the host (.git is read-only)" : pushedTag ? "here; tagged once pushed to the publishing branch" : "here",
-          },
+          { term: "commit:", description: pushedTag ? "here; tagged once pushed to the publishing branch" : "here" },
         ],
         { indent: 2, gap: 1 },
       )) {
@@ -854,27 +841,6 @@ export function createReleaseCommand(
         } catch (err) {
           console.log(`  (could not record the gate run, so a resumed release runs it again: ${err instanceof Error ? err.message : String(err)})`);
         }
-      }
-
-      if (!writable) {
-        const commits = toCommit.length > 0;
-        console.log(`\n.git is read-only here, so ${commits ? "commit and tag" : "tag"} ${tag} on the host:`);
-        if (commits) {
-          const files = toCommit.map(shellWord).join(" ");
-          const ids = toCommit.map((path) => blobId(contentOf(path) ?? ""));
-          console.log(
-            `  test "$(git rev-parse HEAD)" = ${deps.resolveCommit(cwd, "HEAD")} && git hash-object ${files}   # expect ${ids.join(" ")}`,
-          );
-          console.log(`  git commit -m "${message}" -- ${files}`);
-          console.log(`  git tag ${tag}`);
-        } else if (state === "committed") {
-          console.log(`  git tag ${tag}`);
-        } else {
-          console.log(`  test "$(git rev-parse HEAD)" = ${deps.resolveCommit(cwd, "HEAD")} && git tag ${tag}`);
-        }
-        console.log("  git push && git push --tags");
-        console.log("Then run `bun run release` here to confirm.");
-        return;
       }
 
       let committed = state === "committed";
