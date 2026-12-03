@@ -1,7 +1,22 @@
 import { describe, expect, it } from "bun:test";
 
 import { changelogHunks, editUnreleased } from "./changelog";
-import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH, WRITTEN_AGAINST } from "./changelog.fixture";
+import {
+  AROUND_ADDED,
+  AROUND_ADDED_WITH_ENTRY,
+  BARE_UNRELEASED,
+  BEFORE_ADDED,
+  BEFORE_ADDED_WITH_ENTRY,
+  DRIFTED,
+  DRIFTED_WITH_ENTRY,
+  ENTRY_PATCH,
+  JUST_RELEASED,
+  RELEASED_PATCH,
+  RELEASED_WITH_ENTRY,
+  UNENTRY_PATCH,
+  UNHEADING_PATCH,
+  WRITTEN_AGAINST,
+} from "./changelog.fixture";
 
 describe("changelogHunks()", () => {
   it("reads only the root changelog's hunks, without their trailing context", () => {
@@ -37,5 +52,25 @@ describe("editUnreleased()", () => {
 
   it("refuses a changelog with no [Unreleased] section", () => {
     expect(editUnreleased(DRIFTED.replace("## [Unreleased]", "## [1.1.0]"), changelogHunks(ENTRY_PATCH))).toBeUndefined();
+  });
+
+  it("creates the anchor heading in a just-released [Unreleased], in place of the placeholder", () => {
+    expect(editUnreleased(JUST_RELEASED, changelogHunks(ENTRY_PATCH))).toBe(RELEASED_WITH_ENTRY);
+  });
+
+  it("creates the anchor heading in an [Unreleased] that holds nothing", () => {
+    expect(editUnreleased(BARE_UNRELEASED, changelogHunks(ENTRY_PATCH))).toBe(RELEASED_WITH_ENTRY);
+  });
+
+  it("creates the anchor heading between the subsections that precede and follow it", () => {
+    expect(editUnreleased(AROUND_ADDED, changelogHunks(ENTRY_PATCH))).toBe(AROUND_ADDED_WITH_ENTRY);
+  });
+
+  it("creates the anchor heading after the last subsection when none follows it", () => {
+    expect(editUnreleased(BEFORE_ADDED, changelogHunks(ENTRY_PATCH))).toBe(BEFORE_ADDED_WITH_ENTRY);
+  });
+
+  it("refuses to create a heading for a hunk that removes lines", () => {
+    expect(editUnreleased(JUST_RELEASED, changelogHunks(UNHEADING_PATCH))).toBeUndefined();
   });
 });

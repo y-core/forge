@@ -1,16 +1,17 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index a192ccd..8cdcfc8 100644
+index 952eddb4..b9d884d0 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -36,6 +36,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
+@@ -31,6 +31,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
  
- - **`Finding.rule`, in `@y-core/forge/tooling/gate`**: the id of the rule a finding breaks. `formatFinding` prints it as `[rule] ` before
-   the message when it is set, and a finding without one prints as before.
+ ### Added
+ 
 +- **`DescriptionList` in `@y-core/forge/ui/core` renders term and description pairs as a `<dl>`**, with `.Term` and `.Details`. A
 +  `.Term` given `href` wraps its text in a link carrying the `focus-ring` recipe.
- 
- ---
- 
++
+ - **Warden's MCP server loads `knowledge_search` and `knowledge_read` upfront and tells every session how to use them.** Both tools carry
+   `_meta["anthropic/alwaysLoad"]`, so Claude Code no longer defers them behind a tool search; the other five stay deferred. `initialize` now
+   returns `instructions`: search, then read, then cite the chunk id; an empty result is an answer; warden for rules, decisions and feature docs,
 diff --git a/src/ui/conformance.test.tsx b/src/ui/conformance.test.tsx
 index b9ba9aff..6850b0c7 100644
 --- a/src/ui/conformance.test.tsx

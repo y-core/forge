@@ -463,7 +463,7 @@ function importedModules(dir: string, entries: readonly string[], present: Reado
 // `config/` is where a developer tweaks the tools, so a test, a script or a tree of its own there is a file nobody looks for there.
 function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs: readonly string[]): Finding[] {
   const dir = join(root, "config");
-  const listed = readdirSync(dir, { withFileTypes: true });
+  const listed = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const files = listed.filter((entry) => entry.isFile()).map((entry) => entry.name);
   const present = new Set(files);
   const imported = importedModules(

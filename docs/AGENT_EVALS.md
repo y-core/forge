@@ -263,8 +263,11 @@ Refresh it against the current tree:
 `src/tooling/dev/eval/scaffold.ts` applies the rest of the patch with `git apply --exclude=CHANGELOG.md`. For each changelog hunk it finds the
 leading context and removed lines as one block inside `[Unreleased]` and puts the leading context and added lines in their place, ignoring the
 trailing context. Write a changelog hunk with the subsection heading as its leading context, so the entry goes first under `### Breaking Changes`
-or `### Added`. Only a release that empties `[Unreleased]` breaks it then. `git apply --3way` cannot do this. A consumer tree is a fresh
-repository with none of the patch's blobs, and no repository holds a plant's preimage, so git falls back to a strict apply.
+or `### Added`. A release does not break it then: when `[Unreleased]` lacks the heading and the hunk removes nothing, `editUnreleased` in
+`src/tooling/dev/eval/changelog.ts` writes the heading in the order the released sections keep — Breaking Changes, Added, Changed, Fixed,
+Upgrading — in place of the `_Nothing yet._` placeholder if there is one, and puts the entry under it. Any other context `[Unreleased]` does not
+hold is still a refusal. `git apply --3way` cannot do this. A consumer tree is a fresh repository with none of the patch's blobs, and no
+repository holds a plant's preimage, so git falls back to a strict apply.
 
 **A refresh changes the spec hash, so the next comparison of that task needs `--allow-respec`.** It is legitimate only when the refresh changed
 where the patch applies and not what it does: the same solution, the same mistake, the same bait. A refresh that changes what the task asks or what

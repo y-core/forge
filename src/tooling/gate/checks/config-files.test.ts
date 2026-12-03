@@ -288,6 +288,26 @@ describe("checkConfigFiles() — what `config/` holds", () => {
     expect(found({ "config/extra/x.json": "{}" }, { stateDirs: ["config/extra/"] })).toEqual([]);
     expect(found(db, { stateDirs: [] })).toEqual([["config/db", message]]);
   });
+
+  it("reports `config/` entries in name order, whatever order the directory lists them in", () => {
+    const orphan = "export const C = 1;\n";
+    const findings = found({
+      "config/gamma/x.json": "{}",
+      "config/alpha/x.json": "{}",
+      "config/z.json": "{}",
+      "config/c.ts": orphan,
+      "config/m.json": "{}",
+      "config/a.ts": orphan,
+    });
+    expect(findings.map(([file]) => file)).toEqual([
+      "config/alpha",
+      "config/gamma",
+      "config/a.ts",
+      "config/c.ts",
+      "config/m.json",
+      "config/z.json",
+    ]);
+  });
 });
 
 describe("checkConfigFiles() — markdown off the formatter", () => {

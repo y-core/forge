@@ -1,17 +1,18 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index a192ccd..e7959c1 100644
+index 952eddb4..80be2066 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -36,6 +36,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
+@@ -31,6 +31,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
  
- - **`Finding.rule`, in `@y-core/forge/tooling/gate`**: the id of the rule a finding breaks. `formatFinding` prints it as `[rule] ` before
-   the message when it is set, and a finding without one prints as before.
+ ### Added
+ 
 +- **`bodyLimit({ maxBytes })` in `@y-core/forge/security` caps a request body**, refusing `413` on a `Content-Length` over the cap before
 +  reading and on a streamed body the moment it passes it. The refusal is `{ guard: "body-limit", status: 413, reason: "too-large" }`, a new
 +  member of `Refusal`, answered through `onRefuse` like every other guard's.
- 
- ---
- 
++
+ - **Warden's MCP server loads `knowledge_search` and `knowledge_read` upfront and tells every session how to use them.** Both tools carry
+   `_meta["anthropic/alwaysLoad"]`, so Claude Code no longer defers them behind a tool search; the other five stay deferred. `initialize` now
+   returns `instructions`: search, then read, then cite the chunk id; an empty result is an answer; warden for rules, decisions and feature docs,
 diff --git a/docs/FORGE_ERRORS.md b/docs/FORGE_ERRORS.md
 --- a/docs/FORGE_ERRORS.md
 +++ b/docs/FORGE_ERRORS.md

@@ -46,14 +46,62 @@ function blockAt(lines: readonly string[], block: readonly string[], [start, end
   return -1;
 }
 
-/** Applies each hunk where its leading context and removed lines stand inside `[Unreleased]`, answering `undefined` when one is not there. */
+/** The subsection headings a version section holds, in the order every released section of the changelog keeps them. */
+const SUBSECTIONS = ["### Breaking Changes", "### Added", "### Changed", "### Fixed", "### Upgrading"];
+
+/** The placeholder release promotion writes into a fresh `[Unreleased]`. */
+const PLACEHOLDER = "_Nothing yet._";
+
+function isBlank(line: string | undefined): boolean {
+  return line === undefined || line.trim() === "";
+}
+
+function trimBlank(lines: readonly string[]): string[] {
+  const first = lines.findIndex((line) => !isBlank(line));
+  if (first === -1) return [];
+  return lines.slice(first, lines.findLastIndex((line) => !isBlank(line)) + 1);
+}
+
+/** The subsection heading a pure insertion is anchored on alone, if that is all its leading context holds. */
+function headingAnchor(hunk: ChangelogHunk): string | undefined {
+  const [heading, ...rest] = trimBlank(hunk.before);
+  const insertsOnly = hunk.before.every((line, index) => hunk.after[index] === line);
+  return insertsOnly && rest.length === 0 && heading !== undefined && SUBSECTIONS.includes(heading) ? heading : undefined;
+}
+
+function lastContentLine(lines: readonly string[], [start, end]: [number, number]): number {
+  for (let at = end - 1; at > start; at -= 1) {
+    if (!isBlank(lines[at]) && lines[at] !== "---") return at;
+  }
+  return start;
+}
+
+/** Writes `heading` and `entries` into `[Unreleased]`, before the first subsection that follows it in canonical order. */
+function insertSubsection(lines: string[], heading: string, entries: readonly string[], range: [number, number]): void {
+  const section = [heading, "", ...entries];
+  const placeholder = lines.indexOf(PLACEHOLDER, range[0]);
+  if (placeholder !== -1 && placeholder < range[1]) {
+    lines.splice(placeholder, 1, ...section);
+    return;
+  }
+  const rank = SUBSECTIONS.indexOf(heading);
+  const later = lines.findIndex((line, at) => at > range[0] && at < range[1] && SUBSECTIONS.indexOf(line) > rank);
+  if (later === -1) lines.splice(lastContentLine(lines, range) + 1, 0, "", ...section);
+  else lines.splice(later, 0, ...section, "");
+}
+
+/** Applies each hunk where its leading context and removed lines stand inside `[Unreleased]`, or under a subsection heading it writes there. */
 export function editUnreleased(changelog: string, hunks: readonly ChangelogHunk[]): string | undefined {
   const lines = changelog.split("\n");
   for (const hunk of hunks) {
     const range = unreleasedRange(lines);
-    const at = range && hunk.before.length > 0 ? blockAt(lines, hunk.before, range) : -1;
-    if (at === -1) return undefined;
-    lines.splice(at, hunk.before.length, ...hunk.after);
+    if (range === undefined) return undefined;
+    const at = hunk.before.length > 0 ? blockAt(lines, hunk.before, range) : -1;
+    const heading = at === -1 ? headingAnchor(hunk) : undefined;
+    if (at !== -1) lines.splice(at, hunk.before.length, ...hunk.after);
+    else if (heading !== undefined && !lines.slice(...range).includes(heading))
+      insertSubsection(lines, heading, trimBlank(hunk.after.slice(hunk.before.length)), range);
+    else return undefined;
   }
   return lines.join("\n");
 }

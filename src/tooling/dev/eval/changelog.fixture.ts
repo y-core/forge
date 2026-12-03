@@ -74,3 +74,55 @@ export const RELEASED_PATCH = [
   "+- Late.",
   "",
 ].join("\n");
+
+function releasedBelow(body: readonly string[]): string {
+  return ["# Changelog", "", "## [Unreleased]", "", ...body, "---", "", "## [1.1.0] — 2026-01-02", "", "### Added", "", "- Released.", ""].join(
+    "\n",
+  );
+}
+
+/** A changelog just after a release, its `[Unreleased]` holding only the placeholder promotion writes. */
+export const JUST_RELEASED = releasedBelow(["_Nothing yet._", ""]);
+
+/** A changelog whose `[Unreleased]` holds nothing at all. */
+export const BARE_UNRELEASED = releasedBelow([]);
+
+/** `JUST_RELEASED` and `BARE_UNRELEASED` once `ENTRY_PATCH` has applied. */
+export const RELEASED_WITH_ENTRY = releasedBelow(["### Added", "", "- New.", ""]);
+
+/** A changelog whose `[Unreleased]` holds the subsections either side of `### Added`, but not it. */
+export const AROUND_ADDED = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Fixed", "", "- Mended.", ""]);
+
+/** `AROUND_ADDED` once `ENTRY_PATCH` has applied. */
+export const AROUND_ADDED_WITH_ENTRY = releasedBelow([
+  "### Breaking Changes",
+  "",
+  "- Broke.",
+  "",
+  "### Added",
+  "",
+  "- New.",
+  "",
+  "### Fixed",
+  "",
+  "- Mended.",
+  "",
+]);
+
+/** A changelog whose `[Unreleased]` holds only subsections that precede `### Added`. */
+export const BEFORE_ADDED = releasedBelow(["### Breaking Changes", "", "- Broke.", ""]);
+
+/** `BEFORE_ADDED` once `ENTRY_PATCH` has applied. */
+export const BEFORE_ADDED_WITH_ENTRY = releasedBelow(["### Breaking Changes", "", "- Broke.", "", "### Added", "", "- New.", ""]);
+
+/** A patch that takes the `### Added` heading out, so its anchor is a removed line rather than context. */
+export const UNHEADING_PATCH = [
+  "diff --git a/CHANGELOG.md b/CHANGELOG.md",
+  "--- a/CHANGELOG.md",
+  "+++ b/CHANGELOG.md",
+  "@@ -4,3 +4,2 @@",
+  " ",
+  "-### Added",
+  " ",
+  "",
+].join("\n");
