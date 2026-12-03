@@ -132,8 +132,8 @@ Search, read, outline and related also take `--gate`, which reads the gate's own
 **An empty search result is an answer.** Search refuses a question the corpus does not cover rather than returning its least-bad matches, so
 nothing governs a subject that comes back empty.
 
-**A chunk id names the corpus and the path.** `canon:CODE_RULES.md#5c` is the fleet's law; `project:docs/TESTING.md#3b` is this repository's own. A
-filename and a section number exist in both corpora, so the prefix is what says which one a hit came from.
+**A chunk id names the corpus and the path.** `canon:TESTING.md#6` is the fleet's law; `project:docs/TEST_RUNNERS.md#6` is this repository's own.
+Titles and section numbers collide across the two corpora, so the prefix is what says which one a hit came from.
 
 ## Choosing a subpath
 

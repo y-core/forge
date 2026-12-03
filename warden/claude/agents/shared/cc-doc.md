@@ -20,6 +20,7 @@ color: cyan
 **Everywhere else is a link.** When what you are about to write exists in another document, in `CLAUDE.md`, or in a source named as the single
 source of truth, cite it and stop. Prefer deleting a duplicate to syncing it (`AGENT_GUIDE.md` §8). A rule in the register is marked, not
 restated — `<!-- rule:<id> -->` opens the paragraph that argues it, and `validate-rules` fails a marker that restates its statement.
+**Search before you cite.** Run `knowledge_search`, then `knowledge_read` the hit, and cite the chunk id you read (`AGENT_GUIDE.md` §1).
 
 {{slot:drifts}}
 - **The canon is not yours to edit.** Warden serves it, and a change there is released everywhere at once. A rule that needs changing is a corpus

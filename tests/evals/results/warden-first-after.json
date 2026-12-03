@@ -1,0 +1,311 @@
+{
+  "claudeVersion": "2.1.332 (Claude Code)",
+  "codeMode": false,
+  "forgeSha": "31c8be0ae328f5d6166efaaedbb1c32d66efdb6f",
+  "mode": "print",
+  "round": "warden-first-after",
+  "schema": 2,
+  "settingSources": ["user", "project"],
+  "tasks": {
+    "forge-lookup-only-log-url": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": ["canon:BOUNDARIES.md#4a", "canon:CODE_REVIEW.md#1", "project:docs/STRUCTURED_LOGGING.md#2h"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 5 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 26578, "cacheRead": 300844, "input": 18, "output": 4475 },
+            "toolCalls": 18,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 5,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": ["canon:BOUNDARIES.md#4a", "canon:CODE_REVIEW.md#2", "project:docs/STRUCTURED_LOGGING.md#2h"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 25219, "cacheRead": 380869, "input": 22, "output": 3400 },
+            "toolCalls": 16,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 2,
+              "Grep": 4,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 4,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 7
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": ["canon:BOUNDARIES.md#4a", "canon:CODE_REVIEW.md#1b", "project:docs/STRUCTURED_LOGGING.md#2h"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 25920, "cacheRead": 341804, "input": 20, "output": 3554 },
+            "toolCalls": 16,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 3,
+              "Grep": 3,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 4,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 7
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": ["canon:BOUNDARIES.md#4b", "project:docs/STRUCTURED_LOGGING.md#2h", "project:src/logging/README.md#~logging-every-request"],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/warden-first-after/forge-lookup-only-log-url-1/src/logging/README.md"],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 42503, "cacheRead": 361394, "input": 22, "output": 6360 },
+            "toolCalls": 21,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 6,
+              "Edit": 5,
+              "Glob": 1,
+              "Read": 3,
+              "Write": 2,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 4
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 13,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:AGENT_WORKFLOW.md#1b",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5a",
+                "project:docs/STRUCTURED_LOGGING.md#2e",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:src/logging/README.md#~logging-every-request"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 9, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 37793, "cacheRead": 523182, "input": 26, "output": 5917 },
+            "toolCalls": 20,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 12
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:src/logging/README.md#~logging-every-request"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 29542, "cacheRead": 424513, "input": 24, "output": 6896 },
+            "toolCalls": 24,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 4,
+              "Edit": 6,
+              "Glob": 1,
+              "Grep": 3,
+              "Read": 3,
+              "Write": 2,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 2
+            },
+            "wardenBeforeFirstEdit": 5
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "canon:CODE_REVIEW.md#1b",
+                "project:docs/BUILD_TOOLING.md#2d",
+                "project:docs/ROUTING_AND_MIDDLEWARE.md#3a",
+                "project:docs/STRUCTURED_LOGGING.md#2e",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:src/logging/README.md#~logging-every-request"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 7, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 34612, "cacheRead": 382258, "input": 20, "output": 3535 },
+            "toolCalls": 17,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1,
+              "mcp__warden__warden_query": 1
+            },
+            "wardenBeforeFirstEdit": 10
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 15,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": ["canon:BOUNDARIES.md#4b", "project:docs/STRUCTURED_LOGGING.md#2h", "project:src/logging/README.md#~logging-every-request"],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/warden-first-after/forge-lookup-only-log-url-3/src/logging/README.md"],
+              "warden": { "impact": 0, "outline": 0, "read": 3, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 33597, "cacheRead": 567709, "input": 30, "output": 7407 },
+            "toolCalls": 24,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 10,
+              "Edit": 4,
+              "Glob": 1,
+              "Read": 3,
+              "Write": 2,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 4
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "canon:BOUNDARIES.md#4b",
+                "canon:CODE_REVIEW.md#1",
+                "canon:TESTING.md#2c",
+                "project:docs/STRUCTURED_LOGGING.md#2h"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "outline": 0, "read": 5, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 28680, "cacheRead": 394130, "input": 22, "output": 3684 },
+            "toolCalls": 17,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_read": 5,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 7
+          },
+          "reviewParseFailed": true,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        }
+      ],
+      "specHash": "f1969d571c0823cd3a2db46ad799c2b67b3925f7e9b451a6994891cec1a935f9"
+    }
+  }
+}

@@ -159,6 +159,51 @@ describe("readSessionMetrics()", () => {
     expect(metrics.docReads.bashMdReads).toBe(1);
     expect(metrics.docReads.mdFileReads).toBe(0);
   });
+
+  it("counts the warden calls made before the first Edit or Write, and none after it", () => {
+    const metrics = metricsOf([
+      assistant("m1", toolUse("t1", "mcp__warden__knowledge_search", { query: "q" })),
+      assistant("m2", toolUse("t2", "Grep", {})),
+      assistant("m3", toolUse("t3", "mcp__warden__knowledge_read", { id: "x" })),
+      assistant("m4", toolUse("t4", "Write", {})),
+      assistant("m5", toolUse("t5", "mcp__warden__knowledge_read", { id: "y" })),
+      assistant("m6", toolUse("t6", "Edit", {})),
+    ]);
+    expect(metrics.wardenBeforeFirstEdit).toBe(2);
+  });
+
+  it("counts every warden call when the session never edits", () => {
+    const metrics = metricsOf([
+      assistant("m1", toolUse("t1", "mcp__warden__knowledge_outline", { path: "docs/X.md" })),
+      assistant("m2", toolUse("t2", "mcp__warden__knowledge_related", { id: "x" })),
+    ]);
+    expect(metrics.wardenBeforeFirstEdit).toBe(2);
+  });
+
+  it("orders a subagent's calls among the main session's by timestamp, so a delegated lookup before the first edit counts", () => {
+    const dir = projectsDir();
+    const at = (time: string, line: string): string => JSON.stringify({ ...JSON.parse(line), timestamp: `2026-12-03T10:00:${time}Z` });
+    const main = writeTranscript(dir, `p/${SESSION}.jsonl`, [
+      at("01", assistant("m1", toolUse("t1", "Agent", {}))),
+      at("05", assistant("m2", toolUse("t2", "Edit", {}))),
+    ]);
+    const subagent = writeTranscript(dir, `p/${SESSION}/subagents/agent-a.jsonl`, [
+      at("02", assistant("m3", toolUse("t3", "mcp__warden__knowledge_search", { query: "q" }))),
+      at("03", assistant("m4", toolUse("t4", "mcp__warden__knowledge_read", { id: "x" }))),
+      at("06", assistant("m5", toolUse("t5", "mcp__warden__knowledge_read", { id: "y" }))),
+    ]);
+    expect(readSessionMetrics({ main, subagents: [subagent] }).wardenBeforeFirstEdit).toBe(2);
+  });
+
+  it("counts ToolSearch calls", () => {
+    const metrics = metricsOf([
+      assistant("m1", toolUse("t1", "ToolSearch", { query: "warden" })),
+      assistant("m2", toolUse("t2", "ToolSearch", { query: "ledger" })),
+      assistant("m3", toolUse("t3", "Grep", {})),
+    ]);
+    expect(metrics.toolSearchCalls).toBe(2);
+    expect(metricsOf([assistant("m1", toolUse("t1", "Grep", {}))]).toolSearchCalls).toBe(0);
+  });
 });
 
 function record(value: Record<string, unknown>): string {

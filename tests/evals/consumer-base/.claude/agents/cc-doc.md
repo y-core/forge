@@ -25,6 +25,7 @@ Documentation specialist for a Cloudflare Workers application: `docs/` documents
 **Everywhere else is a link.** When what you are about to write exists in another document, in `CLAUDE.md`, or in a source named as the single
 source of truth, cite it and stop. Prefer deleting a duplicate to syncing it (`AGENT_GUIDE.md` §8). A rule in the register is marked, not
 restated — `<!-- rule:<id> -->` opens the paragraph that argues it, and `validate-rules` fails a marker that restates its statement.
+**Search before you cite.** Run `knowledge_search`, then `knowledge_read` the hit, and cite the chunk id you read (`AGENT_GUIDE.md` §1).
 
 - **Never put in prose what drifts**: signatures, constant values, route patterns, binding names, step counts, file inventories. Name the file
   that owns them.

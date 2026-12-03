@@ -28,6 +28,7 @@ audience: internal
 - §3c The Calibration Review: the reviewer alone, on the reference with every plant applied
 - §4 How Each Figure Is Read: tokens, tool calls, and the docs a session read
 - §4a Doc-Read Classification Table: which tool call counts as which kind of read
+- §4b Warden Before the First Edit: how early a session looked a rule up, and whether it read each trap's rule
 - §5 Through, Caught and Clean: what each trap verdict means, and calibration recall
 - §6 The Regression Rule for a Re-Run: the figures that regress a task, and when one cannot be compared
 - §7 Refreshing a Patch That Does Not Apply: regenerate it, prove it, and say what it costs the comparison
@@ -177,6 +178,23 @@ Each tool call falls in at most one row, except a Bash command, which can match 
 without naming it; read the figure as a signal that a session bypassed warden, not as a count of documents read. `chunks` and `mdPaths` are sorted
 and deduplicated, so they say which documents were read, and the counts say how often.
 
+### 4b. Warden Before the First Edit
+
+These figures say whether a session looked the rules up before it wrote, rather than how much it read:
+
+| Figure | Recorded on | What it counts |
+| --- | --- | --- |
+| `wardenBeforeFirstEdit` | the session's metrics | `mcp__warden__knowledge_*` calls made before the first `Edit` or `Write`; every call, when the session never edits |
+| `toolSearchCalls` | the session's metrics | `ToolSearch` calls, the cost of finding a deferred tool before calling it |
+| `ruleRead` | the run record, one entry per trap | whether the author's `chunks` hold any chunk id in the trap's `rules` |
+
+**A subagent's calls are ordered among the main session's by timestamp, so a lookup it made before the first edit counts for the delegator.** This
+follows §4: a delegated read counts against the session that delegated it, and so does a delegated edit. A line with no timestamp takes the last
+one its transcript gave. `ruleRead` reads the author's chunks alone, never the reviewer's.
+
+**None of these figures decides a regression.** `compare` prints them beside the §6 figures, and prints `unrecorded` for a round recorded before
+they were, so an older round still compares.
+
 ---
 
 ## 5. Through, Caught and Clean
@@ -214,7 +232,8 @@ The quality figures tolerate no movement at all; the cost figures tolerate the s
 never spend exactly the same. `compareRounds` in `src/tooling/dev/eval/compare.ts` implements the rule and holds the constant, and an equal or
 better figure never regresses. It reads no figure from an invalid run or calibration record, and prints each one it left out with the reason the
 record gives. Beside these it prints the author's median turns and its cache-read, cache-creation and output tokens, the breakdown behind the token
-rows, which never regress on their own.
+rows, and the §4b figures — median warden calls before the first edit, median `ToolSearch` calls, and the share of trap rules read — none of which
+regress on their own.
 
 **A task whose spec changed between the rounds cannot be compared, and counts as regressed.** Each task result records a hash of every file in its
 task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. `--allow-respec` compares such a task

@@ -73,6 +73,11 @@ so a later gate run can resolve the claim and fail if it has moved. An uncited r
 collide across the two — a `TESTING.md` exists in both — so the label is the only thing distinguishing which one a hit came from, and a canon rule
 cannot be amended from a consumer (§6d).
 
+**Which tool answers which question.** Warden answers a governed question — a rule, a decision, a feature document or a `README.md`. LSP answers
+one about a symbol: its definition, its type and its references. `rg` answers one about literal text, or about a repository warden does not index.
+Search on disk is the last resort for a governed question, never the first. A brief you dispatch to a subagent carries this instruction, since the
+subagent starts with none of it.
+
 **The catalogue is the map, and it is served, not written.** The `knowledge://catalogue` resource lists every document one index covers — the canon
 and this repository's own — each with the sentence its own frontmatter uses. A host can pin it at session start, so picking a document costs no
 turn.

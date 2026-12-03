@@ -110,4 +110,5 @@ Anything you could not resolve — state the options and your recommendation.
 
 Move the task the plan serves to `doing`, and file a task for what the analysis uncovers. A post-implementation review is the `warden-review`
 skill's. Delegate only a sizeable independent survey, read what comes back, and never delegate the placement decision (`AGENT_WORKFLOW.md` §4a).
+A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).
 If testing reveals an architecture problem, re-plan rather than let `cc-dev` improvise.

@@ -1324,3 +1324,66 @@ describe("checkDocs() — reference-style links in a governing document", () => 
     ]);
   });
 });
+
+describe("checkDocs() — chunk ids", () => {
+  const corpus = (body: string) => ({
+    ...REGISTER,
+    "docs/SUITES.md": doc("Suites", body),
+    "docs/HTMX.md": docWithSub("HTMX", "Body."),
+    "CLAUDE.md": index("- [`SUITES.md`](docs/SUITES.md): the suites"),
+    "warden/README.md": "# warden\n\n## Layout\n\nWhere each part lives.\n",
+    "warden/canon/shared/CODE_RULES.md": docWithSub("Code Rules", "Body."),
+    "warden/canon/libs/TESTING.md": doc("Testing", "Body."),
+  });
+  const runIds = (root: string) =>
+    checkDocs({
+      root,
+      packageName: "@y-core/forge",
+      exports: {},
+      decisionsDir: "docs",
+      kind: "libs",
+      citableDirs: ["warden/canon/shared", "warden/canon/libs"],
+    }).findings.map((finding) => `${finding.file}:${finding.line}: ${finding.message}`);
+
+  it("passes a canon id and a project id that each name a section", () => {
+    const root = fixtureRoot(corpus("Cite `canon:CODE_RULES.md#1a`, `canon:TESTING.md#1` and `project:docs/HTMX.md#1a`."));
+
+    expect(runIds(root)).toEqual([]);
+  });
+
+  it("resolves a README's `~slug` section", () => {
+    const root = fixtureRoot(corpus("Cite `project:warden/README.md#~layout`."));
+
+    expect(runIds(root)).toEqual([]);
+  });
+
+  it("fails an id whose section has moved, naming the file and line", () => {
+    const root = fixtureRoot(corpus("Cite `canon:CODE_RULES.md#1b`."));
+
+    expect(runIds(root)).toEqual(["docs/SUITES.md:12: `canon:CODE_RULES.md#1b` does not resolve to a section in that document"]);
+  });
+
+  it("fails an id naming a document its corpus does not hold", () => {
+    const root = fixtureRoot(corpus("Cite `project:docs/TESTING.md#1` and `canon:HTMX.md#1`."));
+
+    expect(runIds(root)).toEqual([
+      "docs/SUITES.md:12: `project:docs/TESTING.md#1` does not resolve to a section — no project document is `docs/TESTING.md`",
+      "docs/SUITES.md:12: `canon:HTMX.md#1` does not resolve to a section — no canon document is `HTMX.md`",
+    ]);
+  });
+
+  it("fails a malformed id", () => {
+    const root = fixtureRoot(corpus("Cite `canon:#1` and `project:docs/HTMX.md#`."));
+
+    expect(runIds(root)).toEqual([
+      "docs/SUITES.md:12: `canon:#1` does not resolve to a section — it is not a `<corpus>:<path>#<section>` id",
+      "docs/SUITES.md:12: `project:docs/HTMX.md#` does not resolve to a section — it is not a `<corpus>:<path>#<section>` id",
+    ]);
+  });
+
+  it("leaves a dependency id, a source id and a placeholder alone", () => {
+    const root = fixtureRoot(corpus("Cite `dependency:README.md#9`, `canon:CODE_RULES.md` and `canon:<path>#<section>`."));
+
+    expect(runIds(root)).toEqual([]);
+  });
+});

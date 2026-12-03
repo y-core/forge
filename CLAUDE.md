@@ -7,8 +7,9 @@ through the `@y-core/forge/{namespace}` export map, as a facade over `valibot` a
 ships no deprecation shims before v1.0.0: a breaking change is made outright (`FORGE_STRUCTURE.md` §7).
 
 The rules are the governing documents, and warden serves them: use `knowledge_search` and `knowledge_read`, or `warden search` and
-`warden read <id>`. Search for a rule before inferring one (`AGENT_GUIDE.md` §1). The canon is on disk under `warden/canon/` and is identical
-across the fleet. Cite the canon by document and section, and put a ruling of forge's own in `docs/`.
+`warden read <id>`. Search for a rule before inferring one (`AGENT_GUIDE.md` §1), and brief a built-in subagent (Explore, Plan, general-purpose)
+to search warden first. The canon is on disk under `warden/canon/` and is identical across the fleet. Cite the canon by document and section, and
+put a ruling of forge's own in `docs/`.
 
 The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. `warden sync` writes them from `warden/claude/`.
 A task moved to review ends with the `handoff` skill. That skill records the task's scope and dispatches `cc-reviewer` in a detached worktree of

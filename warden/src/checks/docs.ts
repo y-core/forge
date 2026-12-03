@@ -7,6 +7,9 @@ import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
 import { checkResult, fail, scannedNothing, warn } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
+import { chunkDocument } from "../corpus/chunk";
+import { parseId } from "../corpus/ident";
+import { localSources } from "../corpus/source";
 import { findSubpathCitations, quickReference } from "./docs-parse";
 
 /** The canon tree a directory's documents are read from. @public */
@@ -81,6 +84,8 @@ const INTER_DOC_CITATION =
 const LINE_FINAL_DOC_LINK = /(?:\]\([^()]*[A-Za-z0-9_-]+\.md\)|\[[^\]]*[A-Za-z0-9_-]+\.md`?\]\[[^\]]+\])`?\s*$/;
 const LEADING_SECTION = /^\s*§[0-9][A-Za-z0-9]*/;
 const BARE_SECTION = /§([0-9][A-Za-z0-9]*)/g;
+const BACKTICKED_CHUNK_ID = /`((?:canon|project):[^`\s#]*#[^`\s]*)`/g;
+const PLACEHOLDER = /[<{…*]/;
 const BACKTICKED_PATH = /`((?:src|config|\.claude)\/[^`]*)`/g;
 const UNRESOLVABLE_PATH = /[*<{…\s]/;
 const ROT_PROSE =
@@ -605,6 +610,9 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       as === undefined ? { base: dirname(resolve(root, dir)), prefix: "" } : { base: resolve(root, dir), prefix: `${as}/` },
     ),
   ];
+  // A chunk id spells a canon document by its path inside one tree, so the tree prefix comes off its key.
+  const canonKeysByPath = new Map<string, string[]>();
+  const canonFileOf = new Map<string, string>();
   for (const { dir, as } of citableDirs) {
     // `relative` rather than a slice off `dir`: a `../`-prefixed linked checkout makes the caller's
     // spelling and `collectFiles`' output disagree byte for byte.
@@ -613,6 +621,9 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       const { sections } = parseSections(file, stripFences(readFileSync(resolve(root, file), "utf-8")));
       const key = as === undefined ? file.slice(base.length + 1) : `${as}/${relative(base, resolve(root, file))}`;
       sectionsByDoc.set(key, new Set(sections.map((section) => section.number)));
+      const canonPath = key.slice(key.indexOf("/") + 1);
+      canonKeysByPath.set(canonPath, [...(canonKeysByPath.get(canonPath) ?? []), key]);
+      canonFileOf.set(key, resolve(root, file));
     }
   }
 
@@ -718,6 +729,54 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     return trees.length > 0 ? { keys: trees } : { ambiguous: matches };
   };
 
+  // A chunk id names its corpus, so it resolves inside that corpus alone, and against the sections
+  // warden chunks: a README's `~slug` headings included, the Quick Reference excluded.
+  const projectPaths = new Set(localSources(root, config.kind ?? "shared", decisionsDir).map((doc) => doc.path));
+  const chunkSectionCache = new Map<string, Set<string>>();
+  const chunkSectionsOf = (target: string): Set<string> => {
+    const held = chunkSectionCache.get(target);
+    if (held !== undefined) return held;
+    const doc = { corpus: "project" as const, path: target, file: target, weight: 0 };
+    const sections = new Set(chunkDocument(doc, readFileSync(target, "utf-8")).map((chunk) => chunk.section));
+    chunkSectionCache.set(target, sections);
+    return sections;
+  };
+
+  // A canon path is read at the citing file's kind, the way a bare `X.md §N` is: its own tree, then
+  // `shared`, and every tree carrying the document for a reader of no single kind.
+  const canonKeysFor = (file: string, path: string): string[] => {
+    const keys = canonKeysByPath.get(path) ?? [];
+    const kind = declaredKindOf(file) ?? config.kind;
+    if (kind === undefined || kind === "shared") return keys;
+    const inTree = (tree: string): string[] => keys.filter((key) => key.startsWith(`${tree}/`));
+    const own = inTree(kind);
+    if (own.length > 0) return own;
+    const shared = inTree("shared");
+    return shared.length > 0 ? shared : keys;
+  };
+
+  const chunkIdFindings = (file: string, text: string, line: number): Finding[] =>
+    [...text.matchAll(BACKTICKED_CHUNK_ID)].flatMap((match) => {
+      const id = match[1] ?? "";
+      if (PLACEHOLDER.test(id)) return [];
+      const at = { file, line };
+      const parts = parseId(id);
+      if (parts?.section === undefined) {
+        return [fail(`\`${id}\` does not resolve to a section — it is not a \`<corpus>:<path>#<section>\` id`, at)];
+      }
+      const { corpus, path, section } = parts;
+      const targets =
+        corpus === "project"
+          ? projectPaths.has(path)
+            ? [{ key: path, target: resolve(root, path) }]
+            : []
+          : canonKeysFor(file, path).map((key) => ({ key, target: canonFileOf.get(key) ?? key }));
+      if (targets.length === 0) return [fail(`\`${id}\` does not resolve to a section — no ${corpus} document is \`${path}\``, at)];
+      return targets
+        .filter(({ target }) => !chunkSectionsOf(target).has(section))
+        .map(({ key }) => fail(`\`${id}\` does not resolve to a section in ${targets.length === 1 ? "that document" : `\`${key}\``}`, at));
+    });
+
   for (const file of files) {
     const source = sources.get(file) ?? "";
     const stripped = stripFences(source);
@@ -766,6 +825,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       // Scanned with the code spans blanked: `theme[a][b]` or `[…](url)` in backticks is literal
       // text, and reading it as a link reports a target or an id nobody wrote.
       const outsideCode = line.replace(INLINE_CODE, " ");
+      findings.push(...chunkIdFindings(file, line, i + 1));
       for (const match of outsideCode.matchAll(INLINE_HREF)) findings.push(...targetFindings(match[1] ?? "", i + 1));
       for (const match of outsideCode.matchAll(REFERENCE_USE)) {
         const id = (match[1] ?? "").toLowerCase();

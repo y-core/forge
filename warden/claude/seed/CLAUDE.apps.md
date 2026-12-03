@@ -4,6 +4,7 @@
 
 The rules are the governing documents, served by warden: `knowledge_search` and `knowledge_read`, or `warden search` and `warden read <id>`. Search
 before inferring one (`AGENT_GUIDE.md` §1), and cite the canon by document and section. A ruling of this repository's own goes in `docs/`.
+A brief to a built-in subagent (Explore, Plan, general-purpose) tells it to search warden first.
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the `handoff` skill,
 which records its scope and dispatches `cc-reviewer` in a detached worktree of the task's own, `~/work/{{repo}}-review-<id>`. Reviewed work lands on

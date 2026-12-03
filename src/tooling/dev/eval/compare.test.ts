@@ -91,6 +91,39 @@ describe("compareRounds()", () => {
     );
     expect(comparison.regressed).toBe(false);
   });
+
+  it("prints warden use before the first edit, ToolSearch calls and trap rules read, which never regress on their own", () => {
+    const before = taskResult({
+      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 4, toolSearchCalls: 0 }, ruleRead: { a: true, b: true } })],
+    });
+    const after = taskResult({
+      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 0, toolSearchCalls: 3 }, ruleRead: { a: false, b: true } })],
+    });
+    const comparison = compareRounds(roundFile("before", { t: before }), roundFile("after", { t: after }));
+    expect(comparison.lines).toEqual(
+      expect.arrayContaining([
+        "  median warden calls before first edit: 4 → 0",
+        "  median ToolSearch calls: 0 → 3",
+        "  trap rules read: 100% → 50%",
+      ]),
+    );
+    expect(comparison.regressed).toBe(false);
+  });
+
+  it("prints a figure a round recorded before it existed as unrecorded, and compares the rest", () => {
+    const after = taskResult({
+      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 2, toolSearchCalls: 1 }, ruleRead: { a: true } })],
+    });
+    const comparison = compare(after);
+    expect(comparison.lines).toEqual(
+      expect.arrayContaining([
+        "  median warden calls before first edit: unrecorded → 2",
+        "  median ToolSearch calls: unrecorded → 1",
+        "  trap rules read: unrecorded → 100%",
+      ]),
+    );
+    expect(comparison.regressed).toBe(false);
+  });
 });
 
 function arm(name: string, codeMode: boolean, result: TaskResult, extra: Partial<RoundFile> = {}): RoundFile {

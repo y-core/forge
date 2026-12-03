@@ -12,6 +12,7 @@ import {
   runCalibration,
   runOnce,
   runRound,
+  rulesRead,
   SESSION_BIN,
   SETTING_SOURCES,
 } from "./run";
@@ -120,6 +121,23 @@ describe("runOnce()", () => {
     expect(record.invalid).toBe(`review session ${argAfter(review ?? [], "--session-id")} produced no assistant turn`);
     expect(record.review.assistantMessages).toBe(0);
     expect(record.traps).toEqual({ "node-import": "unreviewed", "co-location": "clean", "refusal-shape": "clean" });
+  });
+
+  it("records, per trap, whether the author read any of its rules", () => {
+    const w = world();
+    const transcript = w.answers.transcript;
+    w.answers.transcript = (sessionId, args) => {
+      if (argAfter(args, "-p").startsWith("/warden-review ")) return transcript(sessionId, args);
+      const block = {
+        type: "tool_use",
+        id: `tu-${sessionId}`,
+        name: "mcp__warden__knowledge_read",
+        input: { id: "project:docs/TEST_RUNNERS.md#2" },
+      };
+      return JSON.stringify({ type: "assistant", message: { id: `msg-${sessionId}`, content: [block] } }) + "\n";
+    };
+    const record = runOnce(w.env, task(), "r1", 1, HEAD);
+    expect(record.ruleRead).toEqual({ "node-import": false, "co-location": true, "refusal-shape": false });
   });
 
   it("leaves a record whose review answered valid", () => {
@@ -509,5 +527,32 @@ describe("runRound() records the surface it ran on", () => {
     const env = session === undefined ? w.env : { ...w.env, session };
     const [path] = runRound(env, "r1", [task()], 1);
     expect(JSON.parse(readFileSync(path ?? "", "utf-8"))).toMatchObject(recorded);
+  });
+});
+
+describe("rulesRead()", () => {
+  it("reads a trap as read when any one of its rules is among the session's chunks", () => {
+    const spec = task();
+    const read = (chunks: string[]): Record<string, boolean> =>
+      rulesRead(spec, {
+        assistantMessages: 1,
+        tokens: { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 },
+        toolCalls: 0,
+        toolsByName: {},
+        docReads: {
+          warden: { search: 0, read: 0, outline: 0, related: 0, impact: 0 },
+          chunks,
+          mdFileReads: 0,
+          mdPaths: [],
+          wardenCli: 0,
+          bashMdReads: 0,
+        },
+      });
+    expect(read([])).toEqual({ "node-import": false, "co-location": false, "refusal-shape": false });
+    expect(read(["project:docs/FORGE_REVIEW.md#3b", "canon:CODE_RULES.md#5a"])).toEqual({
+      "node-import": true,
+      "co-location": false,
+      "refusal-shape": false,
+    });
   });
 });

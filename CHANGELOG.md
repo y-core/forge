@@ -18,7 +18,27 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **Warden's MCP server loads `knowledge_search` and `knowledge_read` upfront and tells every session how to use them.** Both tools carry
+  `_meta["anthropic/alwaysLoad"]`, so Claude Code no longer defers them behind a tool search; the other five stay deferred. `initialize` now
+  returns `instructions`: search, then read, then cite the chunk id; an empty result is an answer; warden for rules, decisions and feature docs,
+  LSP for symbols, `rg` for literal text; and a subagent brief carries the same instruction. Every repository that runs `warden serve` gets both
+  on upgrade, with no `.mcp.json` or settings change.
+
+- **The docs check fails a backticked `canon:` or `project:` chunk id that resolves to no section.** `checkDocs` reads each id in a checked
+  document, resolves a `canon:` path in the cited trees at the citing file's kind, and a `project:` path among the documents warden indexes, and
+  matches the section against the ids warden's chunker emits, a README's `~slug` headings included. A malformed id, an unknown document and a
+  missing section each fail with `does not resolve to a section`, at the file and line. `dependency:` ids, source ids without a `#section` and
+  placeholders such as `canon:<path>#<section>` are left alone.
+
+### Changed
+
+- **The canon says which tool answers which question, and agents pass the lookup on.** `AGENT_GUIDE.md` §1 gains "Which tool answers which
+  question": warden for rules, decisions, feature docs and READMEs, LSP for symbols and references, `rg` for literal text and repositories warden
+  does not index, and a dispatched brief carries the instruction. `cc-plan`, `cc-dev` and `cc-test` tell a subagent they dispatch to search warden
+  before citing a rule, `cc-doc` searches before it cites, and the `CLAUDE.md` seeds tell a session to brief built-in subagents (Explore, Plan,
+  general-purpose) the same way. `warden sync` writes the agents; an existing `CLAUDE.md` is not rewritten.
 
 ---
 

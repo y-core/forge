@@ -88,4 +88,4 @@ Update the ledger once the task check is green; your evidence is the check and t
 worktree under `~/work/` that you were given, and never in `/src/forge`: your shell starts each command in the session's checkout, so `cd` into
 the worktree in the same command. Commit on the `task/<id>` branch you were given; **never switch branch, rebase, push or touch `main`**
 (`AGENT_WORKFLOW.md` §5b). Delegate only a sizeable independent track, read what comes back, and never delegate the judgement of what coverage is
-adequate (§4a).
+adequate (§4a). A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).

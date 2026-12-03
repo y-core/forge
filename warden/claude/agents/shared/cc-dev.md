@@ -83,3 +83,4 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5). Work o
 `/src/{{repo}}`: your shell starts each command in the session's checkout, so `cd` into the worktree in the same command. Commit on the `task/<id>`
 branch you were given as often as helps; **never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, and
 read what comes back. Never delegate a signature, a placement or a boundary call (§4a).
+A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).

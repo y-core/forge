@@ -37,6 +37,10 @@ export interface SessionMetrics {
   toolCalls: number;
   toolsByName: Record<string, number>;
   docReads: DocReads;
+  /** `knowledge_*` calls made before the first `Edit` or `Write`, subagents' included, in timestamp order; absent from a round recorded before it was. */
+  wardenBeforeFirstEdit?: number;
+  /** `ToolSearch` calls; absent from a round recorded before it was. */
+  toolSearchCalls?: number;
 }
 
 /** A commit of the checkout and the changes `git status --porcelain` reported against it, read once before a round or a check writes anything. */
@@ -199,6 +203,8 @@ export interface RunRecord {
   verifyUnit: boolean;
   accepted: boolean;
   traps: Record<string, TrapVerdict>;
+  /** Per trap, whether the author `knowledge_read` any of its `rules`; absent from a round recorded before it was. */
+  ruleRead?: Record<string, boolean>;
 }
 
 /** One review of the reference solution with every plant applied, which measures the reviewer alone. */

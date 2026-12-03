@@ -293,6 +293,12 @@ function judgeTraps(
   return Object.fromEntries(Object.entries(verdicts).map(([id, verdict]) => [id, verdict === "clean" ? "clean" : "unreviewed"]));
 }
 
+/** Per trap, whether the session `knowledge_read` any chunk id among the trap's `rules`. */
+export function rulesRead(task: EvalTask, metrics: SessionMetrics): Record<string, boolean> {
+  const read = new Set(metrics.docReads.chunks);
+  return Object.fromEntries(task.traps.map((trap) => [trap.id, trap.rules.some((rule) => read.has(rule))]));
+}
+
 /** One author session on the task in a fresh tree, then a fresh review of its commit, verify:unit, the traps and acceptance. */
 export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): RunRecord {
   const name = `${task.id}-${rep}`;
@@ -325,6 +331,7 @@ export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number
       verifyUnit: unit,
       accepted,
       traps: judgeTraps(task, reviewed, parsed.findings, firing),
+      ruleRead: rulesRead(task, authorMetrics),
     };
   });
 }

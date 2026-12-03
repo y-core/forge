@@ -13,6 +13,17 @@ import { callTool, knowledgeTools } from "./tools";
 
 const PROTOCOL_VERSION = "2024-11-05";
 
+/** What `initialize` tells every session about using warden, key words first; it reaches repositories whose CLAUDE.md predates it. */
+export const SERVER_INSTRUCTIONS = [
+  "Look rules up before you cite or infer one: knowledge_search, then knowledge_read the hit, then cite its chunk id (e.g. `canon:AGENT_GUIDE.md#1`).",
+  "An empty result is an answer: no rule here governs what you asked.",
+  "Use warden for rules, decisions and feature docs, READMEs included; LSP for symbols and references; rg for literal text or a repository warden does not index.",
+  "A brief you give a subagent (Explore, Plan, general-purpose or your own) tells it to search warden the same way before citing a rule.",
+].join(" ");
+
+/** The bound on {@link SERVER_INSTRUCTIONS}: hosts truncate long server instructions, and every session pays for them. */
+export const INSTRUCTIONS_LIMIT = 1000;
+
 /** The methods that answer from the corpus, and so must see it as it stands now. */
 const SERVES_CONTENT = new Set(["tools/call", "resources/read", "tools/list"]);
 
@@ -38,6 +49,7 @@ export async function handle(
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {}, resources: { subscribe: false, listChanged: false } },
         serverInfo: { name: "warden", version: canonVersion() },
+        instructions: SERVER_INSTRUCTIONS,
       });
 
     // A notification carries no id and earns no response.

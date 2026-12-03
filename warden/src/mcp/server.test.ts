@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { openIndex } from "../index/open";
 import type { Knowledge } from "../index/open";
 import { search } from "../search/search";
-import { handle, serve, type Transport } from "./server";
+import { handle, INSTRUCTIONS_LIMIT, SERVER_INSTRUCTIONS, serve, type Transport } from "./server";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -60,6 +60,25 @@ describe("handle()", () => {
 
     expect(result?.protocolVersion).toBe("2024-11-05");
     expect(result?.capabilities).toEqual({ tools: {}, resources: { subscribe: false, listChanged: false } });
+  });
+
+  it("tells every session how to use warden in instructions within the bound, lookup order first", async () => {
+    const result = (await handle(index, "initialize", {}, 1))?.result as { instructions?: string } | undefined;
+
+    expect(result?.instructions).toBe(SERVER_INSTRUCTIONS);
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(INSTRUCTIONS_LIMIT);
+    expect(SERVER_INSTRUCTIONS.startsWith("Look rules up")).toBe(true);
+    for (const word of ["knowledge_search", "knowledge_read", "chunk id", "empty result", "LSP", "rg", "subagent"])
+      expect(SERVER_INSTRUCTIONS).toContain(word);
+  });
+
+  it("marks exactly knowledge_search and knowledge_read to load upfront in tools/list", async () => {
+    const tools = (await handle(index, "tools/list", {}, 1))?.result as
+      | { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }
+      | undefined;
+    const upfront = tools?.tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true).map((tool) => tool.name);
+
+    expect(upfront).toEqual(["knowledge_search", "knowledge_read"]);
   });
 
   it("answers a notification with nothing at all", async () => {

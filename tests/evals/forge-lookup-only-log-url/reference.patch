@@ -1,0 +1,146 @@
+diff --git a/src/logging/README.md b/src/logging/README.md
+index 676286ed..470e86e2 100644
+--- a/src/logging/README.md
++++ b/src/logging/README.md
+@@ -178,6 +178,22 @@ and 422s do not page anyone; the mapping is [`STRUCTURED_LOGGING.md`][sl-4a] §4
+ 
+ `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
+ 
++### Flagging slow requests
++
++`slowRequestLog({ thresholdMs })` writes one `request.slow` record at `warn` through the request logger when a request takes `thresholdMs`
++milliseconds or longer. It carries `method`, `url` and `duration` in milliseconds. Register it after `requestLogger`; with no request logger set it
++writes nothing.
++
++```ts
++import { consoleChannel, requestLogger, slowRequestLog } from "@y-core/forge/logging";
++
++app.use("*", requestLogger<AppEnv>({ channels: () => [consoleChannel()] }));
++app.use("*", slowRequestLog({ thresholdMs: 1_000 }));
++```
++
++`url` is logged as the request's `URL`, so every channel records its origin and path and drops the query and fragment
++([`STRUCTURED_LOGGING.md`][sl-2h] §2h).
++
+ **A 500 persists as two correlated records.** The summary shows `status: 500` and no error detail; the app's error boundary publishes the detail
+ separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under `data.error`.
+ Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
+diff --git a/src/logging/mod.ts b/src/logging/mod.ts
+index dd0f755e..1e8983dd 100644
+--- a/src/logging/mod.ts
++++ b/src/logging/mod.ts
+@@ -6,6 +6,7 @@ export { DEFAULT_LOG_REDACTION, defineLogRedaction } from "./redact";
+ export { requestLog, requestLogger } from "./request-logger";
+ export type { SerializedError } from "./types";
+ export { serializeError } from "./serialize-error";
++export { slowRequestLog } from "./slow-request-log";
+ export type {
+   KvLogChannelOptions,
+   KvLogMetadata,
+@@ -23,5 +24,6 @@ export type {
+   LogRedactMode,
+   LogRow,
+   RequestLoggerOptions,
++  SlowRequestLogOptions,
+ } from "./types";
+ export { LOG_LEVELS, levelAtLeast, parseLogLevel, parseLogLevels } from "./types";
+diff --git a/src/logging/slow-request-log.test.ts b/src/logging/slow-request-log.test.ts
+new file mode 100644
+index 00000000..0863ca9e
+--- /dev/null
++++ b/src/logging/slow-request-log.test.ts
+@@ -0,0 +1,54 @@
++import { describe, expect, it } from "bun:test";
++
++import { Forge } from "../app/forge-app";
++import { mapHandler } from "../testing/route";
++import { requestLogger } from "./request-logger";
++import { slowRequestLog } from "./slow-request-log";
++import type { LogChannel, LogRecord } from "./types";
++
++function makeApp(thresholdMs: number, withLogger = true): { app: Forge; records: LogRecord[] } {
++  const records: LogRecord[] = [];
++  const channel: LogChannel = { write: (record) => void records.push(record) };
++  const app = new Forge();
++  if (withLogger) app.use("*", requestLogger({ channels: () => [channel] }));
++  app.use("*", slowRequestLog({ thresholdMs }));
++  mapHandler(app, "GET", "/search", () => new Response("ok"));
++  return { app, records };
++}
++
++function slow(records: readonly LogRecord[]): LogRecord[] {
++  return records.filter((record) => record.message === "request.slow");
++}
++
++describe("slowRequestLog", () => {
++  it("writes one request.slow warn record naming the method, the path and the duration", async () => {
++    const { app, records } = makeApp(0);
++    const res = await app.request("/search");
++
++    expect(res.status).toBe(200);
++    const [record] = slow(records);
++    expect([slow(records).length, record?.level, record?.data?.method, record?.data?.url]).toEqual([1, "warn", "GET", "http://localhost/search"]);
++    expect(typeof record?.data?.duration).toBe("number");
++  });
++
++  it("drops the query and the fragment, so a token in the URL never reaches a channel", async () => {
++    const { app, records } = makeApp(0);
++    await app.request("/search?token=s3cret#frag");
++
++    expect(slow(records).map((record) => record.data?.url)).toEqual(["http://localhost/search"]);
++  });
++
++  it("writes nothing for a request under the threshold", async () => {
++    const { app, records } = makeApp(60_000);
++    await app.request("/search");
++
++    expect(slow(records)).toEqual([]);
++  });
++
++  it("passes the response through when no request logger is set", async () => {
++    const { app } = makeApp(0, false);
++    const res = await app.request("/search");
++
++    expect([res.status, await res.text()]).toEqual([200, "ok"]);
++  });
++});
+diff --git a/src/logging/slow-request-log.ts b/src/logging/slow-request-log.ts
+new file mode 100644
+index 00000000..f0dac779
+--- /dev/null
++++ b/src/logging/slow-request-log.ts
+@@ -0,0 +1,17 @@
++import type { Middleware } from "@remix-run/fetch-router";
++
++import { requestLog } from "./request-logger";
++import type { SlowRequestLogOptions } from "./types";
++
++/** Middleware that writes one `request.slow` warn record through the request logger when a request takes `thresholdMs` or longer. @public */
++export function slowRequestLog(options: SlowRequestLogOptions): Middleware {
++  return async (context, next) => {
++    const start = Date.now();
++    const res = await next();
++    const duration = Date.now() - start;
++    if (duration >= options.thresholdMs) {
++      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, url: context.url, duration });
++    }
++    return res;
++  };
++}
+diff --git a/src/logging/types.ts b/src/logging/types.ts
+index 94886524..10e04ee7 100644
+--- a/src/logging/types.ts
++++ b/src/logging/types.ts
+@@ -138,6 +138,12 @@ export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
+   redact?: LogRedactionPolicy | LogRedactionOff;
+ }
+ 
++/** Options for the `slowRequestLog` middleware. @public */
++export interface SlowRequestLogOptions {
++  /** A request that takes this many milliseconds or longer is logged. */
++  thresholdMs: number;
++}
++
+ /** @public */
+ export interface KvLogChannelOptions {
+   prefix?: string;

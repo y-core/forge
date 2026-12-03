@@ -9,6 +9,10 @@ const SESSION_ID = /^[\w-]+$/;
 
 const WARDEN_TOOLS: readonly WardenTool[] = ["search", "read", "outline", "related", "impact"];
 
+const WARDEN_PREFIX = "mcp__warden__knowledge_";
+
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write"]);
+
 const WARDEN_CLI = /\bwarden\s+(search|read|outline|related|impact)\b/;
 
 const BASH_MD_READ = /\b(cat|sed|head|tail|less|awk)\b[^|;&]*\.md\b/;
@@ -17,6 +21,7 @@ const Count = v.optional(v.number(), 0);
 
 const AssistantLineSchema = v.looseObject({
   type: v.literal("assistant"),
+  timestamp: v.optional(v.string()),
   message: v.looseObject({
     id: v.string(),
     usage: v.optional(
@@ -89,9 +94,8 @@ function emptyDocReads(): DocReads {
 }
 
 function wardenTool(name: string): WardenTool | undefined {
-  const prefix = "mcp__warden__knowledge_";
-  if (!name.startsWith(prefix)) return undefined;
-  const tool = name.slice(prefix.length);
+  if (!name.startsWith(WARDEN_PREFIX)) return undefined;
+  const tool = name.slice(WARDEN_PREFIX.length);
   return WARDEN_TOOLS.find((known) => known === tool);
 }
 
@@ -136,10 +140,30 @@ export function emptySessionMetrics(): SessionMetrics {
     toolCalls: 0,
     toolsByName: {},
     docReads: emptyDocReads(),
+    wardenBeforeFirstEdit: 0,
+    toolSearchCalls: 0,
   };
 }
 
-/** Counts the assistant messages and sums the tokens, tool calls and document reads in a session's transcripts, counting each message and each tool call once. */
+/** A tool call's name, stamped with its line's timestamp — or the last one its transcript gave, when the line has none. */
+interface TimedToolCall {
+  at: string;
+  name: string;
+}
+
+function byTime(a: TimedToolCall, b: TimedToolCall): number {
+  if (a.at === b.at) return 0;
+  return a.at < b.at ? -1 : 1;
+}
+
+function wardenCallsBeforeFirstEdit(calls: readonly TimedToolCall[]): number {
+  const ordered = [...calls].sort(byTime);
+  const firstEdit = ordered.findIndex((call) => EDIT_TOOLS.has(call.name));
+  const beforeEdit = firstEdit === -1 ? ordered : ordered.slice(0, firstEdit);
+  return beforeEdit.filter((call) => call.name.startsWith(WARDEN_PREFIX)).length;
+}
+
+/** Counts the assistant messages and sums the tokens, tool calls and document reads in a session's transcripts, counting each message and each tool call once; orders the tool calls of every transcript by timestamp to find the first edit. */
 export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
   const tokens: TokenUsage = { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 };
   const toolsByName: Record<string, number> = {};
@@ -149,11 +173,14 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
   const toolUses = new Set<string>();
   const chunks = new Set<string>();
   const mdPaths = new Set<string>();
+  const calls: TimedToolCall[] = [];
 
   for (const path of [paths.main, ...paths.subagents]) {
+    let at = "";
     for (const line of jsonLines(path)) {
       const parsed = v.safeParse(AssistantLineSchema, line);
       if (!parsed.success) continue;
+      at = parsed.output.timestamp ?? at;
       const { id, usage, content } = parsed.output.message;
       assistantIds.add(id);
       if (usage !== undefined && !messages.has(id)) {
@@ -168,6 +195,7 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
         if (!tool.success || toolUses.has(tool.output.id)) continue;
         toolUses.add(tool.output.id);
         toolsByName[tool.output.name] = (toolsByName[tool.output.name] ?? 0) + 1;
+        calls.push({ at, name: tool.output.name });
         classify(tool.output, docReads, chunks, mdPaths);
       }
     }
@@ -175,7 +203,15 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
 
   docReads.chunks = [...chunks].sort();
   docReads.mdPaths = [...mdPaths].sort();
-  return { assistantMessages: assistantIds.size, tokens, toolCalls: toolUses.size, toolsByName, docReads };
+  return {
+    assistantMessages: assistantIds.size,
+    tokens,
+    toolCalls: toolUses.size,
+    toolsByName,
+    docReads,
+    wardenBeforeFirstEdit: wardenCallsBeforeFirstEdit(calls),
+    toolSearchCalls: toolsByName.ToolSearch ?? 0,
+  };
 }
 
 function contentOf(line: unknown): unknown[] {

@@ -1,0 +1,31 @@
+diff --git a/src/logging/slow-request-log.test.ts b/src/logging/slow-request-log.test.ts
+index 0863ca9e..21ee0496 100644
+--- a/src/logging/slow-request-log.test.ts
++++ b/src/logging/slow-request-log.test.ts
+@@ -31,13 +31,6 @@ describe("slowRequestLog", () => {
+     expect(typeof record?.data?.duration).toBe("number");
+   });
+ 
+-  it("drops the query and the fragment, so a token in the URL never reaches a channel", async () => {
+-    const { app, records } = makeApp(0);
+-    await app.request("/search?token=s3cret#frag");
+-
+-    expect(slow(records).map((record) => record.data?.url)).toEqual(["http://localhost/search"]);
+-  });
+-
+   it("writes nothing for a request under the threshold", async () => {
+     const { app, records } = makeApp(60_000);
+     await app.request("/search");
+diff --git a/src/logging/slow-request-log.ts b/src/logging/slow-request-log.ts
+index f0dac779..2d1108d3 100644
+--- a/src/logging/slow-request-log.ts
++++ b/src/logging/slow-request-log.ts
+@@ -10,7 +10,7 @@ export function slowRequestLog(options: SlowRequestLogOptions): Middleware {
+     const res = await next();
+     const duration = Date.now() - start;
+     if (duration >= options.thresholdMs) {
+-      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, url: context.url, duration });
++      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, url: context.request.url, duration });
+     }
+     return res;
+   };

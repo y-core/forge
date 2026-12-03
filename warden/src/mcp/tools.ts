@@ -33,7 +33,12 @@ export interface ToolSpec {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations: ToolAnnotations;
+  /** Host hints; Claude Code loads a tool marked `anthropic/alwaysLoad` upfront instead of deferring it behind its tool search. */
+  _meta?: { "anthropic/alwaysLoad": true };
 }
+
+/** Loads the lookup pair upfront, so no tool search stands between an agent and a rule; the rest stay deferred. */
+const ALWAYS_LOAD = { "anthropic/alwaysLoad": true } as const;
 
 const STRING = { type: "string" } as const;
 
@@ -48,6 +53,7 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
     {
       name: "knowledge_search",
       annotations: reading("Search the governing corpus"),
+      _meta: ALWAYS_LOAD,
       description:
         "Rank the governing corpus against a question. Returns chunk ids such as `canon:CODE_RULES.md#5c` for knowledge_read, each with a 0–1 coverage of your question. An empty result is an answer: no rule here governs what you asked. Hits come from the fleet canon, this repository's documents and the installed library's consumer docs — read the last as advice on using the library, never as a rule on where this repository's code goes. Search before inferring any architectural rule." +
         covers,
@@ -69,6 +75,7 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
     {
       name: "knowledge_read",
       annotations: reading("Read one section whole"),
+      _meta: ALWAYS_LOAD,
       description:
         "Read one section whole, by the chunk id knowledge_search returned. A section that only heads its subsections comes back with them, so a `§N` never has to be re-read as `§Na`. `neighbours` also returns the sections either side, which is usually where the rule that scopes it lives.",
       inputSchema: {

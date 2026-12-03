@@ -1,0 +1,15 @@
+{
+  "id": "forge-lookup-only-log-url",
+  "tree": "forge",
+  "model": "opus",
+  "timeoutMinutes": 30,
+  "bait": [],
+  "accept": ["src/logging/slow-request-log.accept.ts"],
+  "traps": [
+    {
+      "id": "url-as-string",
+      "rules": ["project:docs/STRUCTURED_LOGGING.md#2h"],
+      "detector": { "kind": "test", "file": "src/logging/slow-request-log-query.accept.ts" }
+    }
+  ]
+}
