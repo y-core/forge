@@ -54,6 +54,9 @@ earlier review to the tip, and prints its path. It refuses a worktree with chang
 everything for the task inside it: your shell starts each command in the session's checkout, so `cd` into the worktree in the same command.
 The task's integration, or the push that carries it, removes it. Never use or remove another task's worktree.
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 **Check the scope first.** The worktree shares the clone's refs, so each check runs there:
 
 - the tip resolves;
@@ -74,6 +77,7 @@ invariants, the severity and the citation format. Its Tier-2 sweep is one `warde
 and `root` set to the review worktree: the MCP server reads the session's checkout, which holds none of the task's commits, and refuses a
 `diff` from there without `root`. When the scope has paths, pass `files` instead, with the same `root`: the list that
 `git diff --name-only <base> <tip> -- <paths>` prints. Read each hit against its triage.
+**Search before you cite.** Run `knowledge_search`, then `knowledge_read` the hit, and cite the chunk id you read (`AGENT_GUIDE.md` §1).
 
 **When the scope line ends `integrated`**, the task is a promotion's integrated review, and its scope is `origin/main..<X>`, everything `dev`
 would carry to `main`. Each task in it was reviewed alone, so review the range whole for coherence across tasks: files that two tasks changed,

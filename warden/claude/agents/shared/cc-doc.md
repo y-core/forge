@@ -60,6 +60,9 @@ what failed). A change that touches TSDoc closes on the task check (`AGENT_WORKF
 agent exists: the right directory (canon or `docs/`), a single home for each rule, and plainness — a heading that says what is beneath it, and a
 section that a reader can act on cold.
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 ## Return Format
 
 ```markdown

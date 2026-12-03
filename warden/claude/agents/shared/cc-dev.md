@@ -47,6 +47,9 @@ Before the task goes to review, run `bun run verify:unit` and stream its output 
 (`AGENT_WORKFLOW.md` §4). The promotion gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
 {{slot:ui-spec}}
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 ## When to Stop
 
 {{slot:stop}}

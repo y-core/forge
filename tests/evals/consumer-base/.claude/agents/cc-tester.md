@@ -40,6 +40,9 @@ You run verification gates and report a **compact verdict**, never the full stre
 step on its summary line; quote that. Run the gate as `bun run verify --json > <file>`: stdout is then only the failures, each `{ step, rule, file,
 line, message }`, which is the excerpt — and the exit code is the verdict.
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 ## Verdict Format (rigid)
 
 **Pass** — one line, naming any extra gate run alongside:

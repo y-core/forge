@@ -382,6 +382,13 @@ uploads.** Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-re
 Worker in a dry run and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler run
 directly, or through its GitHub action, uploads a bundle nothing judged.
 
+**`warden/claude/settings.json` denies no deploy command, because stopping a deploy an agent types is the consumer's job.**
+`validate-deploy-unarmed` and `forge cf sync --check` ([`src/tooling/cf/README.md`][cf-builds]) judge committed deploys only, and forge cannot see
+a typed command. The fleet settings rest on a precondition each consumer owns and forge does not check: the workspace an agent runs in holds no
+Cloudflare credential. A consumer whose agent workspace holds one may keep a deny in its `settings.local.json`; that is its call. A deny on
+`forge cf deploy` also blocks `forge cf deploy --check`, which judges the bundle and deploys nothing. A deny on `wrangler deploy` matches only the
+command an agent types, not the wrangler that forge starts, so forge's deploy commands still run.
+
 **The arming check is published on a subpath only a development build resolves.** `./relax` maps `types`, `forge-dev` and `bun`, and no `default`,
 so a Worker bundled without `forge-dev` fails to resolve it rather than shipping an arming check. Bun resolves it because an app's tests run there,
 and nothing defines `__FORGE_DEV__` in a test run, so it answers strict. A strict twin under `default` is refused: it would let a production module
@@ -564,6 +571,7 @@ second repository needs it.
 [boundaries-2c]: ../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
 [bt-2i]: ./BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ./BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
+[cf-builds]: ../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands
 [cf-readme]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors

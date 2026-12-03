@@ -112,3 +112,6 @@ Move the task the plan serves to `doing`, and file a task for what the analysis 
 skill's. Delegate only a sizeable independent survey, read what comes back, and never delegate the placement decision (`AGENT_WORKFLOW.md` §4a).
 A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).
 If testing reveals an architecture problem, re-plan rather than let `cc-dev` improvise.
+
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.

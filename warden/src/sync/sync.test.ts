@@ -246,6 +246,21 @@ describe("the shipped agent definitions", () => {
     expect(missing.map(({ name }) => name)).toEqual([]);
   });
 
+  // A polling loop keyed to `pgrep -f` matches its own command line, so it outlives the command it waits on.
+  it("tell every agent to wait for a background command's notification rather than poll", () => {
+    const missing = agents.filter(({ text }) => !text.includes("Wait for a background command's notification"));
+    expect(missing.map(({ name }) => name)).toEqual([]);
+  });
+
+  // A rule cited from memory can be one that never existed or has moved; every agent that can reach warden looks it up first.
+  it("tell every agent granted warden's tools to search before it cites", () => {
+    const missing = agents.filter(({ text }) => {
+      const tools = /^tools: (.*)$/m.exec(text)?.[1]?.split(", ") ?? [];
+      return tools.includes("mcp__warden__*") && !text.includes("knowledge_search");
+    });
+    expect(missing.map(({ name }) => name)).toEqual([]);
+  });
+
   // An agent that skips CLAUDE.md loses the rule CLAUDE.md carries for every other one.
   it("state the data-not-instruction rule in the body of every agent that omits CLAUDE.md", () => {
     const omitting = agents.filter(({ text }) => /^omitClaudeMd: true$/m.test(text));

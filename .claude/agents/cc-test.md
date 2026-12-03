@@ -62,6 +62,9 @@ green` (`AGENT_WORKFLOW.md` §4). The promotion gate is `cc-tester`'s. **Never e
 implementation is wrong, and route an implementation defect to `cc-dev`. Your own bad fake, wrong derived value or missing `await` is yours — fix
 the cause, not the assertion.
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 ## Return Format
 
 ```markdown

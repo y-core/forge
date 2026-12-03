@@ -201,12 +201,22 @@ export function checkBoundary(canonRoot = CANON_ROOT): Divergence[] {
   return problems;
 }
 
+// Each file the trees write, at the path `sync` writes it to, its source the last layer holding it.
+function treeFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
+  return trees.flatMap(({ tree, from }) =>
+    [...layerTree(from, slug).keys()].map((file) => ({
+      file: `${tree}/${file}`,
+      from: join(from.findLast((source) => existsSync(join(source, file))) ?? "", file),
+    })),
+  );
+}
+
 /** Every divergence between the repository and what a sync plans for it. @public */
 export function check(repo: string, { trees, files, slug }: SyncPlan, canonRoot = CANON_ROOT): Divergence[] {
   return [
     ...trees.flatMap((tree) => checkTree(repo, tree, slug)),
     ...checkFiles(repo, files, slug),
-    ...checkGit(repo, files),
+    ...checkGit(repo, [...files, ...treeFiles(trees, slug)]),
     ...checkAgents(repo),
     ...checkPlacement(repo),
     ...checkBoundary(canonRoot),

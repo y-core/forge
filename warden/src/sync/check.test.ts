@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { CLAUDE_ROOT } from "../paths";
+import type { Divergence } from "../types";
 import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkTree, MUST_IGNORE } from "./check";
 
 const roots: string[] = [];
@@ -342,5 +343,57 @@ describe("check()", () => {
     };
 
     expect(new Set(check(repo, plan, canon).map((problem) => problem.code))).toEqual(new Set(["missing", "unignored"]));
+  });
+
+  describe("names a synced skill a .gitignore swallows, as starter ignored push, release and doc-standard", () => {
+    const skills = {
+      "push/SKILL.md": "push",
+      "push/scripts/push.ts": "push()",
+      "release/SKILL.md": "release",
+      "doc-standard/SKILL.md": "doc-standard",
+      "handoff/SKILL.md": "handoff",
+    };
+    const ignored = (paths: string[]) =>
+      paths.map((path) => ({ code: "ignored", detail: `${path} — sync writes it to be committed; .gitignore must not ignore it` }));
+
+    function ignoredBy(patterns: string, prefix: string): Divergence[] {
+      const from = tree(skills, `${prefix}from-`);
+      const synced = Object.fromEntries(Object.entries(skills).map(([file, text]) => [`.claude/skills/${file}`, text]));
+      const repo = gitRepo({ ...synced, ".gitignore": `${MUST_IGNORE.join("\n")}\n${patterns}` }, `${prefix}repo-`);
+      const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, `${prefix}canon-`);
+      const plan = { trees: [{ tree: ".claude/skills", from: [from] }], files: [], slug: "forge" };
+      return check(repo, plan, canon).filter(({ code }) => code === "ignored");
+    }
+
+    it("by the skill's file", () => {
+      expect(ignoredBy(".claude/skills/push/SKILL.md\n", "warden-check-skill-file-")).toEqual(ignored([".claude/skills/push/SKILL.md"]));
+    });
+
+    it("by the skill's directory, its nested script included", () => {
+      expect(ignoredBy(".claude/skills/push/\n", "warden-check-skill-dir-")).toEqual(
+        ignored([".claude/skills/push/SKILL.md", ".claude/skills/push/scripts/push.ts"]),
+      );
+    });
+
+    it("by a glob over every skill", () => {
+      expect(ignoredBy(".claude/skills/*\n", "warden-check-skill-glob-")).toEqual(
+        ignored(
+          Object.keys(skills)
+            .map((file) => `.claude/skills/${file}`)
+            .sort(),
+        ),
+      );
+    });
+
+    it("by starter's three directories", () => {
+      expect(ignoredBy(".claude/skills/push/\n.claude/skills/release/\n.claude/skills/doc-standard/\n", "warden-check-skill-starter-")).toEqual(
+        ignored([
+          ".claude/skills/doc-standard/SKILL.md",
+          ".claude/skills/push/SKILL.md",
+          ".claude/skills/push/scripts/push.ts",
+          ".claude/skills/release/SKILL.md",
+        ]),
+      );
+    });
   });
 });

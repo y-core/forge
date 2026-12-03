@@ -64,6 +64,9 @@ the cause, not the assertion.
 **An unexpected 200 from a guarded route is a hole in the guard**, reported as a defect and never answered by changing the assertion (`TESTING.md`
 §5d).
 
+**Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
+Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.
+
 ## Return Format
 
 ```markdown

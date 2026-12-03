@@ -549,6 +549,9 @@ script ([`src/tooling/db/README.md`][db-readme]) and the Preview command to `for
 A team that switched its non-production branches to version uploads sets `forge cf upload` there instead. `forge cf sync --check` fails while
 either dashboard command runs wrangler directly.
 
+**Whether to deny these commands in your `settings.local.json` turns on whether your agent workspace holds a Cloudflare credential**
+([`NAMESPACES.md`][ns-5i] §5i).
+
 ---
 
 ## Inspecting local data while the app runs
