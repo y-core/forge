@@ -58,6 +58,10 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+      # The warden rg parity tests spawn the real `rg`, which the runner image does not ship.
+      - name: install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
       # `unit`, not `scheduled`: `forge release` refuses to tag a tree `verify:scheduled` has not passed (TEST_RUNNERS.md §6)
       - name: verify
         run: bun run verify:unit

@@ -602,4 +602,10 @@ describe("checkConfigFiles() — a library's ambient types", () => {
       ["tsconfig.node.json", 'sets `types` to `["node"]` — a library\'s compiler includes no ambient type package, so set it to `[]`'],
     ]);
   });
+
+  it("reports root tsconfigs in name order, whatever order the directory lists them in", () => {
+    const unset = JSON.stringify({});
+    const findings = typesFindings({ "tsconfig.z.json": unset, "tsconfig.json": unset, "tsconfig.a.json": unset });
+    expect(findings.map(([file]) => file)).toEqual(["tsconfig.a.json", "tsconfig.json", "tsconfig.z.json"]);
+  });
 });

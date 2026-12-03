@@ -350,7 +350,9 @@ function declaredTypes(root: string, file: string, seen: Set<string> = new Set()
 
 // An absent `types` key includes every installed `@types/*` package, which widens what the source believes the runtime offers.
 function checkAmbientTypes(root: string): Finding[] {
-  const files = readdirSync(root).filter((name) => /^tsconfig(?:\.[\w-]+)*\.json$/.test(name));
+  const files = readdirSync(root)
+    .filter((name) => /^tsconfig(?:\.[\w-]+)*\.json$/.test(name))
+    .sort();
   return files.flatMap((file) => {
     const types = declaredTypes(root, file);
     if (Array.isArray(types) && types.length === 0) return [];
