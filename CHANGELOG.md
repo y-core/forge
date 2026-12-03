@@ -18,6 +18,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **An application pins `@playwright/test` exactly, at forge's version, and its `bunfig.toml` sets `[install] minimumReleaseAge` to at least
+  three days.** Playwright joins the toolchain in `CONFIG_BASELINE.md` §5: each release ships new browser builds, so a bump changes what the
+  browser tests prove. `config-baseline-toolchain-exact-pin` now fails a `^` or `~` range on it, `config-baseline-caret-outside-toolchain` no
+  longer names it, and `validate-config-files` fails an application pin that differs from forge's. The new
+  `config-baseline-minimum-release-age` rule, checked by `validate-config-files`, fails a `bunfig.toml` with no `[install] minimumReleaseAge` or
+  one under `259200` seconds, so an update never resolves a release younger than three days. Forge pins `@playwright/test` at `1.65.1` and sets
+  the same release age. **Migration:** in `package.json`, set `"@playwright/test": "1.65.1"`; in `bunfig.toml`, add `minimumReleaseAge = 259200`
+  under `[install]`; then run `bun install`.
+
 ### Added
 
 - **Warden's MCP server loads `knowledge_search` and `knowledge_read` upfront and tells every session how to use them.** Both tools carry
@@ -33,6 +44,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   placeholders such as `canon:<path>#<section>` are left alone.
 
 ### Changed
+
+- **`PLAIN_LANGUAGE.md` §8 says in a reader's words that it answers how long a response to a person should be.** Since 0.8.1, the question asked
+  that way ranked `AUTH_FLOWS.md` §10 above it, and a consumer's golden query for it failed `warden:queries`. Forge's golden set now holds
+  that wording too.
 
 - **The canon says which tool answers which question, and agents pass the lookup on.** `AGENT_GUIDE.md` §1 gains "Which tool answers which
   question": warden for rules, decisions, feature docs and READMEs, LSP for symbols and references, `rg` for literal text and repositories warden

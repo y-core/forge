@@ -73,6 +73,7 @@ export const GOLDEN: readonly GoldenQuery[] = [
   { query: "can I bun add a new package", expect: "canon:AGENT_WORKFLOW.md#1", dimension: "prohibition" },
 
   { query: "response length and proportion", expect: "canon:PLAIN_LANGUAGE.md#8", dimension: "procedure" },
+  { query: "how long may a response to a person be", expect: "canon:PLAIN_LANGUAGE.md#8", dimension: "procedure" },
   { query: "do not narrate each step", expect: "canon:PLAIN_LANGUAGE.md#9", dimension: "prohibition" },
 
   { query: "how are validation errors returned", expect: "canon:ERROR_HANDLING.md#5a", within: 3, dimension: "procedure" },

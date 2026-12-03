@@ -174,9 +174,14 @@ then reaches every application in one sweep, so an application neither leads a b
 
 <!-- rule:config-baseline-toolchain-exact-pin --> Bun is the type checker and the formatter as well as the runtime, so `engines.bun` names the
 pinned Bun as its floor. `oxlint` re-classifies between patch releases, so a caret would make a green gate a
-property of when `bun install` last ran.
+property of when `bun install` last ran. Playwright is toolchain for the same reason: each release ships new browser builds, so a bump
+changes what the browser tests prove, and the browsers and any CI image have to match the installed version exactly.
 
 <!-- rule:config-baseline-caret-outside-toolchain --> Outside the toolchain the range is the point.
+
+<!-- rule:config-baseline-minimum-release-age --> The lockfile decides what installs; the release age decides what an update may resolve. A
+hijacked publish is usually pulled within hours, so an update never takes a release younger than the window. A bump to a release inside it
+waits until the window has passed.
 
 **A pin nothing uses is deleted.**
 

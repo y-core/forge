@@ -40,7 +40,7 @@ description: "Reader-centred prose for governing documents and for what an agent
 - §6b The Curse of Knowledge: why the author is the worst judge of their own clarity
 - §6c Evidence Over Belief — the Repeated Question: the one measurement available here
 - §7 The Principles Operate Together: the worked failure, one principle at a time
-- §8 Response Length and Proportion: length tracks substance, not effort
+- §8 Response Length and Proportion: how long a response to a person should be — length tracks substance, not effort
 - §9 Progress Narration During Work: one sentence up front, then findings only
 - §9a The Closing Report Assigns the User Nothing: what is done and what is blocked, and work to be done in the ledger
 - §10 Corrections to Earlier Statements: correct what changes a decision, and nothing else
@@ -368,8 +368,8 @@ Plainness exists only when all four hold at once.
 
 ## 8. Response Length and Proportion
 
-**Length tracks substance, not effort.** A response is exactly as long as its content requires; a long response is not evidence of thorough work,
-and padding a short answer hides the answer inside it.
+**Length tracks substance, not effort.** How long a response to a person should be is set by its content: exactly as long as the content
+requires. A long response is not evidence of thorough work, and padding a short answer hides the answer inside it.
 
 For a response:
 

@@ -61,11 +61,12 @@ export default defineRules([
   },
   {
     id: "config-baseline-toolchain-exact-pin",
-    statement: "`oxlint`, `oxlint-tsgolint` and the `packageManager` Bun shall each be pinned to one exact version, with no range.",
+    statement:
+      "`oxlint`, `oxlint-tsgolint`, `@playwright/test` and the `packageManager` Bun shall each be pinned to one exact version, with no range.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"oxlint(?:-tsgolint)?"\s*:\s*"(?!\d+\.\d+\.\d+")|"packageManager"\s*:\s*"bun@(?!\d+\.\d+\.\d+")`,
+        pattern: String.raw`"(?:oxlint(?:-tsgolint)?|@playwright/test)"\s*:\s*"(?!\d+\.\d+\.\d+")|"packageManager"\s*:\s*"bun@(?!\d+\.\d+\.\d+")`,
         paths: ["package.json"],
         pcre: true,
         level: "fail",
@@ -73,11 +74,13 @@ export default defineRules([
           hits: [
             ["package.json", '    "oxlint": "^1.94.0",'],
             ["package.json", '    "oxlint-tsgolint": "~7.0.2007",'],
+            ["package.json", '    "@playwright/test": "^1.65.1",'],
             ["package.json", '  "packageManager": "bun@^1.4.4",'],
           ],
           passes: [
             ["package.json", '    "oxlint": "1.94.0",'],
             ["package.json", '    "oxlint-tsgolint": "7.0.2007",'],
+            ["package.json", '    "@playwright/test": "1.65.1",'],
             ["package.json", '  "packageManager": "bun@1.4.4",'],
           ],
         },
@@ -86,12 +89,11 @@ export default defineRules([
   },
   {
     id: "config-baseline-caret-outside-toolchain",
-    statement:
-      "A devDependency outside the toolchain, such as `wrangler`, `@playwright/test`, `tailwindcss` or `esbuild`, shall take a caret range.",
+    statement: "A devDependency outside the toolchain, such as `wrangler`, `tailwindcss` or `esbuild`, shall take a caret range.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"(?:wrangler|@playwright/test|tailwindcss|esbuild)"\s*:\s*"[~\d]`,
+        pattern: String.raw`"(?:wrangler|tailwindcss|esbuild)"\s*:\s*"[~\d]`,
         paths: ["package.json"],
         level: "fail",
         examples: {
@@ -103,6 +105,11 @@ export default defineRules([
         },
       },
     ],
+  },
+  {
+    id: "config-baseline-minimum-release-age",
+    statement: "`bunfig.toml` shall set `[install] minimumReleaseAge` to at least three days, 259200 seconds.",
+    detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "config-baseline-config-module-default-define",

@@ -974,7 +974,7 @@ export type PlaywrightServerStatus = { state: "ready" } | { state: "unreachable"
 export interface ConfigFileCheckConfig {
   /** Repository root; the check reads the `*.config.ts` files directly under its `config/`. */
   root: string;
-  /** Also hold `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's application bases, and the manifest's toolchain pins to forge's; without it, every root tsconfig sets `types: []`. */
+  /** Also hold `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's application bases, the manifest's toolchain pins to forge's, and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days; without it, every root tsconfig sets `types: []`. */
   baseline?: boolean;
   /** Repository-relative files a tool writes into `config/`, the only files there besides modules. Defaults to `CONFIG_STATE_FILES`. */
   stateFiles?: readonly string[];

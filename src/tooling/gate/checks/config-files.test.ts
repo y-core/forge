@@ -498,12 +498,22 @@ describe("checkConfigFiles() — the manifest", () => {
   describe("under `baseline`", () => {
     const OXLINT = JSON.stringify({ extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"] });
     const OXFMT = readFileSync(join(import.meta.dir, "../../config/oxfmt.base.json"), "utf-8");
-    const CONFIGS = { ".oxlintrc.json": OXLINT, ".oxfmtrc.json": OXFMT, "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }) };
+    const BUNFIG = "[install]\nminimumReleaseAge = 259200\n";
+    const CONFIGS = {
+      ".oxlintrc.json": OXLINT,
+      ".oxfmtrc.json": OXFMT,
+      "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }),
+      "bunfig.toml": BUNFIG,
+    };
     const FORGE = JSON.parse(readFileSync(join(import.meta.dir, "../../../../package.json"), "utf-8")) as {
       packageManager: string;
       devDependencies: Record<string, string>;
     };
-    const TOOLCHAIN = { oxlint: FORGE.devDependencies["oxlint"], "oxlint-tsgolint": FORGE.devDependencies["oxlint-tsgolint"] };
+    const TOOLCHAIN = {
+      oxlint: FORGE.devDependencies["oxlint"],
+      "oxlint-tsgolint": FORGE.devDependencies["oxlint-tsgolint"],
+      "@playwright/test": FORGE.devDependencies["@playwright/test"],
+    };
     const APP = { ...SCHEDULED, packageManager: FORGE.packageManager, devDependencies: TOOLCHAIN };
     const withOxlint = (peer: string): Record<string, string> => ({
       ...CONFIGS,
@@ -536,6 +546,27 @@ describe("checkConfigFiles() — the manifest", () => {
 
     it("reads no peer floor where `oxlint` is not installed", () => {
       expect(manifestFindings(APP, CONFIGS, true)).toEqual([]);
+    });
+
+    it("fails a Playwright pin that differs from the installed forge's", () => {
+      const app = { ...APP, devDependencies: { ...TOOLCHAIN, "@playwright/test": "^1.65.1" } };
+      expect(manifestFindings(app, CONFIGS, true)).toEqual([
+        ["package.json", `pins \`@playwright/test\` at \`^1.65.1\`, where forge pins \`${TOOLCHAIN["@playwright/test"]}\``],
+      ]);
+    });
+
+    it("passes a release age at or above three days in `[install]`, underscores and a trailing comment allowed", () => {
+      expect(manifestFindings(APP, { ...CONFIGS, "bunfig.toml": "[install]\nminimumReleaseAge = 604_800 # a week\n" }, true)).toEqual([]);
+    });
+
+    it("fails a missing `bunfig.toml`, a release age outside `[install]`, and one under three days", () => {
+      const noBunfig = Object.fromEntries(Object.entries(CONFIGS).filter(([file]) => file !== "bunfig.toml"));
+      const missing = ["bunfig.toml", "sets no `[install] minimumReleaseAge` — set it to at least `259200` (three days)"];
+      expect(manifestFindings(APP, noBunfig, true)).toEqual([missing]);
+      expect(manifestFindings(APP, { ...CONFIGS, "bunfig.toml": "[test]\nminimumReleaseAge = 259200\n" }, true)).toEqual([missing]);
+      expect(manifestFindings(APP, { ...CONFIGS, "bunfig.toml": "[install]\nminimumReleaseAge = 3600\n" }, true)).toEqual([
+        ["bunfig.toml", "sets `minimumReleaseAge` to `3600` — the fleet's floor is `259200` (three days)"],
+      ]);
     });
   });
 });

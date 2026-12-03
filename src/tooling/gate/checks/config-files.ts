@@ -229,7 +229,12 @@ const SCHEDULED_SCRIPT = "verify:scheduled";
 
 const TYPE_AWARE_LINTER = "oxlint-tsgolint";
 
-const TOOLCHAIN_PINS = ["oxlint", TYPE_AWARE_LINTER];
+const TOOLCHAIN_PINS = ["oxlint", TYPE_AWARE_LINTER, "@playwright/test"];
+
+const BUNFIG = "bunfig.toml";
+
+/** Three days: long enough that a hijacked publish has been pulled before an update can resolve it. */
+const MIN_RELEASE_AGE_SECONDS = 259_200;
 
 /** The manifest of the package `name` as `root` resolves it, or undefined where it is not installed there. */
 function installedManifest(root: string, name: string): JsonObject | undefined {
@@ -298,13 +303,35 @@ function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
   return findings;
 }
 
+/** The `minimumReleaseAge` the `[install]` table of `bunfig.toml` sets, or undefined where it sets none. */
+function releaseAge(text: string): number | undefined {
+  let install = false;
+  for (const line of text.split("\n")) {
+    const header = /^\s*\[([^\]]+)\]/.exec(line);
+    if (header !== null) install = header[1]?.trim() === "install";
+    const value = install ? /^\s*minimumReleaseAge\s*=\s*([\d_]+)\s*(?:#.*)?$/.exec(line) : null;
+    if (value?.[1] !== undefined) return Number(value[1].replaceAll("_", ""));
+  }
+  return undefined;
+}
+
+// The lockfile decides what installs; the release age decides what an update may resolve.
+function checkReleaseAge(root: string): Finding[] {
+  const path = join(root, BUNFIG);
+  const age = existsSync(path) ? releaseAge(readFileSync(path, "utf-8")) : undefined;
+  if (age === undefined)
+    return [fail(`sets no \`[install] minimumReleaseAge\` — set it to at least \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG })];
+  if (age >= MIN_RELEASE_AGE_SECONDS) return [];
+  return [fail(`sets \`minimumReleaseAge\` to \`${age}\` — the fleet's floor is \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG })];
+}
+
 function checkManifest(root: string, baseline: boolean): Finding[] {
   const manifest = readManifest(root);
   if (manifest === undefined) return [];
   if (typeof manifest === "string") return [fail(manifest, { file: MANIFEST })];
   return [
     ...checkScheduledScript(manifest),
-    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, FORGE_MANIFEST_DIR)] : []),
+    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, FORGE_MANIFEST_DIR), ...checkReleaseAge(root)] : []),
   ];
 }
 
@@ -480,7 +507,7 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   return findings;
 }
 
-/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, and the Playwright config to `nodeSubpaths`. @public */
+/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, and the Playwright config to `nodeSubpaths`. @public */
 export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
   if (files.length === 0) return scannedNothing("`config/` holds no `*.config.ts` module", "config-files");
