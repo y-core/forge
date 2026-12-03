@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.2] — 2026-12-03
+
 ### Breaking Changes
 
 - **An application pins `@playwright/test` exactly, at forge's version, and its `bunfig.toml` sets `[install] minimumReleaseAge` to at least
@@ -2982,6 +2988,7 @@ the Worker secret holding the D1 token if nothing else reads it. Schedule `forge
 - **`lintPluginStep`, `chromiumBundleStep` and `totpBundleStep` are replaced by `bundleStep(label, config)`** in `@y-core/forge/tooling/gate`.
   No consuming app calls them.
 
+[0.8.2]: https://github.com/y-core/forge/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/y-core/forge/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/y-core/forge/compare/v0.7.7...v0.8.0
 [0.7.7]: https://github.com/y-core/forge/compare/v0.7.6...v0.7.7
