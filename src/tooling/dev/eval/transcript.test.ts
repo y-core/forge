@@ -128,12 +128,12 @@ describe("readSessionMetrics()", () => {
       assistant("m2", toolUse("t2", "mcp__warden__knowledge_read", { id: "canon:CODE_RULES.md#5a" })),
       assistant("m3", toolUse("t3", "mcp__warden__knowledge_read", { id: "canon:CODE_RULES.md#5a" })),
       assistant("m4", toolUse("t4", "mcp__warden__knowledge_read", { id: "project:docs/NAMESPACES.md#5g" })),
-      assistant("m5", toolUse("t5", "mcp__warden__knowledge_outline", { path: "docs/X.md" })),
+      assistant("m5", toolUse("t5", "mcp__warden__knowledge_map", { path: "docs/X.md" })),
       assistant("m6", toolUse("t6", "mcp__warden__knowledge_related", { id: "x" })),
       assistant("m7", toolUse("t7", "mcp__warden__knowledge_impact", { ref: "HEAD" })),
       assistant("m8", toolUse("t8", "mcp__ledger__get_task", {})),
     ]);
-    expect(metrics.docReads.warden).toEqual({ search: 1, read: 3, outline: 1, related: 1, impact: 1 });
+    expect(metrics.docReads.warden).toEqual({ search: 1, read: 3, map: 1, related: 1, impact: 1 });
     expect(metrics.docReads.chunks).toEqual(["canon:CODE_RULES.md#5a", "project:docs/NAMESPACES.md#5g"]);
   });
 
@@ -174,7 +174,7 @@ describe("readSessionMetrics()", () => {
 
   it("counts every warden call when the session never edits", () => {
     const metrics = metricsOf([
-      assistant("m1", toolUse("t1", "mcp__warden__knowledge_outline", { path: "docs/X.md" })),
+      assistant("m1", toolUse("t1", "mcp__warden__knowledge_map", { path: "docs/X.md" })),
       assistant("m2", toolUse("t2", "mcp__warden__knowledge_related", { id: "x" })),
     ]);
     expect(metrics.wardenBeforeFirstEdit).toBe(2);

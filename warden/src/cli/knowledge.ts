@@ -4,8 +4,8 @@ import { resolve, sep } from "node:path";
 import { addCommand, createCommand } from "../../../src/tooling/cli/command";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { CommandBase } from "../../../src/tooling/cli/types";
-import { renderCanon, renderCatalogue } from "../catalogue/render";
-import { parseCorpus, parseId } from "../corpus/ident";
+import { renderCanon, renderCatalogue, renderMap } from "../catalogue/render";
+import { parseCorpus } from "../corpus/ident";
 import { changed } from "../impact/git";
 import { impact } from "../impact/impact";
 import { renderImpact } from "../impact/render";
@@ -13,10 +13,10 @@ import { gateIndexPath, indexPath } from "../index/db";
 import { openIndex, rebuild } from "../index/open";
 import { serveStdio } from "../mcp/server";
 import { resolveRepoRoot } from "../paths";
-import { outline, readSection } from "../search/read";
+import { readSection } from "../search/read";
 import { related } from "../search/related";
 import { renderHit } from "../search/render";
-import { corpusLabel, search } from "../search/search";
+import { corpusLabel, DEFAULT_LIMIT, NO_MATCH, search } from "../search/search";
 import { resolveKind } from "../sync/kind";
 import { CORPORA } from "../types";
 import { canonVersion } from "../version";
@@ -41,7 +41,7 @@ function context(flags: { root?: string | undefined; kind?: string | undefined; 
   };
 }
 
-/** Builds the `warden` knowledge commands: `index`, `search`, `read`, `outline`, `related`, `impact`, `probe`. @public */
+/** Builds the `warden` knowledge commands: `index`, `search`, `read`, `map`, `related`, `impact`, `probe`. @public */
 export function createKnowledgeCommands(parent: CommandBase): void {
   addCommand(
     parent,
@@ -73,13 +73,13 @@ export function createKnowledgeCommands(parent: CommandBase): void {
         dependency: DEPENDENCY_FLAG,
         corpus: { type: "string", description: `Narrow to one of ${CORPORA.join(", ")}` },
         path: { type: "string", description: "Narrow to one directory or one document, matched whole" },
-        limit: { type: "string", description: "Maximum hits (default: 10)" },
+        limit: { type: "string", description: `Maximum hits (default: ${DEFAULT_LIMIT})` },
         scores: { type: "boolean", description: "Print each hit's coverage and BM25 score" },
       },
       run: (args, flags) => {
         const { root, kind, path, dependency } = context(flags);
         // Validated before the index is opened: an unknown corpus reaches SQL as a literal no row
-        // carries, and an empty result here means "nothing governs this" rather than "typo".
+        // carries, and an empty result would read as "no word matched" rather than "typo".
         const corpus = flags.corpus === undefined ? undefined : parseCorpus(flags.corpus);
         if (flags.corpus !== undefined && corpus === undefined) {
           throw new CliError("invalid-args", `--corpus must be one of ${CORPORA.join(", ")}, not "${flags.corpus}"`);
@@ -91,11 +91,11 @@ export function createKnowledgeCommands(parent: CommandBase): void {
             ...(corpus === undefined ? {} : { corpus }),
             aliases: knowledge.aliases,
             ...(flags.path === undefined ? {} : { path: flags.path }),
-            limit: Number(flags.limit ?? "10"),
+            limit: flags.limit === undefined ? DEFAULT_LIMIT : Number(flags.limit),
             excerpt: true,
           });
           if (hits.length === 0) {
-            console.log("no section of this corpus covers that");
+            console.log(NO_MATCH);
             return;
           }
           for (const hit of hits) console.log(renderHit(hit, { score: flags.scores === true }));
@@ -141,29 +141,19 @@ export function createKnowledgeCommands(parent: CommandBase): void {
   addCommand(
     parent,
     createCommand({
-      name: "outline",
-      description: "List every section of one document, so a large file is read one section at a time",
-      args: { kind: "exact", count: 1 },
+      name: "map",
+      description:
+        "Print the map of the corpus — every governing document, one line each, namespace READMEs sharing a line — or one document's sections",
+      args: { kind: "max", max: 1 },
       flags: { root: ROOT_FLAG, kind: KIND_FLAG, gate: GATE_FLAG, dependency: DEPENDENCY_FLAG },
       run: (args, flags) => {
+        const document = args[0];
         const { root, kind, path, dependency } = context(flags);
         const knowledge = openIndex(root, kind, { path, dependency, canonVersion: canonVersion() });
         try {
-          const entries = outline(knowledge.db, args[0] ?? "");
-          if (entries.length === 0) throw new CliError("invalid-args", `no document at "${args[0]}"`);
-          // One path can name a document in more than one corpus, and the sections arrive grouped,
-          // so a header at each group change is all it takes to say which is which.
-          const documentOf = (id: string) => id.slice(0, id.indexOf("#") === -1 ? undefined : id.indexOf("#"));
-          const labelled = new Set(entries.map((entry) => documentOf(entry.id))).size > 1;
-          let current = "";
-          for (const entry of entries) {
-            const document = documentOf(entry.id);
-            if (labelled && document !== current) {
-              current = document;
-              console.log(`${entry === entries[0] ? "" : "\n"}${document} — ${corpusLabel(parseId(entry.id)?.corpus ?? "project")}`);
-            }
-            console.log(`${"  ".repeat(entry.level - 1)}§${entry.section} ${entry.title}${entry.gloss === "" ? "" : ` — ${entry.gloss}`}`);
-          }
+          const rendered = renderMap(knowledge.db, document === undefined ? {} : { path: document });
+          if (rendered === "") throw new CliError("invalid-args", `no document at "${document}"`);
+          process.stdout.write(rendered);
         } finally {
           knowledge.close();
         }

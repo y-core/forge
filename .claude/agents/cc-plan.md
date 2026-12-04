@@ -31,7 +31,8 @@ symbol to all its references. Where `docs/` documents a design corpus, token con
 composition the plan assumes, and justify any documented default it departs from.
 
 **Search both corpora and name the one you cite** — the canon's portable rule and this repository's local rulings share titles. **An empty
-result is an answer**: decide on the merits and say so, never infer a rule from a near miss. To ask the register or the corpus something that
+result means no word matched**: reword the question or use `knowledge_map` before deciding no rule governs, then decide on the merits and say so;
+never infer a rule from a near miss. To ask the register or the corpus something that
 would take several searches — every rule naming a layer, every section citing a document — use one `warden_query`. Cite the chunk id of every
 placement claim. Explore the code, with LSP for every reference, before you assume anything about it.
 

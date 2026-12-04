@@ -14,15 +14,6 @@ export interface Section {
   ordinal: number;
 }
 
-/** One line of a document's outline. @public */
-export interface OutlineEntry {
-  id: string;
-  section: string;
-  title: string;
-  gloss: string;
-  level: number;
-}
-
 interface Row {
   id: string;
   corpus: string;
@@ -90,14 +81,6 @@ export function readSection(db: Database, id: string, neighbours = 0): Section[]
     )
     .all(id, own.ordinal - neighbours, own.ordinal + neighbours);
   return rows.map(toSection);
-}
-
-/** Every section of one document, by path, each corpus's copy returned whole and never interleaved. @public */
-export function outline(db: Database, path: string): OutlineEntry[] {
-  return db
-    .query<Row, [string]>(`${SELECT} WHERE source.path = ? ORDER BY source.id, chunk.ordinal`)
-    .all(path)
-    .map((row) => ({ id: row.id, section: row.section, title: row.title, gloss: row.gloss, level: /^\d+$/.test(row.section) ? 1 : 2 }));
 }
 
 /** Every section of one document, whole. @public */

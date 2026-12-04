@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openIndex } from "../../../../warden/src/index/open";
+import { knowledgeTools } from "../../../../warden/src/mcp/tools";
 import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
 import {
   ALLOWED_TOOLS,
@@ -12,6 +15,7 @@ import {
   runCalibration,
   runOnce,
   runRound,
+  runSession,
   rulesRead,
   SESSION_BIN,
   SETTING_SOURCES,
@@ -89,6 +93,57 @@ describe("claudeArgv()", () => {
     expect(ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__"))).toHaveLength(7);
     expect(ALLOWED_TOOLS).toContain("mcp__warden__warden_check");
     expect(ALLOWED_TOOLS.some((tool) => tool.includes("ledger"))).toBe(false);
+  });
+
+  it("loads no built-in tool and allows only the named ones when a session is restricted to MCP tools", () => {
+    const only = ["mcp__warden__knowledge_map", "mcp__warden__knowledge_read"];
+    const restricted = claudeArgv("q", { sessionId: "s-2", model: "opus", mcpConfig: "/r/m.json", onlyTools: only });
+    expect(argAfter(restricted, "--tools")).toBe("");
+    expect(argAfter(restricted, "--allowedTools")).toBe(only.join(","));
+  });
+
+  // `--tools` reaches built-ins only and `--allowedTools` only approves: a map session was still offered knowledge_search and
+  // warden_query, called them, and was refused, until every warden tool it is not allowed was denied outright.
+  it("denies every other warden tool a restricted session would otherwise be offered", () => {
+    const only = ["mcp__warden__knowledge_map", "mcp__warden__knowledge_read"];
+    const restricted = claudeArgv("q", { sessionId: "s-4", model: "opus", mcpConfig: "/r/m.json", onlyTools: only });
+    expect(argAfter(restricted, "--disallowedTools").split(",")).toEqual([
+      "mcp__warden__knowledge_search",
+      "mcp__warden__knowledge_related",
+      "mcp__warden__knowledge_impact",
+      "mcp__warden__warden_check",
+      "mcp__warden__warden_query",
+    ]);
+  });
+
+  it("denies nothing when a restriction names every warden tool, and nothing when unrestricted", () => {
+    const every = ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__"));
+    expect(claudeArgv("q", { sessionId: "s-5", model: "opus", mcpConfig: "/r/m.json", onlyTools: every })).not.toContain("--disallowedTools");
+    expect(argv).not.toContain("--disallowedTools");
+  });
+
+  // The deny list is drawn from ALLOWED_TOOLS, so a warden tool missing from it would still reach a restricted session.
+  it("lists every tool warden serves, so a restricted session can be denied each", () => {
+    const empty = mkdtempSync(join(tmpdir(), "forge-eval-tools-"));
+    roots.push(empty);
+    const knowledge = openIndex(empty, "libs", { path: ":memory:", canonRoot: join(empty, "canon"), canonVersion: "1.0.0" });
+    const served = knowledgeTools(knowledge).map((tool) => `mcp__warden__${tool.name}`);
+    knowledge.close();
+    expect(ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__")).sort()).toEqual(served.sort());
+  });
+
+  it("loads exactly the built-ins a restriction names", () => {
+    const restricted = claudeArgv("q", {
+      sessionId: "s-3",
+      model: "opus",
+      mcpConfig: "/r/m.json",
+      onlyTools: ["Read", "mcp__warden__knowledge_read"],
+    });
+    expect(argAfter(restricted, "--tools")).toBe("Read");
+  });
+
+  it("passes no --tools when unrestricted, so a task session keeps the default set", () => {
+    expect(argv).not.toContain("--tools");
   });
 });
 
@@ -420,6 +475,15 @@ describe("interactiveArgv()", () => {
   });
 });
 
+describe("runSession() in an interactive round", () => {
+  it("refuses a tool restriction, which only a headless session can carry", () => {
+    const w = world();
+    const options = { model: "opus", mcpConfig: "/m.json", timeoutMinutes: 1, onlyTools: ["mcp__warden__knowledge_read"] };
+    expect(() => runSession(interactive(w), "/tree", "q", options)).toThrow(/headless session only/);
+    expect(callsTo(w.spawn, "bun")).toEqual([]);
+  });
+});
+
 describe("runOnce() and runCalibration() in an interactive round", () => {
   it("drives the author and the review through the session driver, spawning no headless claude", () => {
     const w = world();
@@ -540,7 +604,7 @@ describe("rulesRead()", () => {
         toolCalls: 0,
         toolsByName: {},
         docReads: {
-          warden: { search: 0, read: 0, outline: 0, related: 0, impact: 0 },
+          warden: { search: 0, read: 0, map: 0, related: 0, impact: 0 },
           chunks,
           mdFileReads: 0,
           mdPaths: [],

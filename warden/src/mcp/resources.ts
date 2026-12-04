@@ -25,7 +25,7 @@ export const RESOURCES: readonly ResourceSpec[] = [
   {
     uri: "knowledge://catalogue",
     name: "Catalogue",
-    description: "Every governing document, with the sentence its own frontmatter uses to describe it. Read this first.",
+    description: "Every governing document, with the sentence its own frontmatter uses to describe it and its `##` headings. Read this first.",
     mimeType: "text/markdown",
   },
 ];

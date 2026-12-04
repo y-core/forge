@@ -1,12 +1,12 @@
 export type { Hit, SearchOptions } from "./search";
-export { corpusLabel, FLOOR, MARGIN, search } from "./search";
+export { corpusLabel, DEFAULT_LIMIT, NO_MATCH, search } from "./search";
 export type { Excerptable } from "./excerpt";
 export { excerptOf, headingTrail } from "./excerpt";
 export type { HitFormat } from "./render";
 export { renderHit } from "./render";
 export { bridgeFrequency, coverage, documentFrequency, idf } from "./coverage";
-export type { OutlineEntry, Section } from "./read";
-export { outline, readDocument, readSection } from "./read";
+export type { Section } from "./read";
+export { readDocument, readSection } from "./read";
 export type { Related } from "./related";
 export { related, unresolved } from "./related";
 export type { AliasTable } from "./aliases";

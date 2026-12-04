@@ -7,13 +7,13 @@ import type { DocReads, SessionMetrics, TokenUsage, TranscriptPaths, TurnState, 
 
 const SESSION_ID = /^[\w-]+$/;
 
-const WARDEN_TOOLS: readonly WardenTool[] = ["search", "read", "outline", "related", "impact"];
+const WARDEN_TOOLS: readonly WardenTool[] = ["search", "read", "map", "related", "impact"];
 
 const WARDEN_PREFIX = "mcp__warden__knowledge_";
 
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write"]);
 
-const WARDEN_CLI = /\bwarden\s+(search|read|outline|related|impact)\b/;
+const WARDEN_CLI = /\bwarden\s+(search|read|map|related|impact)\b/;
 
 const BASH_MD_READ = /\b(cat|sed|head|tail|less|awk)\b[^|;&]*\.md\b/;
 
@@ -83,14 +83,7 @@ export function findTranscripts(sessionId: string, projectsDir: string): Transcr
 }
 
 function emptyDocReads(): DocReads {
-  return {
-    warden: { search: 0, read: 0, outline: 0, related: 0, impact: 0 },
-    chunks: [],
-    mdFileReads: 0,
-    mdPaths: [],
-    wardenCli: 0,
-    bashMdReads: 0,
-  };
+  return { warden: { search: 0, read: 0, map: 0, related: 0, impact: 0 }, chunks: [], mdFileReads: 0, mdPaths: [], wardenCli: 0, bashMdReads: 0 };
 }
 
 function wardenTool(name: string): WardenTool | undefined {

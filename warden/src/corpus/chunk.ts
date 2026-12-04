@@ -23,6 +23,26 @@ export function frontmatter(source: string): { title: string; description: strin
   return { title: strip(block.match(/^title:\s*(.+)$/m)?.[1]), description: strip(block.match(/^description:\s*(.+)$/m)?.[1]) };
 }
 
+/** A document without frontmatter, such as a root README: its `#` heading as the title and the first sentence of the paragraph under it as the description. @internal */
+export function opening(source: string): { title: string; description: string } {
+  const lines = source.split("\n");
+  const heading = lines.findIndex((line) => /^# \S/.test(line));
+  if (heading === -1) return { title: "", description: "" };
+  const title = (lines[heading] ?? "").slice(2).replace(/`/g, "").trim();
+  const paragraph: string[] = [];
+  for (const line of lines.slice(heading + 1)) {
+    if (line.trim() === "") {
+      if (paragraph.length > 0) break;
+      continue;
+    }
+    if (/^(#|[-*] |\||>|```)/.test(line)) break;
+    paragraph.push(line.trim());
+  }
+  const text = paragraph.join(" ");
+  const sentence = text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text;
+  return { title, description: sentence.replace(/\*\*|`/g, "") };
+}
+
 /** The per-section summaries of a `## 0. Quick Reference` block, keyed by section number. @public */
 export function glossary(lines: readonly string[]): Map<string, string> {
   return quickReference(lines);

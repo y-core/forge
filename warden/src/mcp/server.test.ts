@@ -68,17 +68,28 @@ describe("handle()", () => {
     expect(result?.instructions).toBe(SERVER_INSTRUCTIONS);
     expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(INSTRUCTIONS_LIMIT);
     expect(SERVER_INSTRUCTIONS.startsWith("Look rules up")).toBe(true);
-    for (const word of ["knowledge_search", "knowledge_read", "chunk id", "empty result", "LSP", "rg", "subagent"])
+    for (const word of [
+      "knowledge_search",
+      "knowledge_read",
+      "chunk id",
+      "candidates",
+      "no word matched",
+      "knowledge_map",
+      "LSP",
+      "rg",
+      "subagent",
+    ])
       expect(SERVER_INSTRUCTIONS).toContain(word);
+    expect(SERVER_INSTRUCTIONS.indexOf("knowledge_search")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("knowledge_map"));
   });
 
-  it("marks exactly knowledge_search and knowledge_read to load upfront in tools/list", async () => {
+  it("marks exactly knowledge_search, knowledge_read and knowledge_map to load upfront in tools/list", async () => {
     const tools = (await handle(index, "tools/list", {}, 1))?.result as
       | { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }
       | undefined;
     const upfront = tools?.tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true).map((tool) => tool.name);
 
-    expect(upfront).toEqual(["knowledge_search", "knowledge_read"]);
+    expect(upfront).toEqual(["knowledge_search", "knowledge_read", "knowledge_map"]);
   });
 
   it("answers a notification with nothing at all", async () => {
@@ -93,7 +104,7 @@ describe("handle()", () => {
     expect(tools?.tools.map((tool) => tool.name)).toEqual([
       "knowledge_search",
       "knowledge_read",
-      "knowledge_outline",
+      "knowledge_map",
       "knowledge_related",
       "knowledge_impact",
       "warden_check",
@@ -184,7 +195,7 @@ describe("handle() freshness", () => {
     const { index, root } = served();
     const call = { name: "knowledge_search", arguments: { query: "honeypots" } };
 
-    expect(body(await handle(index, "tools/call", call, 1))).toContain("No section of this corpus covers");
+    expect(body(await handle(index, "tools/call", call, 1))).toContain("search found no word match");
 
     writeFileSync(join(root, "docs/A.md"), `${DOC}\nA sentence about honeypots.\n`, "utf-8");
 

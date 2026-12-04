@@ -18,7 +18,65 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`knowledge_map` replaces `knowledge_outline`, and `warden map` replaces `warden outline`.** With no argument the map lists every governing
+  document an index holds, the canon included, one line each: its path, title and description, under a heading naming its corpus, so a
+  section's chunk id is `<corpus>:<path>#<section>`. A `path` lists that one document's sections, one line each with its chunk id, title and
+  gloss, as `knowledge_outline` did. The tool loads upfront beside `knowledge_search` and `knowledge_read`, and declares
+  `anthropic/maxResultSizeChars` so a host keeps the map inline. The map has a budget of its own, 7,500 tokens, which a unit test holds
+  against forge's own index (about 4,700 tokens) and against `tests/evals/consumer-base` reading forge's documents as a dependency (about
+  3,100). The `knowledge://catalogue` resource and `warden catalogue` come from the same renderer and now list each document's `##` headings
+  under it. `outline` and `OutlineEntry` leave `@y-core/forge/warden/knowledge`.
+  **Migration:** call `knowledge_map` with `{ path }` where you called `knowledge_outline`, run `warden map <path>` where you ran
+  `warden outline <path>`, and run `warden sync` so the synced agents stop naming the removed tool.
+- **Warden search returns a candidate list and never refuses a question; `warden:queries` and the golden set are gone.** The coverage floor is
+  removed, so a hit is ranked by BM25, document weight and coverage but no longer dropped for low coverage. The default limit is 15, and
+  each hit prints on one line as `id — Title — gloss`, then its coverage and corpus. A result is empty only when no word matched, and then
+  names `knowledge_map` as the route to take, never that no rule governs the question. The `warden:queries` step and its golden and
+  negative sets are replaced by `warden:bench` in the unit tier, which holds search top-5 recall over the retrieval benchmark to the recorded
+  baseline less two questions. It also fails an alias bridge that reaches no chunk, and a canon document with no section in the top five for its
+  own title. Removed: `wardenQueriesStep`, `checkGoldenQueries`, `GoldenQuery`, `Dimension`, `GOLDEN`, `NEGATIVE`, `GoldenStep`,
+  `WardenQueries`, `defineWardenQueries`, `goldenSetsOf`, `GOLDEN_STEP_LABEL`, `stepsOf`, `probeSetsOf`, `FLOOR`, `MARGIN`,
+  `SearchOptions.floor`, and `warden probe --golden`. `warden probe` keeps its corpus counts, gloss-less rules, dead bridges and duplicates.
+  Pruning dropped 140 of the 152 alias bridges, each removed only where no benchmark question left the top 1 or top 5. 12 bridges remain,
+  all in the shared table. **Migration:** in `wardenAppSteps`, replace `queries` and `negative` with
+  `questions: readonly RetrievalQuestion[]` — `{ question, expect: [id], kind: "apps" }` per former golden query — and
+  `baseline: "config/retrieval-baseline.json"`, then run `bun run verify --only warden:bench --fix` to record the baseline.
+
+### Added
+
+- **`warden bench` measures retrieval over 124 benchmark questions, so every change to warden's retrieval can be measured.** The questions
+  come from four sources: placement probes (`starter`), the rules behind the eval traps, questions written by an agent shown only the task
+  scenarios (`blind`), and rules that review findings cited in the ledger (`cited`). Each is asked in its own tree: a `libs` question in forge,
+  an `apps` question in `tests/evals/consumer-base` with forge's consumer docs as a dependency. `--route search` ranks each question
+  offline, prints top-1 and top-5 recall by tree and corpus and by source, and gives identical output on every run. `--json` prints the
+  per-question ranks too. `tests/evals/results/retrieval-baseline.json` records the first search baseline: 34 of 124 questions top-1 and 58
+  top-5. The `map` route asks a model, and runs only on demand: `bun run eval bench` runs one headless session per question, restricted to
+  `knowledge_map` and `knowledge_read`, or with `--search` also `knowledge_search`, the tool set an agent is given. `warden bench --route
+  map --picks <file>` scores what each session's answer named and read. A restricted session is denied every other warden tool outright,
+  since approval alone left them offered to the model, which called them and was refused. No verify tier runs either route.
+  `tests/evals/results/retrieval-map-outline.json` records the first `map` run, made through `knowledge_outline` with every document listed
+  in the prompt: 85 of 124 questions top-1 and 100 top-5, at about 22k peak tokens per lookup. `retrieval-map-sections.json` records a
+  section-level map, which listed every canon section and unfolded a whole corpus on request: 88 top-1 and 107 top-5, but about 35k peak
+  tokens per lookup and worse on `libs` canon questions (8 of 20 top-1 against 13), so the map lists documents instead.
+  `explore-map-probe.json` records three headless Explore sessions whose prompts do not name warden: two called `knowledge_map`, none first.
+  No verify tier runs the `map` route.
+
+### Changed
+
+- **The no-argument `knowledge_map` is about 40% smaller, so a session that lists every document pays less for it in every later turn.**
+  A namespace's README under `src/` now shares one line that names each by its path, and a line drops a title its path or description already
+  says. A document without frontmatter, such as the root README, is described by its heading and its opening sentence. Forge's map falls from
+  18.9k to 12.0k characters, and an application's from 12.5k to 7.1k. `knowledge_map` with a README's `path` still lists its sections.
+  `MAP_TOKENS` falls from 7,500 to 3,200 tokens, and a `path` unfold keeps the old 7,500-token cap as `OUTLINE_TOKENS`.
+
+### Fixed
+
+- **A Quick Reference entry that wraps onto indented lines is now indexed whole.** warden read only an entry's first line, so the gloss of a
+  wrapped entry was cut at the line break in search and in `knowledge_map`. An entry now runs on through every following line indented by
+  two or more spaces, joined with a space, until a blank line, an unindented line or the next entry. `validate-docs` still compares only the
+  entry's leading phrase with its heading. Nothing to upgrade: the next index build carries the whole gloss.
 
 ---
 

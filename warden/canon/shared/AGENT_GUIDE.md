@@ -59,12 +59,13 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 2. **`knowledge_read`** — takes one of those ids and returns that section whole. Ask for `neighbours` when the rule that scopes a section is likely
    to sit beside it.
 
-**`knowledge_outline`** takes a document path and lists every section with its one-line summary: the answer to "this file is 62 KB and I need one
-section". Outline, then read.
+**`knowledge_map`** given a document path lists every section with its one-line summary and chunk id: the answer to "this file is 62 KB and I need
+one section". Map it, then read. Without a path it lists every governing document, one line each, namespace READMEs under `src/` sharing a
+line by path: where to look when a search shows nothing that fits.
 
-**An empty result is an answer: no rule governs the subject, so write what the task needs rather than inferring one from a near miss.** Search
-refuses a question the corpus does not cover rather than returning its least-bad matches, which is what makes it safe to trust. Hits that do not
-address the question are no rule either — say so rather than stretching the nearest to fit.
+**An empty result means no word of the question matched, never that no rule governs the subject; never infer a rule from a near miss.** Search
+returns a ranked candidate list rather than refusing a question the corpus covers poorly, so a hit is a candidate until you have read it. Hits that
+do not address the question are no rule either — say so rather than stretching the nearest to fit.
 
 **The chunk id is the citation.** Cite the id you read — `CODE_RULES.md §5c` in prose, the full `canon:CODE_RULES.md#5c` where the corpus matters —
 so a later gate run can resolve the claim and fail if it has moved. An uncited rule is unfalsifiable.
@@ -83,7 +84,7 @@ and this repository's own — each with the sentence its own frontmatter uses. A
 turn.
 
 **Where no warden MCP is configured**, the same path runs from a terminal: `warden search` ranks the corpus, `warden read <id>` prints one section,
-and `warden outline <path>` lists a document's sections with their one-line summaries. The fallback is the same path through the same index, reached
+and `warden map <path>` lists a document's sections with their one-line summaries. The fallback is the same path through the same index, reached
 by a different transport — not a hand-maintained table in another file.
 
 Reading a full document is legitimate when the whole document is the subject — a review pass, a rewrite, or a first encounter with an unfamiliar

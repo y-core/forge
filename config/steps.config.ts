@@ -1,5 +1,6 @@
 /** The single source of truth for what forge's verification gate runs, and each check's config. */
 
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
@@ -52,7 +53,9 @@ import { declaredSteps, defineSteps, tier } from "../src/tooling/gate/tiers";
 import type { StepTiers } from "../src/tooling/gate/types";
 import { ACCEPTED_CONTRAST } from "../src/ui/contracts/theme/contrast-accepted";
 import { CONTRAST_PAIRS, CRITERION } from "../src/ui/contracts/theme/contrast-pairs";
+import { DEFAULT_APPS_ROOT } from "../warden/src/cli/bench";
 import {
+  benchStep,
   changelogStep,
   designStep,
   docFencesStep,
@@ -61,7 +64,6 @@ import {
   patternStep,
   ratchetStep,
   rulesStep,
-  wardenQueriesStep,
   wardenStep,
 } from "../warden/src/steps";
 import {
@@ -86,6 +88,8 @@ const BUNDLES = nodeBundles(ROOT, pkg as NodeManifest);
 const LINT_SOURCES = ["src/", "config/", "warden/"];
 
 const CORPUS_WATCHES = ["**/*.md", "warden/**"];
+
+const RETRIEVAL_BASELINE = "tests/evals/results/retrieval-baseline.json";
 
 const STYLESHEET = `${CSS_DIR}/tailwind.css`;
 
@@ -358,7 +362,6 @@ const TIERS: StepTiers = {
     }),
     cssTokensStep({ root: ROOT, stylesheet: STYLESHEET, cssDir: CSS_DIR }),
     wardenStep({ root: ROOT, kind: "libs", catalogue: "warden/CATALOGUE.md", canonHome: true }, { watches: CORPUS_WATCHES }),
-    wardenQueriesStep({ root: ROOT, kind: "libs" }, { watches: CORPUS_WATCHES }),
     duplicatesStep({ root: ROOT, kind: "libs" }, { watches: CORPUS_WATCHES }),
     patternStep({ root: ROOT, kind: "libs", trees: ["shared", "libs", "apps"] }),
     ratchetStep(
@@ -368,7 +371,14 @@ const TIERS: StepTiers = {
     ),
     ...DB.static,
   ],
-  unit: [tier("static"), testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 })],
+  unit: [
+    tier("static"),
+    testStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 }),
+    benchStep(
+      { root: ROOT, appsRoot: resolve(ROOT, DEFAULT_APPS_ROOT), baseline: RETRIEVAL_BASELINE, canonHome: true },
+      { watches: [...CORPUS_WATCHES, `${DEFAULT_APPS_ROOT}/**`, RETRIEVAL_BASELINE] },
+    ),
+  ],
   runtime: [tier("unit"), ...DB.runtime],
   scheduled: [tier("runtime"), browserStep(), workerdStep({ leavesNoTemp: true }), crossEngineStep(), evalCheckStep()],
 };

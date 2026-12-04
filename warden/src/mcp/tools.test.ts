@@ -8,6 +8,7 @@ import { CORPORA } from "../types";
 import { hostFixture } from "../workflow/repo.fixture";
 import { resolveWorkspace, taskWorktree } from "../workflow/workspace";
 import { callTool, knowledgeTools } from "./tools";
+import { CHARS_PER_TOKEN, OUTLINE_TOKENS } from "./truncate";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -29,9 +30,9 @@ const knowledge = openIndex(root, "libs", { path: ":memory:", canonRoot, canonVe
 const tools = knowledgeTools(knowledge);
 
 describe("knowledgeTools()", () => {
-  // `warden_check` with no argument sweeps the whole tree, which is a meaningful call.
-  it("declares a required argument for every tool but the tree-wide sweep, so a caller cannot omit the one that matters", async () => {
-    for (const tool of tools.filter(({ name }) => name !== "warden_check"))
+  // `warden_check` with no argument sweeps the whole tree, and `knowledge_map` with none maps it, which are meaningful calls.
+  it("declares a required argument for every tool but the tree-wide sweep and the map, so a caller cannot omit the one that matters", async () => {
+    for (const tool of tools.filter(({ name }) => name !== "warden_check" && name !== "knowledge_map"))
       expect((tool.inputSchema as { required: string[] }).required.length).toBeGreaterThan(0);
   });
 
@@ -80,8 +81,8 @@ describe("callTool()", () => {
     expect(result.content[0]?.text).toContain("canon:CODE_RULES.md#1");
   });
 
-  // An unknown corpus reaches SQL as a literal no row carries, and this tool's contract is that an
-  // empty result means nothing here governs the question — so a typo would be reported as law.
+  // An unknown corpus reaches SQL as a literal no row carries, so a typo would come back as an empty
+  // result, which this tool reports as a question no word of which matched.
   it("refuses a corpus it does not know rather than answering nothing", async () => {
     const result = await callTool(knowledge, "knowledge_search", { query: "comment budget", corpus: "cannon" });
 
@@ -92,14 +93,13 @@ describe("callTool()", () => {
   it("renders each hit as `renderHit` does, so the CLI and this tool describe one corpus", async () => {
     const result = await callTool(knowledge, "knowledge_search", { query: "comment budget", corpus: "canon", limit: 1 });
 
-    expect(result.content[0]?.text).toBe("canon:AGENT_GUIDE.md#1  (1.00, fleet canon)\n  1. One\n  One: the comment budget");
+    expect(result.content[0]?.text).toBe("canon:AGENT_GUIDE.md#1 — One — the comment budget  (1.00, fleet canon)");
   });
 
-  it("names an uncovered question as a property of the corpus, not as a failed lookup", async () => {
+  it("says a question no word of which matched is a failed match, never that no rule governs it, and names the map", async () => {
     const text = (await callTool(knowledge, "knowledge_search", { query: "zzzzz" })).content[0]?.text ?? "";
 
-    expect(text).toContain("No section of this corpus covers");
-    expect(text).toContain("do not infer a rule from a near miss");
+    expect(text).toBe("search found no word match; use `knowledge_map`");
   });
 
   it("refuses an empty query rather than returning the whole corpus", async () => {
@@ -131,11 +131,54 @@ describe("callTool()", () => {
     expect(result.content[0]?.text).toContain("knowledge_search");
   });
 
-  it("outlines a document with the chunk id of every section", async () => {
-    const text = (await callTool(knowledge, "knowledge_outline", { path: "CODE_RULES.md" })).content[0]?.text ?? "";
+  it("maps every document on one line, the canon included", async () => {
+    const text = (await callTool(knowledge, "knowledge_map", {})).content[0]?.text ?? "";
 
-    expect(text).toContain("§1 One");
-    expect(text).toContain("canon:CODE_RULES.md#1");
+    expect(text).toContain("- `CODE_RULES.md` — One.\n");
+    expect(text).toContain("- `docs/A.md` — Rules: One.\n");
+    expect(text).not.toContain("the comment budget");
+  });
+
+  it("lists one document's sections with the chunk id of each", async () => {
+    const text = (await callTool(knowledge, "knowledge_map", { path: "CODE_RULES.md" })).content[0]?.text ?? "";
+
+    expect(text).toContain("canon:CODE_RULES.md#1 — One — the comment budget");
+  });
+
+  it("takes a path and nothing else, so no call unfolds a whole corpus", () => {
+    const schema = tools.find((tool) => tool.name === "knowledge_map")?.inputSchema as { properties: Record<string, unknown> } | undefined;
+
+    expect(Object.keys(schema?.properties ?? {})).toEqual(["path"]);
+  });
+
+  it("refuses a path no document carries", async () => {
+    const absent = await callTool(knowledge, "knowledge_map", { path: "docs/ABSENT.md" });
+
+    expect(absent.isError).toBe(true);
+    expect(absent.content[0]?.text).toBe('No document at "docs/ABSENT.md".');
+  });
+
+  // A document cut short can only be read past the cut by id or reached by search; naming `path` again sends the caller round in a circle.
+  it("names the call that reaches past a cut document, which is not the map again", async () => {
+    const big = mkdtempSync(join(tmpdir(), "warden-tools-big-"));
+    roots.push(big);
+    const sections = Array.from({ length: 1500 }, (_, n) => `## ${n + 1}. A section on the subject numbered ${n + 1} in this document\n\nBody.\n`);
+    mkdirSync(join(big, "docs"));
+    writeFileSync(join(big, "docs/BIG.md"), `---\ntitle: Big\ndescription: "Big."\n---\n\n${sections.join("\n")}`, "utf-8");
+    const index = openIndex(big, "libs", { path: ":memory:", canonRoot: join(big, "canon"), canonVersion: "1.0.0" });
+
+    const whole = (await callTool(index, "knowledge_map", { path: "docs/BIG.md" })).content[0]?.text ?? "";
+    expect(whole.split("\n--- TRUNCATED ---\n")[1]?.split("). ").at(-1)).toBe(
+      "knowledge_read an id above, or knowledge_search with this `path` for a section past the cut.",
+    );
+    index.close();
+  });
+
+  it("tells the host to keep the map inline up to a document's outline cap, which is above every other response's", () => {
+    const meta = tools.find((tool) => tool.name === "knowledge_map")?._meta;
+
+    expect(meta?.["anthropic/alwaysLoad"]).toBe(true);
+    expect(meta?.["anthropic/maxResultSizeChars"]).toBe(OUTLINE_TOKENS * CHARS_PER_TOKEN + 2_000);
   });
 
   it("returns the edges a section declares", async () => {
@@ -146,7 +189,7 @@ describe("callTool()", () => {
   // both the SQL pool and the final slice unchecked.
   it("clamps a limit outside [1, 50] rather than passing it through", async () => {
     const hits = async (limit: unknown): Promise<number> =>
-      ((await callTool(knowledge, "knowledge_search", { query: "comment budget", limit })).content[0]?.text ?? "").split("\n\n").length;
+      ((await callTool(knowledge, "knowledge_search", { query: "comment budget", limit })).content[0]?.text ?? "").split("\n").length;
 
     // Floored to 1 from below, and from above capped well under what this corpus holds is
     // not something to assert — what matters is that neither extreme reaches SQL as given.

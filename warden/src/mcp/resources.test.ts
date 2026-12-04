@@ -73,7 +73,7 @@ describe("readResource()", () => {
     const text = readResource(knowledge, "knowledge://project/docs/Big.md")?.contents[0]?.text ?? "";
 
     expect(text).toContain("--- TRUNCATED ---");
-    expect(text).toContain("Use knowledge_outline on docs/Big.md");
+    expect(text).toContain("Use knowledge_map with path docs/Big.md");
   });
 
   it("returns undefined for a URI it does not serve, so the caller answers with an error", () => {

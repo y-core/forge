@@ -19,7 +19,7 @@ describe("truncate()", () => {
     const tail = truncate("x".repeat(30_000), "docs/NAMESPACES.md").slice(24_000);
 
     expect(tail).toBe(
-      "\n\n--- TRUNCATED ---\nResponse was ~7,500 tokens (limit: 6,000). Use knowledge_outline on docs/NAMESPACES.md and knowledge_read the one section you need.",
+      "\n\n--- TRUNCATED ---\nResponse was ~7,500 tokens (limit: 6,000). Use knowledge_map with path docs/NAMESPACES.md and knowledge_read the one section you need.",
     );
   });
 });

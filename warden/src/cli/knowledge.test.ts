@@ -61,7 +61,6 @@ describe("the knowledge commands", () => {
   it("refuses `read` with no id and with two, since a section is named by exactly one", async () => {
     expect((await dispatch("read")).code).toBe(1);
     expect((await dispatch("read", "one", "two")).code).toBe(1);
-    expect((await dispatch("outline")).code).toBe(1);
     expect((await dispatch("related")).code).toBe(1);
   });
 
@@ -76,7 +75,7 @@ describe("the knowledge commands", () => {
   it("gives the commands that read an index a --gate flag, so the gate's own can be inspected", () => {
     const gated = tree().commands.filter((command) => command.flags.gate !== undefined);
 
-    expect(gated.map((command) => command.name)).toEqual(["index", "search", "read", "outline", "related", "impact"]);
+    expect(gated.map((command) => command.name)).toEqual(["index", "search", "read", "map", "related", "impact"]);
   });
 });
 

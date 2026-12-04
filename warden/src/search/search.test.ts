@@ -99,10 +99,15 @@ describe("search()", () => {
     expect(search(db, "comment budget").map((hit) => hit.id)).toEqual(search(db, "comment budget").map((hit) => hit.id));
   });
 
-  it("refuses a question the corpus has no vocabulary for, rather than offering its best near miss", () => {
-    // Every hit this returns without the floor is matched on `budget` alone.
-    expect(search(db, "zarquon quota budget", { floor: 0 }).length).toBeGreaterThan(0);
-    expect(search(db, "zarquon quota budget")).toEqual([]);
+  it("offers a partial match as a candidate, its coverage saying how little of the question it met", () => {
+    const hits = search(db, "zarquon quota budget");
+
+    expect(hits.length).toBeGreaterThan(0);
+    expect(Math.max(...hits.map((hit) => hit.coverage))).toBeLessThan(0.5);
+  });
+
+  it("returns nothing only when no word of the question matched", () => {
+    expect(search(db, "zarquon quota")).toEqual([]);
   });
 
   it("carries the coverage that decided it, so a caller can see how much of its question was met", () => {
@@ -165,7 +170,7 @@ describe("search() — the excerpt", () => {
 describe("search() — coverage in the ranking", () => {
   it("ranks a chunk covering the whole query above one BM25 alone would lead with", () => {
     // Both carry `budget`; only the canon chunk carries `ceiling` too.
-    const ids = search(db, "comment budget ceiling", { floor: 0 }).map((hit) => hit.id);
+    const ids = search(db, "comment budget ceiling").map((hit) => hit.id);
 
     expect(ids[0]).toBe("canon:CODE_RULES.md#1");
   });

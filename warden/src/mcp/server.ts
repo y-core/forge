@@ -16,7 +16,8 @@ const PROTOCOL_VERSION = "2024-11-05";
 /** What `initialize` tells every session about using warden, key words first; it reaches repositories whose CLAUDE.md predates it. */
 export const SERVER_INSTRUCTIONS = [
   "Look rules up before you cite or infer one: knowledge_search, then knowledge_read the hit, then cite its chunk id (e.g. `canon:AGENT_GUIDE.md#1`).",
-  "An empty result is an answer: no rule here governs what you asked.",
+  "A search returns candidates to choose from by title and gloss; an empty one means no word matched, never that no rule governs.",
+  "knowledge_map lists a document's sections, or every document when a search shows nothing that fits.",
   "Use warden for rules, decisions and feature docs, READMEs included; LSP for symbols and references; rg for literal text or a repository warden does not index.",
   "A brief you give a subagent (Explore, Plan, general-purpose or your own) tells it to search warden the same way before citing a rule.",
 ].join(" ");

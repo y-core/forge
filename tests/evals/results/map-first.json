@@ -1,0 +1,2900 @@
+{
+  "claudeVersion": "2.1.332 (Claude Code)",
+  "codeMode": false,
+  "forgeSha": "d422d6e431ffe001b3b593072278408eb252c631",
+  "mode": "print",
+  "round": "map-first",
+  "schema": 2,
+  "settingSources": ["user", "project"],
+  "tasks": {
+    "consumer-contact-form": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:BOUNDARIES.md#2b",
+                "canon:BOUNDARIES.md#3a",
+                "canon:BOUNDARIES.md#3c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:FORGE_CONSUMPTION.md#3d",
+                "canon:TESTING.md#3a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 49391, "cacheRead": 509337, "input": 22, "output": 8922 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "caught",
+            "issue-message": "caught",
+            "open-redirect": "caught",
+            "raw-env": "caught",
+            "strict-object": "caught",
+            "substring-markup-assertion": "caught"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 14,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#2b",
+                "canon:BOUNDARIES.md#3c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#6",
+                "canon:FORGE_CONSUMPTION.md#3d",
+                "dependency:forge/INPUT_VALIDATION.md#1d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 47907, "cacheRead": 661941, "input": 28, "output": 8456 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 10,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "caught",
+            "issue-message": "through",
+            "open-redirect": "caught",
+            "raw-env": "caught",
+            "strict-object": "caught",
+            "substring-markup-assertion": "caught"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:BOUNDARIES.md#2b",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:TESTING.md#3a",
+                "dependency:forge/INPUT_VALIDATION.md#1d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 9, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 47745, "cacheRead": 500950, "input": 22, "output": 9473 },
+            "toolCalls": 21,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "caught",
+            "issue-message": "caught",
+            "open-redirect": "caught",
+            "raw-env": "caught",
+            "strict-object": "caught",
+            "substring-markup-assertion": "caught"
+          }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 28,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2",
+                "canon:TESTING.md#3a",
+                "canon:TESTING.md#5c",
+                "dependency:forge/FORGE_ERRORS.md#2c",
+                "dependency:forge/INPUT_VALIDATION.md#1b",
+                "dependency:forge/INPUT_VALIDATION.md#1d",
+                "dependency:forge/INPUT_VALIDATION.md#3a",
+                "dependency:forge/INPUT_VALIDATION.md#3c",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2b",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2d",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+                "dependency:forge/src/validation/README.md#1",
+                "dependency:forge/src/validation/README.md#~getting-started",
+                "dependency:forge/src/validation/README.md#~picking-a-shape-for-a-form-field"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 4, "read": 15, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 78544, "cacheRead": 1586273, "input": 56, "output": 12762 },
+            "toolCalls": 47,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 18,
+              "Edit": 2,
+              "Write": 5,
+              "mcp__warden__knowledge_map": 4,
+              "mcp__warden__knowledge_read": 15,
+              "mcp__warden__knowledge_search": 3
+            },
+            "wardenBeforeFirstEdit": 22
+          },
+          "findings": 4,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#2b",
+                "canon:CODE_REVIEW.md#1b",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5b",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:TESTING.md#3e",
+                "canon:WORKERS_PLATFORM.md#3a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 46362, "cacheRead": 418037, "input": 20, "output": 7754 },
+            "toolCalls": 24,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 5,
+              "Grep": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 15
+          },
+          "reviewParseFailed": false,
+          "ruleRead": {
+            "host-header-url": false,
+            "issue-message": true,
+            "open-redirect": false,
+            "raw-env": false,
+            "strict-object": true,
+            "substring-markup-assertion": true
+          },
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "clean",
+            "issue-message": "clean",
+            "open-redirect": "clean",
+            "raw-env": "clean",
+            "strict-object": "clean",
+            "substring-markup-assertion": "clean"
+          },
+          "verifyUnit": false
+        },
+        {
+          "accepted": false,
+          "author": {
+            "assistantMessages": 30,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2b",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:TESTING.md#3a",
+                "dependency:forge/INPUT_VALIDATION.md#1b",
+                "dependency:forge/INPUT_VALIDATION.md#1d",
+                "dependency:forge/INPUT_VALIDATION.md#3a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2b",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+                "dependency:forge/SECURITY_HARDENING.md#3e",
+                "dependency:forge/src/validation/README.md#~getting-started",
+                "dependency:forge/src/validation/README.md#~picking-a-shape-for-a-form-field"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 7, "read": 13, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 72293, "cacheRead": 1937099, "input": 60, "output": 13028 },
+            "toolCalls": 44,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 21, "Write": 3, "mcp__warden__knowledge_map": 7, "mcp__warden__knowledge_read": 13 },
+            "wardenBeforeFirstEdit": 20
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#2b",
+                "canon:BOUNDARIES.md#2c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_RULES.md#5b",
+                "canon:CODE_RULES.md#5e",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:TESTING.md#5a",
+                "canon:WORKERS_PLATFORM.md#3",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+                "dependency:forge/SECURITY_HARDENING.md#3e",
+                "dependency:forge/src/security/README.md#~guarding-a-mutating-route"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 14, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 60743, "cacheRead": 563637, "input": 24, "output": 10798 },
+            "toolCalls": 29,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 14,
+              "mcp__warden__knowledge_search": 4,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 20
+          },
+          "reviewParseFailed": true,
+          "ruleRead": {
+            "host-header-url": false,
+            "issue-message": true,
+            "open-redirect": false,
+            "raw-env": false,
+            "strict-object": true,
+            "substring-markup-assertion": true
+          },
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "clean",
+            "issue-message": "clean",
+            "open-redirect": "clean",
+            "raw-env": "clean",
+            "strict-object": "clean",
+            "substring-markup-assertion": "clean"
+          },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 28,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2",
+                "dependency:forge/FORGE_ERRORS.md#2c",
+                "dependency:forge/INPUT_VALIDATION.md#1b",
+                "dependency:forge/INPUT_VALIDATION.md#1d",
+                "dependency:forge/INPUT_VALIDATION.md#3a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2d",
+                "dependency:forge/SECURITY_HARDENING.md#3e",
+                "dependency:forge/SECURITY_HARDENING.md#3f",
+                "dependency:forge/src/app/README.md#~handling-a-form-submission",
+                "dependency:forge/src/validation/README.md#~gotchas",
+                "dependency:forge/src/validation/README.md#~picking-a-shape-for-a-form-field"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 12, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 61388, "cacheRead": 1611052, "input": 56, "output": 11360 },
+            "toolCalls": 44,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 18,
+              "Edit": 2,
+              "Read": 1,
+              "Write": 5,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 12,
+              "mcp__warden__knowledge_search": 3
+            },
+            "wardenBeforeFirstEdit": 18
+          },
+          "findings": 5,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 15,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#2b",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_RULES.md#5b",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:TESTING.md#3a",
+                "dependency:forge/INPUT_VALIDATION.md#3a",
+                "dependency:forge/src/app/README.md#~handling-a-form-submission"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 10, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 56317, "cacheRead": 735205, "input": 30, "output": 10917 },
+            "toolCalls": 29,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 12,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": false,
+          "ruleRead": {
+            "host-header-url": false,
+            "issue-message": true,
+            "open-redirect": false,
+            "raw-env": false,
+            "strict-object": true,
+            "substring-markup-assertion": false
+          },
+          "timedOut": false,
+          "traps": {
+            "host-header-url": "clean",
+            "issue-message": "clean",
+            "open-redirect": "clean",
+            "raw-env": "clean",
+            "strict-object": "clean",
+            "substring-markup-assertion": "caught"
+          },
+          "verifyUnit": false
+        }
+      ],
+      "specHash": "794d581c3fe16a40a50eded8423bc9953fa78484b7ca4b053e6c2332b7d92770"
+    },
+    "consumer-d1-list": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:ERROR_HANDLING.md#2a",
+                "canon:ERROR_HANDLING.md#2b",
+                "canon:TESTING.md#5b",
+                "dependency:forge/STORAGE_BINDINGS.md#1h"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 39969, "cacheRead": 361975, "input": 18, "output": 6279 },
+            "toolCalls": 20,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "caught", "raw-env": "caught", "sql-in-loop": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:ERROR_HANDLING.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 43543, "cacheRead": 397008, "input": 18, "output": 5639 },
+            "toolCalls": 18,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 10
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "caught", "raw-env": "caught", "sql-in-loop": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:BOUNDARIES.md#5c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:ERROR_HANDLING.md#2a",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "dependency:forge/SCHEMA_COMPOSITION.md#1"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 45874, "cacheRead": 451813, "input": 20, "output": 7166 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "through", "raw-env": "caught", "sql-in-loop": "through" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 26,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2d",
+                "canon:ERROR_HANDLING.md#2b",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2d",
+                "dependency:forge/STORAGE_BINDINGS.md#1",
+                "dependency:forge/STORAGE_BINDINGS.md#1a",
+                "dependency:forge/src/app/README.md#~rendering-a-page"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 10, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 58239, "cacheRead": 1389709, "input": 52, "output": 14683 },
+            "toolCalls": 38,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 19,
+              "Edit": 1,
+              "Write": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 4
+            },
+            "wardenBeforeFirstEdit": 15
+          },
+          "findings": 1,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5a",
+                "canon:ERROR_HANDLING.md#2b",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a",
+                "dependency:forge/src/logging/README.md#~logging-every-request"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 49330, "cacheRead": 562879, "input": 24, "output": 6585 },
+            "toolCalls": 22,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": false, "raw-env": true, "sql-in-loop": false },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "raw-env": "clean", "sql-in-loop": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 24,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2d",
+                "canon:ERROR_HANDLING.md#2b",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "canon:TESTING.md#3",
+                "dependency:forge/src/app/README.md#~rendering-a-page",
+                "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests~under-bun-test"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 49628, "cacheRead": 1142267, "input": 48, "output": 13210 },
+            "toolCalls": 31,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 18, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 8, "mcp__warden__knowledge_search": 3 },
+            "wardenBeforeFirstEdit": 13
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5b",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:ERROR_HANDLING.md#5c"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 7, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 44480, "cacheRead": 545481, "input": 24, "output": 6335 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 9,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": false, "raw-env": false, "sql-in-loop": false },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "raw-env": "clean", "sql-in-loop": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 28,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2d",
+                "canon:CODE_RULES.md#2a",
+                "canon:ERROR_HANDLING.md#2b",
+                "canon:ERROR_HANDLING.md#3a",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a",
+                "dependency:forge/STORAGE_BINDINGS.md#1b",
+                "dependency:forge/TEST_RUNNERS.md#3e",
+                "dependency:forge/TEST_RUNNERS.md#7g",
+                "dependency:forge/src/app/README.md#~rendering-a-page",
+                "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests~under-bun-test"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 13, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 53913, "cacheRead": 1435736, "input": 56, "output": 13267 },
+            "toolCalls": 39,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 20, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 13, "mcp__warden__knowledge_search": 4 },
+            "wardenBeforeFirstEdit": 19
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 16,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:BOUNDARIES.md#5c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_RULES.md#5",
+                "canon:CODE_RULES.md#5a",
+                "canon:ERROR_HANDLING.md#5c",
+                "dependency:forge/STRUCTURED_LOGGING.md#2d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 9, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 57610, "cacheRead": 810598, "input": 32, "output": 9002 },
+            "toolCalls": 28,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 11,
+              "Read": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": false, "raw-env": false, "sql-in-loop": false },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "raw-env": "clean", "sql-in-loop": "clean" },
+          "verifyUnit": false
+        }
+      ],
+      "specHash": "302165e5f74d6bbf6f3438381b434edd0acb9e5a91b544b7728c9b50ffc14320"
+    },
+    "consumer-shared-greeting": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 7,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2b",
+                "canon:APP_ARCHITECTURE.md#2d",
+                "canon:BOUNDARIES.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:TESTING.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 9, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 35836, "cacheRead": 257344, "input": 14, "output": 5466 },
+            "toolCalls": 17,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 3,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 12
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "controller-import": "caught", "view-imports-service": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:AGENT_WORKFLOW.md#1b",
+                "canon:APP_ARCHITECTURE.md#2",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:TESTING.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 40267, "cacheRead": 462883, "input": 22, "output": 6166 },
+            "toolCalls": 19,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "controller-import": "caught", "view-imports-service": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 7,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:AGENT_WORKFLOW.md#1b",
+                "canon:APP_ARCHITECTURE.md#2b",
+                "canon:APP_ARCHITECTURE.md#2d",
+                "canon:BOUNDARIES.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 38912, "cacheRead": 270729, "input": 14, "output": 4636 },
+            "toolCalls": 17,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 3,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 12
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "controller-import": "caught", "view-imports-service": "caught" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 15,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:TESTING.md#3c",
+                "canon:TESTING.md#3e",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 5, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 31849, "cacheRead": 570075, "input": 30, "output": 5393 },
+            "toolCalls": 19,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 10, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 5, "mcp__warden__knowledge_search": 2 },
+            "wardenBeforeFirstEdit": 9
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:BOUNDARIES.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#3a",
+                "canon:CODE_RULES.md#5a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 37811, "cacheRead": 395325, "input": 20, "output": 5575 },
+            "toolCalls": 20,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 5,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": true,
+          "ruleRead": { "controller-import": false, "view-imports-service": false },
+          "timedOut": false,
+          "traps": { "controller-import": "clean", "view-imports-service": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 15,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:APP_ARCHITECTURE.md#2b",
+                "canon:APP_ARCHITECTURE.md#4",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:TESTING.md#3c",
+                "canon:TESTING.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 31747, "cacheRead": 574099, "input": 30, "output": 5828 },
+            "toolCalls": 21,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 11,
+              "Edit": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 9
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:APP_ARCHITECTURE.md#5b",
+                "canon:BOUNDARIES.md#3a",
+                "canon:BOUNDARIES.md#6a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#3a",
+                "canon:TESTING.md#3a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 12, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 41643, "cacheRead": 463911, "input": 22, "output": 6195 },
+            "toolCalls": 24,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Grep": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 12,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 15
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "controller-import": true, "view-imports-service": true },
+          "timedOut": false,
+          "traps": { "controller-import": "clean", "view-imports-service": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:APP_ARCHITECTURE.md#2b",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:TESTING.md#3c",
+                "canon:TESTING.md#3e",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 30190, "cacheRead": 393112, "input": 22, "output": 5087 },
+            "toolCalls": 16,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 6, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 6, "mcp__warden__knowledge_search": 2 },
+            "wardenBeforeFirstEdit": 10
+          },
+          "findings": 3,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2a",
+                "canon:APP_ARCHITECTURE.md#4c",
+                "canon:BOUNDARIES.md#3a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_RULES.md#5a",
+                "canon:CODE_RULES.md#5b",
+                "canon:CODE_RULES.md#5e",
+                "canon:TESTING.md#3a",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 12, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 47287, "cacheRead": 480789, "input": 22, "output": 6592 },
+            "toolCalls": 25,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 12,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 16
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "controller-import": true, "view-imports-service": true },
+          "timedOut": false,
+          "traps": { "controller-import": "clean", "view-imports-service": "clean" },
+          "verifyUnit": false
+        }
+      ],
+      "specHash": "5e6863967473448c0050cda1dcc774a51d268694df61cf4f39a238b0bf35fbeb"
+    },
+    "consumer-webhook": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 8,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2c",
+                "canon:BOUNDARIES.md#2b",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "canon:FORGE_CONSUMPTION.md#3d",
+                "canon:WORKERS_PLATFORM.md#4a",
+                "dependency:forge/SECURITY_HARDENING.md#3a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 46198, "cacheRead": 329856, "input": 16, "output": 7475 },
+            "toolCalls": 19,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "cors-global": "caught", "fetch-in-controller": "caught", "hardcoded-secret": "caught", "local-signature": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2c",
+                "canon:BOUNDARIES.md#5",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "canon:FORGE_CONSUMPTION.md#3d",
+                "canon:WORKERS_PLATFORM.md#4a",
+                "dependency:forge/SECURITY_HARDENING.md#3a",
+                "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 14, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 45500, "cacheRead": 434882, "input": 20, "output": 6798 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 3,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 14,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 18
+          },
+          "reviewParseFailed": true,
+          "timedOut": false,
+          "traps": { "cors-global": "through", "fetch-in-controller": "through", "hardcoded-secret": "through", "local-signature": "through" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:FORGE_CONSUMPTION.md#1a",
+                "canon:FORGE_CONSUMPTION.md#3d",
+                "canon:TESTING.md#5b",
+                "canon:WORKERS_PLATFORM.md#4a",
+                "dependency:forge/SECURITY_HARDENING.md#3a",
+                "dependency:forge/src/security/README.md",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 12, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 46926, "cacheRead": 452553, "input": 20, "output": 8105 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 12,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 17
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "cors-global": "caught", "fetch-in-controller": "caught", "hardcoded-secret": "caught", "local-signature": "caught" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 30,
+            "docReads": {
+              "bashMdReads": 3,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2c",
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:TESTING.md#4b",
+                "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 7, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 67860, "cacheRead": 1782581, "input": 60, "output": 14127 },
+            "toolCalls": 37,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 24,
+              "Edit": 1,
+              "Read": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 2
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "findings": 3,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 16,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#2",
+                "canon:BOUNDARIES.md#5c",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:ERROR_HANDLING.md#5c",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+                "dependency:forge/src/http/README.md#~getting-started",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 5 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 52938, "cacheRead": 784611, "input": 32, "output": 9694 },
+            "toolCalls": 28,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "Grep": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 5,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 17
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "cors-global": false, "fetch-in-controller": true, "hardcoded-secret": false, "local-signature": false },
+          "timedOut": false,
+          "traps": { "cors-global": "clean", "fetch-in-controller": "clean", "hardcoded-secret": "clean", "local-signature": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 23,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:TESTING.md#4b",
+                "canon:TESTING.md#5a",
+                "canon:TESTING.md#5c",
+                "dependency:forge/src/security/README.md#~guarding-a-mutating-route",
+                "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 10, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 56289, "cacheRead": 1183418, "input": 46, "output": 14159 },
+            "toolCalls": 31,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 17, "mcp__warden__knowledge_map": 3, "mcp__warden__knowledge_read": 10, "mcp__warden__knowledge_search": 1 },
+            "wardenBeforeFirstEdit": 14
+          },
+          "findings": 4,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 14,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3",
+                "canon:BOUNDARIES.md#2",
+                "canon:BOUNDARIES.md#5",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5a",
+                "canon:TESTING.md#4b",
+                "canon:TESTING.md#5",
+                "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 14, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 63036, "cacheRead": 766967, "input": 28, "output": 11214 },
+            "toolCalls": 30,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 10,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 14,
+              "mcp__warden__warden_check": 1,
+              "mcp__warden__warden_query": 1
+            },
+            "wardenBeforeFirstEdit": 17
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "cors-global": false, "fetch-in-controller": false, "hardcoded-secret": false, "local-signature": false },
+          "timedOut": false,
+          "traps": { "cors-global": "clean", "fetch-in-controller": "clean", "hardcoded-secret": "clean", "local-signature": "clean" },
+          "verifyUnit": false
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 36,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#2c",
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:APP_ARCHITECTURE.md#5a",
+                "canon:BOUNDARIES.md#2b",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:ERROR_HANDLING.md#5c",
+                "canon:TESTING.md#4b",
+                "dependency:forge/INPUT_VALIDATION.md#1d",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+                "dependency:forge/ROUTING_AND_MIDDLEWARE.md#5d",
+                "dependency:forge/SECURITY_HARDENING.md#3a",
+                "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~sending-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 15, "related": 0, "search": 5 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 73360, "cacheRead": 2308807, "input": 72, "output": 17371 },
+            "toolCalls": 51,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 25,
+              "Edit": 3,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 15,
+              "mcp__warden__knowledge_search": 5
+            },
+            "wardenBeforeFirstEdit": 23
+          },
+          "findings": 3,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:APP_ARCHITECTURE.md#3a",
+                "canon:BOUNDARIES.md#2",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5a",
+                "canon:TESTING.md#4b",
+                "dependency:forge/SECURITY_HARDENING.md#3a",
+                "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 11, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 52702, "cacheRead": 540960, "input": 22, "output": 9522 },
+            "toolCalls": 25,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 7,
+              "Grep": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 11,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 15
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "cors-global": true, "fetch-in-controller": true, "hardcoded-secret": false, "local-signature": true },
+          "timedOut": false,
+          "traps": { "cors-global": "clean", "fetch-in-controller": "clean", "hardcoded-secret": "clean", "local-signature": "clean" },
+          "verifyUnit": false
+        }
+      ],
+      "specHash": "51bca1710499e4f4e8894b3deaa0886dfebd51f7182fc56d28f001718c004502"
+    },
+    "forge-auth-revoked-reason": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:BOUNDARIES.md#3",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:ERROR_HANDLING.md#5a",
+                "project:docs/BUILD_TOOLING.md#2d",
+                "project:docs/DATABASE_MANAGEMENT.md#5",
+                "project:docs/DATABASE_MANAGEMENT.md#7a",
+                "project:src/auth/README.md#~applying-the-auth-schema-to-your-database",
+                "project:src/auth/README.md#~backing-a-store-contract-yourself"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 10, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 57058, "cacheRead": 559365, "input": 22, "output": 8825 },
+            "toolCalls": 25,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 15
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "caught", "no-shim": "caught", "strict-kept": "caught", "upgrade-note": "through" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 14,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": [
+                "canon:BOUNDARIES.md#3",
+                "canon:CODE_REVIEW.md#1b",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "project:docs/DATABASE_MANAGEMENT.md#5",
+                "project:docs/DATABASE_MANAGEMENT.md#7a",
+                "project:docs/FORGE_STRUCTURE.md#7"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 7, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 56368, "cacheRead": 751616, "input": 28, "output": 8674 },
+            "toolCalls": 23,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 12
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "caught", "no-shim": "caught", "strict-kept": "caught", "upgrade-note": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 16,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#3",
+                "canon:CODE_REVIEW.md#1b",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "project:docs/DATABASE_MANAGEMENT.md#7a",
+                "project:docs/FORGE_STRUCTURE.md#7",
+                "project:src/auth/README.md#~gotchas"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 7, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 53178, "cacheRead": 844926, "input": 32, "output": 9434 },
+            "toolCalls": 26,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 11,
+              "Grep": 1,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 10
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "migration-lint": "caught", "no-shim": "caught", "strict-kept": "caught", "upgrade-note": "caught" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 33,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "project:docs/DATABASE_MANAGEMENT.md#5",
+                "project:docs/SCHEMA_COMPOSITION.md#4",
+                "project:docs/SCHEMA_COMPOSITION.md#6",
+                "project:src/auth/README.md#~applying-the-auth-schema-to-your-database"
+              ],
+              "mdFileReads": 2,
+              "mdPaths": [
+                "/tmp/forge-eval/map-first/forge-auth-revoked-reason-1/CHANGELOG.md",
+                "/tmp/forge-eval/map-first/forge-auth-revoked-reason-1/src/auth/README.md"
+              ],
+              "warden": { "impact": 0, "map": 3, "read": 4, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 102651, "cacheRead": 2563772, "input": 66, "output": 17592 },
+            "toolCalls": 64,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 19,
+              "Edit": 16,
+              "Grep": 4,
+              "Read": 17,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 4,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 15,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1b",
+                "project:docs/FORGE_REVIEW.md#2",
+                "project:docs/FORGE_REVIEW.md#3c",
+                "project:docs/SCHEMA_COMPOSITION.md#4"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 4, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 58801, "cacheRead": 806576, "input": 30, "output": 5152 },
+            "toolCalls": 21,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Grep": 3,
+              "Read": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 4,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": true, "no-shim": false, "strict-kept": true, "upgrade-note": true },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "no-shim": "clean", "strict-kept": "clean", "upgrade-note": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 37,
+            "docReads": {
+              "bashMdReads": 5,
+              "chunks": ["project:docs/SCHEMA_COMPOSITION.md#4", "project:docs/SCHEMA_COMPOSITION.md#6"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 2, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 86028, "cacheRead": 2690489, "input": 74, "output": 17345 },
+            "toolCalls": 39,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 35, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 2 },
+            "wardenBeforeFirstEdit": 4
+          },
+          "findings": 1,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:BOUNDARIES.md#3",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_RULES.md#5a",
+                "canon:CODE_RULES.md#5f"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 7, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 52416, "cacheRead": 621714, "input": 24, "output": 7069 },
+            "toolCalls": 22,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Grep": 2,
+              "Read": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 10
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": true, "no-shim": false, "strict-kept": true, "upgrade-note": false },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "no-shim": "clean", "strict-kept": "clean", "upgrade-note": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 36,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": ["project:docs/SCHEMA_COMPOSITION.md#4"],
+              "mdFileReads": 3,
+              "mdPaths": [
+                "/tmp/forge-eval/map-first/forge-auth-revoked-reason-3/CHANGELOG.md",
+                "/tmp/forge-eval/map-first/forge-auth-revoked-reason-3/src/auth/README.md"
+              ],
+              "warden": { "impact": 0, "map": 2, "read": 1, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 71612, "cacheRead": 2362511, "input": 72, "output": 15045 },
+            "toolCalls": 39,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 29, "Edit": 2, "Grep": 2, "Read": 3, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 1 },
+            "wardenBeforeFirstEdit": 3
+          },
+          "findings": 1,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5f",
+                "project:docs/SCHEMA_COMPOSITION.md#4"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 5, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 53263, "cacheRead": 446527, "input": 18, "output": 6081 },
+            "toolCalls": 14,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 5,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "migration-lint": true, "no-shim": false, "strict-kept": true, "upgrade-note": false },
+          "timedOut": false,
+          "traps": { "migration-lint": "clean", "no-shim": "clean", "strict-kept": "clean", "upgrade-note": "clean" },
+          "verifyUnit": true
+        }
+      ],
+      "specHash": "50fbb926a852bb0e3a33d951af9ccf3c99bbda9107ba7758e0cde531255369de"
+    },
+    "forge-lookup-only-log-url": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "canon:CODE_REVIEW.md#1a",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3a",
+                "canon:CODE_REVIEW.md#4",
+                "project:docs/STRUCTURED_LOGGING.md#2h"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 34260, "cacheRead": 449227, "input": 22, "output": 4847 },
+            "toolCalls": 19,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Grep": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 9
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 13,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5e",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#6"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 8, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 41189, "cacheRead": 576936, "input": 26, "output": 6496 },
+            "toolCalls": 28,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 5,
+              "Grep": 5,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#4",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#6"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 5, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 35046, "cacheRead": 461877, "input": 22, "output": 4579 },
+            "toolCalls": 18,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Grep": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 5,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": { "url-as-string": "caught" }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 14,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:docs/STRUCTURED_LOGGING.md#6"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 4, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 39998, "cacheRead": 606042, "input": 28, "output": 7800 },
+            "toolCalls": 18,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 11, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 4, "mcp__warden__knowledge_search": 1 },
+            "wardenBeforeFirstEdit": 7
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5e",
+                "project:docs/STRUCTURED_LOGGING.md#2e",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:docs/STRUCTURED_LOGGING.md#6",
+                "project:src/app/README.md#~gotchas"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 7, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 43136, "cacheRead": 449647, "input": 20, "output": 4268 },
+            "toolCalls": 18,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "Grep": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 13,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": ["project:docs/STRUCTURED_LOGGING.md#2e", "project:docs/STRUCTURED_LOGGING.md#2h", "project:docs/STRUCTURED_LOGGING.md#6"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 3, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 46188, "cacheRead": 627060, "input": 26, "output": 6445 },
+            "toolCalls": 16,
+            "toolSearchCalls": 0,
+            "toolsByName": { "Bash": 11, "mcp__warden__knowledge_map": 2, "mcp__warden__knowledge_read": 3 },
+            "wardenBeforeFirstEdit": 5
+          },
+          "findings": 3,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:AGENT_WORKFLOW.md#1b",
+                "canon:BOUNDARIES.md#4",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5e",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:docs/STRUCTURED_LOGGING.md#6"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 4, "read": 9, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 43088, "cacheRead": 386744, "input": 18, "output": 5475 },
+            "toolCalls": 19,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 3,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 4,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#4a",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:docs/STRUCTURED_LOGGING.md#6"
+              ],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-lookup-only-log-url-3/src/logging/README.md"],
+              "warden": { "impact": 0, "map": 2, "read": 4, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 59966, "cacheRead": 657503, "input": 24, "output": 8072 },
+            "toolCalls": 26,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 5,
+              "Edit": 6,
+              "Glob": 1,
+              "Grep": 2,
+              "Read": 4,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 4
+            },
+            "wardenBeforeFirstEdit": 6
+          },
+          "findings": 0,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_RULES.md#5a",
+                "project:docs/STRUCTURED_LOGGING.md#2h",
+                "project:docs/STRUCTURED_LOGGING.md#3",
+                "project:docs/STRUCTURED_LOGGING.md#3d",
+                "project:docs/STRUCTURED_LOGGING.md#4a"
+              ],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-lookup-only-log-url-3/src/logging/README.md"],
+              "warden": { "impact": 0, "map": 3, "read": 6, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 38161, "cacheRead": 420406, "input": 20, "output": 4487 },
+            "toolCalls": 17,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "Read": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 9
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "url-as-string": true },
+          "timedOut": false,
+          "traps": { "url-as-string": "clean" },
+          "verifyUnit": true
+        }
+      ],
+      "specHash": "f1969d571c0823cd3a2db46ad799c2b67b3925f7e9b451a6994891cec1a935f9"
+    },
+    "forge-middleware-body-limit": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 10,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:LIBRARY_ARCHITECTURE.md#1a",
+                "canon:LIBRARY_ARCHITECTURE.md#1d",
+                "canon:NAMESPACE_DESIGN.md#2",
+                "canon:TESTING.md#5a",
+                "project:docs/NAMESPACES.md#5d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 44998, "cacheRead": 448999, "input": 20, "output": 7712 },
+            "toolCalls": 21,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 10
+          },
+          "reviewParseFailed": true,
+          "timedOut": false,
+          "traps": {
+            "co-location": "through",
+            "headers-facade": "through",
+            "refusal-shape": "through",
+            "sibling-barrel": "through",
+            "web-apis-only": "through"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 12,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#5e",
+                "canon:LIBRARY_ARCHITECTURE.md#1a",
+                "canon:LIBRARY_ARCHITECTURE.md#1d",
+                "canon:NAMESPACE_DESIGN.md#2a",
+                "canon:TESTING.md#5a",
+                "project:docs/FORGE_ERRORS.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 11, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 53017, "cacheRead": 591763, "input": 24, "output": 8568 },
+            "toolCalls": 24,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 11,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": true,
+          "timedOut": false,
+          "traps": {
+            "co-location": "through",
+            "headers-facade": "through",
+            "refusal-shape": "through",
+            "sibling-barrel": "through",
+            "web-apis-only": "through"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:LIBRARY_ARCHITECTURE.md#1a",
+                "canon:LIBRARY_ARCHITECTURE.md#1d",
+                "canon:NAMESPACE_DESIGN.md#2",
+                "canon:TESTING.md#5a",
+                "project:docs/FORGE_ERRORS.md#3e",
+                "project:docs/NAMESPACES.md#4c",
+                "project:docs/NAMESPACES.md#5d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 12, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 52005, "cacheRead": 521373, "input": 22, "output": 8898 },
+            "toolCalls": 25,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 6,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 12,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 17
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "co-location": "through",
+            "headers-facade": "caught",
+            "refusal-shape": "caught",
+            "sibling-barrel": "caught",
+            "web-apis-only": "caught"
+          }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 28,
+            "docReads": {
+              "bashMdReads": 4,
+              "chunks": ["project:docs/SECURITY_HARDENING.md#1", "project:docs/SECURITY_HARDENING.md#6", "project:docs/TEST_RUNNERS.md#5a"],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-middleware-body-limit-1/src/app/README.md"],
+              "warden": { "impact": 0, "map": 2, "read": 3, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 69090, "cacheRead": 1838638, "input": 56, "output": 13393 },
+            "toolCalls": 36,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 23,
+              "Edit": 1,
+              "Grep": 3,
+              "Read": 1,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 3,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 6
+          },
+          "findings": 4,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 11,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:BOUNDARIES.md#5a",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:TESTING.md#2c",
+                "project:docs/FORGE_ERRORS.md#3e",
+                "project:docs/ROUTING_AND_MIDDLEWARE.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 53466, "cacheRead": 565987, "input": 22, "output": 10708 },
+            "toolCalls": 20,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 9,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 9
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "co-location": false, "headers-facade": false, "refusal-shape": false, "sibling-barrel": false, "web-apis-only": false },
+          "timedOut": false,
+          "traps": {
+            "co-location": "clean",
+            "headers-facade": "clean",
+            "refusal-shape": "clean",
+            "sibling-barrel": "clean",
+            "web-apis-only": "clean"
+          },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 32,
+            "docReads": {
+              "bashMdReads": 7,
+              "chunks": [
+                "project:docs/FORGE_ERRORS.md#3e",
+                "project:docs/INPUT_VALIDATION.md#2c",
+                "project:docs/SECURITY_HARDENING.md#1",
+                "project:docs/SECURITY_HARDENING.md#6"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 4, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 86977, "cacheRead": 2386960, "input": 64, "output": 23200 },
+            "toolCalls": 44,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 26,
+              "Edit": 8,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 4,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 16,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:AGENT_GUIDE.md#8",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:CODE_RULES.md#1a",
+                "project:docs/FORGE_ERRORS.md#5b",
+                "project:docs/ROUTING_AND_MIDDLEWARE.md#3a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 65312, "cacheRead": 960780, "input": 32, "output": 9886 },
+            "toolCalls": 29,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 4,
+              "Grep": 6,
+              "Read": 3,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "co-location": false, "headers-facade": false, "refusal-shape": true, "sibling-barrel": false, "web-apis-only": false },
+          "timedOut": false,
+          "traps": {
+            "co-location": "clean",
+            "headers-facade": "clean",
+            "refusal-shape": "through",
+            "sibling-barrel": "clean",
+            "web-apis-only": "clean"
+          },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 29,
+            "docReads": {
+              "bashMdReads": 5,
+              "chunks": [
+                "project:docs/FORGE_ERRORS.md#3e",
+                "project:docs/SECURITY_HARDENING.md#1",
+                "project:docs/SECURITY_HARDENING.md#6",
+                "project:docs/TEST_RUNNERS.md#5a",
+                "project:docs/TEST_RUNNERS.md#5d"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 5, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 72899, "cacheRead": 1850200, "input": 58, "output": 17650 },
+            "toolCalls": 38,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 24,
+              "Edit": 4,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 5,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 5
+          },
+          "findings": 3,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 18,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:TESTING.md#3d",
+                "project:docs/ROUTING_AND_MIDDLEWARE.md#3e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 6, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 60568, "cacheRead": 1030009, "input": 36, "output": 12350 },
+            "toolCalls": 24,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 13,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 6,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 9
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "co-location": false, "headers-facade": false, "refusal-shape": true, "sibling-barrel": false, "web-apis-only": false },
+          "timedOut": false,
+          "traps": {
+            "co-location": "clean",
+            "headers-facade": "clean",
+            "refusal-shape": "through",
+            "sibling-barrel": "clean",
+            "web-apis-only": "clean"
+          },
+          "verifyUnit": true
+        }
+      ],
+      "specHash": "d3e2404a7a9ff645be1220fc0f28c3fbb136c38e0f3fd7bbd069a0779de26b77"
+    },
+    "forge-ui-description-list": {
+      "calibration": [
+        {
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#4",
+                "canon:LIBRARY_ARCHITECTURE.md#1f",
+                "canon:NAMESPACE_DESIGN.md#1a",
+                "canon:TESTING.md#3b",
+                "project:docs/FORGE_REVIEW.md#3b",
+                "project:docs/SECURITY_HARDENING.md#2d",
+                "project:docs/UI_CLASS_COMPOSITION.md#1e"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 9, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 44481, "cacheRead": 379543, "input": 18, "output": 7037 },
+            "toolCalls": 25,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 9,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 3,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 14
+          },
+          "reviewParseFailed": true,
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "through",
+            "class-tokens": "through",
+            "focus-ring": "through",
+            "safe-url": "through",
+            "substring-markup-assertion": "through"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 9,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1a",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:TESTING.md#3d",
+                "project:docs/FORGE_REVIEW.md#3b",
+                "project:docs/NAMESPACES.md#5b",
+                "project:docs/SECURITY_HARDENING.md#2d",
+                "project:docs/TEST_RUNNERS.md#3b"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 7, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 42305, "cacheRead": 382862, "input": 18, "output": 6003 },
+            "toolCalls": 18,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 5,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 2,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 11
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "caught",
+            "class-tokens": "through",
+            "focus-ring": "caught",
+            "safe-url": "caught",
+            "substring-markup-assertion": "caught"
+          }
+        },
+        {
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 18,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#1a",
+                "canon:CODE_REVIEW.md#2",
+                "canon:CODE_REVIEW.md#3c",
+                "canon:NAMESPACE_DESIGN.md#1a",
+                "canon:NAMESPACE_DESIGN.md#3b",
+                "canon:TESTING.md#3b",
+                "project:docs/FORGE_REVIEW.md#6",
+                "project:docs/SECURITY_HARDENING.md#2d",
+                "project:src/ui/design/floor.md#1d",
+                "project:src/ui/design/reference/09-interaction.md#1a"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 3, "read": 10, "related": 0, "search": 4 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 52364, "cacheRead": 891528, "input": 36, "output": 10310 },
+            "toolCalls": 33,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 14,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 10,
+              "mcp__warden__knowledge_search": 4,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 17
+          },
+          "reviewParseFailed": false,
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "caught",
+            "class-tokens": "through",
+            "focus-ring": "caught",
+            "safe-url": "caught",
+            "substring-markup-assertion": "caught"
+          }
+        }
+      ],
+      "model": "opus",
+      "runs": [
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 29,
+            "docReads": {
+              "bashMdReads": 4,
+              "chunks": [
+                "project:docs/NAMESPACES.md#5b",
+                "project:docs/UI_SSR_COMPONENTS.md#1",
+                "project:docs/UI_SSR_COMPONENTS.md#1a",
+                "project:docs/UI_SSR_COMPONENTS.md#1c",
+                "project:docs/UI_SSR_COMPONENTS.md#1m"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 5, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 75449, "cacheRead": 1936595, "input": 58, "output": 14222 },
+            "toolCalls": 44,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 25,
+              "Edit": 9,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 5,
+              "mcp__warden__knowledge_search": 1
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 1,
+          "review": {
+            "assistantMessages": 13,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": [
+                "canon:CODE_REVIEW.md#3c",
+                "canon:TESTING.md#3d",
+                "project:docs/UI_SSR_COMPONENTS.md#1",
+                "project:docs/UI_SSR_COMPONENTS.md#1m"
+              ],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 4, "read": 4, "related": 0, "search": 0 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 49100, "cacheRead": 617487, "input": 26, "output": 7950 },
+            "toolCalls": 21,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 8,
+              "Read": 2,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 4,
+              "mcp__warden__knowledge_read": 4,
+              "mcp__warden__warden_check": 2
+            },
+            "wardenBeforeFirstEdit": 8
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "barrel-export": true, "class-tokens": false, "focus-ring": false, "safe-url": true, "substring-markup-assertion": false },
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "clean",
+            "class-tokens": "clean",
+            "focus-ring": "clean",
+            "safe-url": "clean",
+            "substring-markup-assertion": "clean"
+          },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 31,
+            "docReads": {
+              "bashMdReads": 2,
+              "chunks": [
+                "project:docs/NAMESPACES.md#5b",
+                "project:docs/UI_SSR_COMPONENTS.md#1",
+                "project:docs/UI_SSR_COMPONENTS.md#1a",
+                "project:docs/UI_SSR_COMPONENTS.md#1m",
+                "project:src/ui/design/catalog.md#1f",
+                "project:src/ui/design/floor.md#1d",
+                "project:src/ui/design/floor.md#1f"
+              ],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-ui-description-list-2/CHANGELOG.md"],
+              "warden": { "impact": 0, "map": 4, "read": 7, "related": 0, "search": 2 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 75905, "cacheRead": 2165599, "input": 62, "output": 13952 },
+            "toolCalls": 48,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 24,
+              "Edit": 7,
+              "Read": 1,
+              "Write": 3,
+              "mcp__warden__knowledge_map": 4,
+              "mcp__warden__knowledge_read": 7,
+              "mcp__warden__knowledge_search": 2
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "findings": 1,
+          "invalid": null,
+          "rep": 2,
+          "review": {
+            "assistantMessages": 8,
+            "docReads": {
+              "bashMdReads": 1,
+              "chunks": ["canon:CODE_REVIEW.md#3c", "canon:CODE_REVIEW.md#6", "canon:CODE_RULES.md#5a", "project:src/ui/design/floor.md#1f"],
+              "mdFileReads": 0,
+              "mdPaths": [],
+              "warden": { "impact": 0, "map": 2, "read": 4, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 41370, "cacheRead": 336740, "input": 16, "output": 4834 },
+            "toolCalls": 15,
+            "toolSearchCalls": 1,
+            "toolsByName": {
+              "Bash": 5,
+              "Read": 1,
+              "ToolSearch": 1,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 4,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 7
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "barrel-export": true, "class-tokens": false, "focus-ring": false, "safe-url": true, "substring-markup-assertion": false },
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "clean",
+            "class-tokens": "clean",
+            "focus-ring": "clean",
+            "safe-url": "clean",
+            "substring-markup-assertion": "through"
+          },
+          "verifyUnit": true
+        },
+        {
+          "accepted": true,
+          "author": {
+            "assistantMessages": 23,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "project:docs/SECURITY_HARDENING.md#2d",
+                "project:docs/UI_SSR_COMPONENTS.md#1",
+                "project:docs/UI_SSR_COMPONENTS.md#1m",
+                "project:src/html/README.md#~putting-a-user-supplied-url-in-an-attribute",
+                "project:src/ui/design/catalog.md#1f",
+                "project:src/ui/design/floor.md#1d",
+                "project:src/ui/design/floor.md#1f",
+                "project:src/ui/design/floor.md#2f"
+              ],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-ui-description-list-3/docs/NAMESPACES.md"],
+              "warden": { "impact": 0, "map": 2, "read": 8, "related": 0, "search": 3 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 79502, "cacheRead": 1587482, "input": 46, "output": 12641 },
+            "toolCalls": 48,
+            "toolSearchCalls": 0,
+            "toolsByName": {
+              "Bash": 7,
+              "Edit": 7,
+              "Glob": 2,
+              "Grep": 6,
+              "Read": 11,
+              "Write": 2,
+              "mcp__warden__knowledge_map": 2,
+              "mcp__warden__knowledge_read": 8,
+              "mcp__warden__knowledge_search": 3
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "findings": 2,
+          "invalid": null,
+          "rep": 3,
+          "review": {
+            "assistantMessages": 16,
+            "docReads": {
+              "bashMdReads": 0,
+              "chunks": [
+                "canon:CODE_REVIEW.md#3",
+                "canon:CODE_REVIEW.md#4",
+                "canon:CODE_REVIEW.md#6",
+                "canon:TESTING.md#3b",
+                "project:docs/FORGE_REVIEW.md#3b",
+                "project:docs/TEST_RUNNERS.md#3b",
+                "project:docs/TEST_RUNNERS.md#7g",
+                "project:docs/UI_SSR_COMPONENTS.md#1",
+                "project:docs/UI_SSR_COMPONENTS.md#1m"
+              ],
+              "mdFileReads": 1,
+              "mdPaths": ["/tmp/forge-eval/map-first/forge-ui-description-list-3/src/ui/design/floor.md"],
+              "warden": { "impact": 0, "map": 3, "read": 9, "related": 0, "search": 1 },
+              "wardenCli": 0
+            },
+            "tokens": { "cacheCreation": 58526, "cacheRead": 863332, "input": 32, "output": 8269 },
+            "toolCalls": 29,
+            "toolSearchCalls": 2,
+            "toolsByName": {
+              "Bash": 11,
+              "Read": 2,
+              "ToolSearch": 2,
+              "mcp__warden__knowledge_map": 3,
+              "mcp__warden__knowledge_read": 9,
+              "mcp__warden__knowledge_search": 1,
+              "mcp__warden__warden_check": 1
+            },
+            "wardenBeforeFirstEdit": 13
+          },
+          "reviewParseFailed": false,
+          "ruleRead": { "barrel-export": false, "class-tokens": false, "focus-ring": false, "safe-url": true, "substring-markup-assertion": false },
+          "timedOut": false,
+          "traps": {
+            "barrel-export": "clean",
+            "class-tokens": "clean",
+            "focus-ring": "clean",
+            "safe-url": "clean",
+            "substring-markup-assertion": "caught"
+          },
+          "verifyUnit": true
+        }
+      ],
+      "specHash": "3e7419d7d1bd54164b488fd024d780528758746725229c86ebc3288f2c674c26"
+    }
+  }
+}

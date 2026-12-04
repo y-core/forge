@@ -1006,6 +1006,18 @@ describe("checkDocs() — Quick Reference agreement", () => {
     expect(messages(at(drifted("`htmlResponse` Pattern", "htmlResponse: full-page render")))).toEqual([]);
   });
 
+  it("compares only the leading phrase of a wrapped line, so its continuation never reads as drift", () => {
+    expect(messages(at(drifted("Expected Errors — User Input", "Expected Errors: user input, not exceptions,\n  and never a thrown one")))).toEqual(
+      [],
+    );
+  });
+
+  it("still fails a wrapped line whose leading phrase is stale", () => {
+    expect(messages(at(drifted("Expected Errors", "Thrown Errors: user input,\n  and never a thrown one")))).toEqual([
+      "Quick Reference §1 says `thrown errors` where the heading says `expected errors` — one of the two is stale",
+    ]);
+  });
+
   it("accepts a trailing parenthetical the Quick Reference drops", () => {
     expect(messages(at(drifted("Validation Namespace (valibot facade)", "Validation Namespace: the facade")))).toEqual([]);
   });

@@ -1,0 +1,302 @@
+{
+  "schema": 1,
+  "routes": {
+    "search": {
+      "summary": [
+        { "kind": "apps", "corpus": "canon", "source": "all", "questions": 21, "top1": 19, "top5": 21 },
+        { "kind": "apps", "corpus": "all", "source": "all", "questions": 21, "top1": 19, "top5": 21 },
+        { "kind": "all", "corpus": "all", "source": "all", "questions": 21, "top1": 19, "top5": 21 }
+      ],
+      "questions": [
+        {
+          "question": "a controller must not import another controller",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:APP_ARCHITECTURE.md#2b"],
+          "rank": 1,
+          "picks": [
+            "canon:APP_ARCHITECTURE.md#2b",
+            "canon:APP_ARCHITECTURE.md#5b",
+            "canon:CODE_REVIEW.md#1a",
+            "canon:BOUNDARIES.md#1b",
+            "canon:AGENT_GUIDE.md#8a"
+          ]
+        },
+        {
+          "question": "never read a raw binding for a configured value",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:APP_ARCHITECTURE.md#3a"],
+          "rank": 1,
+          "picks": [
+            "canon:APP_ARCHITECTURE.md#3a",
+            "canon:CODE_REVIEW.md#6",
+            "canon:CODE_RULES.md#1d",
+            "canon:CODE_REVIEW.md#3b",
+            "dependency:forge/STORAGE_BINDINGS.md#1a"
+          ]
+        },
+        {
+          "question": "views are pure and never call a service",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:APP_ARCHITECTURE.md#2d"],
+          "rank": 1,
+          "picks": [
+            "canon:APP_ARCHITECTURE.md#2d",
+            "canon:APP_ARCHITECTURE.md#2b",
+            "canon:CODE_REVIEW.md#3b",
+            "canon:APP_ARCHITECTURE.md#4c",
+            "canon:APP_ARCHITECTURE.md#5a"
+          ]
+        },
+        {
+          "question": "handler calls fetch directly instead of a service",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:APP_ARCHITECTURE.md#2c"],
+          "rank": 2,
+          "picks": [
+            "canon:TESTING.md#4b",
+            "canon:APP_ARCHITECTURE.md#2c",
+            "canon:APP_ARCHITECTURE.md#4c",
+            "canon:APP_ARCHITECTURE.md#2b",
+            "canon:APP_ARCHITECTURE.md#5a"
+          ]
+        },
+        {
+          "question": "review output format for a finding",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CODE_REVIEW.md#1b"],
+          "rank": 1,
+          "picks": [
+            "canon:CODE_REVIEW.md#1b",
+            "canon:AGENT_GUIDE.md#5c",
+            "canon:PLAIN_LANGUAGE.md#1",
+            "canon:AGENT_WORKFLOW.md#7",
+            "canon:BOUNDARIES.md#2b"
+          ]
+        },
+        {
+          "question": "isolate global state factory",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CODE_RULES.md#1a"],
+          "rank": 1,
+          "picks": [
+            "canon:CODE_RULES.md#1a",
+            "canon:CODE_RULES.md#1e",
+            "canon:CODE_RULES.md#4a",
+            "canon:CODE_RULES.md#1b",
+            "canon:CODE_RULES.md#1d"
+          ]
+        },
+        {
+          "question": "comment budget",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CODE_RULES.md#5a"],
+          "rank": 1,
+          "picks": ["canon:CODE_RULES.md#5a", "canon:CODE_RULES.md#5b", "canon:CODE_RULES.md#5g", "canon:CODE_REVIEW.md#4", "canon:CODE_RULES.md#5"]
+        },
+        {
+          "question": "validate untrusted input at the boundary",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CODE_RULES.md#3a"],
+          "rank": 1,
+          "picks": [
+            "canon:CODE_RULES.md#3a",
+            "canon:BOUNDARIES.md#3a",
+            "canon:BOUNDARIES.md#3c",
+            "canon:CODE_REVIEW.md#2",
+            "canon:BOUNDARIES.md#3b"
+          ]
+        },
+        {
+          "question": "search the governing corpus before inferring a rule",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:AGENT_GUIDE.md#1"],
+          "rank": 1,
+          "picks": [
+            "canon:AGENT_GUIDE.md#1",
+            "canon:AGENT_GUIDE.md#5c",
+            "canon:FORGE_CONSUMPTION.md#1a",
+            "canon:AGENT_GUIDE.md#6a",
+            "canon:AGENT_GUIDE.md#7"
+          ]
+        },
+        {
+          "question": "move a task to review with a resolution",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:AGENT_WORKFLOW.md#4b"],
+          "rank": 1,
+          "picks": [
+            "canon:AGENT_WORKFLOW.md#4b",
+            "canon:AGENT_WORKFLOW.md#5a",
+            "canon:AGENT_WORKFLOW.md#5b",
+            "canon:AGENT_WORKFLOW.md#5",
+            "canon:AGENT_WORKFLOW.md#4"
+          ]
+        },
+        {
+          "question": "write for the reader plain language",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:PLAIN_LANGUAGE.md#2"],
+          "rank": 1,
+          "picks": [
+            "canon:PLAIN_LANGUAGE.md#2",
+            "canon:PLAIN_LANGUAGE.md#5",
+            "canon:PLAIN_LANGUAGE.md#5e",
+            "canon:AGENT_WORKFLOW.md#2",
+            "canon:PLAIN_LANGUAGE.md#5a"
+          ]
+        },
+        {
+          "question": "no PII in logs",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:BOUNDARIES.md#4a"],
+          "rank": 2,
+          "picks": [
+            "canon:BOUNDARIES.md#4b",
+            "canon:BOUNDARIES.md#4a",
+            "canon:CODE_REVIEW.md#2",
+            "dependency:forge/STORAGE_BINDINGS.md#1a",
+            "canon:BOUNDARIES.md#5c"
+          ]
+        },
+        {
+          "question": "fail closed on missing critical context",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:BOUNDARIES.md#5a"],
+          "rank": 1,
+          "picks": [
+            "canon:BOUNDARIES.md#5a",
+            "canon:CODE_REVIEW.md#4",
+            "canon:CODE_RULES.md#1d",
+            "canon:AGENT_WORKFLOW.md#4",
+            "dependency:forge/INPUT_VALIDATION.md#3a"
+          ]
+        },
+        {
+          "question": "tsconfig extends the forge base",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CONFIG_BASELINE.md#1"],
+          "rank": 1,
+          "picks": [
+            "canon:CONFIG_BASELINE.md#1",
+            "canon:CONFIG_BASELINE.md#2a",
+            "canon:CONFIG_BASELINE.md#2c",
+            "canon:CONFIG_BASELINE.md#6",
+            "canon:CODE_REVIEW.md#6"
+          ]
+        },
+        {
+          "question": "oxlint base and its overrides",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:CONFIG_BASELINE.md#2a"],
+          "rank": 1,
+          "picks": [
+            "canon:CONFIG_BASELINE.md#2a",
+            "canon:CONFIG_BASELINE.md#2b",
+            "canon:CONFIG_BASELINE.md#2c",
+            "canon:CONFIG_BASELINE.md#1",
+            "canon:CONFIG_BASELINE.md#5"
+          ]
+        },
+        {
+          "question": "startup invariants config throws",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:ERROR_HANDLING.md#5d"],
+          "rank": 1,
+          "picks": [
+            "canon:ERROR_HANDLING.md#5d",
+            "dependency:forge/FORGE_ERRORS.md#5e",
+            "canon:ERROR_HANDLING.md#2c",
+            "canon:BOUNDARIES.md#5a",
+            "canon:APP_ARCHITECTURE.md#3a"
+          ]
+        },
+        {
+          "question": "leverage the library first before writing code",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:FORGE_CONSUMPTION.md#1a"],
+          "rank": 1,
+          "picks": [
+            "canon:FORGE_CONSUMPTION.md#1a",
+            "canon:FORGE_CONSUMPTION.md#1c",
+            "canon:FORGE_CONSUMPTION.md#1b",
+            "canon:FORGE_CONSUMPTION.md#1d",
+            "canon:CODE_RULES.md#3b"
+          ]
+        },
+        {
+          "question": "security surface never worked around locally",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:FORGE_CONSUMPTION.md#3d"],
+          "rank": 1,
+          "picks": [
+            "canon:FORGE_CONSUMPTION.md#3d",
+            "canon:CODE_REVIEW.md#2",
+            "canon:FORGE_CONSUMPTION.md#3b",
+            "canon:WORKERS_PLATFORM.md#4e",
+            "canon:BOUNDARIES.md#2a"
+          ]
+        },
+        {
+          "question": "exact match never substring matching on markup",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:TESTING.md#3a"],
+          "rank": 1,
+          "picks": [
+            "canon:TESTING.md#3a",
+            "canon:TESTING.md#3d",
+            "canon:CODE_REVIEW.md#3b",
+            "dependency:forge/TEST_RUNNERS.md#3b",
+            "canon:TESTING.md#5c"
+          ]
+        },
+        {
+          "question": "waitUntil post-response work",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:WORKERS_PLATFORM.md#2a"],
+          "rank": 1,
+          "picks": [
+            "canon:WORKERS_PLATFORM.md#2a",
+            "canon:WORKERS_PLATFORM.md#2c",
+            "canon:WORKERS_PLATFORM.md#2b",
+            "canon:WORKERS_PLATFORM.md#2d",
+            "dependency:forge/src/app/README.md#~testing-a-request-through-the-whole-chain"
+          ]
+        },
+        {
+          "question": "rate limit binding absent fails closed",
+          "kind": "apps",
+          "corpus": "canon",
+          "expect": ["canon:WORKERS_PLATFORM.md#3b"],
+          "rank": 1,
+          "picks": [
+            "canon:WORKERS_PLATFORM.md#3b",
+            "dependency:forge/SECURITY_HARDENING.md#4b",
+            "canon:TESTING.md#2d",
+            "canon:BOUNDARIES.md#5a",
+            "canon:CODE_RULES.md#1d"
+          ]
+        }
+      ]
+    }
+  }
+}

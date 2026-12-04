@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { SourceDoc } from "../types";
-import { chunkDocument, frontmatter, glossary, proseOf, ruleClauses } from "./chunk";
+import { chunkDocument, frontmatter, glossary, opening, proseOf, ruleClauses } from "./chunk";
 
 const DOC: SourceDoc = { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/nowhere/CODE_RULES.md", weight: 1.3 };
 
@@ -44,6 +44,18 @@ describe("frontmatter()", () => {
 
   it("returns empties for a document carrying none", () => {
     expect(frontmatter("# Title\n")).toEqual({ title: "", description: "" });
+  });
+});
+
+describe("opening()", () => {
+  it("takes a frontmatter-less document's heading as its title and its first sentence as its description", () => {
+    const readme = "# `@y-core/forge`\n\nforge is a **Web** platform for `Workers`. It deploys anywhere.\n\nMore.\n";
+
+    expect(opening(readme)).toEqual({ title: "@y-core/forge", description: "forge is a Web platform for Workers." });
+  });
+
+  it("returns empties for a document with no heading", () => {
+    expect(opening("Just text.\n")).toEqual({ title: "", description: "" });
   });
 });
 

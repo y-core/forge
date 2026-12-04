@@ -14,18 +14,29 @@ const IMPORT_POSITION = /\b(?:from|import)\s*\(?\s*["']/;
 
 const QUICK_REFERENCE_HEADING = /^## 0\. /;
 const QUICK_REFERENCE_ENTRY = /^\s*[-*]\s*§([0-9][A-Za-z0-9]*)\s+(.*)$/;
+// An entry too long for one line wraps onto lines indented under its text.
+const QUICK_REFERENCE_CONTINUATION = /^ {2,}(?![-*]\s)(\S.*)$/;
 
-/** The `## 0. Quick Reference` block as a map from section number to the line describing it. @public */
+/** The `## 0. Quick Reference` block as a map from section number to the entry describing it, wrapped lines joined. @public */
 export function quickReference(lines: readonly string[]): Map<string, string> {
   const entries = new Map<string, string>();
   const start = lines.findIndex((line) => QUICK_REFERENCE_HEADING.test(line));
   if (start === -1) return entries;
 
+  let key: string | null = null;
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (line.startsWith("## ")) break;
     const match = line.match(QUICK_REFERENCE_ENTRY);
-    if (match) entries.set(match[1] ?? "", (match[2] ?? "").trim());
+    const continuation = key === null ? null : line.match(QUICK_REFERENCE_CONTINUATION);
+    if (match) {
+      key = match[1] ?? "";
+      entries.set(key, (match[2] ?? "").trim());
+    } else if (key !== null && continuation) {
+      entries.set(key, `${entries.get(key) ?? ""} ${(continuation[1] ?? "").trim()}`);
+    } else {
+      key = null;
+    }
   }
   return entries;
 }

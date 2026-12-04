@@ -95,16 +95,19 @@ These commands are the terminal form of the warden MCP tools: they take the same
 
 ```bash
 warden index                 # rebuild the knowledge index from disk
-warden search <question>     # rank the corpus; prints a chunk id per hit
+warden search <question>     # rank the corpus; prints one candidate per line: id — Title — gloss
   --corpus=<canon|project>   # narrow to the fleet's law, or this repository's own
   --path=<dir|document>      # narrow to one directory or one document, matched whole
-  --limit=<n>                # maximum hits
+  --limit=<n>                # maximum hits (default 15)
   --scores                   # print each hit's coverage and BM25 score
 
 warden read <id>             # print one section whole, by the chunk id search returned
   --neighbours=<n>           # also print N sections either side
 
-warden outline <path>        # list every section of one document with its one-line summary
+warden map [path]            # every governing document, one line each, the canon included
+                             # namespace READMEs under src/ share one line, by path
+                             # a path lists that one document's sections with their chunk ids
+
 warden related <id>          # what a section defers to, cites, is cited by, and governs
   --depth=<n>                # follow edges N levels
 
@@ -127,10 +130,11 @@ warden serve                 # serve the corpus over MCP on stdio
 
 **`--write` reads every canon tree off disk; printing reads the index**, which holds only `shared` and the repository's own kind.
 
-Search, read, outline and related also take `--gate`, which reads the gate's own index rather than the working one.
+Search, read, map and related also take `--gate`, which reads the gate's own index rather than the working one.
 
-**An empty search result is an answer.** Search refuses a question the corpus does not cover rather than returning its least-bad matches, so
-nothing governs a subject that comes back empty.
+**A search result is a candidate list, not a verdict.** Each hit is one line, `id — Title — gloss`, with the share of the question it covers; choose
+from it and read the one that answers. A result is empty only when no word of the question matched, and it says so — that is never evidence that
+no rule governs the subject.
 
 **A chunk id names the corpus and the path.** `canon:TESTING.md#6` is the fleet's law; `project:docs/TEST_RUNNERS.md#6` is this repository's own.
 Titles and section numbers collide across the two corpora, so the prefix is what says which one a hit came from.
@@ -147,8 +151,8 @@ to, in both directions, so the barrel is the export list — there is no table h
 building a repository-specific check on the same parsers rather than writing a second markdown reader.
 
 **`@y-core/forge/warden/knowledge`** is everything the CLI and the MCP server are both written against: building the index, opening it, and querying
-it. Take it to embed retrieval somewhere neither of those reaches. Ranking is BM25 scaled by document weight and held to a coverage floor, which is
-what makes an empty result an answer rather than a failure to match.
+it. Take it to embed retrieval somewhere neither of those reaches. Ranking is BM25 scaled by document weight and by the share of the question each
+hit covers; no floor removes a hit, so a result is empty only when no word matched.
 
 **`@y-core/forge/warden/mcp`** is the server: the tool and resource surface, the JSON-RPC framing, and the stdio transport. Its request handler is
 separate from its transport, so the protocol is testable without one.
@@ -168,7 +172,7 @@ import { wardenAppSteps } from "@y-core/forge/warden/steps";
 export default defineSteps({
   tiers: mergeTiers(
     cloudflareWorkerSteps({ root: ROOT }),
-    wardenAppSteps({ root: ROOT, packageName: pkg.name, queries: QUERIES, citableDirs: ["docs"] }),
+    wardenAppSteps({ root: ROOT, packageName: pkg.name, questions: QUESTIONS, baseline: "config/retrieval-baseline.json", citableDirs: ["docs"] }),
   ),
 });
 ```

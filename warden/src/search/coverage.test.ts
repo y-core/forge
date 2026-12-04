@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { build } from "../index/build";
 import { openDatabase } from "../index/db";
 import type { SourceDoc } from "../types";
+import type { AliasTable } from "./aliases";
 import { bridgeFrequency, coverage, documentFrequency, idf } from "./coverage";
-import { FLOOR } from "./search";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -40,8 +40,11 @@ const rowids = db
   .all()
   .map((row) => row.rowid);
 
+/** The bridge the fixture's paraphrase tests travel, independent of whatever the shipped table holds. */
+const BRIDGES: AliasTable = new Map([["captcha", ["turnstile"]]]);
+
 function of(query: string): number[] {
-  const scores = coverage(db, query, rowids);
+  const scores = coverage(db, query, rowids, BRIDGES);
   return rowids.map((rowid) => Number((scores.get(rowid) ?? 0).toFixed(3)));
 }
 
@@ -252,14 +255,10 @@ for (const { corpus, prefix, total, carriers } of MEASURED) {
       expect(Object.fromEntries(Object.keys(carriers).map((term) => [term, documentFrequency(fixture.db, term)]))).toEqual(carriers);
     });
 
-    it("reproduces the defect: a common-terms-only hit's plain IDF share clears the floor", () => {
-      expect(plain / whole).toBeGreaterThanOrEqual(FLOOR);
-    });
-
-    it("scores every hit carrying only the query's common terms below the floor", () => {
+    it("scores every hit carrying only the query's common terms below its plain IDF share, for the rare terms it misses", () => {
       const scores = coverage(fixture.db, IOS_QUERY, common);
 
-      expect(Math.max(...common.map((rowid) => scores.get(rowid) ?? 1))).toBeLessThan(FLOOR);
+      expect(Math.max(...common.map((rowid) => scores.get(rowid) ?? 1))).toBeLessThan(plain / whole);
     });
 
     it("gives a hit carrying every term of a query with no rare term the whole of it", () => {

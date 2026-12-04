@@ -17,43 +17,35 @@ const HIT: Hit = {
 };
 
 describe("renderHit()", () => {
-  it("renders the id, the coverage, the corpus in words, the trail and the line under it", () => {
+  it("renders the id, the title and the gloss on one line, then the coverage and the corpus in words", () => {
     expect(renderHit(HIT)).toBe(
-      "canon:CODE_RULES.md#5c  (0.87, fleet canon)\n  5. Comment Budget Rule › 5c. Where Rationale Belongs Instead\n  route rationale to its single home",
+      "canon:CODE_RULES.md#5c — Where Rationale Belongs Instead — route rationale to its single home  (0.87, fleet canon)",
     );
   });
 
   it("adds the BM25 score only when asked, and names it rather than printing a bare number", () => {
-    expect(renderHit(HIT, { score: true }).split("\n")[0]).toBe("canon:CODE_RULES.md#5c  (0.87, bm25 12.3456, fleet canon)");
+    expect(renderHit(HIT, { score: true })).toEndWith("  (0.87, bm25 12.3456, fleet canon)");
   });
 
-  // The whole reason `search` carries one: a hit whose corpus wrote no Quick Reference line is
-  // otherwise an id and a heading trail, and 37% of the searchable corpus is in that state.
   it("prefers the excerpt over the gloss, because the excerpt already resolved that precedence", () => {
-    const rendered = renderHit({ ...HIT, gloss: "", excerpt: "Keys not declared in `entries` are stripped" });
-
-    expect(rendered.split("\n")[2]).toBe("  Keys not declared in `entries` are stripped");
-  });
-
-  it("emits two lines rather than a blank third when the hit carries neither", () => {
-    expect(renderHit({ ...HIT, gloss: "" })).toBe(
-      "canon:CODE_RULES.md#5c  (0.87, fleet canon)\n  5. Comment Budget Rule › 5c. Where Rationale Belongs Instead",
+    expect(renderHit({ ...HIT, gloss: "", excerpt: "Keys not declared in `entries` are stripped" })).toBe(
+      "canon:CODE_RULES.md#5c — Where Rationale Belongs Instead — Keys not declared in `entries` are stripped  (0.87, fleet canon)",
     );
   });
 
-  it("strips the addressing slug from a `~heading` corpus's trail", () => {
-    const rendered = renderHit({
-      ...HIT,
-      corpus: "project",
-      headingPath: "~core-components-apis. Core Components & APIs › ~requestlogger-options. requestLogger(options)",
-    });
+  it("drops the title a Quick Reference gloss opens with, so the line names the section once", () => {
+    expect(renderHit({ ...HIT, gloss: "Where Rationale Belongs Instead: route rationale to its single home" })).toBe(
+      "canon:CODE_RULES.md#5c — Where Rationale Belongs Instead — route rationale to its single home  (0.87, fleet canon)",
+    );
+  });
 
-    expect(rendered.split("\n")[1]).toBe("  Core Components & APIs › requestLogger(options)");
+  it("drops the third field rather than leaving an empty one when the hit carries neither", () => {
+    expect(renderHit({ ...HIT, gloss: "" })).toBe("canon:CODE_RULES.md#5c — Where Rationale Belongs Instead  (0.87, fleet canon)");
   });
 
   // A repository specialises the canon under the same filename and section numbers, so the prefix
   // is all that distinguishes two otherwise identical hits.
   it("names the corpus even for the repository's own documents, never only the canon's", () => {
-    expect(renderHit({ ...HIT, corpus: "project" }).split("\n")[0]).toBe("canon:CODE_RULES.md#5c  (0.87, this repository)");
+    expect(renderHit({ ...HIT, corpus: "project" })).toEndWith("(0.87, this repository)");
   });
 });

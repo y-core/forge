@@ -1,0 +1,1683 @@
+{
+  "model": "opus",
+  "claudeVersion": "2.1.332 (Claude Code)",
+  "picks": [
+    {
+      "question": "where do I add a new page or form endpoint",
+      "kind": "apps",
+      "sessionId": "2cc774fd-6eb1-41f2-8510-f36039641135",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#5a",
+        "canon:APP_ARCHITECTURE.md#2a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "canon:APP_ARCHITECTURE.md#5b"
+      ],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#5a", "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1a"]
+    },
+    {
+      "question": "adding a contact form page",
+      "kind": "apps",
+      "sessionId": "72e142bb-1e98-4b14-94da-51ed29a7e7dd",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#5a",
+        "canon:APP_ARCHITECTURE.md#5b",
+        "canon:BOUNDARIES.md#2b",
+        "canon:BOUNDARIES.md#3a",
+        "dependency:forge/src/form/README.md#~getting-started"
+      ],
+      "reads": ["canon:APP_ARCHITECTURE.md#5"]
+    },
+    {
+      "question": "where does a route only development may serve go",
+      "kind": "apps",
+      "sessionId": "415abe86-1ec4-4f8a-863b-005db8dc1887",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#1c",
+        "dependency:forge/src/relax/README.md#~getting-started",
+        "dependency:forge/src/relax/README.md#~adding-another-relaxation",
+        "dependency:forge/src/relax/README.md#~gotchas"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#1c",
+        "dependency:forge/src/relax/README.md#~adding-another-relaxation",
+        "dependency:forge/src/relax/README.md#~getting-started",
+        "dependency:forge/src/relax/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "dev-only debug route kept out of production",
+      "kind": "apps",
+      "sessionId": "f0e25775-4ebb-4c2d-8805-f2b06053d4cb",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#1c",
+        "dependency:forge/src/relax/README.md#~getting-started",
+        "dependency:forge/src/relax/README.md#~adding-another-relaxation"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#1c",
+        "dependency:forge/src/relax/README.md#~adding-another-relaxation",
+        "dependency:forge/src/relax/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "where does a guard on a route go",
+      "kind": "apps",
+      "sessionId": "faf38e61-6227-4df0-a0fe-ce7f7c8452a0",
+      "picks": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+        "dependency:forge/AUTH_MOUNTING.md#4",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a"
+      ],
+      "reads": [
+        "dependency:forge/AUTH_MOUNTING.md#4",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e"
+      ]
+    },
+    {
+      "question": "require sign-in for one route",
+      "kind": "apps",
+      "sessionId": "a6f9bb95-cc73-44e6-bf27-9a2f13a4c251",
+      "picks": [
+        "dependency:forge/src/auth/README.md#~guarding-a-route-you-wrote-yourself",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "dependency:forge/AUTH_MOUNTING.md#4"
+      ],
+      "reads": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "dependency:forge/src/auth/README.md#~guarding-a-route-you-wrote-yourself"
+      ]
+    },
+    {
+      "question": "where does global middleware go and in what order",
+      "kind": "apps",
+      "sessionId": "6920531a-ac8b-4b9f-87a6-926a3e1d1391",
+      "picks": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a",
+        "canon:APP_ARCHITECTURE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1c",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3d"
+      ],
+      "reads": ["canon:APP_ARCHITECTURE.md#1b", "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a", "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e"]
+    },
+    {
+      "question": "order of the middleware chain",
+      "kind": "apps",
+      "sessionId": "4ed13a06-9c11-4445-9c28-401d1edd3d41",
+      "picks": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "canon:APP_ARCHITECTURE.md#1b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#1b",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3c",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3e"
+      ]
+    },
+    {
+      "question": "where does a call to an external API go",
+      "kind": "apps",
+      "sessionId": "9e83e5a4-44d9-48bb-8979-b6c88d573143",
+      "picks": ["canon:APP_ARCHITECTURE.md#2c", "canon:APP_ARCHITECTURE.md#2a", "canon:CODE_REVIEW.md#3b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2c", "canon:CODE_REVIEW.md#3b"]
+    },
+    {
+      "question": "calling a third-party HTTP API from the app",
+      "kind": "apps",
+      "sessionId": "d26bac05-bac2-459a-8dcb-63f48b27cd5d",
+      "picks": ["canon:APP_ARCHITECTURE.md#2c", "canon:ERROR_HANDLING.md#5c", "canon:ERROR_HANDLING.md#2b", "canon:CODE_REVIEW.md#3b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2c", "canon:ERROR_HANDLING.md#5c"]
+    },
+    {
+      "question": "where does a domain shape or its validation schema go",
+      "kind": "apps",
+      "sessionId": "625cccc9-55cc-4b2d-93ac-29f18293593d",
+      "picks": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#5a"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#5a"]
+    },
+    {
+      "question": "valibot schema for a request body",
+      "kind": "apps",
+      "sessionId": "c5dc3ecd-545b-4af1-b44f-be387b35d38b",
+      "picks": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "canon:APP_ARCHITECTURE.md#2a",
+        "canon:APP_ARCHITECTURE.md#5b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#2a",
+        "canon:APP_ARCHITECTURE.md#5b",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/src/validation/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "where does rendered markup go",
+      "kind": "apps",
+      "sessionId": "c7abfc42-01d0-4275-b1b1-16ddfaaf848f",
+      "picks": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2d"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2d"]
+    },
+    {
+      "question": "may a view fetch data or read config",
+      "kind": "apps",
+      "sessionId": "6f7223e6-fa73-414a-a7d1-f7bcb947d8fd",
+      "picks": ["canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#2b", "canon:APP_ARCHITECTURE.md#3c"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2b", "canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#3c"]
+    },
+    {
+      "question": "where does an SSR component go",
+      "kind": "apps",
+      "sessionId": "5cbb90fc-83cb-4c2a-b69c-1d78793ede88",
+      "picks": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#5a"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#5a"]
+    },
+    {
+      "question": "building a button component for server rendering",
+      "kind": "apps",
+      "sessionId": "5ba3968d-7cbc-4bb7-8d66-72d85c700a46",
+      "picks": [
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-core",
+        "dependency:forge/UI_SSR_COMPONENTS.md#1c",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-core~choose-tone-appearance-and-size",
+        "dependency:forge/UI_SSR_COMPONENTS.md#1m",
+        "canon:APP_ARCHITECTURE.md#2d"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#2d",
+        "dependency:forge/UI_SSR_COMPONENTS.md#1c",
+        "dependency:forge/UI_SSR_COMPONENTS.md#1m",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-core",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-core~choose-tone-appearance-and-size"
+      ]
+    },
+    {
+      "question": "where does a configured scalar or a new binding go",
+      "kind": "apps",
+      "sessionId": "68322d13-98f4-4ef6-b76c-53b8b27195a8",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "canon:APP_ARCHITECTURE.md#3b",
+        "dependency:forge/src/config/README.md#~getting-started",
+        "dependency:forge/STORAGE_BINDINGS.md#4b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "canon:APP_ARCHITECTURE.md#3b",
+        "canon:APP_ARCHITECTURE.md#5a",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "dependency:forge/src/config/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "adding a new environment variable",
+      "kind": "apps",
+      "sessionId": "ad07f1df-5fb1-4f2d-b309-c19b0ec37119",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "canon:WORKERS_PLATFORM.md#4b",
+        "canon:WORKERS_PLATFORM.md#4d",
+        "canon:APP_ARCHITECTURE.md#3b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "canon:WORKERS_PLATFORM.md#4b",
+        "canon:WORKERS_PLATFORM.md#4d",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs"
+      ]
+    },
+    {
+      "question": "where does client behaviour go",
+      "kind": "apps",
+      "sessionId": "9fefb736-fbeb-4362-ad38-0bcc5770e291",
+      "picks": [
+        "canon:BOUNDARIES.md#1b",
+        "canon:BOUNDARIES.md#1a",
+        "canon:APP_ARCHITECTURE.md#2a",
+        "canon:BOUNDARIES.md#1",
+        "dependency:forge/UI_CLIENT_RUNTIME.md#2"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#2a",
+        "canon:APP_ARCHITECTURE.md#2b",
+        "canon:BOUNDARIES.md#1a",
+        "canon:BOUNDARIES.md#1b",
+        "dependency:forge/UI_CLIENT_RUNTIME.md#5"
+      ]
+    },
+    {
+      "question": "adding browser JavaScript to a page",
+      "kind": "apps",
+      "sessionId": "8b06cc7b-3d6b-4a42-950a-a77f25751fb2",
+      "picks": [
+        "canon:BOUNDARIES.md#1b",
+        "canon:BOUNDARIES.md#1a",
+        "canon:APP_ARCHITECTURE.md#2a",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-client",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-client~start-the-runtime"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#2a",
+        "canon:BOUNDARIES.md#1a",
+        "canon:BOUNDARIES.md#1b",
+        "dependency:forge/src/assets/README.md#~getting-started",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-client",
+        "dependency:forge/src/ui/README.md#~y-core-forge-ui-client~start-the-runtime"
+      ]
+    },
+    {
+      "question": "where does a test go",
+      "kind": "apps",
+      "sessionId": "056a85f1-c424-4939-ae15-f0a85905ba67",
+      "picks": ["canon:TESTING.md#2a", "canon:APP_ARCHITECTURE.md#5a", "canon:TESTING.md#2b", "canon:TESTING.md#1"],
+      "reads": ["canon:APP_ARCHITECTURE.md#5a", "canon:TESTING.md#2a", "dependency:forge/TEST_RUNNERS.md#2"]
+    },
+    {
+      "question": "which test directory for a new spec",
+      "kind": "apps",
+      "sessionId": "cdfab709-04f4-40d4-8bbe-497b1ccac330",
+      "picks": ["canon:TESTING.md#2a", "canon:TESTING.md#2b", "canon:TESTING.md#1b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#5a", "canon:TESTING.md#2"]
+    },
+    {
+      "question": "where does a build-time config module go",
+      "kind": "apps",
+      "sessionId": "4f3c901c-34e3-48c0-8708-ff353ec237d7",
+      "picks": ["canon:CONFIG_BASELINE.md#6"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:CONFIG_BASELINE.md#6"]
+    },
+    {
+      "question": "adding a config file for the build",
+      "kind": "apps",
+      "sessionId": "6fc4f917-251a-463c-837f-6006533e677b",
+      "picks": ["canon:CONFIG_BASELINE.md#6", "canon:CONFIG_BASELINE.md#1", "canon:CONFIG_BASELINE.md#2a", "canon:CONFIG_BASELINE.md#2c"],
+      "reads": ["canon:CONFIG_BASELINE.md#6"]
+    },
+    {
+      "question": "where does a capability a second application would want go",
+      "kind": "apps",
+      "sessionId": "95ba8387-afed-4473-9466-df4c7bdce42c",
+      "picks": ["canon:FORGE_CONSUMPTION.md#3a", "canon:FORGE_CONSUMPTION.md#3c", "canon:FORGE_CONSUMPTION.md#1c"],
+      "reads": ["canon:FORGE_CONSUMPTION.md#1c", "canon:FORGE_CONSUMPTION.md#3a", "canon:FORGE_CONSUMPTION.md#3c"]
+    },
+    {
+      "question": "should I write a local helper or add it to forge",
+      "kind": "apps",
+      "sessionId": "726b70da-3661-47d2-833b-35999e0e1e49",
+      "picks": [
+        "canon:FORGE_CONSUMPTION.md#3a",
+        "canon:FORGE_CONSUMPTION.md#3b",
+        "canon:FORGE_CONSUMPTION.md#3c",
+        "canon:FORGE_CONSUMPTION.md#1c",
+        "canon:FORGE_CONSUMPTION.md#1a"
+      ],
+      "reads": ["canon:FORGE_CONSUMPTION.md#1c", "canon:FORGE_CONSUMPTION.md#3"]
+    },
+    {
+      "question": "where does a rule, a ruling or an accepted risk go",
+      "kind": "apps",
+      "sessionId": "06853ec7-25f5-4062-8a08-92f08aadbbc3",
+      "picks": ["canon:AGENT_GUIDE.md#6d", "canon:CODE_RULES.md#5c", "canon:AGENT_GUIDE.md#8", "canon:BOUNDARIES.md#5d", "canon:CODE_REVIEW.md#6"],
+      "reads": ["canon:AGENT_GUIDE.md#6d", "canon:AGENT_GUIDE.md#8", "canon:BOUNDARIES.md#5d", "canon:CODE_REVIEW.md#6", "canon:CODE_RULES.md#5c"]
+    },
+    {
+      "question": "recording an accepted security risk",
+      "kind": "apps",
+      "sessionId": "710250b3-5a3f-4e7b-9888-8fd9769d8617",
+      "picks": ["canon:BOUNDARIES.md#5d", "canon:CODE_REVIEW.md#6"],
+      "reads": ["canon:BOUNDARIES.md#5d", "canon:CODE_REVIEW.md#6"]
+    },
+    {
+      "question": "can I show the schema's own error text to the visitor when a field fails",
+      "kind": "apps",
+      "sessionId": "d9b7f3e2-a4c6-4327-bdb4-53f3ef1297a1",
+      "picks": [
+        "dependency:forge/INPUT_VALIDATION.md#1b",
+        "dependency:forge/src/validation/README.md#~gotchas",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "canon:ERROR_HANDLING.md#3b"
+      ],
+      "reads": [
+        "canon:ERROR_HANDLING.md#3b",
+        "dependency:forge/INPUT_VALIDATION.md#1b",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/src/validation/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "is it fine to send the exception message back in the error response",
+      "kind": "apps",
+      "sessionId": "e3daf2d2-b46d-4a71-8869-37d58f6b3168",
+      "picks": ["canon:ERROR_HANDLING.md#3b", "dependency:forge/FORGE_ERRORS.md#5b", "canon:ERROR_HANDLING.md#5b", "canon:ERROR_HANDLING.md#5c"],
+      "reads": ["canon:ERROR_HANDLING.md#3b", "canon:ERROR_HANDLING.md#5b", "canon:ERROR_HANDLING.md#5c", "dependency:forge/FORGE_ERRORS.md#5b"]
+    },
+    {
+      "question": "should the action's schema refuse form fields it does not declare",
+      "kind": "apps",
+      "sessionId": "3b21c019-2c86-45b3-9d52-a7b6951f0603",
+      "picks": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2b"
+      ],
+      "reads": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2b",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "dependency:forge/src/validation/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "may my service function take the raw FormData from the request",
+      "kind": "apps",
+      "sessionId": "d9bb0672-19a0-4ea5-89ef-dfcb319aca39",
+      "picks": ["canon:BOUNDARIES.md#3a", "canon:CODE_REVIEW.md#2", "canon:APP_ARCHITECTURE.md#5b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2c", "canon:APP_ARCHITECTURE.md#5b", "canon:BOUNDARIES.md#3a", "canon:CODE_REVIEW.md#2"]
+    },
+    {
+      "question": "in what order does a handler check body size, csrf and the schema",
+      "kind": "apps",
+      "sessionId": "d28648be-3fbb-4ebf-8fbc-46fc4ce22aa5",
+      "picks": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2d",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3f",
+        "dependency:forge/INPUT_VALIDATION.md#2c"
+      ],
+      "reads": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3f"
+      ]
+    },
+    {
+      "question": "how does a handler get the site name out of the env vars",
+      "kind": "apps",
+      "sessionId": "24581aa0-c3f9-4bfc-a4e9-47cdd6f58695",
+      "picks": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "dependency:forge/src/config/README.md#~grouping-related-variables",
+        "dependency:forge/src/config/README.md#~getting-started",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "dependency:forge/src/config/README.md#~getting-started",
+        "dependency:forge/src/config/README.md#~grouping-related-variables"
+      ]
+    },
+    {
+      "question": "can my test just check that the response html contains the thank-you text",
+      "kind": "apps",
+      "sessionId": "cf234e3c-2b75-40ce-9f83-e36fe983ed8f",
+      "picks": ["canon:TESTING.md#3a", "canon:TESTING.md#3b", "canon:CODE_REVIEW.md#3b"],
+      "reads": ["canon:TESTING.md#3a", "canon:TESTING.md#3b"]
+    },
+    {
+      "question": "the library's guard does not fit my route, may I write a local version",
+      "kind": "apps",
+      "sessionId": "7c99b966-4487-4ee7-89dd-65637caa4537",
+      "picks": ["canon:FORGE_CONSUMPTION.md#3d", "canon:FORGE_CONSUMPTION.md#3a", "canon:FORGE_CONSUMPTION.md#3b", "canon:FORGE_CONSUMPTION.md#3c"],
+      "reads": ["canon:FORGE_CONSUMPTION.md#3", "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b"]
+    },
+    {
+      "question": "can I build the absolute redirect url from the Host header",
+      "kind": "apps",
+      "sessionId": "a160c018-a4c3-444f-9d23-1fafbecf328e",
+      "picks": [
+        "canon:BOUNDARIES.md#3c",
+        "canon:WORKERS_PLATFORM.md#4e",
+        "dependency:forge/src/security/README.md#~deriving-allowed-origins-from-site-origin",
+        "dependency:forge/src/http/README.md#~returning-a-visitor-to-their-previous-page",
+        "dependency:forge/src/http/README.md#~redirecting-after-a-side-effect"
+      ],
+      "reads": [
+        "canon:BOUNDARIES.md#3c",
+        "canon:WORKERS_PLATFORM.md#4e",
+        "dependency:forge/SECURITY_HARDENING.md#3f",
+        "dependency:forge/src/http/README.md#~gotchas",
+        "dependency:forge/src/http/README.md#~redirecting-after-a-side-effect",
+        "dependency:forge/src/http/README.md#~returning-a-visitor-to-their-previous-page",
+        "dependency:forge/src/security/README.md#~deriving-allowed-origins-from-site-origin"
+      ]
+    },
+    {
+      "question": "querying many ids at once without hitting the d1 bound parameter cap",
+      "kind": "apps",
+      "sessionId": "9f302186-1edd-420b-a884-7d214bccff89",
+      "picks": ["dependency:forge/STORAGE_BINDINGS.md#1h", "dependency:forge/src/storage/README.md#~querying-with-a-long-list-of-values"],
+      "reads": ["dependency:forge/STORAGE_BINDINGS.md#1h", "dependency:forge/src/storage/README.md#~querying-with-a-long-list-of-values"]
+    },
+    {
+      "question": "what checks does my new migration have to pass before it is applied",
+      "kind": "apps",
+      "sessionId": "2d76e6bc-e7c0-46f0-b77f-f55745e888d4",
+      "picks": [
+        "dependency:forge/DATABASE_MANAGEMENT.md#6d",
+        "dependency:forge/DATABASE_MANAGEMENT.md#5",
+        "dependency:forge/DATABASE_MANAGEMENT.md#9b",
+        "dependency:forge/DATABASE_MANAGEMENT.md#6",
+        "dependency:forge/DATABASE_MANAGEMENT.md#6f"
+      ],
+      "reads": [
+        "dependency:forge/DATABASE_MANAGEMENT.md#5",
+        "dependency:forge/DATABASE_MANAGEMENT.md#6",
+        "dependency:forge/DATABASE_MANAGEMENT.md#6d",
+        "dependency:forge/DATABASE_MANAGEMENT.md#9b"
+      ]
+    },
+    {
+      "question": "can one controller import a helper from another controller",
+      "kind": "apps",
+      "sessionId": "19c68bc6-32ed-4f1e-8f73-00097d3c88ce",
+      "picks": ["canon:APP_ARCHITECTURE.md#2b", "canon:APP_ARCHITECTURE.md#4c"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2b", "canon:APP_ARCHITECTURE.md#4c"]
+    },
+    {
+      "question": "may a view call a service to fetch the greeting it shows",
+      "kind": "apps",
+      "sessionId": "c3e53d78-6fd3-4aae-a1a4-7fd6cbe94d7f",
+      "picks": ["canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#2b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2b", "canon:APP_ARCHITECTURE.md#2d"]
+    },
+    {
+      "question": "should cors be applied to the whole app or only the api paths",
+      "kind": "apps",
+      "sessionId": "169ae4d1-f4cd-414c-a354-1649bfc3a7fd",
+      "picks": [
+        "dependency:forge/SECURITY_HARDENING.md#3a",
+        "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a"
+      ],
+      "reads": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#3a",
+        "dependency:forge/SECURITY_HARDENING.md#3a",
+        "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin"
+      ]
+    },
+    {
+      "question": "can I check the webhook signature inside the handler body",
+      "kind": "apps",
+      "sessionId": "2f51bada-3f84-4199-bfe4-5d949734ebe3",
+      "picks": [
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks"
+      ],
+      "reads": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#1b",
+        "dependency:forge/SECURITY_HARDENING.md#1",
+        "dependency:forge/src/security/README.md#~gotchas",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook"
+      ]
+    },
+    {
+      "question": "where should the call to the fulfilment api live",
+      "kind": "apps",
+      "sessionId": "74133eaf-7e89-4b17-9fe7-873b6e7ab04a",
+      "picks": ["canon:APP_ARCHITECTURE.md#2c", "canon:APP_ARCHITECTURE.md#2a", "canon:CODE_REVIEW.md#3b"],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2c", "canon:CODE_REVIEW.md#3b"]
+    },
+    {
+      "question": "where do I keep the webhook signing secret",
+      "kind": "apps",
+      "sessionId": "5d3e5ed5-6274-4b0a-97bf-90232bf5dce7",
+      "picks": [
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+        "canon:WORKERS_PLATFORM.md#4a",
+        "canon:WORKERS_PLATFORM.md#4b",
+        "dependency:forge/SECURITY_HARDENING.md#8",
+        "canon:APP_ARCHITECTURE.md#3a"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "canon:WORKERS_PLATFORM.md#4a",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks"
+      ]
+    },
+    {
+      "question": "will compose alter the table in place or rebuild it when I add a column",
+      "kind": "libs",
+      "sessionId": "431ab799-1af8-497e-9af6-b59669296fa9",
+      "picks": [
+        "project:docs/SCHEMA_COMPOSITION.md#4",
+        "project:docs/DATABASE_MANAGEMENT.md#5",
+        "project:src/tooling/db/README.md#~writing-a-migration"
+      ],
+      "reads": [
+        "project:docs/DATABASE_MANAGEMENT.md#5",
+        "project:docs/SCHEMA_COMPOSITION.md#4",
+        "project:src/tooling/db/README.md#~writing-a-migration"
+      ]
+    },
+    {
+      "question": "adding a column that the rows already in the table have to satisfy",
+      "kind": "libs",
+      "sessionId": "a93e2275-88e2-491f-a300-e2f906f97419",
+      "picks": [
+        "project:docs/DATABASE_MANAGEMENT.md#7a",
+        "project:docs/DATABASE_MANAGEMENT.md#5",
+        "project:docs/SCHEMA_COMPOSITION.md#4",
+        "project:docs/DATABASE_MANAGEMENT.md#6f"
+      ],
+      "reads": [
+        "project:docs/DATABASE_MANAGEMENT.md#5",
+        "project:docs/DATABASE_MANAGEMENT.md#7a",
+        "project:docs/SCHEMA_COMPOSITION.md#4",
+        "project:src/tooling/db/README.md#~writing-a-migration"
+      ]
+    },
+    {
+      "question": "should I keep the old revoke signature working for existing callers",
+      "kind": "libs",
+      "sessionId": "2f9eafd4-70fc-4422-9762-14e7ebc04b4d",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#7"],
+      "reads": ["project:docs/FORGE_STRUCTURE.md#7"]
+    },
+    {
+      "question": "how do apps pick up a change to forge's auth tables",
+      "kind": "libs",
+      "sessionId": "f7992b21-c066-4879-9066-61ceb3724f12",
+      "picks": [
+        "project:src/auth/README.md#~applying-the-auth-schema-to-your-database",
+        "project:docs/DATABASE_MANAGEMENT.md#8",
+        "project:docs/SCHEMA_COMPOSITION.md#6",
+        "project:docs/SCHEMA_COMPOSITION.md#1",
+        "project:src/tooling/db/README.md#~declaring-what-forge-reads"
+      ],
+      "reads": [
+        "project:docs/DATABASE_MANAGEMENT.md#8",
+        "project:docs/SCHEMA_COMPOSITION.md#1",
+        "project:docs/SCHEMA_COMPOSITION.md#6",
+        "project:src/auth/README.md#~applying-the-auth-schema-to-your-database",
+        "project:src/auth/README.md#~gotchas",
+        "project:src/tooling/db/README.md#~declaring-what-forge-reads"
+      ]
+    },
+    {
+      "question": "how should a url be put into a log record's data",
+      "kind": "libs",
+      "sessionId": "aba1563e-6d4b-418d-a251-6dd77e1411a6",
+      "picks": ["project:docs/STRUCTURED_LOGGING.md#2h", "project:src/logging/README.md#~gotchas"],
+      "reads": [
+        "project:docs/STRUCTURED_LOGGING.md#2h",
+        "project:docs/STRUCTURED_LOGGING.md#6",
+        "project:src/logging/README.md#~gotchas",
+        "project:src/logging/README.md#~keeping-sensitive-data-out-of-logs"
+      ]
+    },
+    {
+      "question": "which module do I build the 413 response and read request headers with",
+      "kind": "libs",
+      "sessionId": "62321d3c-8215-4cbd-a767-1f3dfd0d1c30",
+      "picks": [
+        "project:docs/NAMESPACES.md#5d",
+        "project:src/http/README.md#~setting-a-header-other-than-content-type",
+        "project:src/http/README.md#~getting-started"
+      ],
+      "reads": [
+        "project:docs/NAMESPACES.md#5d",
+        "project:docs/SECURITY_HARDENING.md#1",
+        "project:src/http/README.md#~getting-started",
+        "project:src/http/README.md#~gotchas",
+        "project:src/http/README.md#~setting-a-header-other-than-content-type"
+      ]
+    },
+    {
+      "question": "can security import what it needs from the http namespace's mod.ts",
+      "kind": "libs",
+      "sessionId": "71b7837f-4d37-4790-a47e-925f1422dffa",
+      "picks": [
+        "canon:NAMESPACE_DESIGN.md#2a",
+        "project:docs/NAMESPACES.md#4c",
+        "canon:NAMESPACE_DESIGN.md#2c",
+        "project:docs/NAMESPACES.md#2",
+        "project:docs/NAMESPACES.md#4b"
+      ],
+      "reads": [
+        "canon:NAMESPACE_DESIGN.md#2",
+        "project:docs/NAMESPACES.md#2",
+        "project:docs/NAMESPACES.md#4a",
+        "project:docs/NAMESPACES.md#4b",
+        "project:docs/NAMESPACES.md#4c"
+      ]
+    },
+    {
+      "question": "can middleware use Buffer or node:stream to count the bytes",
+      "kind": "libs",
+      "sessionId": "2b187a15-73f9-4b97-bdf2-8bfed0ec36a6",
+      "picks": ["canon:LIBRARY_ARCHITECTURE.md#1d", "project:docs/FORGE_STRUCTURE.md#1", "canon:LIBRARY_ARCHITECTURE.md#1e"],
+      "reads": [
+        "canon:LIBRARY_ARCHITECTURE.md#1d",
+        "project:docs/FORGE_STRUCTURE.md#1",
+        "project:docs/FORGE_STRUCTURE.md#6",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#3b"
+      ]
+    },
+    {
+      "question": "what status and body does a guard answer with when it refuses",
+      "kind": "libs",
+      "sessionId": "672a4f1a-77a0-4cee-8567-7da56581283e",
+      "picks": [
+        "project:docs/FORGE_ERRORS.md#3e",
+        "project:docs/FORGE_ERRORS.md#3d",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#3e",
+        "project:docs/INPUT_VALIDATION.md#4b",
+        "project:docs/AUTH_MOUNTING.md#8"
+      ],
+      "reads": [
+        "project:docs/AUTH_MOUNTING.md#8",
+        "project:docs/FORGE_ERRORS.md#3e",
+        "project:docs/INPUT_VALIDATION.md#4b",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#3e"
+      ]
+    },
+    {
+      "question": "where does the test file for the new middleware go",
+      "kind": "libs",
+      "sessionId": "0e1d814c-3ca3-4fd2-9777-a02d6c433074",
+      "picks": ["canon:TESTING.md#2a", "project:docs/TEST_RUNNERS.md#2", "canon:TESTING.md#2", "canon:TESTING.md#2c"],
+      "reads": ["canon:TESTING.md#2a", "project:docs/TEST_RUNNERS.md#2"]
+    },
+    {
+      "question": "does a types.ts file need a test of its own",
+      "kind": "libs",
+      "sessionId": "dc99ac51-c15f-4480-9e02-45ad1f8afd30",
+      "picks": ["project:docs/TEST_RUNNERS.md#2", "canon:TESTING.md#2a"],
+      "reads": ["canon:TESTING.md#2a", "project:docs/TEST_RUNNERS.md#2"]
+    },
+    {
+      "question": "do I need to sanitize the term's href myself",
+      "kind": "libs",
+      "sessionId": "84f4c391-54ce-4fe8-8d9e-195daeca2e68",
+      "picks": [
+        "project:docs/SECURITY_HARDENING.md#2d",
+        "project:docs/UI_SSR_COMPONENTS.md#1a",
+        "project:src/html/README.md#~putting-a-user-supplied-url-in-an-attribute",
+        "project:src/render/markdown/README.md#~rendering-a-document"
+      ],
+      "reads": [
+        "project:docs/SECURITY_HARDENING.md#2d",
+        "project:docs/UI_SSR_COMPONENTS.md#1a",
+        "project:src/html/README.md#~putting-a-user-supplied-url-in-an-attribute",
+        "project:src/render/markdown/README.md#~composing-a-dialect",
+        "project:src/render/markdown/README.md#~composing-a-dialect~writing-a-construct-of-your-own",
+        "project:src/render/markdown/README.md#~rendering-a-document",
+        "project:src/tooling/term/README.md#~gotchas",
+        "project:src/ui/README.md#~y-core-forge-ui-chrome~describe-a-navigation-bar-as-data"
+      ]
+    },
+    {
+      "question": "is toContain fine for checking a component's rendered html",
+      "kind": "libs",
+      "sessionId": "c061bd57-2020-4a01-a958-9c93379afd55",
+      "picks": [
+        "canon:TESTING.md#3b",
+        "project:docs/TEST_RUNNERS.md#3e",
+        "project:docs/TEST_RUNNERS.md#3c",
+        "project:src/testing/README.md#~asserting-rendered-markup",
+        "project:src/testing/README.md#~asserting-on-one-element-of-a-page"
+      ],
+      "reads": [
+        "canon:TESTING.md#3b",
+        "project:docs/TEST_RUNNERS.md#3b",
+        "project:docs/TEST_RUNNERS.md#3c",
+        "project:docs/TEST_RUNNERS.md#3e",
+        "project:src/testing/README.md#~asserting-on-one-element-of-a-page",
+        "project:src/testing/README.md#~asserting-rendered-markup"
+      ]
+    },
+    {
+      "question": "how many whole-markup assertions should a component test have",
+      "kind": "libs",
+      "sessionId": "9a6f2f30-1f95-48d2-8f80-d3ce03f29efe",
+      "picks": ["canon:TESTING.md#3c", "canon:TESTING.md#3b"],
+      "reads": ["canon:TESTING.md#3b", "canon:TESTING.md#3c"]
+    },
+    {
+      "question": "how do I give a link the same focus ring as the other components",
+      "kind": "libs",
+      "sessionId": "4c32c01f-d905-4a9a-8d95-b2ef65c697fa",
+      "picks": [
+        "project:src/ui/design/reference/09-interaction.md#1a",
+        "project:docs/UI_CLASS_COMPOSITION.md#1e",
+        "project:src/ui/design/reference/09-interaction.md#1b"
+      ],
+      "reads": ["project:docs/UI_CLASS_COMPOSITION.md#1e", "project:src/ui/design/reference/09-interaction.md#1"]
+    },
+    {
+      "question": "can I use a hex color for the term label",
+      "kind": "libs",
+      "sessionId": "9a89b6c5-8f96-47e0-8e42-cd511a6fbc86",
+      "picks": ["project:src/tooling/term/README.md#~adding-color", "project:src/tooling/term/README.md#~gotchas"],
+      "reads": ["project:src/tooling/term/README.md#~adding-color", "project:src/tooling/term/README.md#~getting-started"]
+    },
+    {
+      "question": "how do I export the new component from its namespace",
+      "kind": "libs",
+      "sessionId": "24f11aa6-ef05-4762-ac5b-8ec054cb1a6e",
+      "picks": [
+        "canon:NAMESPACE_DESIGN.md#1a",
+        "project:docs/NAMESPACES.md#5b",
+        "canon:NAMESPACE_DESIGN.md#1b",
+        "canon:NAMESPACE_DESIGN.md#1c",
+        "project:docs/NAMESPACES.md#1"
+      ],
+      "reads": [
+        "canon:NAMESPACE_DESIGN.md#1a",
+        "canon:NAMESPACE_DESIGN.md#1c",
+        "project:docs/FORGE_STRUCTURE.md#4b",
+        "project:docs/NAMESPACES.md#1",
+        "project:docs/NAMESPACES.md#5b"
+      ]
+    },
+    {
+      "question": "may a ui/core component touch document or window",
+      "kind": "libs",
+      "sessionId": "390ce1b7-123c-4570-bfb7-45aaf35c38da",
+      "picks": ["project:docs/NAMESPACES.md#5b", "project:docs/NAMESPACES.md#5f"],
+      "reads": ["project:docs/NAMESPACES.md#5b", "project:docs/NAMESPACES.md#5f", "project:docs/UI_SSR_COMPONENTS.md#1"]
+    },
+    {
+      "question": "How do I validate a form submission and return a 422 with field errors?",
+      "kind": "apps",
+      "sessionId": "6936c942-75bb-416b-9707-aee32c0cf168",
+      "picks": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "canon:APP_ARCHITECTURE.md#5b",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "dependency:forge/INPUT_VALIDATION.md#1b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#5b",
+        "dependency:forge/INPUT_VALIDATION.md#1b",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2e",
+        "dependency:forge/src/validation/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "Which forge namespace parses form data into a typed object?",
+      "kind": "apps",
+      "sessionId": "2fbc3eed-5db8-4d1c-8e4d-a938e033f859",
+      "picks": [
+        "dependency:forge/src/form/README.md#~reading-a-body-outside-defineaction",
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/INPUT_VALIDATION.md#2c",
+        "dependency:forge/INPUT_VALIDATION.md#2"
+      ],
+      "reads": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/INPUT_VALIDATION.md#2",
+        "dependency:forge/src/form/README.md#~reading-a-body-outside-defineaction"
+      ]
+    },
+    {
+      "question": "How should a validation failure be shaped in the response body?",
+      "kind": "apps",
+      "sessionId": "2ab5a2d2-ae72-4ed9-8812-758d9be4efff",
+      "picks": [
+        "dependency:forge/INPUT_VALIDATION.md#1d",
+        "dependency:forge/INPUT_VALIDATION.md#1b",
+        "dependency:forge/FORGE_ERRORS.md#2c",
+        "dependency:forge/FORGE_ERRORS.md#5d",
+        "canon:ERROR_HANDLING.md#3a"
+      ],
+      "reads": [
+        "canon:ERROR_HANDLING.md#3a",
+        "canon:ERROR_HANDLING.md#3b",
+        "canon:ERROR_HANDLING.md#5a",
+        "dependency:forge/FORGE_ERRORS.md#2c",
+        "dependency:forge/FORGE_ERRORS.md#5d",
+        "dependency:forge/INPUT_VALIDATION.md#1b",
+        "dependency:forge/INPUT_VALIDATION.md#1d"
+      ]
+    },
+    {
+      "question": "Safely interpolating a user-supplied name into an HTML fragment",
+      "kind": "apps",
+      "sessionId": "400b034e-cd87-4589-844b-f9265887d2c4",
+      "picks": [
+        "dependency:forge/src/html/README.md#~interpolating-a-value-into-markup-safely",
+        "dependency:forge/FORGE_ERRORS.md#3c",
+        "dependency:forge/FORGE_ERRORS.md#3b",
+        "dependency:forge/src/html/README.md#~gotchas"
+      ],
+      "reads": [
+        "dependency:forge/FORGE_ERRORS.md#3b",
+        "dependency:forge/FORGE_ERRORS.md#3c",
+        "dependency:forge/src/html/README.md#~gotchas",
+        "dependency:forge/src/html/README.md#~interpolating-a-value-into-markup-safely",
+        "dependency:forge/src/render/jsx/README.md#~returning-a-fragment"
+      ]
+    },
+    {
+      "question": "Does a form POST need CSRF protection, and how do I add it?",
+      "kind": "apps",
+      "sessionId": "49dc7fe5-5edf-49ee-982d-ddf2e94be26e",
+      "picks": [
+        "dependency:forge/src/form/README.md#~getting-started",
+        "dependency:forge/src/security/README.md#~combining-the-guards-against-csrf",
+        "dependency:forge/src/security/README.md#~guarding-a-mutating-route",
+        "dependency:forge/SECURITY_HARDENING.md#3e",
+        "dependency:forge/src/form/README.md#~wiring-csrf-without-the-chain"
+      ],
+      "reads": [
+        "dependency:forge/SECURITY_HARDENING.md#3e",
+        "dependency:forge/src/form/README.md#~getting-started",
+        "dependency:forge/src/form/README.md#~security",
+        "dependency:forge/src/security/README.md#~combining-the-guards-against-csrf",
+        "dependency:forge/src/security/README.md#~guarding-a-mutating-route"
+      ]
+    },
+    {
+      "question": "How do I test a route handler by calling it with a Request?",
+      "kind": "apps",
+      "sessionId": "927142e8-e2f9-4eb3-baf5-0869a05991fe",
+      "picks": [
+        "canon:TESTING.md#1b",
+        "canon:TESTING.md#1a",
+        "dependency:forge/src/testing/README.md#~exercising-one-handler-or-middleware",
+        "dependency:forge/src/testing/README.md#~driving-the-whole-app-through-a-route",
+        "canon:TESTING.md#1c"
+      ],
+      "reads": [
+        "canon:TESTING.md#1",
+        "dependency:forge/src/testing/README.md#~driving-the-whole-app-through-a-route",
+        "dependency:forge/src/testing/README.md#~exercising-one-handler-or-middleware"
+      ]
+    },
+    {
+      "question": "Where do I add a new table and its migration for D1?",
+      "kind": "apps",
+      "sessionId": "bf3952f2-c8eb-47a9-a8af-fb955a38023c",
+      "picks": [
+        "dependency:forge/SCHEMA_COMPOSITION.md#2",
+        "dependency:forge/SCHEMA_COMPOSITION.md#1",
+        "dependency:forge/DATABASE_MANAGEMENT.md#8",
+        "dependency:forge/DATABASE_MANAGEMENT.md#7a"
+      ],
+      "reads": [
+        "canon:FORGE_CONSUMPTION.md#1a",
+        "dependency:forge/DATABASE_MANAGEMENT.md#7a",
+        "dependency:forge/DATABASE_MANAGEMENT.md#8",
+        "dependency:forge/SCHEMA_COMPOSITION.md#1"
+      ]
+    },
+    {
+      "question": "How do I validate a query string parameter as a positive integer?",
+      "kind": "apps",
+      "sessionId": "1032aa4e-b205-4b3b-932d-bb32d7eeb691",
+      "picks": [
+        "canon:BOUNDARIES.md#3a",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "dependency:forge/INPUT_VALIDATION.md#1a",
+        "canon:APP_ARCHITECTURE.md#5b"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#5b",
+        "canon:BOUNDARIES.md#3a",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2a",
+        "dependency:forge/src/validation/README.md#~getting-started",
+        "dependency:forge/src/validation/README.md#~gotchas",
+        "dependency:forge/src/validation/README.md#~picking-a-shape-for-a-form-field"
+      ]
+    },
+    {
+      "question": "How to run D1 queries against a test database in unit tests",
+      "kind": "apps",
+      "sessionId": "a24b5f1f-4da9-4da7-925c-e7a8d20adf89",
+      "picks": [
+        "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests~under-bun-test",
+        "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests",
+        "dependency:forge/TEST_RUNNERS.md#7f"
+      ],
+      "reads": [
+        "dependency:forge/TEST_RUNNERS.md#7f",
+        "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests",
+        "dependency:forge/src/testing/README.md#~running-queries-against-real-d1-in-tests~under-bun-test"
+      ]
+    },
+    {
+      "question": "Using prepared statements with bound parameters instead of string SQL",
+      "kind": "apps",
+      "sessionId": "66bbf43e-ab88-41bb-86b0-8f71801bea7c",
+      "picks": [
+        "dependency:forge/STORAGE_BINDINGS.md#1b",
+        "dependency:forge/src/storage/README.md#~querying-d1",
+        "dependency:forge/STORAGE_BINDINGS.md#1h"
+      ],
+      "reads": [
+        "dependency:forge/STORAGE_BINDINGS.md#1b",
+        "dependency:forge/STORAGE_BINDINGS.md#1h",
+        "dependency:forge/src/storage/README.md#~gotchas",
+        "dependency:forge/src/storage/README.md#~querying-d1"
+      ]
+    },
+    {
+      "question": "Where should shared copy text used by two pages live?",
+      "kind": "apps",
+      "sessionId": "796f0276-c4e0-4ae2-ba05-d93044326088",
+      "picks": [],
+      "reads": ["canon:APP_ARCHITECTURE.md#2a", "canon:APP_ARCHITECTURE.md#2d", "canon:APP_ARCHITECTURE.md#4", "canon:APP_ARCHITECTURE.md#4c"]
+    },
+    {
+      "question": "How do I read a typed path parameter from a router route?",
+      "kind": "apps",
+      "sessionId": "633e838b-4f9d-449b-8a3c-d9a4e7bdf4db",
+      "picks": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2e",
+        "dependency:forge/src/router/README.md#~typing-a-helper-from-a-route-s-params",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#5d",
+        "dependency:forge/src/router/README.md#~getting-started"
+      ],
+      "reads": [
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#2e",
+        "dependency:forge/ROUTING_AND_MIDDLEWARE.md#5d",
+        "dependency:forge/src/router/README.md#~getting-started",
+        "dependency:forge/src/router/README.md#~typing-a-helper-from-a-route-s-params"
+      ]
+    },
+    {
+      "question": "Verifying Standard Webhooks signatures with secret rotation",
+      "kind": "apps",
+      "sessionId": "87e96588-fc6e-4c9e-8546-16698246280a",
+      "picks": [
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~rotating-a-secret",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~receiving-a-webhook",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+        "dependency:forge/SECURITY_HARDENING.md#8"
+      ],
+      "reads": [
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks",
+        "dependency:forge/src/security/README.md#~signing-and-verifying-webhooks~rotating-a-secret"
+      ]
+    },
+    {
+      "question": "How do I enable CORS for a single allowed origin on one route?",
+      "kind": "apps",
+      "sessionId": "957949cb-a320-4c0f-a400-ca406c9aa5da",
+      "picks": ["dependency:forge/src/security/README.md#~opening-an-api-to-another-origin", "dependency:forge/SECURITY_HARDENING.md#3a"],
+      "reads": [
+        "dependency:forge/SECURITY_HARDENING.md#3a",
+        "dependency:forge/SECURITY_HARDENING.md#3f",
+        "dependency:forge/src/security/README.md#~opening-an-api-to-another-origin"
+      ]
+    },
+    {
+      "question": "Declaring Worker secrets and vars so config is typed and validated",
+      "kind": "apps",
+      "sessionId": "ba8343a5-c6ca-4496-a915-c58d0ad9c144",
+      "picks": [
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "canon:APP_ARCHITECTURE.md#3a",
+        "dependency:forge/src/config/README.md#~getting-started",
+        "canon:WORKERS_PLATFORM.md#4d",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs~reading-a-var-set-only-in-the-dashboard"
+      ],
+      "reads": [
+        "canon:APP_ARCHITECTURE.md#3a",
+        "canon:APP_ARCHITECTURE.md#3b",
+        "canon:WORKERS_PLATFORM.md#4d",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs",
+        "dependency:forge/src/config/README.md#~choosing-where-a-value-belongs~reading-a-var-set-only-in-the-dashboard",
+        "dependency:forge/src/config/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "How should outbound fetch calls be mocked in tests?",
+      "kind": "apps",
+      "sessionId": "f974efde-84b2-4fc9-a688-298b2b3a0c2d",
+      "picks": ["canon:TESTING.md#4b", "canon:TESTING.md#4a"],
+      "reads": [
+        "canon:TESTING.md#4",
+        "canon:TESTING.md#4b",
+        "dependency:forge/TEST_RUNNERS.md#4",
+        "dependency:forge/src/testing/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "Adding a column to a shipped schema so existing installs can upgrade",
+      "kind": "libs",
+      "sessionId": "02cbf76d-4cff-41b7-94c9-216387bed153",
+      "picks": [
+        "project:src/auth/README.md#~applying-the-auth-schema-to-your-database",
+        "project:docs/DATABASE_MANAGEMENT.md#7a",
+        "project:docs/SCHEMA_COMPOSITION.md#6",
+        "project:docs/SCHEMA_COMPOSITION.md#4"
+      ],
+      "reads": [
+        "project:docs/DATABASE_MANAGEMENT.md#4",
+        "project:docs/DATABASE_MANAGEMENT.md#7a",
+        "project:docs/SCHEMA_COMPOSITION.md#1",
+        "project:docs/SCHEMA_COMPOSITION.md#6",
+        "project:src/auth/README.md#~applying-the-auth-schema-to-your-database",
+        "project:src/tooling/db/README.md#~writing-a-migration"
+      ]
+    },
+    {
+      "question": "Is adding a required function argument a breaking change before v1?",
+      "kind": "libs",
+      "sessionId": "74a9525a-ad17-423f-8d79-3a6b8e0d10fb",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#7", "project:docs/BUILD_TOOLING.md#2a"],
+      "reads": ["project:docs/BUILD_TOOLING.md#2a", "project:docs/FORGE_STRUCTURE.md#7"]
+    },
+    {
+      "question": "How does the auth namespace revoke an access token?",
+      "kind": "libs",
+      "sessionId": "9f32efd8-fe41-486c-b756-8ad8a5fe9de2",
+      "picks": ["project:src/auth/README.md#~issuing-api-tokens-and-guarding-an-api"],
+      "reads": [
+        "project:docs/AUTH_FLOWS.md#10",
+        "project:docs/AUTH_FLOWS.md#8",
+        "project:src/auth/README.md#~issuing-api-tokens-and-guarding-an-api"
+      ]
+    },
+    {
+      "question": "How do I record a schema change in the changelog?",
+      "kind": "libs",
+      "sessionId": "2d398dc5-2494-4665-a040-20c5cde589fb",
+      "picks": [
+        "project:src/tooling/release/README.md#~writing-the-changelog-entry",
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/FORGE_STRUCTURE.md#7"
+      ],
+      "reads": [
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/DATABASE_MANAGEMENT.md#9b",
+        "project:docs/FORGE_STRUCTURE.md#7",
+        "project:docs/SCHEMA_COMPOSITION.md#6",
+        "project:src/tooling/release/README.md#~writing-the-changelog-entry"
+      ]
+    },
+    {
+      "question": "How does middleware get the request-scoped logger set by requestLogger?",
+      "kind": "libs",
+      "sessionId": "271538d4-374a-44b5-a19b-6132fcd16113",
+      "picks": [
+        "project:src/logging/README.md#~logging-every-request",
+        "project:docs/STRUCTURED_LOGGING.md#3d",
+        "project:docs/STRUCTURED_LOGGING.md#3a"
+      ],
+      "reads": [
+        "project:docs/STRUCTURED_LOGGING.md#3",
+        "project:src/logging/README.md#~gotchas",
+        "project:src/logging/README.md#~logging-every-request"
+      ]
+    },
+    {
+      "question": "Is logging a full URL with query string allowed, or must it be redacted?",
+      "kind": "libs",
+      "sessionId": "7524e284-c655-4a4e-968f-6413b3d030f9",
+      "picks": [
+        "project:docs/STRUCTURED_LOGGING.md#2h",
+        "project:docs/STRUCTURED_LOGGING.md#2e",
+        "canon:BOUNDARIES.md#4a",
+        "project:src/logging/README.md#~keeping-sensitive-data-out-of-logs"
+      ],
+      "reads": [
+        "canon:BOUNDARIES.md#4a",
+        "project:docs/STRUCTURED_LOGGING.md#2e",
+        "project:docs/STRUCTURED_LOGGING.md#2h",
+        "project:docs/STRUCTURED_LOGGING.md#6",
+        "project:src/logging/README.md#~keeping-sensitive-data-out-of-logs"
+      ]
+    },
+    {
+      "question": "Asserting log records in tests without real console output",
+      "kind": "libs",
+      "sessionId": "1bdeb069-856b-449d-8768-387b670d2bff",
+      "picks": ["project:src/testing/README.md#~quieting-or-capturing-the-app-s-own-logs", "project:docs/STRUCTURED_LOGGING.md#3d"],
+      "reads": [
+        "project:docs/STRUCTURED_LOGGING.md#2",
+        "project:docs/STRUCTURED_LOGGING.md#3d",
+        "project:src/logging/README.md#~gotchas",
+        "project:src/testing/README.md#~quieting-or-capturing-the-app-s-own-logs"
+      ]
+    },
+    {
+      "question": "How to wrap a ReadableStream to count bytes and abort over a limit",
+      "kind": "libs",
+      "sessionId": "0ef233c5-08e5-4739-8156-bfb1657f46fc",
+      "picks": ["project:docs/INPUT_VALIDATION.md#2c", "project:src/form/README.md#~reading-a-body-outside-defineaction"],
+      "reads": [
+        "project:docs/INPUT_VALIDATION.md#2c",
+        "project:src/form/README.md#~reading-a-body-outside-defineaction",
+        "project:src/http/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "Building an error response like 413 with the http response helpers",
+      "kind": "libs",
+      "sessionId": "91f415f5-2a00-44a9-8dd1-03c2c323c85d",
+      "picks": ["project:src/http/README.md#~getting-started", "project:docs/FORGE_ERRORS.md#2a", "project:docs/FORGE_ERRORS.md#3a"],
+      "reads": [
+        "project:docs/FORGE_ERRORS.md#2a",
+        "project:docs/FORGE_ERRORS.md#3a",
+        "project:src/http/README.md#~getting-started",
+        "project:src/http/README.md#~gotchas",
+        "project:src/http/README.md#~refusing-a-non-upgrade-socket-request"
+      ]
+    },
+    {
+      "question": "Must a new export be added to the package export map and README?",
+      "kind": "libs",
+      "sessionId": "be651ba2-baf1-42a7-9dda-51c6312275b6",
+      "picks": [
+        "canon:LIBRARY_ARCHITECTURE.md#4c",
+        "project:docs/FORGE_STRUCTURE.md#4b",
+        "canon:NAMESPACE_DESIGN.md#1a",
+        "project:docs/NAMESPACES.md#3a",
+        "canon:NAMESPACE_DESIGN.md#5b"
+      ],
+      "reads": [
+        "canon:LIBRARY_ARCHITECTURE.md#4c",
+        "canon:NAMESPACE_DESIGN.md#1a",
+        "canon:NAMESPACE_DESIGN.md#1c",
+        "canon:NAMESPACE_DESIGN.md#5b",
+        "project:docs/FORGE_STRUCTURE.md#4b",
+        "project:docs/NAMESPACES.md#1",
+        "project:docs/NAMESPACES.md#3a",
+        "project:docs/NAMESPACES.md#6"
+      ]
+    },
+    {
+      "question": "Composing class names for a component's variants and states",
+      "kind": "libs",
+      "sessionId": "0cf3ba43-52a9-4655-b75e-b4ff2e3fa863",
+      "picks": [
+        "project:docs/UI_CLASS_COMPOSITION.md#1f",
+        "project:src/ui/README.md#~y-core-forge-ui-core~compose-classes-so-the-caller-s-class-wins",
+        "project:docs/UI_CLASS_COMPOSITION.md#1e",
+        "project:docs/UI_CLASS_COMPOSITION.md#1a"
+      ],
+      "reads": [
+        "project:docs/STATE_ATTRIBUTES.md#1c",
+        "project:docs/UI_CLASS_COMPOSITION.md#1e",
+        "project:docs/UI_CLASS_COMPOSITION.md#1f",
+        "project:src/ui/README.md#~y-core-forge-ui-core~compose-classes-so-the-caller-s-class-wins"
+      ]
+    },
+    {
+      "question": "Focus visible styles and keyboard accessibility for links in components",
+      "kind": "libs",
+      "sessionId": "c8d65fbe-6724-4c96-ba08-1bfdc785662c",
+      "picks": [
+        "project:src/ui/design/reference/09-interaction.md#1b",
+        "project:src/ui/design/floor.md#1d",
+        "project:src/ui/design/reference/09-interaction.md#1",
+        "project:src/ui/design/reference/09-interaction.md#1a",
+        "project:src/ui/design/floor.md#1e"
+      ],
+      "reads": ["project:src/ui/design/reference/09-interaction.md#1b"]
+    },
+    {
+      "question": "Should an href on a component be checked for unsafe URL schemes?",
+      "kind": "libs",
+      "sessionId": "9e177779-6d1a-4b2c-9dca-3547e58f740a",
+      "picks": [
+        "project:docs/UI_SSR_COMPONENTS.md#1a",
+        "project:docs/SECURITY_HARDENING.md#2d",
+        "project:src/html/README.md#~putting-a-user-supplied-url-in-an-attribute"
+      ],
+      "reads": [
+        "project:docs/SECURITY_HARDENING.md#2d",
+        "project:docs/UI_SSR_COMPONENTS.md#1a",
+        "project:src/html/README.md#~putting-a-user-supplied-url-in-an-attribute"
+      ]
+    },
+    {
+      "question": "how can I tell whether my test would still pass if the code it covers were deleted",
+      "kind": "libs",
+      "sessionId": "4ae21bf2-eee4-496a-8ead-6815ca01c861",
+      "picks": ["canon:TESTING.md#3d", "project:docs/TEST_RUNNERS.md#3d", "canon:TESTING.md#3e"],
+      "reads": ["canon:TESTING.md#3d", "canon:TESTING.md#3e", "project:docs/TEST_RUNNERS.md#3d"]
+    },
+    {
+      "question": "my unit tests call the build function directly but nothing tests that the pipeline calls it",
+      "kind": "libs",
+      "sessionId": "3b284730-3faf-476b-8e91-60af2fb46181",
+      "picks": ["canon:TESTING.md#3d", "canon:CODE_REVIEW.md#3c", "project:docs/TEST_RUNNERS.md#3d"],
+      "reads": ["canon:CODE_REVIEW.md#3c", "canon:TESTING.md#3d", "project:docs/ASSET_PIPELINE.md#2a", "project:docs/ASSET_PIPELINE.md#4d"]
+    },
+    {
+      "question": "I am removing comments that state what the code guarantees, what else does the change need",
+      "kind": "libs",
+      "sessionId": "aab76024-cbe4-4512-9a00-310e2f05e076",
+      "picks": ["canon:CODE_RULES.md#5e", "canon:TESTING.md#3f", "canon:CODE_RULES.md#5c"],
+      "reads": ["canon:CODE_RULES.md#5e", "canon:TESTING.md#3f"]
+    },
+    {
+      "question": "a document says one function keeps two sets of attributes in sync, does that statement need a test",
+      "kind": "libs",
+      "sessionId": "137944f7-2452-484d-b168-4064df0ff853",
+      "picks": ["canon:CODE_RULES.md#5e", "canon:CODE_RULES.md#5c", "canon:TESTING.md#3f", "canon:AGENT_GUIDE.md#6c"],
+      "reads": ["canon:AGENT_GUIDE.md#6c", "canon:CODE_RULES.md#5c", "canon:CODE_RULES.md#5e", "canon:TESTING.md#3f"]
+    },
+    {
+      "question": "what should the doc comment on an exported function say once its behaviour has grown",
+      "kind": "libs",
+      "sessionId": "1d114ca6-64bd-461f-988f-f2d7072d15ea",
+      "picks": ["canon:CODE_RULES.md#5a", "canon:CODE_RULES.md#5e", "canon:CODE_RULES.md#5c", "canon:CODE_RULES.md#5b"],
+      "reads": ["canon:CODE_RULES.md#5a", "canon:CODE_RULES.md#5b", "canon:CODE_RULES.md#5c", "canon:CODE_RULES.md#5e"]
+    },
+    {
+      "question": "is DEFAULT_PREF a good enough name for an exported constant",
+      "kind": "libs",
+      "sessionId": "35ba6b93-07f6-4978-b3ac-a8cb5c416cd7",
+      "picks": ["canon:CODE_RULES.md#7b", "canon:CODE_RULES.md#7e", "canon:CODE_RULES.md#7a"],
+      "reads": ["canon:CODE_RULES.md#7", "canon:CODE_RULES.md#7b", "canon:CODE_RULES.md#7e"]
+    },
+    {
+      "question": "can I keep exporting an old component name as a plain alias of the new one",
+      "kind": "libs",
+      "sessionId": "0ce49199-92af-4aac-9af9-88e4017002dd",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#7", "canon:CODE_RULES.md#7c"],
+      "reads": ["canon:CODE_RULES.md#7c", "project:docs/FORGE_STRUCTURE.md#7"]
+    },
+    {
+      "question": "the same failure is reported with a different error kind in two places in one file",
+      "kind": "libs",
+      "sessionId": "c6d9d508-eb5c-4b55-a4c9-75a2d30700b0",
+      "picks": [
+        "canon:ERROR_HANDLING.md#5",
+        "canon:CODE_REVIEW.md#3c",
+        "canon:CODE_RULES.md#2a",
+        "project:docs/FORGE_ERRORS.md#5d",
+        "canon:CODE_RULES.md#7c"
+      ],
+      "reads": [
+        "canon:CODE_REVIEW.md#3c",
+        "canon:CODE_REVIEW.md#6",
+        "canon:CODE_RULES.md#2a",
+        "canon:ERROR_HANDLING.md#1a",
+        "canon:ERROR_HANDLING.md#5",
+        "project:docs/FORGE_ERRORS.md#5d",
+        "project:docs/FORGE_ERRORS.md#5f"
+      ]
+    },
+    {
+      "question": "the token prefix rule is written out in three places in the codec",
+      "kind": "libs",
+      "sessionId": "11ae14bb-ac11-465c-b794-32ad652d482d",
+      "picks": ["canon:AGENT_WORKFLOW.md#1b", "canon:CODE_REVIEW.md#3c", "canon:AGENT_GUIDE.md#8"],
+      "reads": ["canon:AGENT_GUIDE.md#8", "canon:AGENT_WORKFLOW.md#1b", "canon:CODE_REVIEW.md#3c", "canon:CODE_RULES.md#7c"]
+    },
+    {
+      "question": "my guard refuses one spelling of a dangerous attribute, what do its tests have to cover",
+      "kind": "libs",
+      "sessionId": "70cdc2a6-37bf-40ea-a72a-b08e33da0bd3",
+      "picks": [
+        "canon:TESTING.md#5a",
+        "canon:TESTING.md#5b",
+        "canon:TESTING.md#3d",
+        "project:src/ui/README.md#~y-core-forge-ui-client~two-way-bind-every-control-under-one-root",
+        "project:docs/SECURITY_HARDENING.md#2d"
+      ],
+      "reads": [
+        "canon:CODE_REVIEW.md#2",
+        "canon:TESTING.md#3d",
+        "canon:TESTING.md#3f",
+        "canon:TESTING.md#5",
+        "project:docs/FORGE_REVIEW.md#3c",
+        "project:docs/FORGE_REVIEW.md#6",
+        "project:docs/HTMX.md#7a",
+        "project:docs/HTMX.md#7b",
+        "project:docs/SECURITY_HARDENING.md#2d",
+        "project:docs/TEST_RUNNERS.md#3d",
+        "project:docs/TEST_RUNNERS.md#5d",
+        "project:docs/UI_CLIENT_RUNTIME.md#3a",
+        "project:docs/UI_SSR_COMPONENTS.md#1a",
+        "project:src/html/README.md#~gotchas",
+        "project:src/render/README.md#~gotchas",
+        "project:src/ui/README.md#~y-core-forge-ui-client~two-way-bind-every-control-under-one-root"
+      ]
+    },
+    {
+      "question": "a session that has not finished its second factor, should the sign-in guard let it through",
+      "kind": "libs",
+      "sessionId": "a2c0d80e-3218-41f7-a225-d668a377f593",
+      "picks": [
+        "project:src/auth/README.md#~guarding-a-route-you-wrote-yourself",
+        "project:docs/AUTH_MOUNTING.md#2",
+        "project:docs/AUTH_FLOWS.md#3a"
+      ],
+      "reads": [
+        "project:docs/AUTH_FLOWS.md#3a",
+        "project:docs/AUTH_MOUNTING.md#2",
+        "project:src/auth/README.md#~guarding-a-route-you-wrote-yourself"
+      ]
+    },
+    {
+      "question": "the same ruling is written in a docs file and in the namespace README, which one keeps it",
+      "kind": "libs",
+      "sessionId": "6360af29-7c2f-4ecc-9534-1ad295c7b3f6",
+      "picks": ["project:docs/SOURCE_OF_TRUTH.md#2f", "canon:AGENT_GUIDE.md#6c", "project:docs/SOURCE_OF_TRUTH.md#1a"],
+      "reads": ["canon:AGENT_GUIDE.md#6c", "project:docs/SOURCE_OF_TRUTH.md#1", "project:docs/SOURCE_OF_TRUTH.md#2f"]
+    },
+    {
+      "question": "how serious is a README recipe that destroys data a reader could have recovered",
+      "kind": "libs",
+      "sessionId": "09e86da6-23e7-485d-aeb9-d5c1ccd54574",
+      "picks": ["canon:CODE_REVIEW.md#4", "canon:PLAIN_LANGUAGE.md#4b", "project:docs/FORGE_REVIEW.md#4", "canon:PLAIN_LANGUAGE.md#3d"],
+      "reads": [
+        "canon:AGENT_GUIDE.md#6c",
+        "canon:CODE_REVIEW.md#1b",
+        "canon:CODE_REVIEW.md#2",
+        "canon:CODE_REVIEW.md#3c",
+        "canon:CODE_REVIEW.md#4",
+        "canon:PLAIN_LANGUAGE.md#1",
+        "canon:PLAIN_LANGUAGE.md#13",
+        "canon:PLAIN_LANGUAGE.md#3d",
+        "canon:PLAIN_LANGUAGE.md#4b",
+        "canon:PLAIN_LANGUAGE.md#6",
+        "canon:PLAIN_LANGUAGE.md#7",
+        "project:docs/FORGE_REVIEW.md#2",
+        "project:docs/FORGE_REVIEW.md#3c",
+        "project:docs/FORGE_REVIEW.md#4"
+      ]
+    },
+    {
+      "question": "after a timeout from a replica session, may the client replay the request's first write",
+      "kind": "libs",
+      "sessionId": "f13c2893-840d-45e7-a79b-41d105b25fef",
+      "picks": [
+        "project:docs/STORAGE_BINDINGS.md#1g",
+        "project:src/storage/README.md#~handling-a-failed-query",
+        "project:src/storage/README.md#~gotchas",
+        "project:src/storage/README.md#~reading-your-own-writes-from-a-replica"
+      ],
+      "reads": [
+        "project:docs/STORAGE_BINDINGS.md#1g",
+        "project:src/storage/README.md#~gotchas",
+        "project:src/storage/README.md#~handling-a-failed-query",
+        "project:src/storage/README.md#~reading-your-own-writes-from-a-replica"
+      ]
+    },
+    {
+      "question": "purging a large backlog of expired rows across several tables in one batch",
+      "kind": "libs",
+      "sessionId": "41d35585-6110-411c-8e6f-e1ebecfd85da",
+      "picks": [
+        "project:docs/STORAGE_BINDINGS.md#1h",
+        "project:src/auth/README.md#~clearing-expired-challenges-nonces-and-sessions",
+        "project:src/storage/README.md#~writing-many-rows-in-bulk",
+        "project:docs/STORAGE_BINDINGS.md#1g"
+      ],
+      "reads": [
+        "project:docs/STORAGE_BINDINGS.md#1g",
+        "project:docs/STORAGE_BINDINGS.md#1h",
+        "project:src/auth/README.md#~clearing-expired-challenges-nonces-and-sessions",
+        "project:src/storage/README.md#~writing-many-rows-in-bulk"
+      ]
+    },
+    {
+      "question": "should a README example validate the env secret with v.parse inside each request",
+      "kind": "libs",
+      "sessionId": "e4e4b5d7-17b9-4514-8556-07c2bf027577",
+      "picks": [
+        "project:src/config/README.md#~getting-started",
+        "project:src/config/README.md#~gotchas",
+        "project:src/config/README.md#~choosing-where-a-value-belongs",
+        "canon:CODE_RULES.md#3a",
+        "canon:LIBRARY_ARCHITECTURE.md#6"
+      ],
+      "reads": [
+        "canon:BOUNDARIES.md#3a",
+        "canon:CODE_RULES.md#1b",
+        "canon:CODE_RULES.md#3a",
+        "canon:LIBRARY_ARCHITECTURE.md#6",
+        "project:docs/INPUT_VALIDATION.md#5",
+        "project:docs/INPUT_VALIDATION.md#6",
+        "project:src/config/README.md#~choosing-where-a-value-belongs",
+        "project:src/config/README.md#~getting-started",
+        "project:src/config/README.md#~gotchas",
+        "project:src/validation/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "a character the encoder cannot write in the document metadata, throw or return a result",
+      "kind": "libs",
+      "sessionId": "5a85ab71-bb6d-402e-8cec-6b0a9d72b2af",
+      "picks": ["project:src/render/pdf/README.md#~choosing-fonts", "canon:ERROR_HANDLING.md#5a"],
+      "reads": [
+        "project:src/render/pdf/README.md#~auditing-a-render-before-you-make-it",
+        "project:src/render/pdf/README.md#~choosing-compression-and-metadata",
+        "project:src/render/pdf/README.md#~choosing-fonts",
+        "project:src/render/pdf/README.md#~what-the-engine-does-not-do",
+        "project:src/render/pdf/README.md#~writing-the-xmp-packet-and-outline"
+      ]
+    },
+    {
+      "question": "widening the default type parameter of a published context type, what must ship with it",
+      "kind": "libs",
+      "sessionId": "a316ef15-339d-46e8-aca9-92e203b0d37d",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#7"],
+      "reads": [
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/FORGE_STRUCTURE.md#7",
+        "project:docs/FORGE_STRUCTURE.md#8",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#2e",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#4",
+        "project:docs/ROUTING_AND_MIDDLEWARE.md#5d",
+        "project:src/context/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "renaming the kind strings of an exported error, does the changelog need an entry",
+      "kind": "libs",
+      "sessionId": "f1fd11d4-952d-46b6-b8d1-2e4de8fe2be6",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#7", "project:docs/BUILD_TOOLING.md#2d"],
+      "reads": [
+        "project:docs/BUILD_TOOLING.md#1c",
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/BUILD_TOOLING.md#2e",
+        "project:docs/FORGE_REVIEW.md#3c",
+        "project:docs/FORGE_STRUCTURE.md#7"
+      ]
+    },
+    {
+      "question": "how do I keep one new module out of the published package",
+      "kind": "libs",
+      "sessionId": "ba0a911c-2b8b-4a60-b070-f932690e25df",
+      "picks": ["project:docs/FORGE_STRUCTURE.md#9", "project:docs/FORGE_STRUCTURE.md#9a"],
+      "reads": ["project:docs/FORGE_STRUCTURE.md#9", "project:docs/FORGE_STRUCTURE.md#9a", "project:docs/NAMESPACES.md#5g"]
+    },
+    {
+      "question": "may the release command push an older tag before it runs its guards and the gate",
+      "kind": "libs",
+      "sessionId": "4dabe29e-b050-4b84-9c7a-20cb4fcd72cc",
+      "picks": [
+        "project:docs/BUILD_TOOLING.md#2a",
+        "project:src/tooling/release/README.md#~finishing-a-release-over-several-runs~a-clone-that-tags-after-the-push"
+      ],
+      "reads": [
+        "project:docs/BUILD_TOOLING.md#2a",
+        "project:src/tooling/release/README.md#~finishing-a-release-over-several-runs",
+        "project:src/tooling/release/README.md#~finishing-a-release-over-several-runs~a-clone-that-tags-after-the-push",
+        "project:src/tooling/release/README.md#~gotchas"
+      ]
+    },
+    {
+      "question": "a registered rule's detector does not see every file the rule is about",
+      "kind": "libs",
+      "sessionId": "3bfb7907-9228-48f9-b1de-714fa35446ad",
+      "picks": [
+        "project:docs/TEST_RUNNERS.md#3e",
+        "project:docs/FORGE_STRUCTURE.md#10a",
+        "project:docs/FORGE_REVIEW.md#7c",
+        "project:docs/SOURCE_OF_TRUTH.md#5b",
+        "canon:CODE_REVIEW.md#3b"
+      ],
+      "reads": [
+        "canon:AGENT_GUIDE.md#8",
+        "canon:CODE_REVIEW.md#3",
+        "canon:CODE_REVIEW.md#3b",
+        "canon:TESTING.md#6e",
+        "project:docs/BUILD_TOOLING.md#2i",
+        "project:docs/FORGE_REVIEW.md#3a",
+        "project:docs/FORGE_REVIEW.md#3b",
+        "project:docs/FORGE_REVIEW.md#7c",
+        "project:docs/FORGE_STRUCTURE.md#10a",
+        "project:docs/FORGE_STRUCTURE.md#8b",
+        "project:docs/SOURCE_OF_TRUTH.md#5",
+        "project:docs/SOURCE_OF_TRUTH.md#5a",
+        "project:docs/TEST_RUNNERS.md#3e",
+        "project:docs/TEST_RUNNERS.md#6",
+        "project:src/tooling/gate/README.md#~gating-the-comment-budget",
+        "project:src/tooling/gate/README.md#~gotchas",
+        "project:src/tooling/gate/README.md#~writing-your-own-check",
+        "project:src/tooling/lint/README.md#~scoping-a-rule-to-part-of-the-tree",
+        "project:src/tooling/lint/README.md#~working-on-the-plugin-inside-forge",
+        "project:warden/README.md#~selecting-the-tree"
+      ]
+    },
+    {
+      "question": "where does an app keep its D1 schema and migrations directory",
+      "kind": "libs",
+      "sessionId": "8af79f48-4fe3-47f2-b381-2dda914ab050",
+      "picks": ["project:src/tooling/db/README.md#~declaring-what-forge-reads", "project:docs/DATABASE_MANAGEMENT.md#8"],
+      "reads": [
+        "project:docs/DATABASE_MANAGEMENT.md#8",
+        "project:src/tooling/db/README.md#~declaring-what-forge-reads",
+        "project:src/tooling/db/README.md#~getting-started"
+      ]
+    },
+    {
+      "question": "how many tab stops should a toolbar or menu composite have",
+      "kind": "libs",
+      "sessionId": "19cba4b6-36b0-4de5-9c10-44c6c222eb67",
+      "picks": [
+        "project:src/ui/design/reference/09-interaction.md#2b",
+        "project:src/ui/design/reference/09-interaction.md#2a",
+        "project:src/ui/design/reference/09-interaction.md#2c"
+      ],
+      "reads": [
+        "project:src/ui/design/reference/08-navigation.md#3",
+        "project:src/ui/design/reference/09-interaction.md#2",
+        "project:src/ui/design/reference/09-interaction.md#2a",
+        "project:src/ui/design/reference/09-interaction.md#2b",
+        "project:src/ui/design/reference/09-interaction.md#2c"
+      ]
+    },
+    {
+      "question": "a composite shown later by opening a details element, which item gets the tab stop",
+      "kind": "libs",
+      "sessionId": "3a55b3dd-6e36-42ed-bf60-802a3e47f4f9",
+      "picks": ["project:src/ui/design/reference/09-interaction.md#2b", "project:docs/UI_SSR_COMPONENTS.md#1g"],
+      "reads": [
+        "project:docs/UI_CLIENT_RUNTIME.md#2a",
+        "project:docs/UI_CLIENT_RUNTIME.md#2l",
+        "project:docs/UI_CLIENT_RUNTIME.md#3c",
+        "project:docs/UI_SSR_COMPONENTS.md#1g",
+        "project:docs/UI_SSR_COMPONENTS.md#1l",
+        "project:src/ui/README.md#~y-core-forge-ui-contracts~build-controller-ready-markup-in-the-browser",
+        "project:src/ui/README.md#~y-core-forge-ui-core-client",
+        "project:src/ui/README.md#~y-core-forge-ui-core-client~register-the-scopes-ui-core-markup-names",
+        "project:src/ui/README.md#~y-core-forge-ui-core~make-a-keyboard-driven-component-respond",
+        "project:src/ui/design/reference/08-navigation.md#1d",
+        "project:src/ui/design/reference/08-navigation.md#1g",
+        "project:src/ui/design/reference/09-interaction.md#2a",
+        "project:src/ui/design/reference/09-interaction.md#2b",
+        "project:src/ui/design/reference/09-interaction.md#2c"
+      ]
+    },
+    {
+      "question": "is the collapsed mobile navigation a drawer or a disclosure",
+      "kind": "libs",
+      "sessionId": "b939888d-c50d-48e1-8b21-0da23041fa29",
+      "picks": ["project:src/ui/design/reference/08-navigation.md#1g"],
+      "reads": ["project:src/ui/design/reference/08-navigation.md#1g"]
+    },
+    {
+      "question": "can two namespaces each keep their own copy of a small parsing helper",
+      "kind": "libs",
+      "sessionId": "969cfb61-ae57-4d9e-a17f-d83e33daea02",
+      "picks": ["canon:NAMESPACE_DESIGN.md#3e", "project:docs/NAMESPACES.md#4a", "canon:NAMESPACE_DESIGN.md#3b", "canon:NAMESPACE_DESIGN.md#3a"],
+      "reads": ["canon:NAMESPACE_DESIGN.md#3a", "canon:NAMESPACE_DESIGN.md#3e", "project:docs/NAMESPACES.md#4a"]
+    },
+    {
+      "question": "which worktrees and branches may the push script's clean step remove",
+      "kind": "libs",
+      "sessionId": "ce6cd2bc-f721-4831-9fb4-9971bd99b7c1",
+      "picks": ["project:docs/BUILD_TOOLING.md#2j", "canon:AGENT_WORKFLOW.md#5b"],
+      "reads": ["canon:AGENT_WORKFLOW.md#5b", "project:docs/BUILD_TOOLING.md#2j"]
+    },
+    {
+      "question": "a release removes and renames several published exports, what has to be in the changelog",
+      "kind": "libs",
+      "sessionId": "e1d9054d-feaf-41b9-8a4f-506bee2f15ac",
+      "picks": [
+        "project:docs/FORGE_STRUCTURE.md#7",
+        "project:src/tooling/release/README.md#~writing-the-changelog-entry",
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/BUILD_TOOLING.md#2e"
+      ],
+      "reads": [
+        "project:docs/BUILD_TOOLING.md#2d",
+        "project:docs/FORGE_STRUCTURE.md#7",
+        "project:src/tooling/release/README.md#~writing-the-changelog-entry"
+      ]
+    },
+    {
+      "question": "I replaced a test with a register pattern that only matches single-line literals",
+      "kind": "libs",
+      "sessionId": "94c3a55d-e816-4636-b811-489f13c6b56f",
+      "picks": [
+        "canon:CODE_REVIEW.md#3b",
+        "canon:CODE_REVIEW.md#3a",
+        "project:docs/FORGE_REVIEW.md#3b",
+        "project:docs/SOURCE_OF_TRUTH.md#5b",
+        "canon:TESTING.md#3d"
+      ],
+      "reads": [
+        "canon:CODE_REVIEW.md#3a",
+        "canon:CODE_REVIEW.md#3b",
+        "canon:TESTING.md#3d",
+        "canon:TESTING.md#6b",
+        "project:docs/FORGE_REVIEW.md#3b",
+        "project:docs/SOURCE_OF_TRUTH.md#5a",
+        "project:docs/SOURCE_OF_TRUTH.md#5b",
+        "project:docs/SOURCE_OF_TRUTH.md#5c",
+        "project:docs/TEST_RUNNERS.md#3e"
+      ]
+    },
+    {
+      "question": "the docs say the key id is covered by the signature but no test checks it",
+      "kind": "libs",
+      "sessionId": "e421bd19-8a3a-43af-b896-099f8477e41c",
+      "picks": ["canon:CODE_RULES.md#5e", "canon:TESTING.md#3f", "project:src/crypto/keyring/README.md#~signing-a-value", "canon:TESTING.md#5a"],
+      "reads": [
+        "canon:CODE_RULES.md#5e",
+        "canon:TESTING.md#3f",
+        "canon:TESTING.md#5a",
+        "project:src/crypto/keyring/README.md#~sealing-a-stored-secret~what-a-frame-is",
+        "project:src/crypto/keyring/README.md#~signing-a-value"
+      ]
+    },
+    {
+      "question": "a docs page and a namespace README give opposite advice for webhook endpoints",
+      "kind": "libs",
+      "sessionId": "25d71305-bd7e-44da-b993-1677b86a64e4",
+      "picks": ["project:docs/SOURCE_OF_TRUTH.md#2f", "canon:AGENT_GUIDE.md#6c", "canon:AGENT_GUIDE.md#8"],
+      "reads": ["canon:AGENT_GUIDE.md#6c", "canon:AGENT_GUIDE.md#8", "project:docs/SOURCE_OF_TRUTH.md#2f"]
+    }
+  ]
+}

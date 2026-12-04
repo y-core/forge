@@ -52,7 +52,7 @@ export const ALLOWED_TOOLS: readonly string[] = [
   "Agent",
   "mcp__warden__knowledge_search",
   "mcp__warden__knowledge_read",
-  "mcp__warden__knowledge_outline",
+  "mcp__warden__knowledge_map",
   "mcp__warden__knowledge_related",
   "mcp__warden__knowledge_impact",
   "mcp__warden__warden_check",
@@ -76,8 +76,22 @@ export const SETTING_SOURCES: readonly string[] = [
   "project",
 ];
 
-/** The argv of one headless Claude Code session, under the round's warden-only MCP config. */
-export function claudeArgv(prompt: string, options: { sessionId: string; model: string; mcpConfig: string }): string[] {
+/** The built-in tools a session restricted to `only` may load, as `--tools` spells them: none at all is `""`. */
+function builtInTools(only: readonly string[]): string {
+  return only.filter((tool) => !tool.startsWith("mcp__")).join(",");
+}
+
+/** The flags that restrict a session to `only`: its built-ins through `--tools`, and every other warden tool denied outright. */
+function restriction(only: readonly string[]): string[] {
+  const withheld = ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__") && !only.includes(tool));
+  return ["--tools", builtInTools(only), ...(withheld.length === 0 ? [] : ["--disallowedTools", withheld.join(",")])];
+}
+
+/** The argv of one headless Claude Code session, under the round's warden-only MCP config; `onlyTools` replaces the tool list and withholds every other tool. */
+export function claudeArgv(
+  prompt: string,
+  options: { sessionId: string; model: string; mcpConfig: string; onlyTools?: readonly string[] | undefined },
+): string[] {
   return [
     "-p",
     prompt,
@@ -89,8 +103,9 @@ export function claudeArgv(prompt: string, options: { sessionId: string; model: 
     SETTING_SOURCES.join(","),
     "--permission-mode",
     "acceptEdits",
+    ...(options.onlyTools === undefined ? [] : restriction(options.onlyTools)),
     "--allowedTools",
-    ALLOWED_TOOLS.join(","),
+    (options.onlyTools ?? ALLOWED_TOOLS).join(","),
     "--strict-mcp-config",
     "--mcp-config",
     options.mcpConfig,
@@ -140,6 +155,8 @@ interface SessionOptions {
   timeoutMinutes: number;
   /** Where an interactive session's screen is saved if it stalls; beside the tree's diff when absent. */
   screenLog?: string;
+  /** The only tools a headless session may call, in place of `ALLOWED_TOOLS`. */
+  onlyTools?: readonly string[];
 }
 
 function screenLogPath(env: EvalEnv, tree: string, suffix: string): string {
@@ -200,7 +217,10 @@ function replyText(stdout: string): string {
 
 /** Runs one fresh session in the tree, headless or interactive as the env says, throwing when it fails for any reason but the wall clock or a stall. */
 export function runSession(env: EvalEnv, tree: string, prompt: string, options: SessionOptions): SessionOutcome {
-  if (env.session?.kind === "interactive") return runInteractive(env, tree, prompt, options, env.session.codeMode);
+  if (env.session?.kind === "interactive") {
+    if (options.onlyTools !== undefined) throw new Error("a tool restriction applies to a headless session only");
+    return runInteractive(env, tree, prompt, options, env.session.codeMode);
+  }
   const sessionId = crypto.randomUUID();
   const outcome = env.spawn("claude", claudeArgv(prompt, { sessionId, ...options }), {
     stdio: ["ignore", "pipe", "pipe"],

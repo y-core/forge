@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 
 import { ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
+import { renderMap } from "../catalogue/render";
 import { parseCorpus } from "../corpus/ident";
 import { changed } from "../impact/git";
 import { impact } from "../impact/impact";
@@ -10,13 +11,13 @@ import type { Knowledge } from "../index/open";
 import { sweepRules } from "../rules/check";
 import { corpusSections, rulesInScope, type StepSummary } from "../sdk/data";
 import { runQuery } from "../sdk/query";
-import { outline, readSection } from "../search/read";
+import { readSection } from "../search/read";
 import { related } from "../search/related";
 import { renderHit } from "../search/render";
-import { corpusLabel, search } from "../search/search";
+import { corpusLabel, DEFAULT_LIMIT, NO_MATCH, search } from "../search/search";
 import { CORPORA } from "../types";
 import { cloneWorktree, diffRoot } from "../workflow/workspace";
-import { truncate } from "./truncate";
+import { CHARS_PER_TOKEN, MAP_TOKENS, OUTLINE_TOKENS, truncate } from "./truncate";
 
 /** What a host may assume about a tool without calling it, as MCP's `tools/list` returns it. @public */
 export interface ToolAnnotations {
@@ -33,12 +34,15 @@ export interface ToolSpec {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations: ToolAnnotations;
-  /** Host hints; Claude Code loads a tool marked `anthropic/alwaysLoad` upfront instead of deferring it behind its tool search. */
-  _meta?: { "anthropic/alwaysLoad": true };
+  /** Host hints: `alwaysLoad` loads a tool upfront rather than behind tool search, and `maxResultSizeChars` keeps a result that size inline. */
+  _meta?: { "anthropic/alwaysLoad": true; "anthropic/maxResultSizeChars"?: number };
 }
 
-/** Loads the lookup pair upfront, so no tool search stands between an agent and a rule; the rest stay deferred. */
+/** Loads the map and the lookup pair upfront, so no tool search stands between an agent and a rule; the rest stay deferred. */
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true } as const;
+
+/** The larger of the map's two caps in characters, with room for the advisory line and a truncation notice, so a host never spills either to a file. */
+const MAP_RESULT_CHARS = OUTLINE_TOKENS * CHARS_PER_TOKEN + 2_000;
 
 const STRING = { type: "string" } as const;
 
@@ -55,7 +59,7 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
       annotations: reading("Search the governing corpus"),
       _meta: ALWAYS_LOAD,
       description:
-        "Rank the governing corpus against a question. Returns chunk ids such as `canon:CODE_RULES.md#5c` for knowledge_read, each with a 0–1 coverage of your question. An empty result is an answer: no rule here governs what you asked. Hits come from the fleet canon, this repository's documents and the installed library's consumer docs — read the last as advice on using the library, never as a rule on where this repository's code goes. Search before inferring any architectural rule." +
+        "Rank the governing corpus against a question. Returns a candidate list, one section per line as `id — Title — gloss` with a 0–1 coverage of your question: choose from it, then knowledge_read the id, such as `canon:CODE_RULES.md#5c`. An empty result means no word of the question matched, never that no rule governs it. Hits come from the fleet canon, this repository's documents and the installed library's consumer docs — read the last as advice on using the library, never as a rule on where this repository's code goes. Search before inferring any architectural rule." +
         covers,
       inputSchema: {
         type: "object",
@@ -67,7 +71,7 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
             description: "`canon` for the fleet's law, `project` for this repository's own, `dependency` for the installed library's",
           },
           path: { ...STRING, description: "One directory or one document, matched whole — `docs` or `docs/NAMESPACES.md`, never a pattern" },
-          limit: { type: "number", description: "Maximum hits (default 10)" },
+          limit: { type: "number", description: `Maximum hits (default ${DEFAULT_LIMIT})` },
         },
         required: ["query"],
       },
@@ -88,15 +92,12 @@ export function knowledgeTools(knowledge: Knowledge): readonly ToolSpec[] {
       },
     },
     {
-      name: "knowledge_outline",
-      annotations: reading("Outline one document's sections"),
+      name: "knowledge_map",
+      annotations: reading("Map the corpus"),
+      _meta: { ...ALWAYS_LOAD, "anthropic/maxResultSizeChars": MAP_RESULT_CHARS },
       description:
-        'List every section of one document with its one-line summary — the answer to "this file is 62 KB and I need one section". Read the outline, then knowledge_read the section you want.',
-      inputSchema: {
-        type: "object",
-        properties: { path: { ...STRING, description: "A document path, e.g. `docs/NAMESPACES.md`" } },
-        required: ["path"],
-      },
+        "Every governing document, one line each, by corpus, for when a search shows nothing that fits. Pass a `path` to list a document's sections and chunk ids.",
+      inputSchema: { type: "object", properties: { path: { ...STRING, description: "A document path, e.g. `docs/A.md`, to list its sections" } } },
     },
     {
       name: "knowledge_related",
@@ -199,7 +200,7 @@ function failure(message: string): ToolResult {
 
 /** A caller's `limit`, clamped before it reaches SQL and the final slice. */
 function boundedLimit(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 10;
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_LIMIT;
   return Math.min(50, Math.max(1, Math.floor(value)));
 }
 
@@ -244,9 +245,9 @@ export async function callTool(
         excerpt: true,
       });
       if (hits.length === 0) {
-        return text(`${advisory}No section of this corpus covers "${query}". Nothing here governs it — do not infer a rule from a near miss.`);
+        return text(`${advisory}${NO_MATCH}`);
       }
-      return text(advisory + truncate(hits.map((hit) => renderHit(hit)).join("\n\n"), hits[0]?.path ?? query));
+      return text(advisory + truncate(hits.map((hit) => renderHit(hit)).join("\n"), hits[0]?.path ?? query));
     }
 
     case "knowledge_read": {
@@ -259,19 +260,15 @@ export async function callTool(
       return text(advisory + truncate(body, sections[0]?.path ?? id));
     }
 
-    case "knowledge_outline": {
-      const path = typeof args.path === "string" ? args.path : "";
-      const entries = outline(knowledge.db, path);
-      if (entries.length === 0) return failure(`No document at "${path}".`);
-      return text(
-        advisory +
-          entries
-            .map(
-              (entry) =>
-                `${"  ".repeat(entry.level - 1)}§${entry.section} ${entry.title}${entry.gloss === "" ? "" : ` — ${entry.gloss}`}\n${"  ".repeat(entry.level - 1)}  ${entry.id}`,
-            )
-            .join("\n"),
-      );
+    case "knowledge_map": {
+      const path = typeof args.path === "string" ? args.path : undefined;
+      const body = renderMap(knowledge.db, path === undefined ? {} : { path });
+      if (body === "") return failure(`No document at "${path}".`);
+      const narrower =
+        path === undefined
+          ? "knowledge_search for a document past the cut."
+          : "knowledge_read an id above, or knowledge_search with this `path` for a section past the cut.";
+      return text(advisory + truncate(body, path ?? "", narrower, path === undefined ? MAP_TOKENS : OUTLINE_TOKENS));
     }
 
     case "knowledge_related": {

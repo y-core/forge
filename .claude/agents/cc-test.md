@@ -25,9 +25,9 @@ Quality guardian for a namespace-based Cloudflare Workers library. Test contract
 ## Read the Testing Doctrine First
 
 `TESTING.md` owns placement, exact-match assertions, fakes over mocks, the security pairs and the shared fixtures. **Never assert a testing rule you
-have not read**: `knowledge_search`, then `knowledge_read` the chunk (`knowledge_outline` lists the document's sections). An empty result is an
-answer — follow the neighbouring tests. The gate holds the mechanical half: `forge/exact-markup-assertion` fails a substring match on markup, and
-`bun run verify --json` returns each failure with its rule id.
+have not read**: `knowledge_search`, then `knowledge_read` the chunk (`knowledge_map` lists a document's sections). An empty result means no word
+matched — reword it or use `knowledge_map`; if nothing governs, follow the neighbouring tests. The gate holds the mechanical half:
+`forge/exact-markup-assertion` fails a substring match on markup, and `bun run verify --json` returns each failure with its rule id.
 
 ## Process
 

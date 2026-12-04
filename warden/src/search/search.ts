@@ -42,10 +42,8 @@ export interface SearchOptions {
   corpus?: Corpus;
   /** A whole path or a directory of them, matched on the segment boundary and never as a pattern. */
   path?: string;
-  /** Maximum hits. Defaults to 10. */
+  /** Maximum hits. Defaults to `DEFAULT_LIMIT`. */
   limit?: number;
-  /** Minimum coverage a hit must carry. Defaults to `FLOOR`; 0 disables the floor entirely. */
-  floor?: number;
   /** The bridge table this repository is served. Defaults to every bridge in the file. */
   aliases?: AliasTable;
   /** Fill each hit's `excerpt`. Defaults to false. */
@@ -65,13 +63,13 @@ interface Row {
   score: number;
 }
 
-/** The least of a query's information a hit may carry and still be offered as an answer. @public */
-export const FLOOR = 0.35;
+/** How many hits a search returns unless told otherwise: a candidate list wide enough to choose from. @public */
+export const DEFAULT_LIMIT = 15;
 
-/** The least room `FLOOR` may have between the thinnest answer and the loudest refusal. @public */
-export const MARGIN = 0.05;
+/** What a search that matched no word says, pointing at the route that needs no word to match. @public */
+export const NO_MATCH = "search found no word match; use `knowledge_map`";
 
-/** How many candidates are scored for coverage before the floor and the limit are applied. */
+/** How many candidates are scored for coverage before the limit is applied. */
 const POOL = 60;
 
 /** The share of a hit's rank that BM25 keeps outright, the rest being scaled by coverage. */
@@ -89,13 +87,12 @@ function rank(hit: { score: number; coverage: number }): number {
   return hit.score * (BM25_SHARE + (1 - BM25_SHARE) * hit.coverage);
 }
 
-/** BM25 over the FTS index, scaled by the document's path-derived weight, then held to a floor. @public */
+/** BM25 over the FTS index, scaled by the document's path-derived weight and by coverage; empty only when no term matched. @public */
 export function search(db: Database, query: string, options: SearchOptions = {}): Hit[] {
   const match = matchExpression(query, options.aliases);
   if (match === "") return [];
 
-  const limit = options.limit ?? 10;
-  const floor = options.floor ?? FLOOR;
+  const limit = options.limit ?? DEFAULT_LIMIT;
 
   const filters: string[] = [];
   const params: SQLQueryBindings[] = [match];
@@ -147,7 +144,6 @@ export function search(db: Database, query: string, options: SearchOptions = {})
         coverage: carried.get(row.rowid) ?? 0,
       },
     }))
-    .filter((entry) => entry.hit.coverage >= floor)
     .sort((a, b) => rank(b.hit) - rank(a.hit) || (a.hit.id < b.hit.id ? -1 : 1))
     .slice(0, limit);
 

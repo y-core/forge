@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 
 import { linkDefinitions, stripFences } from "../checks/docs";
-import { chunkDocument, frontmatter } from "../corpus/chunk";
+import { chunkDocument, frontmatter, opening } from "../corpus/chunk";
 import { fnv1a } from "../corpus/hash";
 import { headerOf, relationsOf } from "../corpus/relate";
 import { renderStatements, statementsDigest } from "../rules/render";
@@ -41,7 +41,8 @@ export function load(sources: readonly SourceDoc[], packageName?: string, statem
     const raw = readFileSync(doc.file, "utf-8");
     const source = renderStatements(raw, statements);
     const stat = statSync(doc.file) as { size: number; mtimeMs?: number };
-    const { title, description } = frontmatter(source);
+    const declared = frontmatter(source);
+    const { title, description } = declared.title === "" && declared.description === "" ? opening(source) : declared;
     const chunks = chunkDocument(doc, source);
     return {
       doc,

@@ -1,18 +1,19 @@
 ---
 title: Agent Evals
-description: "How forge measures an agent's work on fixed tasks: the task layout, a run, how each figure is read, and the regression rule a re-run is held to."
+description: "How forge measures an agent's work on fixed tasks: the task layout, a run, how each figure is read, the regression rule a re-run is held to, and the warden retrieval benchmark."
 audience: internal
 ---
 
 # Agent Evals
 
 > Owns the agent-eval method: what a task directory holds, what one run does, how each recorded figure is read, and the rule that decides whether a
-> re-run regressed. The harness that implements it is `src/tooling/dev/eval/`, run as `bun run eval run|check|compare`; it is a developer tool and
-> never Worker-reachable ([`NAMESPACES.md`][namespaces-5g] §5g).
+> re-run regressed, and the benchmark that measures warden's retrieval. The harness that implements it is `src/tooling/dev/eval/`, run as
+> `bun run eval run|check|compare|bench`; it is a developer tool and never Worker-reachable ([`NAMESPACES.md`][namespaces-5g] §5g).
 >
 > Defers to: `src/tooling/dev/eval/types.ts` for every field of a task spec and a round file; `src/tooling/dev/eval/run.ts` for the session argv and
 > its tool list; `src/tooling/dev/eval/session.ts` for the timings that drive an interactive session; [`CODE_REVIEW.md`][cr-1b] §1b for the shape of
-> a reviewer finding; [`TEST_RUNNERS.md`][tr-6] §6 for what `verify:unit` runs.
+> a reviewer finding; [`TEST_RUNNERS.md`][tr-6] §6 for what `verify:unit` runs; `warden/src/gate/retrieval.questions.ts` for every
+> benchmark question; `warden/src/cli/bench.ts` for how a route's picks are ranked and rolled up.
 
 ---
 
@@ -36,6 +37,12 @@ audience: internal
 - §8a How an Interactive Session Is Driven: trust, a settled turn, the exit, and why a session stalls
 - §8b Billed Tokens: the cost figure that weighs each kind of token by an assumed price
 - §8c The Code Mode GO/NO-GO Rule: when the "on" arm is worth turning on
+- §9 Measuring Warden Retrieval: the benchmark every retrieval change is measured by, and where its baseline is recorded
+- §9a Where Each Question Comes From: the question sources, and which tree asks each question
+- §9b The Search Route and the Map Route: how each route answers a question, and when it runs
+- §9c Running the Map Route: the hand-off between warden and the eval harness
+- §9d The Floor in the Gate: how `warden:bench` holds search recall, and how the baseline is recorded
+- §9e Why Agents Search Before They Map: the eval rounds and benchmark files behind the search-first path
 
 ---
 
@@ -168,9 +175,9 @@ Each tool call falls in at most one row, except a Bash command, which can match 
 
 | Tool call | Counted as | Also collected |
 | --- | --- | --- |
-| `mcp__warden__knowledge_search`, `_read`, `_outline`, `_related`, `_impact` | `warden.<tool>`, one count per tool | the chunk id each `knowledge_read` was given, as `chunks` |
+| `mcp__warden__knowledge_search`, `_read`, `_map`, `_related`, `_impact` | `warden.<tool>`, one count per tool | the chunk id each `knowledge_read` was given, as `chunks` |
 | `Read` of a path ending `.md` | `mdFileReads` | the path, as `mdPaths` |
-| `Bash` running `warden search`, `read`, `outline`, `related` or `impact` | `wardenCli` | — |
+| `Bash` running `warden search`, `read`, `map`, `related` or `impact` | `wardenCli` | — |
 | `Bash` running `cat`, `sed`, `head`, `tail`, `less` or `awk` on a `.md` path before any pipe or separator | `bashMdReads` | — |
 | Anything else | only the tool-call totals | — |
 
@@ -234,6 +241,13 @@ better figure never regresses. It reads no figure from an invalid run or calibra
 record gives. Beside these it prints the author's median turns and its cache-read, cache-creation and output tokens, the breakdown behind the token
 rows, and the §4b figures — median warden calls before the first edit, median `ToolSearch` calls, and the share of trap rules read — none of which
 regress on their own.
+
+**On a round with few runs per task, read a cost flag against the runs before you attribute it to the change.** The rule above still decides
+whether the task regressed; this decides what the flag says about the change. With three runs, one costly session moves the median. Compare
+each run's figure with the spread of the earlier round's runs. Then find where the extra tokens went: into warden's output, which a retrieval
+change controls, or into the files the session chose to open, which vary from run to run. `search-first.json` against `warden-first-after.json`
+is such a flag: one run costs less than every earlier run, warden returned less output across the round, and the two costly runs read a large
+test file in full where the earlier runs read part of it or none.
 
 **A task whose spec changed between the rounds cannot be compared, and counts as regressed.** Each task result records a hash of every file in its
 task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. `--allow-respec` compares such a task
@@ -334,6 +348,127 @@ an "on" round, in either order, `compare` prints `Code Mode GO` or `Code Mode NO
 **A saving within `RERUN_BAND` of `GO_SAVING` is a rerun, not a decision.** Two runs of a task never spend exactly the same (§6), so a saving that
 close can fall on either side of the line by chance. `compare` says so on the verdict line; run both arms again with more `--reps` before deciding.
 
+---
+
+## 9. Measuring Warden Retrieval
+
+**The retrieval benchmark measures whether warden leads an agent to the section that answers its question, so a change to warden's retrieval
+is measured rather than taken on trust.** `warden bench` asks every question in `RETRIEVAL_QUESTIONS` and records where the first section the
+question expects ranked among the route's picks. It reports top-1 and top-5 recall for each tree by corpus, for each question source, and over
+every question. The `search` route is also the gate's floor on retrieval (§9d); the `map` route never runs in the gate.
+
+**The baseline is `tests/evals/results/retrieval-baseline.json`.** It holds the `search` route in the shape `warden bench --json` prints. That
+shape keys a result by its route, so a `map` result can be merged into the same file by hand. After a change to retrieval, run the benchmark
+again and read its result against the baseline; the text output keeps a fixed row order so two runs diff line by line. **Record the baseline
+at the tip that is merged**: any change to an indexed document moves the ranks, so a baseline recorded before the last such
+commit describes a corpus the tree does not hold.
+`warden bench --route map --picks` scores any of the picks files below again (§9c).
+
+- `tests/evals/results/retrieval-map-outline.json` is the first `map` run, made while the prompt listed every document and a session reached
+  sections through `knowledge_outline`: 85 of 124 top-1 and 100 top-5, at about 22k peak tokens per lookup.
+- `tests/evals/results/retrieval-map-sections.json` is the run of the section-level map that the document-level map replaced. With no
+  argument, that map listed every canon section and every other document's headings, and `corpus` unfolded a whole corpus. It scored 88
+  top-1 and 107 top-5, but cost about 35k peak tokens per lookup: 124 sessions called it 256 times, and each whole-corpus unfold cost about
+  18k tokens. On canon questions in `libs` it did worse, 8 of 20 top-1 against 13 of 20.
+- `tests/evals/results/explore-map-probe.json` records three headless sessions whose prompts name an Explore subagent but not warden. Explore
+  called `knowledge_map` in two of them, but never first: it searched first, as the server's instructions tell it to.
+
+### 9a. Where Each Question Comes From
+
+Each question lists the chunk ids that answer it, the primary one first, and is counted under the primary one's corpus. Its `kind` names the tree
+that asks it: `libs` is asked in the forge checkout, and `apps` in an application that consumes forge and reads its documents as a dependency.
+`--apps-root` names that application; `DEFAULT_APPS_ROOT` in `warden/src/cli/bench.ts` is the default.
+
+| Source | Where the question comes from |
+| --- | --- |
+| `starter` | A placement probe — where a piece of an application goes — asked once in a table's wording and once in a task's |
+| `trap` | A chunk id in an eval trap's `rules` (§2a), asked as the agent would ask at that point in the task |
+| `blind` | A task scenario, written by someone who never saw the section text |
+| `cited` | A chunk id a reviewer cited in a closed ledger bug, asked from the finding's situation; `from` names the bug |
+
+**The `blind` and `cited` questions are written without reading the section they expect.** A question worded from its section ranks well by
+echoing that section's words, so those two sources measure retrieval in an agent's own words.
+
+### 9b. The Search Route and the Map Route
+
+| Route | How each question is answered | When it runs |
+| --- | --- | --- |
+| `search` | Ranked search over a scratch index of the question's tree, built for the run and removed after it | `warden bench`, the default route; offline and deterministic, so two runs print the same result |
+| `map` | One headless model session, allowed only `knowledge_map` and `knowledge_read`, names the chunk ids that answer it; with `--search`, also `knowledge_search` | On demand through `bun run eval bench` (§9c); never in the gate, because every question spends a model session |
+
+**A map session can call no tool but those warden tools.** `MAP_TOOLS` in `src/tooling/dev/eval/bench.ts` lists them, and `runSession`
+passes them as `onlyTools`. `onlyTools` replaces the §3b tool list, withholds every other built-in tool, and denies every other warden tool
+outright. Approval alone is not enough: a warden tool left out of `--allowedTools` is still offered to the model, which calls it and is refused.
+`onlyTools` applies to a headless session only. A map session runs in the checkout or the application itself, not in a throwaway tree (§3);
+none of its tools can write.
+
+**`--search` runs the tool set an agent is actually given.** `MAP_SEARCH_TOOLS` adds `knowledge_search` to the map and read, and the prompt
+tells the session to start from the map and search for what the map does not show. An agent gets the same tools but searches first
+(§9e). Its picks are written to `bench/map-search-picks.json`, and each picks file records the tool set it ran under.
+
+**A map session starts from the map, not from a list of documents.** `mapPrompt` states the question and sends the session to `knowledge_map`.
+With no argument, the map lists every document its tree serves, the canon included, one line each. A corpus's namespace READMEs under `src/`
+share one line that names each by its path, and a line drops a title its path or description already says. With a document's `path`, it lists
+that document's sections with their chunk ids, a README's included. The prompt names no document itself, so the route measures what the map
+leads a model to.
+
+**The no-argument map is held small because a session keeps it in every later turn.** `MAP_TOKENS` in `warden/src/mcp/truncate.ts` caps it
+at 3,200 tokens, and `warden/src/catalogue/budget.test.ts` holds both trees under that
+cap. A `path` unfold keeps its own cap, `OUTLINE_TOKENS`, at 7,500 tokens.
+
+**The map route records the sections a session read as well as those it named.** Its per-question lines mark each question `read` or `unread`,
+so a session that opened the expected section and named another is told apart from one that never opened it.
+
+### 9c. Running the Map Route
+
+The map route needs the `claude` CLI on `PATH` and network access to the model; `bun run eval bench` refuses to start without them. It hands
+off between warden and the eval harness in this order:
+
+1. `warden bench --questions` prints the question plan as JSON: every question with its tree, and the application tree.
+2. `bun run eval bench` runs one session per question in that question's tree, against a warden served for that tree, and writes each session's
+   picks and reads to `bench/map-picks.json` under the eval cache directory (§3), or to `bench/map-search-picks.json` with `--search`.
+3. `warden bench --route map --picks <file>` scores the picks file against the questions and prints the result.
+
+`bun run eval bench` runs every step itself. Run step 3 alone to score a picks file again without spending its sessions again. A question
+the picks file does not record is left out of the score, so a run cut short by `--limit` scores only the questions it asked.
+`warden bench --route map` without `--picks` refuses and names `bun run eval bench`.
+
+### 9d. The Floor in the Gate
+
+**`warden:bench`, in the unit tier, fails when search top-5 recall falls more than `BENCH_SLACK` questions below the baseline.** It runs the
+`search` route over every question and reads the overall top-5 figure the baseline records. The slack is two questions, so a change that trades
+one answer for another passes and a real regression does not. The step also fails when the baseline records a different number of questions,
+when an alias bridge in `warden/src/search/aliases.ts` reaches no chunk, and when a canon document has no section that ranks in the top five for
+its own title. A rise warns, naming the command that raises the floor.
+
+**`bun run verify --only warden:bench --fix` records the baseline**, keeping any `map` route the file holds and formatting it. It refuses to
+record a figure below the floor of a baseline over the same questions. A fall a change intends is recorded by removing the baseline first, and the
+commit says why. An application declares its own questions and baseline through `wardenAppSteps` and is held the same way.
+
+**Nothing a retrieval change adds may be tuned to the benchmark's questions.** An alias bridge is never added to make a question pass. The
+benchmark decides only what is removed: a bridge whose removal loses no question from top-1 or top-5 is dropped.
+
+### 9e. Why Agents Search Before They Map
+
+**An agent looks a rule up with `knowledge_search` first, and opens `knowledge_map` for a document's sections or when search shows nothing
+that fits.** Canon [`AGENT_GUIDE.md`][ag-1] §1 owns that path. The eval rounds are its evidence: on the task that the rounds share, a
+map-first path gains nothing in task outcomes, and every map-first run costs more than every run of the search-first baseline.
+
+| File under `tests/evals/results/` | What it holds |
+| --- | --- |
+| `warden-first-after.json` | The search-first baseline round |
+| `map-first.json` | The round in which every agent starts from `knowledge_map` |
+| `map-trim.json` | The map-first round again, with the no-argument map held under `MAP_TOKENS` (§9b) |
+| `search-first.json` | The search-first path on the setup that ships; §6 reads its cost flag |
+| `retrieval-map-search.json` | Picks of the `map` route with `--search`, on the map before it was held under `MAP_TOKENS` |
+| `retrieval-map-trim.json` | Picks of the same route on the map held under `MAP_TOKENS` |
+| `retrieval-baseline.json` | The `search` route |
+
+**The benchmark does not decide the path.** The `map` route names the expected section more often than the `search` route ranks it. But the
+`map` route is a model session that reads before it answers, and the `search` route is a ranking alone, so the two recalls do not compare.
+The eval rounds decide, because they measure the agent's task outcome and its cost.
+
+[ag-1]: ../warden/canon/shared/AGENT_GUIDE.md#1-document-access-path
 [cr-1b]: ../warden/canon/libs/CODE_REVIEW.md#1b-review-output-format
 [namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
 [tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate

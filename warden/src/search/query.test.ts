@@ -36,7 +36,7 @@ describe("matchExpression()", () => {
   });
 
   it("appends the alias bridges in their own group, after the terms actually typed", () => {
-    expect(matchExpression("throw")).toBe('"throw" OR ("Result" OR "err" OR "ok")');
+    expect(matchExpression("throw", new Map([["throw", ["Result", "err", "ok"]]]))).toBe('"throw" OR ("Result" OR "err" OR "ok")');
   });
 
   it("stays a valid FTS5 expression whatever punctuation or operator the reader types", () => {

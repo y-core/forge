@@ -5,7 +5,6 @@ import { cloudflareWorkerSteps } from "../../src/tooling/gate/presets";
 import { isCheckStep } from "../../src/tooling/gate/steps";
 import { declaredSteps, mergeTiers, resolveTiers } from "../../src/tooling/gate/tiers";
 import { libraryDocsDir } from "./corpus/dependency";
-import { GOLDEN, NEGATIVE } from "./gate/golden";
 import {
   canonCitableDirs,
   changelogStep,
@@ -13,8 +12,8 @@ import {
   docFencesStep,
   docsStep,
   duplicatesStep,
+  benchStep,
   wardenAppSteps,
-  wardenQueriesStep,
   wardenStep,
 } from "./steps";
 
@@ -68,7 +67,7 @@ describe("warden steps — watches", () => {
       designStep({ root: "/nowhere", packageName: "@scope/pkg", exports: EXPORTS, designDir: "design", cssDir: "css" }),
       docFencesStep({ root: "/nowhere", packageName: "@scope/pkg", exports: EXPORTS, fencedDocs: ["README.md"] }),
       wardenStep(scope),
-      wardenQueriesStep(scope),
+      benchStep({ root: "/nowhere", baseline: "results.json" }),
       duplicatesStep(scope),
     ];
 
@@ -76,21 +75,12 @@ describe("warden steps — watches", () => {
   });
 });
 
-describe("wardenQueriesStep()", () => {
-  it("carries the shipped sets where the caller states none", () => {
-    const step = wardenQueriesStep({ root: "/nowhere", kind: "libs" });
+describe("benchStep()", () => {
+  it("carries a fixer, which records the baseline the floor is read from", () => {
+    const step = benchStep({ root: "/nowhere", baseline: "results.json" });
 
-    expect(step.golden).toBe(GOLDEN);
-    expect(step.negative).toBe(NEGATIVE);
-  });
-
-  it("carries the caller's own sets where it states them", () => {
-    const queries = [{ query: "where do tests live", expect: "canon:TESTING.md#2a", dimension: "placement" }] as const;
-
-    const step = wardenQueriesStep({ root: "/nowhere", kind: "apps", queries, negative: ["how do I file my taxes"] });
-
-    expect(step.golden).toBe(queries);
-    expect(step.negative).toEqual(["how do I file my taxes"]);
+    expect(step.label).toBe("warden:bench");
+    expect(typeof step.fix).toBe("function");
   });
 });
 
@@ -98,7 +88,8 @@ describe("wardenAppSteps()", () => {
   const options = {
     root: "/nowhere/forge-no-such-root",
     packageName: "consumer-app",
-    queries: [{ query: "where do tests live", expect: "canon:TESTING.md#2a", dimension: "placement" }] as const,
+    questions: [{ question: "where do tests live", expect: ["canon:TESTING.md#2a"], kind: "apps" }] as const,
+    baseline: "config/retrieval-baseline.json",
     citableDirs: ["node_modules/@y-core/forge/warden/canon/shared"],
   };
 
@@ -107,7 +98,7 @@ describe("wardenAppSteps()", () => {
 
     expect(Object.keys(tiers)).toEqual(["static", "unit"]);
     expect(tiers.static?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:check", "validate-docs"]);
-    expect(tiers.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:index", "warden:queries", "warden:duplicates"]);
+    expect(tiers.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:index", "warden:bench", "warden:duplicates"]);
   });
 
   it("warns on the workers-consumer app's planted raw `c.env.SECRET` read through its warden:check row", async () => {
@@ -128,7 +119,7 @@ describe("wardenAppSteps()", () => {
     const merged = resolveTiers(mergeTiers(cloudflareWorkerSteps({ root: options.root }), wardenAppSteps(options)));
 
     if (!merged.ok) throw new Error(merged.error);
-    expect(merged.data.unit?.steps.map((step) => step.label).slice(-4)).toEqual(["test", "warden:index", "warden:queries", "warden:duplicates"]);
+    expect(merged.data.unit?.steps.map((step) => step.label).slice(-4)).toEqual(["test", "warden:index", "warden:bench", "warden:duplicates"]);
     expect(merged.data.static?.steps.map((step) => step.label)).toContain("validate-docs");
   });
 

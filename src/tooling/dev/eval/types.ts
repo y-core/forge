@@ -15,7 +15,7 @@ export interface TokenUsage {
 }
 
 /** The warden MCP tools a session can read the corpus through. */
-export type WardenTool = "search" | "read" | "outline" | "related" | "impact";
+export type WardenTool = "search" | "read" | "map" | "related" | "impact";
 
 /** How a session read the governing documents, by the route it took. */
 export interface DocReads {
@@ -301,4 +301,21 @@ export interface SessionDeps {
   spawn: PtySpawn;
   fs: SessionFs;
   env: Readonly<Record<string, string | undefined>>;
+}
+
+/** What one map-route session picked: the ids its answer named, best first, and every id it read. */
+export interface SessionPicks {
+  picks: string[];
+  reads: string[];
+}
+
+/** How a map round runs: the model each session uses, its wall clock, and how many questions to ask. */
+export interface MapBenchOptions {
+  model: string;
+  timeoutMinutes: number;
+  /** Ask only the first N questions — a smoke run, scored on what it asked. */
+  limit?: number;
+  /** Give each session knowledge_search beside the map and read, the lookup tools an agent is actually given. */
+  search?: boolean;
+  json?: boolean;
 }

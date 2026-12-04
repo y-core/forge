@@ -46,8 +46,8 @@ describe("parseCorpus()", () => {
     for (const corpus of CORPORA) expect(parseCorpus(corpus)).toBe(corpus);
   });
 
-  // A misspelling that reaches SQL matches no row, and an empty result is an answer this corpus
-  // gives deliberately — so the reader would be told nothing governs their question.
+  // A misspelling that reaches SQL matches no row, so the reader would take the empty result for a
+  // question no word of which matched, never for the typo it is.
   it("refuses a misspelling rather than letting it reach SQL", () => {
     expect(parseCorpus("cannon")).toBeUndefined();
     expect(parseCorpus("")).toBeUndefined();
