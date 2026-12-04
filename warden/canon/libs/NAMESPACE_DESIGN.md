@@ -205,7 +205,7 @@ The third test decides most cases: a feature that would turn a leaf into an inte
 - [ ] Added to `package.json` `exports`, or registered on the sealed-internal allowlist
 - [ ] Classified leaf or integration in the graph config, with every edge declared (§3a, §3b)
 - [ ] The export and graph gate steps pass
-- [ ] Any governing document it gains is reachable by search — no register lists it (`AGENT_GUIDE.md` §1)
+- [ ] Any governing document it gains lives in `docs/` — no register lists it (`AGENT_GUIDE.md` §5c)
 
 ### 5c. Extraction Triggers
 

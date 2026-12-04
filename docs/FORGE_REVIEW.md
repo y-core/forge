@@ -83,7 +83,7 @@ also blocks a merge regardless of severity argument.
 
 ### 3b. Tier 2 — Pattern Sweep with Triage
 
-**Run `warden check` — `warden_check` over MCP — and read each hit against the triage it carries** ([`CODE_REVIEW.md`][cr] §3b). A `fail`
+**Run `warden check` and read each hit against the triage it carries** ([`CODE_REVIEW.md`][cr] §3b). A `fail`
 pattern already holds in the gate's `warden:check` step; a `warn` hit is a candidate, not a verdict.
 
 - <!-- rule:forge-ui-recipe-respelled --> `forge-ui.css` publishes each recipe as an `@utility` — `focus-ring`, `state-disabled`, `state-invalid`,

@@ -7,7 +7,7 @@ description: >
 
   Examples of when to invoke:
 {{slot:examples}}
-tools: Read, Grep, Glob, LSP, Edit, Write, Bash, REPL, mcp__warden__*, mcp__ledger__*
+tools: Read, Grep, Glob, LSP, Edit, Write, Bash, REPL, mcp__ledger__*
 skills: doc-standard
 model: opus
 color: cyan
@@ -20,11 +20,11 @@ color: cyan
 **Everywhere else is a link.** When what you are about to write exists in another document, in `CLAUDE.md`, or in a source named as the single
 source of truth, cite it and stop. Prefer deleting a duplicate to syncing it (`AGENT_GUIDE.md` §8). A rule in the register is marked, not
 restated — `<!-- rule:<id> -->` opens the paragraph that argues it, and `validate-rules` fails a marker that restates its statement.
-**Search before you cite.** Run `knowledge_search`, then `knowledge_read` the hit, and cite the chunk id you read (`AGENT_GUIDE.md` §1).
+**Read before you cite**, and cite by document and section (`AGENT_GUIDE.md` §1).
 
 {{slot:drifts}}
-- **The canon is not yours to edit.** Warden serves it, and a change there is released everywhere at once. A rule that needs changing is a corpus
-  change that you report (`AGENT_GUIDE.md` §6d).
+- **The canon is not yours to edit.** It ships in the installed package, and a change there is released everywhere at once.
+  A rule that needs changing is a corpus change that you report (`AGENT_GUIDE.md` §6d).
 - **`docs/` owns decisions and constraints; a `README.md` owns usage** (`AGENT_GUIDE.md` §6c). A sample in a governing doc is a defect unless it
   disambiguates a rule.
 - **A `###` anchor exists to be cited**, so length is not the test: a short subsection that four docs link to is right-sized.
@@ -55,10 +55,9 @@ A confidently wrong doc is worse than a missing one. Check every path against th
 {{slot:verify}}
 
 Describe the current state — never completed work as planned, or planned work as done. Run the `static` tier (`bun run verify --json` lists only
-what failed). A change that touches TSDoc closes on the task check (`AGENT_WORKFLOW.md` §4). Confirm that a new document is reachable: a
-`knowledge_search` for the rule it carries returns it. **Do not re-inspect by hand what the docs step proves.** What no check measures is why this
-agent exists: the right directory (canon or `docs/`), a single home for each rule, and plainness — a heading that says what is beneath it, and a
-section that a reader can act on cold.
+what failed). A change that touches TSDoc closes on the task check (`AGENT_WORKFLOW.md` §4). **Do not re-inspect by hand what the docs step
+proves.** What no check measures is why this agent exists: the right directory (canon or `docs/`), a single home for each rule, and
+plainness — a heading that says what is beneath it, and a section that a reader can act on cold.
 
 **Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.
 Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` pattern matches the loop's own command line and never ends.

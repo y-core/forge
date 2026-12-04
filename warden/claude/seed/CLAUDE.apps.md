@@ -2,9 +2,9 @@
 
 {{ONE_PARAGRAPH_DESCRIPTION: what this application is, what it runs on, and the shared library it consumes, in three lines at most}}
 
-The rules are the governing documents, served by warden: `knowledge_search` and `knowledge_read`, or `warden search` and `warden read <id>`. Search
-before inferring one (`AGENT_GUIDE.md` §1), and cite the canon by document and section. A ruling of this repository's own goes in `docs/`.
-A brief to a built-in subagent (Explore, Plan, general-purpose) tells it to search warden first.
+The rules are the governing documents: the canon, which ships in the installed package under `warden/canon/` (`warden/CATALOGUE.md` lists it),
+and this repository's own in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1). A ruling of this repository's own goes in
+`docs/`.
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the `handoff` skill,
 which records its scope and dispatches `cc-reviewer` in a detached worktree of the task's own, `~/work/{{repo}}-review-<id>`. Reviewed work lands on
@@ -34,8 +34,7 @@ tier's steps. The steps live in `{{STEPS_CONFIG_PATH}}`. `verify:scheduled` belo
 (`TESTING.md` §6e). Agents run it only through a release the user asked for.
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --root <worktree> --diff dev`
-(MCP `warden_check`, with `diff` and with `root` naming the task or review worktree) runs the register's review patterns over a task's change
-and reports each hit with its triage. From `/src/{{repo}}`, a `diff` without `root` is refused.
+runs the register's review patterns over a task's change and reports each hit with its triage.
 
 Code Mode is a user-level opt-in: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the `env` of `~/.claude/settings.json`, on Claude Code v2.1.323 or
 later in an interactive session. The agents that edit list `REPL`. `cc-reviewer` and `cc-tester` do not list it, so their read-only guarantee

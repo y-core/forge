@@ -15,8 +15,8 @@ Senior architect for a Cloudflare Workers application. Analyse before anyone wri
 <!-- /slot -->
 
 <!-- slot:placement -->
-**Before choosing a layer**, `knowledge_search` the placement question in plain words and `knowledge_read` the chunk it returns
-(`AGENT_GUIDE.md` §1). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a). Read the route map and the controller binding,
+**Before choosing a layer**, read the section that rules on the placement question (`AGENT_GUIDE.md` §1 says where the
+documents live). **Check the shared library first** (`FORGE_CONSUMPTION.md` §1a). Read the route map and the controller binding,
 then place by concern, latency, then thread cost (`APP_ARCHITECTURE.md` §4).
 Where `docs/` documents a design system, token contract or catalog for the area, name the composition the plan assumes.
 <!-- /slot -->

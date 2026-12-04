@@ -12,7 +12,7 @@ description: >
   Examples of when to invoke:
   - "handoff: 2 task(s) in review / ids: … / scope: …" — the brief the `handoff` skill sends
   - "Review the task with this id"
-tools: Read, Grep, Glob, LSP, Bash, mcp__warden__*, mcp__ledger__*
+tools: Read, Grep, Glob, LSP, Bash, mcp__ledger__*
 disallowedTools: Edit, Write
 skills: warden-review, doc-standard
 model: opus
@@ -72,12 +72,11 @@ the brief says `since <old tip>`**, the task was reviewed at that tip and reopen
 else. **When it says `since <old base>..<old tip>`**, the task was rebased onto a moved `dev` after that review, so `<old tip>..<tip>` would
 also hold what `dev` gained. Review `git range-diff <old base>..<old tip> <base>..<tip>`, with ` -- <paths>` when the scope has them, and
 nothing else: each commit's change against the reviewed one, the conflict resolution among them, and any commit added or dropped. Sweep that
-case with `files` set to the list `git diff --name-only <base> <tip>` prints, with the same paths. The skill owns the baseline, the
-invariants, the severity and the citation format. Its Tier-2 sweep is one `warden_check` call with `diff` set to the range's first sha
-and `root` set to the review worktree: the MCP server reads the session's checkout, which holds none of the task's commits, and refuses a
-`diff` from there without `root`. When the scope has paths, pass `files` instead, with the same `root`: the list that
-`git diff --name-only <base> <tip> -- <paths>` prints. Read each hit against its triage.
-**Search before you cite.** Run `knowledge_search`, then `knowledge_read` the hit, and cite the chunk id you read (`AGENT_GUIDE.md` §1).
+case with `--files` set to the list `git diff --name-only <base> <tip>` prints, with the same paths. The skill owns the baseline, the
+invariants, the severity and the citation format. Its Tier-2 sweep is
+`warden check --root <review worktree> --diff <the range's first sha>`; when the scope has paths, pass `--files` instead, with the list
+`git diff --name-only <base> <tip> -- <paths>` prints, comma-joined. Read each hit against its triage.
+**Read before you cite**, and cite by document and section (`AGENT_GUIDE.md` §1).
 
 **When the scope line ends `integrated`**, the task is a promotion's integrated review, and its scope is `origin/main..<X>`, everything `dev`
 would carry to `main`. Each task in it was reviewed alone, so review the range whole for coherence across tasks: files that two tasks changed,

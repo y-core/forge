@@ -1,12 +1,12 @@
 ---
 title: Warden — the Governing Corpus and Its Machinery
-description: "The fleet canon, the sync that keeps a repository in step with it, the knowledge index that serves it, and the gate checks that hold it true."
+description: "The fleet canon, the sync that keeps a repository in step with it, and the gate checks that hold it true."
 ---
 
 # warden
 
 The fleet's governing corpus, and the machinery that keeps a repository in step with it. This README is for a developer who syncs a repository
-with the canon, reads the corpus from a terminal, or adds warden's gate steps to a repository.
+with the canon, checks it against the corpus from a terminal, or adds warden's gate steps to a repository.
 
 `warden/` sits outside `src/` because it is not a runtime namespace and is never Worker-reachable. The import rule runs one way: warden may import
 up into `src/tooling/`, and no module in `src/` imports warden ([`NAMESPACES.md`][ns-3a] §3a). `importBoundaryStep` enforces it.
@@ -29,7 +29,7 @@ Warden serves only the repositories that depend on `@y-core/forge`. The decision
 | `claude/codex/` | The Codex example, synced to `.codex/config.toml.example` and overwritten |
 | `claude/seed/` | `CLAUDE.md` and `AGENTS.md`, written only when absent |
 | `share/` | Example editor configuration `warden show` writes to stdout |
-| `src/` | Every module — the command, the sync, the checks, the index, the MCP server |
+| `src/` | Every module — the command, the sync, the checks, the gate's index |
 
 **The canon is never copied into a consumer.** It is read from the installed `node_modules/@y-core/forge/warden/canon/`. A sync writes `claude/` and
 nothing else, so a rule can never be edited in a consumer and silently reverted by the next sync.
@@ -89,30 +89,9 @@ when it declares none. That is what gives each repository's Codex example its ow
 `MUST_IGNORE`. It shall not ignore a file that the sync writes for it to commit. No `settings.local.json` shall be tracked.
 Only a `.gitignore` inside the repository counts: a pattern from `.git/info/exclude` or the global excludes file is one machine's.
 
-### Reading the corpus
-
-These commands are the terminal form of the warden MCP tools: they take the same path through the same index.
+### Checking against the corpus
 
 ```bash
-warden index                 # rebuild the knowledge index from disk
-warden search <question>     # rank the corpus; prints one candidate per line: id — Title — gloss
-  --corpus=<canon|project>   # narrow to the fleet's law, or this repository's own
-  --path=<dir|document>      # narrow to one directory or one document, matched whole
-  --limit=<n>                # maximum hits (default 15)
-  --scores                   # print each hit's coverage and BM25 score
-
-warden read <id>             # print one section whole, by the chunk id search returned
-  --neighbours=<n>           # also print N sections either side
-
-warden map [path]            # every governing document, one line each, the canon included
-                             # namespace READMEs under src/ share one line, by path
-                             # a path lists that one document's sections with their chunk ids
-
-warden related <id>          # what a section defers to, cites, is cited by, and governs
-  --depth=<n>                # follow edges N levels
-
-warden impact <ref>          # which sections a ref changed, what depends on them, what they govern
-
 warden rules                 # print every registered rule with its statement
   --stats                    # count rules by detector class, and the corpus's words per document
 
@@ -121,45 +100,22 @@ warden check                 # the register's rg patterns over the tree: each hi
 
 warden catalogue             # print the canon catalogue
 warden catalogue --write     # write it to <root>/warden/CATALOGUE.md instead
-
-warden serve                 # serve the corpus over MCP on stdio
 ```
 
-**Only the canon's home repository commits a catalogue**, which `wardenStep` asserts where `catalogue` is configured; elsewhere the live
-`knowledge://catalogue` resource is the copy. `--write` refuses a target inside `node_modules`.
-
-**`--write` reads every canon tree off disk; printing reads the index**, which holds only `shared` and the repository's own kind.
-
-Search, read, map and related also take `--gate`, which reads the gate's own index rather than the working one.
-
-**A search result is a candidate list, not a verdict.** Each hit is one line, `id — Title — gloss`, with the share of the question it covers; choose
-from it and read the one that answers. A result is empty only when no word of the question matched, and it says so — that is never evidence that
-no rule governs the subject.
-
-**A chunk id names the corpus and the path.** `canon:TESTING.md#6` is the fleet's law; `project:docs/TEST_RUNNERS.md#6` is this repository's own.
-Titles and section numbers collide across the two corpora, so the prefix is what says which one a hit came from.
+**Only the canon's home repository commits a catalogue**, which `wardenStep` asserts where `catalogue` is configured. Both forms read every
+canon tree off disk, and `--write` refuses a target inside `node_modules`.
 
 ## Choosing a subpath
 
 Warden's subpaths of `@y-core/forge` are each a barrel. `validate-exports` proves every `@public` symbol reaches the barrel it belongs
 to, in both directions, so the barrel is the export list — there is no table here to go stale beside it.
 
-**`@y-core/forge/warden/steps`** is the one to reach for: gate steps ready to merge into a repository's `config/steps.config.ts`.
+**`@y-core/forge/warden/steps`** is the one to reach for: gate steps ready to merge into a repository's `config/steps.config.ts`. `warden check`
+exits 1 on a `fail` hit, which is what the `warden:check` row of `wardenAppSteps` holds.
 
 **`@y-core/forge/warden/checks`** publishes each check as a pure function from a config to a result, plus the document parsers they are built out of
 — link definitions, numbered sections, fence stripping, frontmatter, the no-rot scan. Take it when you are calling a check outside a step, or
 building a repository-specific check on the same parsers rather than writing a second markdown reader.
-
-**`@y-core/forge/warden/knowledge`** is everything the CLI and the MCP server are both written against: building the index, opening it, and querying
-it. Take it to embed retrieval somewhere neither of those reaches. Ranking is BM25 scaled by document weight and by the share of the question each
-hit covers; no floor removes a hit, so a result is empty only when no word matched.
-
-**`@y-core/forge/warden/mcp`** is the server: the tool and resource surface, the JSON-RPC framing, and the stdio transport. Its request handler is
-separate from its transport, so the protocol is testable without one.
-
-**`@y-core/forge/warden/sdk`** is the Code Mode surface — `rules`, `corpus`, `check` and `steps` — for a script or a REPL that would otherwise page
-through tool calls. `warden_query` runs the same data in a sandbox over MCP, and `warden_check` is `check`; `warden check` exits 1 on a `fail` hit,
-which is what the `warden:check` row of `wardenAppSteps` holds.
 
 **Take `steps` unless you have a reason not to.** It is the whole of what a consuming repository needs: `wardenAppSteps` declares the rows every
 application merges onto its table. `cloudflareWorkerSteps()` cannot emit them because it lives under `src/`, where no module shall import
@@ -172,7 +128,7 @@ import { wardenAppSteps } from "@y-core/forge/warden/steps";
 export default defineSteps({
   tiers: mergeTiers(
     cloudflareWorkerSteps({ root: ROOT }),
-    wardenAppSteps({ root: ROOT, packageName: pkg.name, questions: QUESTIONS, baseline: "config/retrieval-baseline.json", citableDirs: ["docs"] }),
+    wardenAppSteps({ root: ROOT, packageName: pkg.name, citableDirs: ["docs"] }),
   ),
 });
 ```
@@ -181,7 +137,7 @@ Each step's label is fixed, because a label is the `--only` token a developer ty
 
 **The root subpath is the whole of warden, and nothing consumes it but forge's own command.** `import { createWardenCommands } from
 "@y-core/forge/warden"` reaches every module — the corpus parser, the sync, the index and the CLI alike — which is what `warden/src/bin.ts` needs
-and more than any consumer should take. A gate that pulls the root barrel for `docsStep` drags the MCP server and the SQLite index in behind it.
+and more than any consumer should take. A gate that pulls the root barrel for `docsStep` drags the SQLite index in behind it.
 
 **`wardenStep`'s `catalogue` option belongs to the canon's home repository alone.** Configure it and the step asserts the committed catalogue; leave
 it out and it does not, which is what every consumer wants.

@@ -7,14 +7,7 @@ export function metrics(promptTokens = 1000, toolCalls = 10): SessionMetrics {
     tokens: { input: promptTokens / 4, cacheCreation: promptTokens / 4, cacheRead: promptTokens / 2, output: 100 },
     toolCalls,
     toolsByName: { Read: toolCalls },
-    docReads: {
-      warden: { search: 1, read: 2, map: 0, related: 0, impact: 0 },
-      chunks: ["canon:CODE_RULES.md#5a"],
-      mdFileReads: 0,
-      mdPaths: [],
-      wardenCli: 0,
-      bashMdReads: 0,
-    },
+    docReads: { mdFileReads: 0, mdPaths: [], bashMdReads: 0 },
   };
 }
 

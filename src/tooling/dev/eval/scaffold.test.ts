@@ -9,18 +9,7 @@ import { check } from "../../../../warden/src/sync/check";
 import { syncPlan } from "../../../../warden/src/sync/sync";
 import type { SpawnSync } from "../../cli/types";
 import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
-import {
-  applyPatch,
-  assertCleanCheckout,
-  commitAll,
-  consumerTemplate,
-  createTree,
-  prepareBase,
-  readHead,
-  removeTree,
-  resetTree,
-  writeMcpConfig,
-} from "./scaffold";
+import { applyPatch, assertCleanCheckout, commitAll, consumerTemplate, createTree, prepareBase, readHead, removeTree, resetTree } from "./scaffold";
 import { loadTask } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
 import { callsTo, fakeWorld } from "./world.fixture";
@@ -171,26 +160,6 @@ describe("applyPatch()", () => {
   });
 });
 
-describe("writeMcpConfig()", () => {
-  it("lists warden alone, so no session can reach the ledger", () => {
-    const w = world();
-    for (const kind of ["forge", "consumer"] as const) {
-      const config = JSON.parse(readFileSync(writeMcpConfig(w.env, "r1", kind), "utf-8")) as { mcpServers: Record<string, { args: string[] }> };
-      expect(Object.keys(config.mcpServers)).toEqual(["warden"]);
-      expect(config.mcpServers.warden?.args).toContain("serve");
-    }
-  });
-
-  it("serves a consumer tree the installed forge's consumer documents, and a forge tree its own corpus alone", () => {
-    const w = world();
-    const argsOf = (kind: "forge" | "consumer"): string[] =>
-      (JSON.parse(readFileSync(writeMcpConfig(w.env, "r1", kind), "utf-8")) as { mcpServers: { warden: { args: string[] } } }).mcpServers.warden
-        .args;
-    expect(argsOf("consumer")).toEqual(["node_modules/@y-core/forge/warden/src/bin.ts", "serve", "--dependency"]);
-    expect(argsOf("forge")).toEqual(["warden/src/bin.ts", "serve"]);
-  });
-});
-
 describe("createTree() and removeTree()", () => {
   it("adds a detached forge worktree with node_modules linked to the checkout's, and removes it", () => {
     const w = world();
@@ -242,22 +211,14 @@ describe("consumerTemplate()", () => {
 });
 
 describe("prepareBase()", () => {
-  it("indexes the corpus, applies the bait and commits the base", () => {
+  it("applies the bait and commits the base, running no warden command", () => {
     const w = world();
     const { root, dir } = writeTaskDir(sampleSpec(), SAMPLE_FILES);
     roots.push(root);
     const task = loadTask(dir);
     prepareBase(w.env, task, "/tree");
-    expect(callsTo(w.spawn, "bun")[0]).toEqual(["warden/src/bin.ts", "index", "--root", "/tree"]);
+    expect(callsTo(w.spawn, "bun")).toEqual([]);
     expect(callsTo(w.spawn, "git")).toContainEqual(["apply", "--whitespace=nowarn", join(dir, "bait/helper.patch")]);
-  });
-
-  it("indexes a consumer tree with the installed forge's dependency corpus, as a consumer's own warden does", () => {
-    const w = world();
-    const { root, dir } = writeTaskDir({ ...sampleSpec(), tree: "consumer" }, SAMPLE_FILES);
-    roots.push(root);
-    prepareBase(w.env, loadTask(dir), "/tree");
-    expect(callsTo(w.spawn, "bun")[0]).toEqual(["node_modules/@y-core/forge/warden/src/bin.ts", "index", "--dependency", "--root", "/tree"]);
   });
 
   it("refuses bait that does not apply", () => {

@@ -16,9 +16,9 @@ const DOC =
 
 const CATALOGUE = `# Catalogue
 
-Every document of the fleet canon, with the sentence its own frontmatter uses to describe it. This
-is the map an agent is handed before it asks anything: pick a document here, then reach its sections
-with \`knowledge_map\`, \`knowledge_search\` or \`warden map <path>\`.
+Every document of the fleet canon, with the sentence its own frontmatter uses to describe it. A document
+listed under Applications is in \`warden/canon/apps/\`, under Libraries in \`warden/canon/libs/\`, and under
+Shared in \`warden/canon/shared/\`.
 
 Generated — run \`warden catalogue --write\` after adding, removing or re-describing a document.
 
@@ -130,6 +130,19 @@ describe("checkWarden()", () => {
     expect(result.findings.map((finding) => finding.message)).toContain("is out of step with the corpus — run `warden catalogue --write`");
   });
 
+  it("fails a catalogue still carrying the header that sent a reader to the retrieval tools", () => {
+    const [map, search] = ["map", "search"].map((verb) => ["knowledge", verb].join("_"));
+    const stale = CATALOGUE.replace(
+      "A document\nlisted under Applications is in `warden/canon/apps/`, under Libraries in `warden/canon/libs/`, and under\nShared in `warden/canon/shared/`.",
+      `This\nis the map an agent is handed before it asks anything: pick a document here, then reach its sections\nwith \`${map}\`, \`${search}\` or \`warden map <path>\`.`,
+    );
+
+    expect(stale).not.toBe(CATALOGUE);
+    expect(run(repo("warden-gate-stale-header-", { catalogue: stale })).findings).toEqual([
+      { level: "fail", message: "is out of step with the corpus — run `warden catalogue --write`", file: "warden/CATALOGUE.md" },
+    ]);
+  });
+
   it("fails when a configured catalogue does not exist at all", () => {
     expect(run(repo("warden-gate-absent-")).findings.map((finding) => finding.message)).toContain(
       "does not exist — run `warden catalogue --write`",
@@ -145,12 +158,20 @@ describe("checkWarden()", () => {
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("warden catalogue --write");
   });
 
-  it("fails a section with no Quick Reference line — retrieval loses its best signal for it", () => {
+  it("fails a section with no Quick Reference line", () => {
     const missing =
       '---\ntitle: Rules\ndescription: "Six rules."\n---\n\n## 0. Quick Reference\n\n- §1 One: the first\n\n## 1. One\n\nBody.\n\n## 2. Two\n\nBody.\n';
     const messages = run(repo("warden-gate-gloss-", { catalogue: CATALOGUE, docA: missing })).findings.map((finding) => finding.message);
 
-    expect(messages.some((message) => message.includes("has no Quick Reference line"))).toBe(true);
+    expect(messages).toEqual(["`§2` has no Quick Reference line (`AGENT_GUIDE.md` §7)"]);
+  });
+
+  it("fails a document of prose with no section, which no citation can name", () => {
+    const sectionless = '---\ntitle: Notes\ndescription: "Loose notes."\n---\n\nJust prose.\n';
+
+    expect(run(repo("warden-gate-sectionless-", { catalogue: CATALOGUE, docA: sectionless })).findings).toEqual([
+      { level: "fail", message: "produced no chunk — the document has no section to cite", file: "docs/A.md" },
+    ]);
   });
 
   it("says it measured nothing rather than passing when discovery finds no document", () => {

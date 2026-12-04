@@ -533,18 +533,6 @@
       "types": "./warden/src/checks/mod.ts",
       "import": "./warden/src/checks/mod.ts"
     },
-    "./warden/knowledge": {
-      "types": "./warden/src/search/mod.ts",
-      "import": "./warden/src/search/mod.ts"
-    },
-    "./warden/mcp": {
-      "types": "./warden/src/mcp/mod.ts",
-      "import": "./warden/src/mcp/mod.ts"
-    },
-    "./warden/sdk": {
-      "types": "./warden/src/sdk/mod.ts",
-      "import": "./warden/src/sdk/mod.ts"
-    },
     "./warden/steps": {
       "types": "./warden/src/steps.ts",
       "import": "./warden/src/steps.ts"

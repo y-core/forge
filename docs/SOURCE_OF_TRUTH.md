@@ -113,8 +113,8 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | Which reads put a browser spec block in the cross-engine subset, and where its tag is spelled, as _enforced_ | `src/tooling/gate/checks/cross-engine-tags.ts` |
 | The SSR/browser import boundary as _enforced_ | `src/tooling/gate/checks/ssr-boundary.ts` |
 | Changelog and package-version agreement as _enforced_ | `warden/src/checks/changelog.ts` |
-| Which documents warden indexes, and the retrieval weight each carries | `warden/src/corpus/source.ts` |
-| The `warden` command surface — every command, its flags, and what each writes | `warden/src/cli/commands.ts` + `warden/src/cli/knowledge.ts` |
+| Which documents warden reads as the governed corpus | `warden/src/corpus/source.ts` |
+| The `warden` command surface — every command, its flags, and what each writes | `warden/src/cli/commands.ts` |
 | Which modern-CSS findings fail, warn, or are deferred, as _enforced_ | `src/tooling/gate/checks/modern-css.ts` + `src/tooling/gate/checks/modern-css-deferred.ts` |
 | Every SQL migration lint rule — its id, level, matcher and what it excepts, as _enforced_ | `src/tooling/db/migrate/lint.ts` |
 
@@ -255,8 +255,9 @@ with the prose.
 case, with underscores written as hyphens: `code-rules-` for `CODE_RULES.md`. A document both canon trees carry adds the tree in front, so
 `TESTING.md` in each is `libs-testing-` and `apps-testing-`.
 
-**A document read from disk shows the marker without the sentence.** Warden writes the sentence in when it serves the section. That is the
-cost of one copy, and only a reader who bypasses warden pays it.
+**A document read from disk shows the marker without the sentence.** `warden rules` prints every registered rule with its statement, so a
+reader who needs the sentence looks the id up there. Every reader pays that lookup, because every reader reads the documents from disk. It is
+the cost of one copy: a second copy in the prose would drift from the register, and `validate-rules` could not tell which copy was meant.
 
 ### 5b. The Round Trip Is Checked
 

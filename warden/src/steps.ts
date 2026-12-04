@@ -11,10 +11,8 @@ import { checkDesign, checkDocFences, type DesignCheckConfig, type DocFencesChec
 import { checkDocs, type DocsCheckConfig } from "./checks/docs";
 import { checkRatchet, type RatchetCheckConfig, readRatchetBaseline, tightenRatchet } from "./checks/ratchet";
 import { checkRules, type RulesCheckConfig } from "./checks/rules";
-import { dependencyRootOf, libraryDocsDir } from "./corpus/dependency";
-import { type BenchFloorConfig, checkBenchFloor, recordBenchFloor } from "./gate/bench";
+import { libraryDocsDir } from "./corpus/dependency";
 import { checkDuplicates, type DuplicateCheckConfig } from "./gate/duplicates";
-import type { RetrievalQuestion } from "./gate/retrieval.questions";
 import { checkWarden, type WardenCheckConfig } from "./gate/warden";
 import { CANON_ROOT } from "./paths";
 import { type CheckFinding, sweepRules } from "./rules/check";
@@ -192,14 +190,9 @@ export function patternStep(config: PatternStepConfig, options: StepOptions = {}
   return checkStep("warden:check", () => checkPatterns(config), options);
 }
 
-/** Rebuilds the knowledge index and asserts what retrieval depends on. @public */
+/** Rebuilds the gate's index and holds the corpus's section ids, citations, filenames and catalogue. @public */
 export function wardenStep(config: WardenCheckConfig, options: StepOptions = {}): CheckStep {
   return checkStep("warden:index", () => checkWarden(config), options, { requires: SQLITE });
-}
-
-/** Holds search top-5 recall over the benchmark to its recorded result, less two; its fixer records the result, never below that floor. @public */
-export function benchStep(config: BenchFloorConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("warden:bench", () => checkBenchFloor(config), options, { requires: SQLITE, fix: () => recordBenchFloor(config) });
 }
 
 /** Reports two sections saying the same thing, which the single-home rule forbids. @public */
@@ -213,10 +206,6 @@ export interface WardenAppStepOptions {
   root: string;
   /** The consuming package's name, for the subpath half of the docs check. */
   packageName: string;
-  /** The retrieval questions `warden:bench` measures, each asked in this repository's tree. */
-  questions: readonly RetrievalQuestion[];
-  /** The result `warden:bench` holds them to, relative to `root`; `bun run verify --only warden:bench --fix` records it. */
-  baseline: string;
   /** The corpus tree this repository clones. Defaults to `"apps"`. */
   kind?: DocsCheckConfig["kind"];
   /** Directories a citation may name. Defaults to `canonCitableDirs`; the installed library's own `docs/` is appended, so never list it. */
@@ -236,11 +225,10 @@ export function canonCitableDirs(root: string, kind: NonNullable<DocsCheckConfig
 
 /** The rows every consuming application merges into its table with `mergeTiers`. @public */
 export function wardenAppSteps(options: WardenAppStepOptions): StepTiers {
-  const { root, questions, baseline } = options;
+  const { root } = options;
   const kind = options.kind ?? "apps";
   const scope = { root, kind, dependency: true } as const;
   const libraryDocs = libraryDocsDir(root);
-  const dependencyRoot = dependencyRootOf(scope, root);
   const citableDirs = options.citableDirs ?? canonCitableDirs(root, kind);
   return {
     static: [
@@ -255,10 +243,6 @@ export function wardenAppSteps(options: WardenAppStepOptions): StepTiers {
         ...(options.requiredFrontmatter === undefined ? {} : { requiredFrontmatter: options.requiredFrontmatter }),
       }),
     ],
-    unit: [
-      wardenStep(scope),
-      benchStep({ root, baseline, questions, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) }),
-      duplicatesStep(scope),
-    ],
+    unit: [wardenStep(scope), duplicatesStep(scope)],
   };
 }

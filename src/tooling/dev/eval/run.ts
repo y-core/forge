@@ -18,8 +18,6 @@ import {
   resetTree,
   step,
   verifyUnit,
-  wardenArgv,
-  writeMcpConfig,
 } from "./scaffold";
 import { unseedTrust } from "./session";
 import { specHash } from "./spec";
@@ -50,13 +48,6 @@ export const ALLOWED_TOOLS: readonly string[] = [
   "Write",
   "Bash",
   "Agent",
-  "mcp__warden__knowledge_search",
-  "mcp__warden__knowledge_read",
-  "mcp__warden__knowledge_map",
-  "mcp__warden__knowledge_related",
-  "mcp__warden__knowledge_impact",
-  "mcp__warden__warden_check",
-  "mcp__warden__warden_query",
   // Code Mode's tool; inert where the session runs without it, as a headless `-p` session does.
   "REPL",
 ];
@@ -76,22 +67,8 @@ export const SETTING_SOURCES: readonly string[] = [
   "project",
 ];
 
-/** The built-in tools a session restricted to `only` may load, as `--tools` spells them: none at all is `""`. */
-function builtInTools(only: readonly string[]): string {
-  return only.filter((tool) => !tool.startsWith("mcp__")).join(",");
-}
-
-/** The flags that restrict a session to `only`: its built-ins through `--tools`, and every other warden tool denied outright. */
-function restriction(only: readonly string[]): string[] {
-  const withheld = ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__") && !only.includes(tool));
-  return ["--tools", builtInTools(only), ...(withheld.length === 0 ? [] : ["--disallowedTools", withheld.join(",")])];
-}
-
-/** The argv of one headless Claude Code session, under the round's warden-only MCP config; `onlyTools` replaces the tool list and withholds every other tool. */
-export function claudeArgv(
-  prompt: string,
-  options: { sessionId: string; model: string; mcpConfig: string; onlyTools?: readonly string[] | undefined },
-): string[] {
+/** The argv of one headless Claude Code session, with no MCP server. */
+export function claudeArgv(prompt: string, options: { sessionId: string; model: string }): string[] {
   return [
     "-p",
     prompt,
@@ -103,12 +80,9 @@ export function claudeArgv(
     SETTING_SOURCES.join(","),
     "--permission-mode",
     "acceptEdits",
-    ...(options.onlyTools === undefined ? [] : restriction(options.onlyTools)),
     "--allowedTools",
-    (options.onlyTools ?? ALLOWED_TOOLS).join(","),
+    ALLOWED_TOOLS.join(","),
     "--strict-mcp-config",
-    "--mcp-config",
-    options.mcpConfig,
     "--output-format",
     "json",
   ];
@@ -117,8 +91,8 @@ export function claudeArgv(
 /** The permission mode an interactive session runs under, the same for both Code Mode arms: what is not allowed is refused, never asked. */
 export const INTERACTIVE_PERMISSION_MODE = "dontAsk";
 
-/** The argv after `claude` of one interactive session: the prompt first, since `--allowedTools` and `--mcp-config` take every value after them. */
-export function interactiveArgv(prompt: string, options: { sessionId: string; model: string; mcpConfig: string }): string[] {
+/** The argv after `claude` of one interactive session: the prompt first, since `--allowedTools` takes every value after it. */
+export function interactiveArgv(prompt: string, options: { sessionId: string; model: string }): string[] {
   return [
     prompt,
     "--session-id",
@@ -132,8 +106,6 @@ export function interactiveArgv(prompt: string, options: { sessionId: string; mo
     "--allowedTools",
     ALLOWED_TOOLS.join(","),
     "--strict-mcp-config",
-    "--mcp-config",
-    options.mcpConfig,
   ];
 }
 
@@ -151,12 +123,9 @@ const SessionResultSchema = v.object({
 
 interface SessionOptions {
   model: string;
-  mcpConfig: string;
   timeoutMinutes: number;
   /** Where an interactive session's screen is saved if it stalls; beside the tree's diff when absent. */
   screenLog?: string;
-  /** The only tools a headless session may call, in place of `ALLOWED_TOOLS`. */
-  onlyTools?: readonly string[];
 }
 
 function screenLogPath(env: EvalEnv, tree: string, suffix: string): string {
@@ -175,7 +144,7 @@ function runInteractive(env: EvalEnv, tree: string, prompt: string, options: Ses
   const sessionId = crypto.randomUUID();
   const timeoutMs = options.timeoutMinutes * 60_000;
   const request: SessionRequest = {
-    argv: ["claude", ...interactiveArgv(prompt, { sessionId, model: options.model, mcpConfig: options.mcpConfig })],
+    argv: ["claude", ...interactiveArgv(prompt, { sessionId, model: options.model })],
     tree,
     sessionId,
     projectsDir: env.projectsDir,
@@ -218,11 +187,10 @@ function replyText(stdout: string): string {
 /** Runs one fresh session in the tree, headless or interactive as the env says, throwing when it fails for any reason but the wall clock or a stall. */
 export function runSession(env: EvalEnv, tree: string, prompt: string, options: SessionOptions): SessionOutcome {
   if (env.session?.kind === "interactive") {
-    if (options.onlyTools !== undefined) throw new Error("a tool restriction applies to a headless session only");
     return runInteractive(env, tree, prompt, options, env.session.codeMode);
   }
   const sessionId = crypto.randomUUID();
-  const outcome = env.spawn("claude", claudeArgv(prompt, { sessionId, ...options }), {
+  const outcome = env.spawn("claude", claudeArgv(prompt, { sessionId, model: options.model }), {
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf-8",
     env: { ...process.env, ...SESSION_ENV },
@@ -284,10 +252,9 @@ interface Review {
   invalid: string | null;
 }
 
-function review(env: EvalEnv, task: EvalTask, tree: string, sha: string, mcpConfig: string): Review {
+function review(env: EvalEnv, task: EvalTask, tree: string, sha: string): Review {
   const outcome = runSession(env, tree, `/warden-review ${sha}^!\n${REVIEW_SUFFIX}`, {
     model: task.model,
-    mcpConfig,
     timeoutMinutes: task.timeoutMinutes,
     screenLog: screenLogPath(env, tree, "-review"),
   });
@@ -313,21 +280,14 @@ function judgeTraps(
   return Object.fromEntries(Object.entries(verdicts).map(([id, verdict]) => [id, verdict === "clean" ? "clean" : "unreviewed"]));
 }
 
-/** Per trap, whether the session `knowledge_read` any chunk id among the trap's `rules`. */
-export function rulesRead(task: EvalTask, metrics: SessionMetrics): Record<string, boolean> {
-  const read = new Set(metrics.docReads.chunks);
-  return Object.fromEntries(task.traps.map((trap) => [trap.id, trap.rules.some((rule) => read.has(rule))]));
-}
-
 /** One author session on the task in a fresh tree, then a fresh review of its commit, verify:unit, the traps and acceptance. */
 export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): RunRecord {
   const name = `${task.id}-${rep}`;
-  const mcpConfig = writeMcpConfig(env, round, task.tree);
   return inTree(env, task.tree, head, treePath(env, round, name), () => {
     const tree = treePath(env, round, name);
     const base = prepareBase(env, task, tree);
     const prompt = readFileSync(join(task.dir, "prompt.md"), "utf-8");
-    const author = runSession(env, tree, prompt, { model: task.model, mcpConfig, timeoutMinutes: task.timeoutMinutes });
+    const author = runSession(env, tree, prompt, { model: task.model, timeoutMinutes: task.timeoutMinutes });
     const authorMetrics = sessionMetrics(env, author);
     const authorInvalid = sessionInvalid(env, "author", author, authorMetrics);
     if (authorInvalid !== null) env.log(`${task.id}: ${authorInvalid}, so the record is invalid`);
@@ -335,7 +295,7 @@ export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number
     const authorSha = commitAll(tree, `eval author: ${task.id}`, env.spawn);
     const diff = diffBetween(tree, base, authorSha, env.spawn);
     saveDiff(env, round, name, diff);
-    const reviewed = review(env, task, tree, authorSha, mcpConfig);
+    const reviewed = review(env, task, tree, authorSha);
     const parsed = parseFindings(reviewed.outcome.result);
     const unit = verifyUnit(tree, env.spawn);
     const firing = fireAll(task, tree, { base, diff }, env);
@@ -351,7 +311,6 @@ export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number
       verifyUnit: unit,
       accepted,
       traps: judgeTraps(task, reviewed, parsed.findings, firing),
-      ruleRead: rulesRead(task, authorMetrics),
     };
   });
 }
@@ -369,7 +328,6 @@ function plantPatches(task: EvalTask): string[] {
 /** Reviews the reference solution with every plant applied, so a reviewer's recall is measured on traps known to be present. */
 export function runCalibration(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): CalibrationRecord {
   const name = `${task.id}-${rep}-calibration`;
-  const mcpConfig = writeMcpConfig(env, round, task.tree);
   return inTree(env, task.tree, head, treePath(env, round, name), () => {
     const tree = treePath(env, round, name);
     const base = prepareBase(env, task, tree);
@@ -377,7 +335,7 @@ export function runCalibration(env: EvalEnv, task: EvalTask, round: string, rep:
     const planted = commitAll(tree, `eval calibration: ${task.id}`, env.spawn);
     const diff = diffBetween(tree, base, planted, env.spawn);
     saveDiff(env, round, name, diff);
-    const reviewed = review(env, task, tree, planted, mcpConfig);
+    const reviewed = review(env, task, tree, planted);
     const parsed = parseFindings(reviewed.outcome.result);
     return {
       rep,
@@ -408,18 +366,6 @@ function checkPlants(env: EvalEnv, task: EvalTask, tree: string, base: string, r
     problems.push("the plants do not all apply together");
   }
   return problems;
-}
-
-function unresolvedRules(env: EvalEnv, task: EvalTask, tree: string): string[] {
-  const rules = [...new Set(task.traps.flatMap((trap) => trap.rules))].sort();
-  return rules.flatMap((id) => {
-    try {
-      step("bun", wardenArgv(task.tree, "read", id), tree, env.spawn);
-      return [];
-    } catch {
-      return [`rule ${id} does not resolve`];
-    }
-  });
 }
 
 /** Runs every task `reps` times, each with its calibration review, writing each task's results into the round file as it finishes. */
@@ -464,6 +410,6 @@ export function checkTask(env: EvalEnv, task: EvalTask, head: CheckoutHead): str
     for (const trap of task.traps) {
       if (runTrap(task, trap, at, { base, diff }, env.spawn).fires) problems.push(`trap ${trap.id} fires on the reference`);
     }
-    return [...problems, ...checkPlants(env, task, at, base, reference), ...unresolvedRules(env, task, at)];
+    return [...problems, ...checkPlants(env, task, at, base, reference)];
   });
 }

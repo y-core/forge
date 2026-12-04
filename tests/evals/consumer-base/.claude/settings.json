@@ -34,7 +34,7 @@
       "Edit(**/.git/**)"
     ]
   },
-  "enabledMcpjsonServers": ["ledger", "warden"],
+  "enabledMcpjsonServers": ["ledger"],
   "autoMemoryEnabled": false,
   "skillOverrides": {
     "code-review": "user-invocable-only"

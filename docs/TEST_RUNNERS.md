@@ -380,8 +380,8 @@ Where each §5a row is covered at integration level, through `app.request()` wit
 See [`TESTING.md`][testing-6] §6 for the one command and its tiers, the flag table, the lines between the tiers, and the scoped-run rule.
 `config/steps.config.ts` owns forge's step table, tier by tier ([`SOURCE_OF_TRUTH.md`][sot-2a] §2a).
 
-**A step's tier follows [`TESTING.md`][testing-6c] §6c's lines, and each tier above `static` includes the one below first.** `unit` adds `test`
-and the retrieval floor, `warden:bench` ([`AGENT_EVALS.md`][ae-9d] §9d); `runtime` adds the database rows; `scheduled` runs every row whole and adds
+**A step's tier follows [`TESTING.md`][testing-6c] §6c's lines, and each tier above `static` includes the one below first.** `unit` adds `test`;
+`runtime` adds the database rows; `scheduled` runs every row whole and adds
 the heavy rows — the Chromium set (§1c), the workerd set (§1f) and the cross-engine row (§1g) — and the rows that judge a finished change. `test`
 covers every co-located suite that judges nothing external — `src/`, `config/` and `warden/src/` — so `unit` runs those alone and the workerd set
 is reached only through its own step (§1f).
@@ -561,7 +561,6 @@ a fake store should not pay for the whole component library. It needs no node mo
 **The set is read off the barrels, never listed**; `src/testing/coverage/components.ts` holds what counts as a component and the entry shape, keyed
 `barrel/component` because `Input` names a component in both `core` and `controls`.
 
-[ae-9d]: ./AGENT_EVALS.md#9d-the-floor-in-the-gate
 [cb-1]: ../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-pre-review-preparation
 [db-host-config]: ../src/tooling/db/README.md#declaring-what-forge-reads

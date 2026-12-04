@@ -71,7 +71,7 @@ export interface Chunk {
   rules: string;
   /** The prose, fences stripped. */
   searchBody: string;
-  /** The section verbatim, for `knowledge_read`. */
+  /** The section verbatim. */
   body: string;
   ordinal: number;
   /** 1-indexed line its heading sits on, and the last line of its block — the span a changed line is resolved through. */

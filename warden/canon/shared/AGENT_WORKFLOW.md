@@ -72,7 +72,7 @@ These additions are never made unilaterally, because both bind everyone downstre
 
 **The primary directive of any agent working in a repository is to reduce its entropy, not to increase it.** Every other rule in the canon — the
 comment budget, no shims, one home per fact, no duplicated capability, one spelling per concept, a test for every claim — is this directive applied
-to one kind of disorder. Where no rule covers the case and the index returns nothing (`AGENT_GUIDE.md` §1), this is the principle to reason from.
+to one kind of disorder. Where no rule covers the case, this is the principle to reason from.
 
 **Entropy is disorder, not size.** It is the number of ways one thing can be done; a rule with no check behind it; prose that drifts from the code
 it describes; a claim no assertion holds; dead code; a file with no test; a name a reader cannot follow without decoding it; a configuration stated

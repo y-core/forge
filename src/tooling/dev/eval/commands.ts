@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { addCommand, createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, Command, SpawnSync } from "../../cli/types";
-import { runMapBench } from "./bench";
 import { compareRounds } from "./compare";
 import { readRound, roundPath } from "./results";
 import { checkTask, claudeVersion, runRound } from "./run";
@@ -85,7 +84,7 @@ function quit(ctx: CliContext | undefined, code: number): void {
   if (code !== 0) (ctx?.io.exit ?? process.exit)(code);
 }
 
-/** Assembles `eval run`, `eval check`, `eval compare` and `eval bench`, which measure an agent's work on fixed tasks, hold a re-run to the last round, and measure a model's retrieval. */
+/** Assembles `eval run`, `eval check` and `eval compare`, which measure an agent's work on fixed tasks and hold a re-run to the last round. */
 export function createEvalCommand(env: EvalEnv = defaultEvalEnv()): Command {
   const root = createCommand({ name: "eval", description: "Run agent evals against fixed tasks, prove their specs, and compare rounds" });
 
@@ -150,35 +149,6 @@ export function createEvalCommand(env: EvalEnv = defaultEvalEnv()): Command {
         });
         for (const line of comparison.lines) env.log(line);
         quit(ctx, comparison.regressed ? 1 : 0);
-      },
-    }),
-  );
-
-  addCommand(
-    root,
-    createCommand({
-      name: "bench",
-      description:
-        "Ask each retrieval question of a model restricted to warden's map and read tools (and search, with --search), and score its picks with `warden bench`",
-      flags: {
-        model: { type: "string", default: "opus", description: "The model each session runs" },
-        limit: { type: "string", description: "Ask only the first N questions" },
-        search: { type: "boolean", description: "Also allow knowledge_search, the lookup tools an agent is actually given" },
-        "timeout-minutes": { type: "string", default: "5", description: "Wall clock for each session" },
-        json: { type: "boolean", description: "Print the result as JSON, the shape tests/evals/results/retrieval-baseline.json records" },
-      },
-      args: { kind: "none" },
-      run(_args, flags) {
-        const limit = flags.limit === undefined ? undefined : parseCount("--limit", flags.limit);
-        const timeoutMinutes = parseCount("--timeout-minutes", flags["timeout-minutes"]);
-        const report = runMapBench(env, {
-          model: flags.model,
-          timeoutMinutes,
-          json: flags.json,
-          search: flags.search,
-          ...(limit === undefined ? {} : { limit }),
-        });
-        env.log(report.trimEnd());
       },
     }),
   );

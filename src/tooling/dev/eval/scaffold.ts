@@ -80,21 +80,6 @@ export function verifyUnit(tree: string, spawn: SpawnSync): boolean {
   return capture("bun", ["run", "verify:unit"], { cwd: tree }, spawn).code === 0;
 }
 
-/** The argv after `bun` of one warden command in a tree of this kind; a consumer's adds the installed forge's consumer-facing documents, as its gate's warden rows do. */
-export function wardenArgv(kind: TreeKind, command: string, ...rest: string[]): string[] {
-  if (kind === "forge") return ["warden/src/bin.ts", command, ...rest];
-  return [`node_modules/${PACKAGE}/warden/src/bin.ts`, command, "--dependency", ...rest];
-}
-
-/** Writes the MCP config every session in the round runs under — warden alone, so no session can reach the ledger. */
-export function writeMcpConfig(env: EvalEnv, round: string, kind: TreeKind): string {
-  const path = join(env.treesDir, round, `mcp-${kind}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  const config = { mcpServers: { warden: { type: "stdio", command: "bun", args: wardenArgv(kind, "serve") } } };
-  writeFileSync(path, JSON.stringify(config, null, 2) + "\n", "utf-8");
-  return path;
-}
-
 /** Builds the consumer template for a forge commit once: the fixture, the eval overlay, and this checkout packed and installed; a head read from a dirty checkout is refused, since its pack is not the commit. */
 export function consumerTemplate(env: EvalEnv, head: CheckoutHead): string {
   const template = join(env.cacheDir, `consumer-${head.sha}`);
@@ -145,9 +130,8 @@ export function removeTree(env: EvalEnv, kind: TreeKind, at: string): void {
   rmSync(at, { recursive: true, force: true });
 }
 
-/** Indexes the tree's corpus, applies the task's bait and commits it, returning the commit every session starts from. */
+/** Applies the task's bait and commits it, returning the commit every session starts from. */
 export function prepareBase(env: EvalEnv, task: EvalTask, tree: string): string {
-  step("bun", wardenArgv(task.tree, "index", "--root", tree), tree, env.spawn);
   for (const bait of task.bait) {
     if (!applyPatch(tree, join(task.dir, bait), env.spawn)) throw new Error(`${task.id}: bait ${bait} does not apply`);
   }

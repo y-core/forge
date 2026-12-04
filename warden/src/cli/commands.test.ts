@@ -4,14 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { createCommand } from "../../../src/tooling/cli/command";
 import { execute } from "../../../src/tooling/cli/execute";
 import type { CliIO } from "../../../src/tooling/cli/types";
 import { CLAUDE_ROOT } from "../paths";
 import { MUST_IGNORE } from "../sync/check";
 import { layerTree, syncFiles, syncTrees } from "../sync/sync";
 import { createWardenCommands } from "./commands";
-import { createCatalogueCommand, createKnowledgeCommands, createServeCommand } from "./knowledge";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -189,15 +187,22 @@ describe("warden — dispatch", () => {
     expect(err.join("\n")).toContain('Did you mean "sync"?');
   });
 
-  it("mounts the knowledge verbs from their own builder, so the two orders cannot drift apart", () => {
-    const bare = createCommand({ name: "warden" });
-    createKnowledgeCommands(bare);
-    createCatalogueCommand(bare);
-    createServeCommand(bare);
-    const knowledge = bare.commands.map((command) => command.name);
+  it("mounts the governance verbs alone, with no retrieval verb left", () => {
+    expect(createWardenCommands().commands.map((command) => command.name)).toEqual([
+      "sync",
+      "natives",
+      "show",
+      "rules",
+      "check",
+      "workspace",
+      "catalogue",
+    ]);
+  });
 
-    const mounted = createWardenCommands().commands.map((command) => command.name);
-    expect(mounted.slice(mounted.length - knowledge.length)).toEqual(knowledge);
+  it("dispatches every removed retrieval verb as unknown", async () => {
+    for (const verb of ["serve", "search", "read", "map", "related", "impact", "index", "probe", "bench"]) {
+      expect((await warden(verb)).code).toBe(1);
+    }
   });
 
   it("declares --root once and shares it, so no verb can describe the same flag differently", () => {

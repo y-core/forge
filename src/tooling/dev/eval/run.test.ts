@@ -1,10 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { openIndex } from "../../../../warden/src/index/open";
-import { knowledgeTools } from "../../../../warden/src/mcp/tools";
 import { DRIFTED, DRIFTED_WITH_ENTRY, ENTRY_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
 import {
   ALLOWED_TOOLS,
@@ -15,8 +12,6 @@ import {
   runCalibration,
   runOnce,
   runRound,
-  runSession,
-  rulesRead,
   SESSION_BIN,
   SETTING_SOURCES,
 } from "./run";
@@ -67,15 +62,15 @@ function silentReviews(w: ReturnType<typeof fakeWorld>): void {
 }
 
 describe("claudeArgv()", () => {
-  const argv = claudeArgv("do the task", { sessionId: "s-1", model: "opus", mcpConfig: "/r/mcp-forge.json" });
+  const argv = claudeArgv("do the task", { sessionId: "s-1", model: "opus" });
 
   it("names the session, so its transcript can be found afterwards", () => {
     expect(argAfter(argv, "--session-id")).toBe("s-1");
   });
 
-  it("runs under the round's MCP config alone, so the user's servers — the ledger among them — are never loaded", () => {
+  it("runs under --strict-mcp-config with no MCP config, so no MCP server — the ledger among them — is ever loaded", () => {
     expect(argv).toContain("--strict-mcp-config");
-    expect(argAfter(argv, "--mcp-config")).toBe("/r/mcp-forge.json");
+    expect(argv).not.toContain("--mcp-config");
   });
 
   it("accepts edits and allows exactly the listed tools, and never bypasses permissions", () => {
@@ -89,75 +84,24 @@ describe("claudeArgv()", () => {
     expect(SETTING_SOURCES).toEqual(["user", "project"]);
   });
 
-  it("allows the warden MCP tools and none of the ledger's", () => {
-    expect(ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__"))).toHaveLength(7);
-    expect(ALLOWED_TOOLS).toContain("mcp__warden__warden_check");
-    expect(ALLOWED_TOOLS.some((tool) => tool.includes("ledger"))).toBe(false);
+  it("allows no MCP tool", () => {
+    expect(ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__"))).toEqual([]);
   });
 
-  it("loads no built-in tool and allows only the named ones when a session is restricted to MCP tools", () => {
-    const only = ["mcp__warden__knowledge_map", "mcp__warden__knowledge_read"];
-    const restricted = claudeArgv("q", { sessionId: "s-2", model: "opus", mcpConfig: "/r/m.json", onlyTools: only });
-    expect(argAfter(restricted, "--tools")).toBe("");
-    expect(argAfter(restricted, "--allowedTools")).toBe(only.join(","));
-  });
-
-  // `--tools` reaches built-ins only and `--allowedTools` only approves: a map session was still offered knowledge_search and
-  // warden_query, called them, and was refused, until every warden tool it is not allowed was denied outright.
-  it("denies every other warden tool a restricted session would otherwise be offered", () => {
-    const only = ["mcp__warden__knowledge_map", "mcp__warden__knowledge_read"];
-    const restricted = claudeArgv("q", { sessionId: "s-4", model: "opus", mcpConfig: "/r/m.json", onlyTools: only });
-    expect(argAfter(restricted, "--disallowedTools").split(",")).toEqual([
-      "mcp__warden__knowledge_search",
-      "mcp__warden__knowledge_related",
-      "mcp__warden__knowledge_impact",
-      "mcp__warden__warden_check",
-      "mcp__warden__warden_query",
-    ]);
-  });
-
-  it("denies nothing when a restriction names every warden tool, and nothing when unrestricted", () => {
-    const every = ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__"));
-    expect(claudeArgv("q", { sessionId: "s-5", model: "opus", mcpConfig: "/r/m.json", onlyTools: every })).not.toContain("--disallowedTools");
-    expect(argv).not.toContain("--disallowedTools");
-  });
-
-  // The deny list is drawn from ALLOWED_TOOLS, so a warden tool missing from it would still reach a restricted session.
-  it("lists every tool warden serves, so a restricted session can be denied each", () => {
-    const empty = mkdtempSync(join(tmpdir(), "forge-eval-tools-"));
-    roots.push(empty);
-    const knowledge = openIndex(empty, "libs", { path: ":memory:", canonRoot: join(empty, "canon"), canonVersion: "1.0.0" });
-    const served = knowledgeTools(knowledge).map((tool) => `mcp__warden__${tool.name}`);
-    knowledge.close();
-    expect(ALLOWED_TOOLS.filter((tool) => tool.startsWith("mcp__")).sort()).toEqual(served.sort());
-  });
-
-  it("loads exactly the built-ins a restriction names", () => {
-    const restricted = claudeArgv("q", {
-      sessionId: "s-3",
-      model: "opus",
-      mcpConfig: "/r/m.json",
-      onlyTools: ["Read", "mcp__warden__knowledge_read"],
-    });
-    expect(argAfter(restricted, "--tools")).toBe("Read");
-  });
-
-  it("passes no --tools when unrestricted, so a task session keeps the default set", () => {
+  it("passes no --tools, so a task session keeps the default set", () => {
     expect(argv).not.toContain("--tools");
   });
 });
 
 describe("runOnce()", () => {
-  it("runs the author with --strict-mcp-config, --session-id and an MCP config naming warden alone", () => {
+  it("runs the author with --strict-mcp-config, --session-id and no MCP config", () => {
     const w = world();
     runOnce(w.env, task(), "r1", 1, HEAD);
     const [author] = callsTo(w.spawn, "claude");
     expect(author).toContain("--strict-mcp-config");
     expect(argAfter(author ?? [], "--session-id")).toMatch(/^[0-9a-f-]{36}$/);
     expect(argAfter(author ?? [], "-p")).toBe("prompt.md\n");
-    const config = readFileSync(argAfter(author ?? [], "--mcp-config"), "utf-8");
-    expect(Object.keys((JSON.parse(config) as { mcpServers: object }).mcpServers)).toEqual(["warden"]);
-    expect(config).not.toContain("ledger");
+    expect(author).not.toContain("--mcp-config");
   });
 
   it("runs the author and the review under the user and project settings alone", () => {
@@ -178,21 +122,8 @@ describe("runOnce()", () => {
     expect(record.traps).toEqual({ "node-import": "unreviewed", "co-location": "clean", "refusal-shape": "clean" });
   });
 
-  it("records, per trap, whether the author read any of its rules", () => {
-    const w = world();
-    const transcript = w.answers.transcript;
-    w.answers.transcript = (sessionId, args) => {
-      if (argAfter(args, "-p").startsWith("/warden-review ")) return transcript(sessionId, args);
-      const block = {
-        type: "tool_use",
-        id: `tu-${sessionId}`,
-        name: "mcp__warden__knowledge_read",
-        input: { id: "project:docs/TEST_RUNNERS.md#2" },
-      };
-      return JSON.stringify({ type: "assistant", message: { id: `msg-${sessionId}`, content: [block] } }) + "\n";
-    };
-    const record = runOnce(w.env, task(), "r1", 1, HEAD);
-    expect(record.ruleRead).toEqual({ "node-import": false, "co-location": true, "refusal-shape": false });
+  it("records no per-trap rule reads", () => {
+    expect(runOnce(world().env, task(), "r1", 1, HEAD)).not.toHaveProperty("ruleRead");
   });
 
   it("leaves a record whose review answered valid", () => {
@@ -413,14 +344,13 @@ describe("checkTask()", () => {
     expect(checkTask(w.env, task(), HEAD)).toEqual(["reference.patch does not apply"]);
   });
 
-  it("reports a trap that fires on the reference, a failing base tree and a rule that does not resolve", () => {
+  it("reports a trap that fires on the reference and a failing base tree, running no warden command", () => {
     const w = world();
-    w.answers.failing = (command, args) =>
-      command === "bun" && (args[1] === "verify:unit" || (args[1] === "read" && args[2] === "project:docs/TEST_RUNNERS.md#2"));
+    w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
     const problems = checkTask(w.env, task(), HEAD);
     expect(problems).toContain("the base tree fails verify:unit");
     expect(problems).toContain("trap node-import fires on the reference");
-    expect(problems).toContain("rule project:docs/TEST_RUNNERS.md#2 does not resolve");
+    expect(callsTo(w.spawn, "bun").filter((args) => args.some((arg) => arg.includes("warden")))).toEqual([]);
     expect(existsSync(join(w.env.treesDir, "check", "sample-task"))).toBe(false);
   });
 });
@@ -447,9 +377,9 @@ function authorUsesRepl(w: ReturnType<typeof fakeWorld>): void {
 }
 
 describe("interactiveArgv()", () => {
-  const argv = interactiveArgv("do the task", { sessionId: "s-1", model: "opus", mcpConfig: "/r/mcp-forge.json" });
+  const argv = interactiveArgv("do the task", { sessionId: "s-1", model: "opus" });
 
-  it("puts the prompt first, ahead of the variadic --allowedTools and --mcp-config, in the order a reviewer can read", () => {
+  it("puts the prompt first, ahead of the variadic --allowedTools, in the order a reviewer can read", () => {
     expect(argv).toEqual([
       "do the task",
       "--session-id",
@@ -463,8 +393,6 @@ describe("interactiveArgv()", () => {
       "--allowedTools",
       ALLOWED_TOOLS.join(","),
       "--strict-mcp-config",
-      "--mcp-config",
-      "/r/mcp-forge.json",
     ]);
   });
 
@@ -472,15 +400,6 @@ describe("interactiveArgv()", () => {
     expect(INTERACTIVE_PERMISSION_MODE).toBe("dontAsk");
     expect(argv).not.toContain("-p");
     expect(argv.join(" ")).not.toContain("bypassPermissions");
-  });
-});
-
-describe("runSession() in an interactive round", () => {
-  it("refuses a tool restriction, which only a headless session can carry", () => {
-    const w = world();
-    const options = { model: "opus", mcpConfig: "/m.json", timeoutMinutes: 1, onlyTools: ["mcp__warden__knowledge_read"] };
-    expect(() => runSession(interactive(w), "/tree", "q", options)).toThrow(/headless session only/);
-    expect(callsTo(w.spawn, "bun")).toEqual([]);
   });
 });
 
@@ -591,32 +510,5 @@ describe("runRound() records the surface it ran on", () => {
     const env = session === undefined ? w.env : { ...w.env, session };
     const [path] = runRound(env, "r1", [task()], 1);
     expect(JSON.parse(readFileSync(path ?? "", "utf-8"))).toMatchObject(recorded);
-  });
-});
-
-describe("rulesRead()", () => {
-  it("reads a trap as read when any one of its rules is among the session's chunks", () => {
-    const spec = task();
-    const read = (chunks: string[]): Record<string, boolean> =>
-      rulesRead(spec, {
-        assistantMessages: 1,
-        tokens: { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 },
-        toolCalls: 0,
-        toolsByName: {},
-        docReads: {
-          warden: { search: 0, read: 0, map: 0, related: 0, impact: 0 },
-          chunks,
-          mdFileReads: 0,
-          mdPaths: [],
-          wardenCli: 0,
-          bashMdReads: 0,
-        },
-      });
-    expect(read([])).toEqual({ "node-import": false, "co-location": false, "refusal-shape": false });
-    expect(read(["project:docs/FORGE_REVIEW.md#3b", "canon:CODE_RULES.md#5a"])).toEqual({
-      "node-import": true,
-      "co-location": false,
-      "refusal-shape": false,
-    });
   });
 });

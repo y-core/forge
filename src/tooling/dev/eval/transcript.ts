@@ -3,17 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { v } from "../../../validation/mod";
-import type { DocReads, SessionMetrics, TokenUsage, TranscriptPaths, TurnState, WardenTool } from "./types";
+import type { DocReads, SessionMetrics, TokenUsage, TranscriptPaths, TurnState } from "./types";
 
 const SESSION_ID = /^[\w-]+$/;
-
-const WARDEN_TOOLS: readonly WardenTool[] = ["search", "read", "map", "related", "impact"];
-
-const WARDEN_PREFIX = "mcp__warden__knowledge_";
-
-const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write"]);
-
-const WARDEN_CLI = /\bwarden\s+(search|read|map|related|impact)\b/;
 
 const BASH_MD_READ = /\b(cat|sed|head|tail|less|awk)\b[^|;&]*\.md\b/;
 
@@ -83,31 +75,16 @@ export function findTranscripts(sessionId: string, projectsDir: string): Transcr
 }
 
 function emptyDocReads(): DocReads {
-  return { warden: { search: 0, read: 0, map: 0, related: 0, impact: 0 }, chunks: [], mdFileReads: 0, mdPaths: [], wardenCli: 0, bashMdReads: 0 };
+  return { mdFileReads: 0, mdPaths: [], bashMdReads: 0 };
 }
 
-function wardenTool(name: string): WardenTool | undefined {
-  if (!name.startsWith(WARDEN_PREFIX)) return undefined;
-  const tool = name.slice(WARDEN_PREFIX.length);
-  return WARDEN_TOOLS.find((known) => known === tool);
-}
-
-function classify(tool: ToolUse, reads: DocReads, chunks: Set<string>, mdPaths: Set<string>): void {
-  const warden = wardenTool(tool.name);
-  if (warden !== undefined) {
-    reads.warden[warden] += 1;
-    if (warden === "read" && typeof tool.input.id === "string") chunks.add(tool.input.id);
-    return;
-  }
+function classify(tool: ToolUse, reads: DocReads, mdPaths: Set<string>): void {
   if (tool.name === "Read" && typeof tool.input.file_path === "string" && tool.input.file_path.endsWith(".md")) {
     reads.mdFileReads += 1;
     mdPaths.add(tool.input.file_path);
     return;
   }
-  if (tool.name === "Bash" && typeof tool.input.command === "string") {
-    if (WARDEN_CLI.test(tool.input.command)) reads.wardenCli += 1;
-    if (BASH_MD_READ.test(tool.input.command)) reads.bashMdReads += 1;
-  }
+  if (tool.name === "Bash" && typeof tool.input.command === "string" && BASH_MD_READ.test(tool.input.command)) reads.bashMdReads += 1;
 }
 
 function jsonLines(path: string): unknown[] {
@@ -133,30 +110,11 @@ export function emptySessionMetrics(): SessionMetrics {
     toolCalls: 0,
     toolsByName: {},
     docReads: emptyDocReads(),
-    wardenBeforeFirstEdit: 0,
     toolSearchCalls: 0,
   };
 }
 
-/** A tool call's name, stamped with its line's timestamp — or the last one its transcript gave, when the line has none. */
-interface TimedToolCall {
-  at: string;
-  name: string;
-}
-
-function byTime(a: TimedToolCall, b: TimedToolCall): number {
-  if (a.at === b.at) return 0;
-  return a.at < b.at ? -1 : 1;
-}
-
-function wardenCallsBeforeFirstEdit(calls: readonly TimedToolCall[]): number {
-  const ordered = [...calls].sort(byTime);
-  const firstEdit = ordered.findIndex((call) => EDIT_TOOLS.has(call.name));
-  const beforeEdit = firstEdit === -1 ? ordered : ordered.slice(0, firstEdit);
-  return beforeEdit.filter((call) => call.name.startsWith(WARDEN_PREFIX)).length;
-}
-
-/** Counts the assistant messages and sums the tokens, tool calls and document reads in a session's transcripts, counting each message and each tool call once; orders the tool calls of every transcript by timestamp to find the first edit. */
+/** Counts the assistant messages and sums the tokens, tool calls and document reads in a session's transcripts, counting each message and each tool call once. */
 export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
   const tokens: TokenUsage = { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 };
   const toolsByName: Record<string, number> = {};
@@ -164,16 +122,12 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
   const messages = new Set<string>();
   const assistantIds = new Set<string>();
   const toolUses = new Set<string>();
-  const chunks = new Set<string>();
   const mdPaths = new Set<string>();
-  const calls: TimedToolCall[] = [];
 
   for (const path of [paths.main, ...paths.subagents]) {
-    let at = "";
     for (const line of jsonLines(path)) {
       const parsed = v.safeParse(AssistantLineSchema, line);
       if (!parsed.success) continue;
-      at = parsed.output.timestamp ?? at;
       const { id, usage, content } = parsed.output.message;
       assistantIds.add(id);
       if (usage !== undefined && !messages.has(id)) {
@@ -188,13 +142,11 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
         if (!tool.success || toolUses.has(tool.output.id)) continue;
         toolUses.add(tool.output.id);
         toolsByName[tool.output.name] = (toolsByName[tool.output.name] ?? 0) + 1;
-        calls.push({ at, name: tool.output.name });
-        classify(tool.output, docReads, chunks, mdPaths);
+        classify(tool.output, docReads, mdPaths);
       }
     }
   }
 
-  docReads.chunks = [...chunks].sort();
   docReads.mdPaths = [...mdPaths].sort();
   return {
     assistantMessages: assistantIds.size,
@@ -202,7 +154,6 @@ export function readSessionMetrics(paths: TranscriptPaths): SessionMetrics {
     toolCalls: toolUses.size,
     toolsByName,
     docReads,
-    wardenBeforeFirstEdit: wardenCallsBeforeFirstEdit(calls),
     toolSearchCalls: toolsByName.ToolSearch ?? 0,
   };
 }

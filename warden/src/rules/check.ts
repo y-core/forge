@@ -21,7 +21,7 @@ export interface CheckFinding {
 export interface CheckedRule {
   readonly id: string;
   readonly statement: string;
-  /** The `knowledge_read` id of the section arguing the rule. */
+  /** The chunk id of the section arguing the rule. */
   readonly rationale: string;
   readonly triage?: string;
 }

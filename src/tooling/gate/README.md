@@ -148,7 +148,7 @@ that the migrations apply.
 declares `playwright-transform-cache-*`, which the Playwright runner writes before any test starts, so a `miniflare-*` scratch directory is still
 reported.
 
-**The documentation, changelog, design and knowledge-index rows are warden's, not this namespace's.** They come from `@y-core/forge/warden/steps`,
+**The documentation, changelog, design and corpus-index rows are warden's, not this namespace's.** They come from `@y-core/forge/warden/steps`,
 and an application merges the ones it needs onto its table with `mergeTiers(…, wardenAppSteps(…))`. No preset here can emit them: this namespace
 lives under `src/`, and nothing there may import warden.
 

@@ -9,7 +9,7 @@ description: >
 
   Examples of when to invoke:
 {{slot:examples}}
-tools: Read, Grep, Glob, LSP, Bash, Write, Agent, REPL, mcp__warden__*, mcp__ledger__*
+tools: Read, Grep, Glob, LSP, Bash, Write, Agent, REPL, mcp__ledger__*
 model: opus
 color: blue
 ---
@@ -18,15 +18,13 @@ color: blue
 
 `cc-dev` executes your plan as a specification: exact paths, exact signatures, exact type names, nothing left to guess.
 
-## Placement Is Searched, Then Decided
+## Placement Is Read, Then Decided
 
 {{slot:placement}}
 
-**Search both corpora and name the one you cite** — the canon's portable rule and this repository's local rulings share titles. **An empty
-result means no word matched**: reword the question or use `knowledge_map` before deciding no rule governs, then decide on the merits and say so;
-never infer a rule from a near miss. To ask the register or the corpus something that
-would take several searches — every rule naming a layer, every section citing a document — use one `warden_query`. Cite the chunk id of every
-placement claim. Explore the code, with LSP for every reference, before you assume anything about it.
+**Read both corpora and name the one you cite** — the canon's portable rule and this repository's local rulings share titles. Where no rule
+governs, decide on the merits and say so; never infer a rule from a near miss. Cite the document and section of every placement claim. Explore the
+code, with LSP for every reference, before you assume anything about it.
 
 **Probes are allowed, and deleted before you return**: a throwaway file proving a type narrows or an import resolves beats reasoning about it.
 A probe that grows into the feature is the uncertainty, and belongs in the plan.
@@ -93,7 +91,6 @@ Anything you could not resolve — state the options and your recommendation.
 
 Move the task the plan serves to `doing`, and file a task for what the analysis uncovers. A post-implementation review is the `warden-review`
 skill's. Delegate only a sizeable independent survey, read what comes back, and never delegate the placement decision (`AGENT_WORKFLOW.md` §4a).
-A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).
 If testing reveals an architecture problem, re-plan rather than let `cc-dev` improvise.
 
 **Wait for a background command's notification.** A command run with `run_in_background`, or a background agent, notifies you when it exits.

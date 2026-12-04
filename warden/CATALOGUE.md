@@ -1,8 +1,8 @@
 # Catalogue
 
-Every document of the fleet canon, with the sentence its own frontmatter uses to describe it. This
-is the map an agent is handed before it asks anything: pick a document here, then reach its sections
-with `knowledge_map`, `knowledge_search` or `warden map <path>`.
+Every document of the fleet canon, with the sentence its own frontmatter uses to describe it. A document
+listed under Applications is in `warden/canon/apps/`, under Libraries in `warden/canon/libs/`, and under
+Shared in `warden/canon/shared/`.
 
 Generated — run `warden catalogue --write` after adding, removing or re-describing a document.
 

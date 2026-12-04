@@ -8,7 +8,7 @@ back: a JSX runtime that renders inside the Worker, a Tailwind component library
 need a script.
 
 A command layer sits around the application. `forge` builds assets, migrates D1, reconciles Cloudflare bindings, cuts releases and runs the
-verification gate. `warden` serves the governing corpus that the gate holds the code to.
+verification gate. `warden` carries the governing corpus that the gate holds the code to.
 
 ```bash
 bun add @y-core/forge
@@ -83,8 +83,8 @@ Most of forge's surface lives here. This part separates forge from a routing lib
 steps prove properties of the architecture: for example, that the export map resolves in both directions, that no namespace has an undeclared
 cross-namespace dependency, and that the SSR boundary holds.
 
-`warden` is the other half. The fleet's governing corpus ships inside the package, indexed for BM25 retrieval and served over MCP. An agent in a
-consuming repository asks the corpus a question and gets the section that answers it. The agent does not work from a remembered rule.
+`warden` is the other half. The fleet's governing corpus ships inside the package, with the gate checks that hold a repository's own documents and
+code to it.
 
 ### What forge is not
 
@@ -213,8 +213,8 @@ forge curate ../skeleton        # copy the working tree minus config/features.co
 ```
 
 `forge cf sync` and the Cloudflare zone and lifecycle verbs report by default, and write only when you pass `--commit`. `forge db migrate` and
-`forge release` write by default, and report without writing under `--dry-run` and `--dry`. `warden sync`, `warden search` and
-`warden serve` are the governance commands: see [warden/README.md][warden-readme].
+`forge release` write by default, and report without writing under `--dry-run` and `--dry`. `warden sync` and
+`warden check` are the governance commands: see [warden/README.md][warden-readme].
 
 ---
 

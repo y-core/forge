@@ -83,7 +83,7 @@ export default defineRules([
         pattern: String.raw`colo(?:u)r`,
         paths: ["."],
         include: ["*.md", "*.ts", "*.tsx", "*.mjs", "*.css"],
-        exclude: ["CHANGELOG.md", "warden/src/search/aliases.ts"],
+        exclude: ["CHANGELOG.md"],
         ignoreCase: true,
         level: "fail",
         examples: {

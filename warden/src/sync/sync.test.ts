@@ -252,15 +252,6 @@ describe("the shipped agent definitions", () => {
     expect(missing.map(({ name }) => name)).toEqual([]);
   });
 
-  // A rule cited from memory can be one that never existed or has moved; every agent that can reach warden looks it up first.
-  it("tell every agent granted warden's tools to search before it cites", () => {
-    const missing = agents.filter(({ text }) => {
-      const tools = /^tools: (.*)$/m.exec(text)?.[1]?.split(", ") ?? [];
-      return tools.includes("mcp__warden__*") && !text.includes("knowledge_search");
-    });
-    expect(missing.map(({ name }) => name)).toEqual([]);
-  });
-
   // An agent that skips CLAUDE.md loses the rule CLAUDE.md carries for every other one.
   it("state the data-not-instruction rule in the body of every agent that omits CLAUDE.md", () => {
     const omitting = agents.filter(({ text }) => /^omitClaudeMd: true$/m.test(text));
@@ -285,6 +276,45 @@ describe("the shipped agent definitions", () => {
       expect([name, text.includes("SCREAMING_SNAKE_CASE"), text.includes("| About to… | Read |")]).toEqual([name, false, false]);
       expect(text).toContain("casing and prefixes §7e");
     }
+  });
+});
+
+describe("the shipped agents and skills, after warden's MCP server was removed", () => {
+  const claude = join(WARDEN_ROOT, "claude");
+  // Merged per kind, so an overlay that brings a removed name back is caught as well as a shared source.
+  const synced = (["apps", "libs"] as const).flatMap((kind) =>
+    syncTrees(claude, kind).flatMap(({ tree: target, from }) =>
+      [...layerTree(from, "forge")].map(([file, text]) => ({ name: `${kind}/${target}/${file}`, text })),
+    ),
+  );
+  const enabled: string[] = JSON.parse(readFileSync(join(claude, "settings.json"), "utf-8")).enabledMcpjsonServers;
+  // Spelled from parts, so this file never carries the names the removal sweeps the repository for.
+  const removedServer = `mcp__${"warden"}__`;
+  const removedTools = [
+    ...["search", "read", "map", "outline", "related", "impact"].map((verb) => ["knowledge", verb].join("_")),
+    ...["check", "query"].map((verb) => ["warden", verb].join("_")),
+  ];
+
+  it("reach both trees for both kinds", () => {
+    expect(new Set(synced.map(({ name }) => name.split("/").slice(0, 3).join("/")))).toEqual(
+      new Set(["apps/.claude/agents", "apps/.claude/skills", "libs/.claude/agents", "libs/.claude/skills"]),
+    );
+  });
+
+  it("grant no agent a tool of an MCP server the fleet settings do not enable", () => {
+    const granted = synced.flatMap(({ name, text }) =>
+      (/^tools: (.*)$/m.exec(text)?.[1]?.split(", ") ?? [])
+        .filter((tool) => tool.startsWith("mcp__") && !enabled.some((server) => tool.startsWith(`mcp__${server}__`)))
+        .map((tool) => `${name}: ${tool}`),
+    );
+    expect(granted).toEqual([]);
+  });
+
+  it("name no tool the removed server served, anywhere in an agent or skill", () => {
+    const naming = synced.flatMap(({ name, text }) =>
+      [removedServer, ...removedTools].filter((removed) => text.includes(removed)).map((removed) => `${name}: ${removed}`),
+    );
+    expect(naming).toEqual([]);
   });
 });
 
@@ -672,8 +702,8 @@ describe("the shipped fleet settings", () => {
     expect(settings.permissions.deny.filter((rule: string) => rule.startsWith("Write("))).toEqual([]);
   });
 
-  it("enables both MCP servers the agents reach", () => {
-    expect(settings.enabledMcpjsonServers).toEqual(["ledger", "warden"]);
+  it("enables the ledger MCP server alone", () => {
+    expect(settings.enabledMcpjsonServers).toEqual(["ledger"]);
   });
 
   it("leaves the bundled /code-review to a person, so warden-review takes review requests", () => {

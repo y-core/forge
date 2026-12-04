@@ -4,11 +4,6 @@ import { dirname, join } from "node:path";
 
 import { INDEXER_VERSION, SCHEMA, SCHEMA_VERSION } from "./schema";
 
-/** Where a developer's working index lives, under `.forge/`. @public */
-export function indexPath(root: string): string {
-  return join(root, ".forge", "warden", "index.sqlite");
-}
-
 /** Where the gate builds its own, separate so a developer's working index cannot change a verdict. @public */
 export function gateIndexPath(root: string): string {
   return join(root, ".forge", "warden", "gate.sqlite");
@@ -20,8 +15,6 @@ export function openDatabase(path: string): Database {
   const db = new Database(path, { create: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
-  // WAL lets a reader and a writer coexist but not two writers, so a `warden index` racing the
-  // server's `refresh()` waits rather than failing.
   db.run("PRAGMA busy_timeout = 5000");
 
   const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").all();
@@ -63,14 +56,4 @@ export function stampVersions(db: Database, canonVersion: string, rulesDigest: s
   writeMeta(db, "indexer_version", INDEXER_VERSION);
   writeMeta(db, "canon_version", canonVersion);
   writeMeta(db, "rules_digest", rulesDigest);
-}
-
-/** True when the index was built by this schema, this indexer, this canon and these rule statements. @public */
-export function versionsMatch(db: Database, canonVersion: string, rulesDigest: string): boolean {
-  return (
-    readMeta(db, "schema_version") === SCHEMA_VERSION &&
-    readMeta(db, "indexer_version") === INDEXER_VERSION &&
-    readMeta(db, "canon_version") === canonVersion &&
-    readMeta(db, "rules_digest") === rulesDigest
-  );
 }

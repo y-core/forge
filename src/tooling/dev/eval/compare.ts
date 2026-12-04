@@ -32,11 +32,6 @@ function recordedMedian(values: readonly (number | undefined)[]): number | undef
   return recorded.length === 0 ? undefined : median(recorded);
 }
 
-function ruleReadShare(runs: readonly RunRecord[]): number | undefined {
-  const reads = runs.flatMap((run) => Object.values(run.ruleRead ?? {}));
-  return reads.length === 0 ? undefined : reads.filter(Boolean).length / reads.length;
-}
-
 function verdictCount(records: readonly { traps: Record<string, TrapVerdict> }[], verdict: TrapVerdict): number {
   return records.reduce((sum, record) => sum + Object.values(record.traps).filter((each) => each === verdict).length, 0);
 }
@@ -56,9 +51,7 @@ interface Figures {
   cacheRead: number;
   cacheCreation: number;
   output: number;
-  wardenBeforeFirstEdit: number | undefined;
   toolSearchCalls: number | undefined;
-  ruleRead: number | undefined;
 }
 
 function figures(result: TaskResult): Figures {
@@ -78,9 +71,7 @@ function figures(result: TaskResult): Figures {
     cacheRead: median(valids.map((run) => run.author.tokens.cacheRead)),
     cacheCreation: median(valids.map((run) => run.author.tokens.cacheCreation)),
     output: median(valids.map((run) => run.author.tokens.output)),
-    wardenBeforeFirstEdit: recordedMedian(valids.map((run) => run.author.wardenBeforeFirstEdit)),
     toolSearchCalls: recordedMedian(valids.map((run) => run.author.toolSearchCalls)),
-    ruleRead: ruleReadShare(valids),
   };
 }
 
@@ -121,10 +112,8 @@ function compareTask(
     ["median cache-read tokens", String(a.cacheRead), String(b.cacheRead), false],
     ["median cache-creation tokens", String(a.cacheCreation), String(b.cacheCreation), false],
     ["median output tokens", String(a.output), String(b.output), false],
-    // How the author reached the rules, read beside the figures above; never a regression.
-    ["median warden calls before first edit", orUnrecorded(a.wardenBeforeFirstEdit), orUnrecorded(b.wardenBeforeFirstEdit), false],
+    // The cost of finding a deferred tool, read beside the figures above; never a regression.
     ["median ToolSearch calls", orUnrecorded(a.toolSearchCalls), orUnrecorded(b.toolSearchCalls), false],
-    ["trap rules read", orUnrecorded(a.ruleRead, percent), orUnrecorded(b.ruleRead, percent), false],
   ];
   const lines = [`${id}:${respecced ? " (spec changed, compared under --allow-respec)" : ""}`];
   for (const [label, from, to, worse] of rows) lines.push(`  ${label}: ${from} → ${to}${worse ? " — REGRESSED" : ""}`);

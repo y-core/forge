@@ -6,10 +6,9 @@ import { check } from "../sync/check";
 import { resolveKindSource } from "../sync/kind";
 import { seed, seedFiles } from "../sync/seed";
 import { sync, syncPlan } from "../sync/sync";
-import { createBenchCommand } from "./bench";
+import { createCatalogueCommand } from "./catalogue";
 import { createCheckCommand } from "./check";
 import { ROOT_FLAG } from "./flags";
-import { createCatalogueCommand, createKnowledgeCommands, createServeCommand } from "./knowledge";
 import { DEFAULT_ARCH, placeNatives } from "./natives";
 import { createRulesCommand } from "./rules";
 import { show, SUBJECTS, type Subject } from "./show";
@@ -95,10 +94,7 @@ export function createWardenCommands(): CommandBase {
   addCommand(root, createRulesCommand());
   addCommand(root, createCheckCommand());
   addCommand(root, createWorkspaceCommand());
-  createBenchCommand(root);
-  createKnowledgeCommands(root);
   createCatalogueCommand(root);
-  createServeCommand(root);
 
   return root;
 }

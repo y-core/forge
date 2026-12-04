@@ -76,7 +76,6 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["warden/src/rules/canon/libs/NAMESPACE_DESIGN.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/shared/AGENT_GUIDE.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/shared/AGENT_WORKFLOW.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
-  ["warden/src/sdk/query-runner.ts", "the child-process entry `runQuery` spawns — every query test in `query.test.ts` runs through it"],
   [
     "warden/claude/skills/shared/handoff/scripts/handoff.ts",
     "a two-line entry point — `handoffScript` is tested in `warden/src/workflow/script.test.ts`",

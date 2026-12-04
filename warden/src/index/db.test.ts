@@ -3,21 +3,16 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { gateIndexPath, indexPath, openDatabase, readMeta, stampVersions, versionsMatch, writeMeta } from "./db";
+import { gateIndexPath, openDatabase, readMeta, writeMeta } from "./db";
 
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-describe("indexPath() and gateIndexPath()", () => {
-  it("put both under `.forge/`, which is already a gitignored build artifact", () => {
-    expect(indexPath("/repo")).toBe(join("/repo", ".forge", "warden", "index.sqlite"));
+describe("gateIndexPath()", () => {
+  it("puts the gate's index under `.forge/`, which is already a gitignored build artifact", () => {
     expect(gateIndexPath("/repo")).toBe(join("/repo", ".forge", "warden", "gate.sqlite"));
-  });
-
-  it("keeps them separate, so a developer's working index can never change a verdict", () => {
-    expect(indexPath("/repo")).not.toBe(gateIndexPath("/repo"));
   });
 });
 
@@ -55,7 +50,26 @@ describe("openDatabase()", () => {
 
     expect(() => second.query("SELECT searchable FROM chunk").all()).not.toThrow();
     expect(readMeta(second, "probe")).toBeUndefined();
-    expect(second.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name = 'chunk_exact'").get()?.name).toBe("chunk_exact");
+    second.close();
+  });
+
+  it("drops the full-text tables an older schema carried when it rebuilds", () => {
+    const dir = mkdtempSync(join(tmpdir(), "warden-db-fts-"));
+    roots.push(dir);
+    const path = join(dir, "index.sqlite");
+
+    const first = openDatabase(path);
+    writeMeta(first, "schema_version", "5");
+    first.run("CREATE VIRTUAL TABLE chunk_fts USING fts5(title, content = 'chunk', content_rowid = 'rowid')");
+    first.run("CREATE VIRTUAL TABLE chunk_exact USING fts5(title, content = '')");
+    first.close();
+
+    const second = openDatabase(path);
+    const virtual = second
+      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name LIKE 'chunk_fts%' OR name LIKE 'chunk_exact%'")
+      .all();
+
+    expect(virtual).toEqual([]);
     second.close();
   });
 
@@ -102,19 +116,6 @@ describe("meta", () => {
     const db = openDatabase(":memory:");
 
     expect(readMeta(db, "absent")).toBeUndefined();
-    db.close();
-  });
-});
-
-describe("versionsMatch()", () => {
-  it("is false before stamping, true after, and false again for a different canon or rule digest", () => {
-    const db = openDatabase(":memory:");
-
-    expect(versionsMatch(db, "1.0.0", "d1")).toBe(false);
-    stampVersions(db, "1.0.0", "d1");
-    expect(versionsMatch(db, "1.0.0", "d1")).toBe(true);
-    expect(versionsMatch(db, "1.0.1", "d1")).toBe(false);
-    expect(versionsMatch(db, "1.0.0", "d2")).toBe(false);
     db.close();
   });
 });

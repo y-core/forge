@@ -122,19 +122,11 @@ describe("readSessionMetrics()", () => {
     expect(() => metricsOf([assistant("msg_1", { type: "text" }), "{not json"])).toThrow(/jsonl:2 is not JSON/);
   });
 
-  it("counts each warden tool by name and collects the chunk ids knowledge_read was given", () => {
-    const metrics = metricsOf([
-      assistant("m1", toolUse("t1", "mcp__warden__knowledge_search", { query: "q" })),
-      assistant("m2", toolUse("t2", "mcp__warden__knowledge_read", { id: "canon:CODE_RULES.md#5a" })),
-      assistant("m3", toolUse("t3", "mcp__warden__knowledge_read", { id: "canon:CODE_RULES.md#5a" })),
-      assistant("m4", toolUse("t4", "mcp__warden__knowledge_read", { id: "project:docs/NAMESPACES.md#5g" })),
-      assistant("m5", toolUse("t5", "mcp__warden__knowledge_map", { path: "docs/X.md" })),
-      assistant("m6", toolUse("t6", "mcp__warden__knowledge_related", { id: "x" })),
-      assistant("m7", toolUse("t7", "mcp__warden__knowledge_impact", { ref: "HEAD" })),
-      assistant("m8", toolUse("t8", "mcp__ledger__get_task", {})),
-    ]);
-    expect(metrics.docReads.warden).toEqual({ search: 1, read: 3, map: 1, related: 1, impact: 1 });
-    expect(metrics.docReads.chunks).toEqual(["canon:CODE_RULES.md#5a", "project:docs/NAMESPACES.md#5g"]);
+  it("counts an MCP tool call among the tool calls alone, never as a document read", () => {
+    const metrics = metricsOf([assistant("m1", toolUse("t1", "mcp__ledger__get_task", { taskId: "x" }))]);
+    expect(metrics.toolCalls).toBe(1);
+    expect(metrics.toolsByName).toEqual({ mcp__ledger__get_task: 1 });
+    expect(metrics.docReads).toEqual({ mdFileReads: 0, mdPaths: [], bashMdReads: 0 });
   });
 
   it("counts a Read of a markdown file and collects its path, and leaves any other Read out", () => {
@@ -147,52 +139,14 @@ describe("readSessionMetrics()", () => {
     expect(metrics.docReads.mdPaths).toEqual(["/r/docs/NAMESPACES.md"]);
   });
 
-  it("counts the warden CLI and a shell read of a markdown file separately", () => {
+  it("counts a shell read of a markdown file apart from a Read", () => {
     const metrics = metricsOf([
-      assistant("m1", toolUse("t1", "Bash", { command: 'warden search "barrel rules"' })),
-      assistant("m2", toolUse("t2", "Bash", { command: "bun warden read canon:CODE_RULES.md#5a" })),
-      assistant("m3", toolUse("t3", "Bash", { command: "sed -n 1,40p docs/FORGE_STRUCTURE.md" })),
-      assistant("m4", toolUse("t4", "Bash", { command: "ls docs | grep README.md" })),
-      assistant("m5", toolUse("t5", "Bash", { command: "warden sync --check" })),
+      assistant("m1", toolUse("t1", "Bash", { command: "sed -n 1,40p docs/FORGE_STRUCTURE.md" })),
+      assistant("m2", toolUse("t2", "Bash", { command: "ls docs | grep README.md" })),
+      assistant("m3", toolUse("t3", "Bash", { command: "warden sync --check" })),
     ]);
-    expect(metrics.docReads.wardenCli).toBe(2);
     expect(metrics.docReads.bashMdReads).toBe(1);
     expect(metrics.docReads.mdFileReads).toBe(0);
-  });
-
-  it("counts the warden calls made before the first Edit or Write, and none after it", () => {
-    const metrics = metricsOf([
-      assistant("m1", toolUse("t1", "mcp__warden__knowledge_search", { query: "q" })),
-      assistant("m2", toolUse("t2", "Grep", {})),
-      assistant("m3", toolUse("t3", "mcp__warden__knowledge_read", { id: "x" })),
-      assistant("m4", toolUse("t4", "Write", {})),
-      assistant("m5", toolUse("t5", "mcp__warden__knowledge_read", { id: "y" })),
-      assistant("m6", toolUse("t6", "Edit", {})),
-    ]);
-    expect(metrics.wardenBeforeFirstEdit).toBe(2);
-  });
-
-  it("counts every warden call when the session never edits", () => {
-    const metrics = metricsOf([
-      assistant("m1", toolUse("t1", "mcp__warden__knowledge_map", { path: "docs/X.md" })),
-      assistant("m2", toolUse("t2", "mcp__warden__knowledge_related", { id: "x" })),
-    ]);
-    expect(metrics.wardenBeforeFirstEdit).toBe(2);
-  });
-
-  it("orders a subagent's calls among the main session's by timestamp, so a delegated lookup before the first edit counts", () => {
-    const dir = projectsDir();
-    const at = (time: string, line: string): string => JSON.stringify({ ...JSON.parse(line), timestamp: `2026-12-03T10:00:${time}Z` });
-    const main = writeTranscript(dir, `p/${SESSION}.jsonl`, [
-      at("01", assistant("m1", toolUse("t1", "Agent", {}))),
-      at("05", assistant("m2", toolUse("t2", "Edit", {}))),
-    ]);
-    const subagent = writeTranscript(dir, `p/${SESSION}/subagents/agent-a.jsonl`, [
-      at("02", assistant("m3", toolUse("t3", "mcp__warden__knowledge_search", { query: "q" }))),
-      at("03", assistant("m4", toolUse("t4", "mcp__warden__knowledge_read", { id: "x" }))),
-      at("06", assistant("m5", toolUse("t5", "mcp__warden__knowledge_read", { id: "y" }))),
-    ]);
-    expect(readSessionMetrics({ main, subagents: [subagent] }).wardenBeforeFirstEdit).toBe(2);
   });
 
   it("counts ToolSearch calls", () => {

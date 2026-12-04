@@ -24,7 +24,7 @@ function canonSite(id: string, tree: "shared" | "libs" | "apps", path: string): 
 }
 
 describe("buildRegister() — a rule that joins", () => {
-  it("carries the statement, detectors and origin, with a rationale whose chunk knowledge_read serves", () => {
+  it("carries the statement, detectors and origin, with a rationale naming its section's chunk id", () => {
     const { rules, problems } = buildRegister([repo("forge-x")], [projectSite("forge-x")], "libs");
 
     expect(problems).toEqual([]);

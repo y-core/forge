@@ -12,7 +12,7 @@ description: >
   - "Implement the approved plan for the new origin-guard middleware"
   - "Fix the Result-shape bug in the form parser"
   - "Add the new export to the storage barrel and update every caller"
-tools: Read, Grep, Glob, LSP, Edit, Write, Bash, Agent, REPL, mcp__warden__*, mcp__ledger__*
+tools: Read, Grep, Glob, LSP, Edit, Write, Bash, Agent, REPL, mcp__ledger__*
 model: opus
 color: purple
 ---
@@ -34,12 +34,12 @@ Implement `cc-plan`'s plan: every step, at the size it specifies, and nothing el
 a sibling barrel. A behaviour change belongs here, in the namespace that owns it.
 
 The canon owns every convention: naming is `CODE_RULES.md` §1d and §7, casing and prefixes §7e, structure §1 and §6, errors `ERROR_HANDLING.md`
-§1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, run `knowledge_search`, then
-`knowledge_read` on its chunk id, and cite it. The gate and the register hold the rest while you write:
+§1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, read its section and cite it
+(`AGENT_GUIDE.md` §1). The gate and the register hold the rest while you write:
 
 - Run `bun run verify:static` after each step. `bun run verify --json` prints only the failures, each with its rule id.
-- `warden_check` (or `warden check --diff main`) runs the register's patterns over your change. Read a `warn` hit against its triage.
-- If you do not understand a finding, read the rationale chunk it names with `knowledge_read`. The comment budget (`CODE_RULES.md` §5) is gated:
+- `warden check --diff main` runs the register's patterns over your change. Read a `warn` hit against its triage.
+- If you do not understand a finding, read the rationale section it names. The comment budget (`CODE_RULES.md` §5) is gated:
   the first fix for an unclear line is a better name or a smaller function, never a comment.
 
 Hold these while you write, rather than checking them afterwards:
@@ -66,8 +66,8 @@ Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` 
 - **The plan is silent on a placement or a public signature** — ask `cc-plan`; a guessed namespace is work to undo.
 - **A runtime dependency would be added** — get approval first.
 - **A plan step contradicts a documented boundary** — the boundary wins; report the conflict.
-- **A step would edit the canon** — warden serves it, and a change there is released everywhere at once (`AGENT_GUIDE.md` §6d); report it as a
-  corpus change.
+- **A step would edit the canon** — it ships in the installed package, and a change there is released everywhere at once (`AGENT_GUIDE.md` §6d);
+  report it as a corpus change.
 - **A second fix failed the same check on the same root cause** — report what you tried.
 
 ## Return Format
@@ -97,4 +97,3 @@ Update the ledger once the task check is green (`AGENT_WORKFLOW.md` §5). Work o
 `/src/forge`: your shell starts each command in the session's checkout, so `cd` into the worktree in the same command. Commit on the `task/<id>`
 branch you were given as often as helps; **never switch branch, rebase, push or touch `main`** (§5b). Delegate only a sizeable mechanical track, and
 read what comes back. Never delegate a signature, a placement or a boundary call (§4a).
-A brief you dispatch tells the subagent to search warden before it cites a rule (`AGENT_GUIDE.md` §1).

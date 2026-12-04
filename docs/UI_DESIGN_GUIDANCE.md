@@ -120,8 +120,8 @@ The identifier is written as an HTML comment that opens the paragraph, list item
 
 <!-- rule:forge-design-marker-prefix --> Form: kebab-case.
 
-The rule's sentence is not in the file. It is the statement `config/rules.config.ts` declares for the id, and warden renders it in bold ahead of the
-marker when it serves the section, so a reader through warden gets the rule and then its argument ([`SOURCE_OF_TRUTH.md`][sot-5a] §5a).
+The rule's sentence is not in the file. It is the statement `config/rules.config.ts` declares for the id, and `warden rules` prints it beside the
+id, so a reader of the file looks the rule up there and reads its argument here ([`SOURCE_OF_TRUTH.md`][sot-5a] §5a).
 `validate-rules` fails a marker with prose before it in its block, which is a sentence the register already holds.
 
 An HTML comment carries it because it is invisible when rendered, while `rg 'rule:forge-ui-'` enumerates the whole normative surface in one pass.
@@ -137,7 +137,7 @@ may be reworded freely, a deleted rule's id stays retired, and a rule that split
 sequence and no hierarchy; grouping is the headings' job.
 
 **The corpus's section numbers carry the same obligation** that [`AGENT_GUIDE.md`][ag-2c] §2c places on every governing document's, because a
-section number is the address `knowledge_read` resolves.
+section number is the address a citation resolves to.
 
 **Retired ids.** `forge-ui-viewport-units` is retired. `h-screen` and `w-screen` are two class names, which is a restriction list rather than a rule
 that admits judgement, and the guidance prose in `floor.md` states it as well without one. The id stays retired rather than reassigned: a citation
@@ -308,15 +308,14 @@ that paragraph only where it carries something the paragraph does not. The corpu
 opening marks its purpose as an aside to the text below it, which is the reverse of its role. `validate-design` fails a corpus file whose first
 block after the H1 is not a paragraph.
 
-The reason is retrieval, not house style. Warden indexes the corpus, and the Quick Reference line is where a section's **gloss** comes from: the
-one-line summary a search result prints under the heading trail, and a ranked column in its own right, weighted far above the section's body text. A
-corpus with no Quick Reference forfeits that column and prints a bare heading to every reader who searches it.
+The reason is orientation, not house style. The Quick Reference is where a reader orients before opening a section, and [`AGENT_GUIDE.md`][ag]
+§7 requires it of every governing document.
 
-The size thresholds bind for the same reason: `knowledge_read` returns a section whole, and a section that cannot be summarised in one Quick
+The size thresholds bind for the same reason: a section is cited and read whole, and a section that cannot be summarised in one Quick
 Reference line carries more than one idea and wants `###` children.
 
 A numbered section and a rule id (§3) address different things and neither replaces the other: **a rule id names a sentence; a section number names
-a chunk.** A finding cites the sentence it rests on. Only the section number is addressable by `knowledge_read`.
+a chunk.** A finding cites the sentence it rests on. Only the section number is addressable by a citation.
 
 <!-- rule:forge-spelling-us-color --> The corpus describes CSS, Tailwind utilities and tokens, which all spell the word `color`. Prose that
 uses the same spelling as the code it describes gives a reader and a search one term per concept (DOC-040), so a query for `color` finds the

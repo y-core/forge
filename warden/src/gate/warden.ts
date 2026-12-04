@@ -10,13 +10,13 @@ import { type DependencyOptions, dependencyRootOf } from "../corpus/dependency";
 import { canonSources, discover, repoRelative } from "../corpus/source";
 import { type BuildReport, build, load } from "../index/build";
 import { gateIndexPath, openDatabase } from "../index/db";
+import { unresolved } from "../index/unresolved";
 import { CANON_ROOT, packageNameOf } from "../paths";
 import { ruleStatements } from "../rules/render";
-import { unresolved } from "../search/related";
 import { type Corpus, CORPORA, type SourceDoc, type Tree } from "../types";
 import { canonVersion } from "../version";
 
-/** What the knowledge check needs to know about the project. @public */
+/** What the index check needs to know about the project. @public */
 export interface WardenCheckConfig extends DependencyOptions {
   root: string;
   /** The canon tree this repository is subject to. */
@@ -33,7 +33,7 @@ export interface WardenCheckConfig extends DependencyOptions {
   canonHome?: boolean;
 }
 
-/** Rebuilds the index from disk and asserts what retrieval depends on. @public */
+/** Rebuilds the gate's index from disk and holds the corpus's section ids, citations, filenames and catalogue. @public */
 export function checkWarden(config: WardenCheckConfig): CheckResult {
   const { root, kind } = config;
   const dependencyRoot = dependencyRootOf(config, root);
@@ -114,7 +114,7 @@ function duplicateChunkId(sources: readonly SourceDoc[], statements: ReadonlyMap
 /** The corpora a repository owns the files of, and may therefore be failed over. */
 const OWNED: readonly Corpus[] = ["canon", "project"];
 
-/** A document that produced no chunk is a document nothing can retrieve. */
+/** A document that produced no chunk has no section a citation can name. */
 function emptyDocuments(db: Database): Finding[] {
   return db
     .query<{ path: string }, string[]>(
@@ -122,10 +122,10 @@ function emptyDocuments(db: Database): Finding[] {
          AND id NOT IN (SELECT source_id FROM chunk) ORDER BY path`,
     )
     .all(...OWNED)
-    .map((row) => fail("produced no chunk — nothing in this document is retrievable", { file: row.path }));
+    .map((row) => fail("produced no chunk — the document has no section to cite", { file: row.path }));
 }
 
-/** Every governing section must carry a Quick Reference line, the highest-weighted retrieval column there is. */
+/** Every governing section must carry a Quick Reference line (`AGENT_GUIDE.md` §7). */
 function missingGloss(db: Database, docsDir: string): Finding[] {
   return db
     .query<{ id: string; path: string }, [string]>(
@@ -134,9 +134,7 @@ function missingGloss(db: Database, docsDir: string): Finding[] {
          AND (source.corpus = 'canon' OR (source.corpus = 'project' AND source.path LIKE ? ESCAPE '\\')) ORDER BY chunk.id`,
     )
     .all(`${docsDir}/%`)
-    .map((row) =>
-      fail(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line — retrieval loses its best signal for that section`, { file: row.path }),
-    );
+    .map((row) => fail(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line (\`AGENT_GUIDE.md\` §7)`, { file: row.path }));
 }
 
 /** A citation into a canon tree this repository is not subject to — `apps/` in a library. */

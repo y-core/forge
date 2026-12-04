@@ -28,48 +28,28 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   on such a cookie reset once. No compatibility path ships (`FORGE_STRUCTURE.md` §7). **Migration:** add `maxAge` for a persistent cookie or
   `lifetime` for a browser-session cookie to every `createSignedCookie` call that passed neither; drop `expires` where it was given beside
   `maxAge`.
-- **`knowledge_map` replaces `knowledge_outline`, and `warden map` replaces `warden outline`.** With no argument the map lists every governing
-  document an index holds, the canon included, one line each: its path, title and description, under a heading naming its corpus, so a
-  section's chunk id is `<corpus>:<path>#<section>`. A `path` lists that one document's sections, one line each with its chunk id, title and
-  gloss, as `knowledge_outline` did. The tool loads upfront beside `knowledge_search` and `knowledge_read`, and declares
-  `anthropic/maxResultSizeChars` so a host keeps the map inline. The map has a budget of its own, 7,500 tokens, which a unit test holds
-  against forge's own index (about 4,700 tokens) and against `tests/evals/consumer-base` reading forge's documents as a dependency (about
-  3,100). The `knowledge://catalogue` resource and `warden catalogue` come from the same renderer and now list each document's `##` headings
-  under it. `outline` and `OutlineEntry` leave `@y-core/forge/warden/knowledge`.
-  **Migration:** call `knowledge_map` with `{ path }` where you called `knowledge_outline`, run `warden map <path>` where you ran
-  `warden outline <path>`, and run `warden sync` so the synced agents stop naming the removed tool.
-- **Warden search returns a candidate list and never refuses a question; `warden:queries` and the golden set are gone.** The coverage floor is
-  removed, so a hit is ranked by BM25, document weight and coverage but no longer dropped for low coverage. The default limit is 15, and
-  each hit prints on one line as `id — Title — gloss`, then its coverage and corpus. A result is empty only when no word matched, and then
-  names `knowledge_map` as the route to take, never that no rule governs the question. The `warden:queries` step and its golden and
-  negative sets are replaced by `warden:bench` in the unit tier, which holds search top-5 recall over the retrieval benchmark to the recorded
-  baseline less two questions. It also fails an alias bridge that reaches no chunk, and a canon document with no section in the top five for its
-  own title. Removed: `wardenQueriesStep`, `checkGoldenQueries`, `GoldenQuery`, `Dimension`, `GOLDEN`, `NEGATIVE`, `GoldenStep`,
-  `WardenQueries`, `defineWardenQueries`, `goldenSetsOf`, `GOLDEN_STEP_LABEL`, `stepsOf`, `probeSetsOf`, `FLOOR`, `MARGIN`,
-  `SearchOptions.floor`, and `warden probe --golden`. `warden probe` keeps its corpus counts, gloss-less rules, dead bridges and duplicates.
-  Pruning dropped 140 of the 152 alias bridges, each removed only where no benchmark question left the top 1 or top 5. 12 bridges remain,
-  all in the shared table. **Migration:** in `wardenAppSteps`, replace `queries` and `negative` with
-  `questions: readonly RetrievalQuestion[]` — `{ question, expect: [id], kind: "apps" }` per former golden query — and
-  `baseline: "config/retrieval-baseline.json"`, then run `bun run verify --only warden:bench --fix` to record the baseline.
+- **Warden no longer serves the corpus: its MCP server, every retrieval tool and command, and its retrieval gate are removed.** Agents read
+  the governing documents with their own tools: the canon under `node_modules/@y-core/forge/warden/canon/`, listed in `warden/CATALOGUE.md`,
+  and the repository's own under `docs/`. Removed: `warden serve` and the MCP tools `knowledge_search`, `knowledge_read`,
+  `knowledge_outline`, `knowledge_related`, `knowledge_impact`, `warden_check` and `warden_query`, with the `knowledge://` resources; the
+  commands `warden index`, `search`, `read`, `outline`, `related`, `impact` and `probe`; the subpaths `@y-core/forge/warden/knowledge`,
+  `@y-core/forge/warden/mcp` and `@y-core/forge/warden/sdk`; the `warden:queries` step with `wardenQueriesStep`, `checkGoldenQueries`,
+  `GoldenCheckConfig`, `GoldenQuery`, `Dimension`, `GOLDEN`, `NEGATIVE`, `GoldenStep`, `WardenQueries`, `defineWardenQueries`,
+  `goldenSetsOf`, `GOLDEN_STEP_LABEL`, `stepsOf` and `probeSetsOf`; and from `@y-core/forge/warden` `createKnowledgeCommands`,
+  `createServeCommand`, `renderCatalogue`, `CatalogueScope`, `createProbeCommand`, `probe`, `ProbeOptions`, `changed`, `parseDiff`,
+  `ChangedFile`, `impact`, `Impact`, `Touched`, `renderImpact`, `openIndex`, `rebuild`, `Knowledge`, `OpenOptions`, `freshness`, `Freshness`,
+  `advisory`, `aliasesFor`, `AliasTable`, `indexPath`, `versionsMatch`, `COLUMN_WEIGHTS`, `TOKENIZE` and `UNSTEMMED_TOKENIZE`. `warden sync`
+  writes `enabledMcpjsonServers: ["ledger"]` and no longer enables warden; it does not edit `.mcp.json`, which it never wrote. Kept:
+  `warden check`, `warden rules`, `warden catalogue` (it now prints the canon catalogue off disk, as `--write` writes it, and takes no
+  `--kind`), `warden sync`, and the `warden:check`, `validate-docs`, `warden:index` and `warden:duplicates` rows of `wardenAppSteps`. No
+  compatibility path ships (`FORGE_STRUCTURE.md` §7). **Migration:** delete the `warden` entry from `.mcp.json`; drop `queries` and
+  `negative` from `wardenAppSteps` and delete the module that built them; run `warden sync` so the synced agents and the `warden-review`
+  skill stop naming the removed tools. An application already on unreleased `main` also drops `questions` and `baseline` from
+  `wardenAppSteps`, and deletes its questions module (`config/warden.ts`'s `QUESTIONS`, or `config/retrieval-questions.ts`) and its
+  retrieval baseline file (`config/retrieval-baseline.json`).
 
 ### Added
 
-- **`warden bench` measures retrieval over 124 benchmark questions, so every change to warden's retrieval can be measured.** The questions
-  come from four sources: placement probes (`starter`), the rules behind the eval traps, questions written by an agent shown only the task
-  scenarios (`blind`), and rules that review findings cited in the ledger (`cited`). Each is asked in its own tree: a `libs` question in forge,
-  an `apps` question in `tests/evals/consumer-base` with forge's consumer docs as a dependency. `--route search` ranks each question
-  offline, prints top-1 and top-5 recall by tree and corpus and by source, and gives identical output on every run. `--json` prints the
-  per-question ranks too. `tests/evals/results/retrieval-baseline.json` records the first search baseline: 34 of 124 questions top-1 and 58
-  top-5. The `map` route asks a model, and runs only on demand: `bun run eval bench` runs one headless session per question, restricted to
-  `knowledge_map` and `knowledge_read`, or with `--search` also `knowledge_search`, the tool set an agent is given. `warden bench --route
-  map --picks <file>` scores what each session's answer named and read. A restricted session is denied every other warden tool outright,
-  since approval alone left them offered to the model, which called them and was refused. No verify tier runs either route.
-  `tests/evals/results/retrieval-map-outline.json` records the first `map` run, made through `knowledge_outline` with every document listed
-  in the prompt: 85 of 124 questions top-1 and 100 top-5, at about 22k peak tokens per lookup. `retrieval-map-sections.json` records a
-  section-level map, which listed every canon section and unfolded a whole corpus on request: 88 top-1 and 107 top-5, but about 35k peak
-  tokens per lookup and worse on `libs` canon questions (8 of 20 top-1 against 13), so the map lists documents instead.
-  `explore-map-probe.json` records three headless Explore sessions whose prompts do not name warden: two called `knowledge_map`, none first.
-  No verify tier runs the `map` route.
 - **ML-DSA passkeys are an opt-in algorithm.** `AuthAlgorithm` now also accepts COSE -48, -49 and -50 (ML-DSA-44/65/87, key type AKP). List
   one or more in `algorithms` to advertise and verify them. `resolveAuthServices` throws at startup unless the Worker sets the
   `webcrypto_modern_algorithms` compatibility flag. `AUTH_SUPPORTED_ALGORITHMS` is unchanged.
@@ -81,18 +61,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createAnonymousSession` and `createFlash` refuse a `maxAge` that is not a finite number of at least one second when they are called.**
   Both build their signed cookie on the first request, so such a `maxAge` used to surface only there, as `createSignedCookie`'s refusal. It now
   throws synchronously from the factory, before the middleware or the flasher is returned.
-- **The no-argument `knowledge_map` is about 40% smaller, so a session that lists every document pays less for it in every later turn.**
-  A namespace's README under `src/` now shares one line that names each by its path, and a line drops a title its path or description already
-  says. A document without frontmatter, such as the root README, is described by its heading and its opening sentence. Forge's map falls from
-  18.9k to 12.0k characters, and an application's from 12.5k to 7.1k. `knowledge_map` with a README's `path` still lists its sections.
-  `MAP_TOKENS` falls from 7,500 to 3,200 tokens, and a `path` unfold keeps the old 7,500-token cap as `OUTLINE_TOKENS`.
 
 ### Fixed
 
-- **A Quick Reference entry that wraps onto indented lines is now indexed whole.** warden read only an entry's first line, so the gloss of a
-  wrapped entry was cut at the line break in search and in `knowledge_map`. An entry now runs on through every following line indented by
-  two or more spaces, joined with a space, until a blank line, an unindented line or the next entry. `validate-docs` still compares only the
-  entry's leading phrase with its heading. Nothing to upgrade: the next index build carries the whole gloss.
 - **Integrate's clean removes a landed task's worktree and branch when a later task changed the same file on `dev`.** The clean compared
   the branch's whole blobs with `dev`'s, so a file another task also edited, `CHANGELOG.md` nearly always, kept the worktree and branch as
   holding work `dev` lacked. It now merges the branch's own change into `dev` from their fork with `git merge-tree`, and keeps the branch only

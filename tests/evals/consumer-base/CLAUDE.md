@@ -3,8 +3,9 @@
 A small server-rendered site on Cloudflare Workers, with one D1 database, built on `@y-core/forge` and consuming it only through its
 `@y-core/forge/{namespace}` subpaths.
 
-The rules are the governing documents, served by warden: `knowledge_search` and `knowledge_read`, or `warden search` and `warden read <id>`. Search
-before inferring one (`AGENT_GUIDE.md` §1), and cite the canon by document and section. A ruling of this repository's own goes in `docs/`.
+The rules are the governing documents: the canon, which ships in the installed package under `warden/canon/` (`warden/CATALOGUE.md` lists it),
+and this repository's own in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1). A ruling of this repository's own goes in
+`docs/`.
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the `handoff` skill,
 which records its scope and dispatches `cc-reviewer` in a detached worktree of the task's own, `~/work/forge-eval-consumer-review-<id>`. Reviewed

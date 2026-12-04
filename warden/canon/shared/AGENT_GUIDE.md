@@ -20,7 +20,7 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 
 ## 0. Quick Reference
 
-- §1 Document Access Path: how to look up a governing rule — search, then read the section
+- §1 Document Access Path: where the governing documents live, and how a section is cited
 - §2 Section Numbering Convention: why numbers exist and what a parser accepts
 - §2a Level-2 and Level-3 Numbering: `## N.` and `### Na.` mechanics
 - §2b Forbidden Heading Patterns: dot-notation, unnumbered headings, column-1 samples
@@ -52,43 +52,20 @@ description: "How docs/ documents are structured, numbered, sized, cross-referen
 
 ## 1. Document Access Path
 
-**Look up a governing rule by searching and then reading it with the warden knowledge tools, never by inference or by hunting for the document:**
+**The canon ships in the installed package under `warden/canon/`.** `shared/` binds every repository; `libs/` or `apps/` binds the repository's
+declared kind. In a consuming repository that is `node_modules/@y-core/forge/warden/canon/`; in the repository that houses warden it is
+`warden/canon/`. `warden/CATALOGUE.md` lists every canon document with its description.
 
-1. **`knowledge_search`** — ask the question in the words you would use with a colleague. It ranks the governing corpus and returns chunk ids of the
-   form `canon:CODE_RULES.md#5c`.
-2. **`knowledge_read`** — takes one of those ids and returns that section whole. Ask for `neighbours` when the rule that scopes a section is likely
-   to sit beside it.
+**A repository's own governing documents are in its `docs/`**, and a namespace's usage is in the `README.md` beside its source.
 
-**`knowledge_map`** given a document path lists every section with its one-line summary and chunk id: the answer to "this file is 62 KB and I need
-one section". Map it, then read. Without a path it lists every governing document, one line each, namespace READMEs under `src/` sharing a
-line by path: where to look when a search shows nothing that fits.
+**Never infer a rule.** Cite a section you have read, or say that no document covers the case and decide on the merits. An uncited rule is
+unfalsifiable.
 
-**An empty result means no word of the question matched, never that no rule governs the subject; never infer a rule from a near miss.** Search
-returns a ranked candidate list rather than refusing a question the corpus covers poorly, so a hit is a candidate until you have read it. Hits that
-do not address the question are no rule either — say so rather than stretching the nearest to fit.
-
-**The chunk id is the citation.** Cite the id you read — `CODE_RULES.md §5c` in prose, the full `canon:CODE_RULES.md#5c` where the corpus matters —
-so a later gate run can resolve the claim and fail if it has moved. An uncited rule is unfalsifiable.
-
-**Name the corpus.** `canon:…` is the fleet's law, shipped to every repository; `project:…` is this repository's own `docs/`. Titles and glosses
-collide across the two — a `TESTING.md` exists in both — so the label is the only thing distinguishing which one a hit came from, and a canon rule
-cannot be amended from a consumer (§6d).
-
-**Which tool answers which question.** Warden answers a governed question — a rule, a decision, a feature document or a `README.md`. LSP answers
-one about a symbol: its definition, its type and its references. `rg` answers one about literal text, or about a repository warden does not index.
-Search on disk is the last resort for a governed question, never the first. A brief you dispatch to a subagent carries this instruction, since the
-subagent starts with none of it.
-
-**The catalogue is the map, and it is served, not written.** The `knowledge://catalogue` resource lists every document one index covers — the canon
-and this repository's own — each with the sentence its own frontmatter uses. A host can pin it at session start, so picking a document costs no
-turn.
-
-**Where no warden MCP is configured**, the same path runs from a terminal: `warden search` ranks the corpus, `warden read <id>` prints one section,
-and `warden map <path>` lists a document's sections with their one-line summaries. The fallback is the same path through the same index, reached
-by a different transport — not a hand-maintained table in another file.
+**Cite by document and section** — `CODE_RULES.md §5c`. Where a canon document and a repository document share a filename (§6e), name the corpus:
+the register and `warden check` spell a section `canon:CODE_RULES.md#5c` or `project:docs/<DOC>.md#<section>`.
 
 Reading a full document is legitimate when the whole document is the subject — a review pass, a rewrite, or a first encounter with an unfamiliar
-domain. Prefer search when hunting one rule.
+domain.
 
 ---
 
@@ -171,8 +148,8 @@ carries are read: the title and the description are what the catalogue lists a d
 repository, never a choice one document makes.
 
 **`audience` is the third field, and its value is `consumer` or `internal`.** Warden reads it from a library's documents and namespace READMEs.
-When another repository installs the library, only a `consumer` document joins that repository's index, so an `internal` one never reaches a
-consumer's search. A library that serves documents to its consumers requires the field on them. A repository that serves documents to no one
+When another repository installs the library, only a `consumer` document is read as part of that repository's governed corpus: citable from it,
+and held by its gate rows. A library that ships documents to its consumers requires the field on them. A repository that ships documents to no one
 leaves it out.
 
 ### 4a. Title Field
@@ -240,18 +217,17 @@ The export validation rule (§3f) interacts with the barrel rules (§3a).
 
 ### 5c. No Document Register; Agents and the Review Skill Are Reconciled
 
-**A governing document is not registered anywhere.** Warden indexes the corpus and serves it, so a document is found by asking a question —
-registering it in a hand-maintained table would add a list that can disagree with the directory it describes, to solve a problem search already
-solves (§1).
+**A governing document is not registered anywhere.** The documents live in known directories (§1), so a hand-maintained table would be a second
+list that can disagree with the directory it describes.
 
 <!-- rule:agent-guide-agents-reconciled --> An agent named with no definition delegates to nothing, and one defined but never named is one no
 reader is told exists. The check measures existence only: what an agent _does_ stays convention, enforced by the agent obeying its own stated
 boundaries.
 
-**A code review starts at the `warden-review` skill, and `CLAUDE.md` says so.** The skill is the entry point that reaches `CODE_REVIEW.md` through
-the index — the blocking invariants, the tiered detection commands, the severity calibration — and holds a finding to the shape that document sets.
-It ships to `.claude/skills/` by the same sync that writes the roster. So it is present in every repository and named in none of them unless
-`CLAUDE.md` names it, which `warden sync --check` therefore requires. A review begun without it is a review against whatever the reviewing agent
+**A code review starts at the `warden-review` skill, and `CLAUDE.md` says so.** The skill is the entry point that reaches `CODE_REVIEW.md` —
+the blocking invariants, the tiered detection commands, the severity calibration — and holds a finding to the shape that document sets. It ships
+to `.claude/skills/` by the same sync that writes the roster. So it is present in every repository and named in none of them unless `CLAUDE.md`
+names it, which `warden sync --check` therefore requires. A review begun without it is a review against whatever the reviewing agent
 happened to remember.
 
 ### 5d. Crossing the Governance Boundary
@@ -332,8 +308,8 @@ repository of the same kind?**
 A rule that names a real subpath, binding, table, or route belongs in `docs/` by construction, however principled it sounds. An inventory of them
 belongs in no document, because the code owns it (§8). A rule that would survive being pasted into a different repository belongs in the canon.
 
-**A local amendment to a canon rule is written in `docs/`**, because the canon is served from warden: a canon rule changes there and the change is
-released everywhere at once.
+**A local amendment to a canon rule is written in `docs/`**, because the canon ships in the installed package: a canon rule changes there and
+the change is released everywhere at once.
 
 **Cite a canon document by whatever resolves where the citation lives.** A repository reading the canon from the installed package cites it by name
 and section — `CODE_RULES.md §5c` — because a path would dangle there. The repository that houses the canon on disk may link it relatively instead:
@@ -357,8 +333,7 @@ and no citation can mean both.
 **Where the local document only restates the one it collides with, the answer is to delete it rather than to rename it.** A rename preserves a
 second copy of a rule that already has a home, which §8's single-home rule forbids on its own.
 
-A rename carries its inbound citations with it: link tables in `CLAUDE.md`, cross-references from sibling documents, and any committed query set
-that names the old filename.
+A rename carries its inbound citations with it: link tables in `CLAUDE.md` and cross-references from sibling documents.
 
 ---
 
@@ -374,8 +349,7 @@ opening any section:
     - §2 Topic Two: what this section decides
 
 Each line orients; none restates. If a reader can act on the `## 0.` line without opening the section, the line has absorbed the section's content
-and the duplication will drift. Add sections here as they are written. A stale map is worse than none: a reader following §1's fallback path trusts
-it, and the gloss is also a ranked column in the knowledge index, so a stale one misdirects search as well.
+and the duplication will drift. Add sections here as they are written. A stale map is worse than none: a reader trusts it.
 
 ---
 
@@ -402,9 +376,9 @@ properties of a good row are routinely got wrong:
 <!-- rule:agent-guide-rule-in-register --> `RuleEntry`'s types and TSDoc own an entry's shape; its statement is a `shall` or a `shall not`, and a
 rebuttable one keeps its `Default: … unless …` form with `should` (§8a). The prose opens the paragraph, list item or table cell arguing the rule
 with `<!-- rule:<id> -->` and the rationale after it. Nothing else is declared: the marker's section is the rule's rationale, and the canon tree or
-repository holding it the rule's scope. Warden serves each section with the statement in bold at its marker, so it reads whole. Canon rules live in
-`warden/src/rules/canon/<tree>/<DOC>.ts`, a repository's own in its `config/rules.config.ts`. A finding names its rule by id, never by `§`, and an
-id is permanent.
+repository holding it the rule's scope. `warden rules` prints each id with its statement, which is where a reader of the file finds the rule.
+Canon rules live in `warden/src/rules/canon/<tree>/<DOC>.ts`, a repository's own in its `config/rules.config.ts`. A finding names its rule by id,
+never by `§`, and an id is permanent.
 
 **A repository that keeps no `docs/` at all states the register's absence and why, in `CLAUDE.md`.** A repository whose position is that it holds no
 governing prose of its own has nowhere to put the register, and growing a `docs/` for one file would contradict the position. What it owes the
@@ -475,7 +449,7 @@ on every turn in the repository rather than on every read of one file.
 - Anything a governing document owns. §8 applies to `CLAUDE.md` exactly as it applies to `docs/`: carry the one-line imperative and the citation,
   never the rule's body.
 - Generic engineering advice. "Write tests", "handle errors", "use meaningful names" — true everywhere, and therefore about nothing here.
-- A table of governing documents: the catalogue is served (§1), and a hand-maintained list can disagree with it undetectably (§5c).
+- A table of governing documents: the documents live in known directories (§1), and a hand-maintained list can disagree with it undetectably (§5c).
 
 **A stale line is worse than an absent one.** An absent rule is looked up; a wrong one is believed and acted on. When a command, a path or a
 convention changes, the `CLAUDE.md` line naming it changes in the same commit, or it is deleted.

@@ -64,14 +64,6 @@ describe("build()", () => {
     db.close();
   });
 
-  it("fills the FTS table from the chunks, so a search has something to match", () => {
-    const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-fts-"), "1.0.0");
-
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_fts WHERE chunk_fts MATCH ?").get('"budget"')?.c).toBe(1);
-    db.close();
-  });
-
   it("keeps the prose the tokenizer saw out of the content table, which is a third of the file", () => {
     const db = openDatabase(":memory:");
     build(db, fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-no-search-body-"), "1.0.0");
@@ -80,43 +72,7 @@ describe("build()", () => {
     db.close();
   });
 
-  it("searches correctly after a second build over the same handle", () => {
-    const db = openDatabase(":memory:");
-    const first = fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-rebuild-one-");
-    const second = fixture({ "docs/A.md": doc("A", "A honeypot field.") }, "warden-rebuild-two-");
-
-    build(db, first, "1.0.0");
-    build(db, second, "1.0.0");
-
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_fts WHERE chunk_fts MATCH ?").get('"honeypot"')?.c).toBe(1);
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_fts WHERE chunk_fts MATCH ?").get('"budget"')?.c).toBe(0);
-    db.close();
-  });
-
-  it("fills the unstemmed table from the same rows, and empties it on a rebuild", () => {
-    const db = openDatabase(":memory:");
-    const exact = (term: string) =>
-      db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_exact WHERE chunk_exact MATCH ?").get(`"${term}"*`)?.c;
-
-    build(db, fixture({ "docs/A.md": doc("A", "An ios receipt.") }, "warden-exact-one-"), "1.0.0");
-    expect(exact("ios")).toBe(1);
-
-    build(db, fixture({ "docs/A.md": doc("A", "A honeypot field.") }, "warden-exact-two-"), "1.0.0");
-    expect(exact("ios")).toBe(0);
-    expect(exact("hon")).toBe(1);
-    db.close();
-  });
-
-  it("feeds the unstemmed table the stripped prose, so a link destination is not a term", () => {
-    const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "Read [the guide](zzq.md).") }, "warden-exact-prose-"), "1.0.0");
-
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_exact WHERE chunk_exact MATCH ?").get('"zzq"*')?.c).toBe(0);
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_exact WHERE chunk_exact MATCH ?").get('"gui"*')?.c).toBe(1);
-    db.close();
-  });
-
-  it("indexes an organising heading for reading but not for searching", () => {
+  it("keeps an organising heading addressable while marking it unsearchable", () => {
     const db = openDatabase(":memory:");
     const source = [
       "---",
@@ -138,17 +94,10 @@ describe("build()", () => {
     ].join("\n");
     build(db, fixture({ "docs/A.md": source }, "warden-organising-"), "1.0.0");
 
-    // Addressable and outlined, so a `§3` citation resolves and a reader sees the title they scan for.
+    // Addressable, so a `§3` citation resolves.
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk WHERE section = '3'").get()?.c).toBe(1);
-    // Asserted through MATCH on a term only its own gloss carries: on an external-content table a
-    // bare `WHERE rowid` reads the content table and finds the row whether indexed or not.
-    expect(db.query<{ c: number }, [string]>("SELECT count(*) AS c FROM chunk_fts WHERE chunk_fts MATCH ?").get('"subpath"')?.c).toBe(0);
-    // Its title is still reachable, because every child's heading trail carries it.
-    expect(
-      db
-        .query<{ id: string }, [string]>("SELECT chunk.id FROM chunk_fts JOIN chunk ON chunk.rowid = chunk_fts.rowid WHERE chunk_fts MATCH ?")
-        .get('"catalog"')?.id,
-    ).toContain("#3a");
+    expect(db.query<{ s: number }, []>("SELECT searchable AS s FROM chunk WHERE section = '3'").get()?.s).toBe(0);
+    expect(db.query<{ s: number }, []>("SELECT searchable AS s FROM chunk WHERE section = '3a'").get()?.s).toBe(1);
     db.close();
   });
 

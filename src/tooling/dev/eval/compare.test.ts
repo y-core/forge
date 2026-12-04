@@ -92,36 +92,22 @@ describe("compareRounds()", () => {
     expect(comparison.regressed).toBe(false);
   });
 
-  it("prints warden use before the first edit, ToolSearch calls and trap rules read, which never regress on their own", () => {
-    const before = taskResult({
-      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 4, toolSearchCalls: 0 }, ruleRead: { a: true, b: true } })],
-    });
-    const after = taskResult({
-      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 0, toolSearchCalls: 3 }, ruleRead: { a: false, b: true } })],
-    });
+  it("prints ToolSearch calls, which never regress on their own, and no row for a figure no longer recorded", () => {
+    // A round recorded before the warden figures were dropped still carries them; they are read past, not compared.
+    const legacyAuthor = { ...metrics(), wardenBeforeFirstEdit: 4, toolSearchCalls: 0 };
+    const legacyRun = { ...runRecord({ author: legacyAuthor }), ruleRead: { a: true, b: true } };
+    const before = taskResult({ runs: [legacyRun] });
+    const after = taskResult({ runs: [runRecord({ author: { ...metrics(), toolSearchCalls: 3 } })] });
     const comparison = compareRounds(roundFile("before", { t: before }), roundFile("after", { t: after }));
-    expect(comparison.lines).toEqual(
-      expect.arrayContaining([
-        "  median warden calls before first edit: 4 → 0",
-        "  median ToolSearch calls: 0 → 3",
-        "  trap rules read: 100% → 50%",
-      ]),
-    );
+    expect(comparison.lines).toContain("  median ToolSearch calls: 0 → 3");
+    expect(comparison.lines.filter((line) => line.includes("warden") || line.includes("rules read"))).toEqual([]);
     expect(comparison.regressed).toBe(false);
   });
 
   it("prints a figure a round recorded before it existed as unrecorded, and compares the rest", () => {
-    const after = taskResult({
-      runs: [runRecord({ author: { ...metrics(), wardenBeforeFirstEdit: 2, toolSearchCalls: 1 }, ruleRead: { a: true } })],
-    });
+    const after = taskResult({ runs: [runRecord({ author: { ...metrics(), toolSearchCalls: 1 } })] });
     const comparison = compare(after);
-    expect(comparison.lines).toEqual(
-      expect.arrayContaining([
-        "  median warden calls before first edit: unrecorded → 2",
-        "  median ToolSearch calls: unrecorded → 1",
-        "  trap rules read: unrecorded → 100%",
-      ]),
-    );
+    expect(comparison.lines).toContain("  median ToolSearch calls: unrecorded → 1");
     expect(comparison.regressed).toBe(false);
   });
 });

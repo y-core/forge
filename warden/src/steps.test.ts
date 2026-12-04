@@ -5,17 +5,7 @@ import { cloudflareWorkerSteps } from "../../src/tooling/gate/presets";
 import { isCheckStep } from "../../src/tooling/gate/steps";
 import { declaredSteps, mergeTiers, resolveTiers } from "../../src/tooling/gate/tiers";
 import { libraryDocsDir } from "./corpus/dependency";
-import {
-  canonCitableDirs,
-  changelogStep,
-  designStep,
-  docFencesStep,
-  docsStep,
-  duplicatesStep,
-  benchStep,
-  wardenAppSteps,
-  wardenStep,
-} from "./steps";
+import { canonCitableDirs, changelogStep, designStep, docFencesStep, docsStep, duplicatesStep, wardenAppSteps, wardenStep } from "./steps";
 
 const EXPORTS = { ".": "./src/mod.ts" };
 
@@ -67,7 +57,6 @@ describe("warden steps — watches", () => {
       designStep({ root: "/nowhere", packageName: "@scope/pkg", exports: EXPORTS, designDir: "design", cssDir: "css" }),
       docFencesStep({ root: "/nowhere", packageName: "@scope/pkg", exports: EXPORTS, fencedDocs: ["README.md"] }),
       wardenStep(scope),
-      benchStep({ root: "/nowhere", baseline: "results.json" }),
       duplicatesStep(scope),
     ];
 
@@ -75,21 +64,10 @@ describe("warden steps — watches", () => {
   });
 });
 
-describe("benchStep()", () => {
-  it("carries a fixer, which records the baseline the floor is read from", () => {
-    const step = benchStep({ root: "/nowhere", baseline: "results.json" });
-
-    expect(step.label).toBe("warden:bench");
-    expect(typeof step.fix).toBe("function");
-  });
-});
-
 describe("wardenAppSteps()", () => {
   const options = {
     root: "/nowhere/forge-no-such-root",
     packageName: "consumer-app",
-    questions: [{ question: "where do tests live", expect: ["canon:TESTING.md#2a"], kind: "apps" }] as const,
-    baseline: "config/retrieval-baseline.json",
     citableDirs: ["node_modules/@y-core/forge/warden/canon/shared"],
   };
 
@@ -98,7 +76,21 @@ describe("wardenAppSteps()", () => {
 
     expect(Object.keys(tiers)).toEqual(["static", "unit"]);
     expect(tiers.static?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:check", "validate-docs"]);
-    expect(tiers.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:index", "warden:bench", "warden:duplicates"]);
+    expect(tiers.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual(["warden:index", "warden:duplicates"]);
+  });
+
+  it("refuses the retrieval benchmark's `questions` and `baseline` options at compile time", () => {
+    const rejected = [
+      // @ts-expect-error `questions` went with the retrieval benchmark
+      () => wardenAppSteps({ root: options.root, packageName: options.packageName, questions: [] }),
+      // @ts-expect-error `baseline` went with the retrieval benchmark
+      () => wardenAppSteps({ root: options.root, packageName: options.packageName, baseline: "config/retrieval-baseline.json" }),
+    ];
+
+    expect(rejected.map((call) => call().unit?.map((entry) => ("label" in entry ? entry.label : entry)))).toEqual([
+      ["warden:index", "warden:duplicates"],
+      ["warden:index", "warden:duplicates"],
+    ]);
   });
 
   it("warns on the workers-consumer app's planted raw `c.env.SECRET` read through its warden:check row", async () => {
@@ -119,7 +111,7 @@ describe("wardenAppSteps()", () => {
     const merged = resolveTiers(mergeTiers(cloudflareWorkerSteps({ root: options.root }), wardenAppSteps(options)));
 
     if (!merged.ok) throw new Error(merged.error);
-    expect(merged.data.unit?.steps.map((step) => step.label).slice(-4)).toEqual(["test", "warden:index", "warden:bench", "warden:duplicates"]);
+    expect(merged.data.unit?.steps.map((step) => step.label).slice(-3)).toEqual(["test", "warden:index", "warden:duplicates"]);
     expect(merged.data.static?.steps.map((step) => step.label)).toContain("validate-docs");
   });
 

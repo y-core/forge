@@ -129,7 +129,7 @@ what a pre-1.0 version exists to avoid.
 
 ### 3b. Tier 2 — Pattern Sweep With Triage
 
-**Run `warden check` — `warden_check` over MCP — and read each hit against the triage it carries.** Each pattern is a register entry with its
+**Run `warden check` and read each hit against the triage it carries.** Each pattern is a register entry with its
 false-positive class beside it. The sweep is therefore one call, and each command lives once, in the register. `rg` reproduces any pattern, and
 `warden check` prints its command. A `warn` hit is a candidate, not a verdict. A `fail` pattern already holds in the gate.
 

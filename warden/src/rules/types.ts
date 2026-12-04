@@ -94,7 +94,7 @@ export interface RuleMarkerScan {
   readonly split: readonly SplitRuleMarker[];
 }
 
-/** The section arguing a rule, and the `knowledge_read` id that serves it. @public */
+/** The section arguing a rule, and its chunk id. @public */
 export interface RuleRationale {
   readonly corpus: "canon" | "project";
   readonly tree?: Tree;
