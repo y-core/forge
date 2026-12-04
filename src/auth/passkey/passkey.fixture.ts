@@ -1,5 +1,7 @@
 import { base64urlDecode, base64urlEncode, sha256, utf8Encode } from "../../crypto/primitives/mod";
 import type { AuthAlgorithm } from "../types";
+import { COSE_ML_DSA, isCoseMlDsaAlgorithm } from "./cose";
+import type { RawPublicSubtleCrypto } from "./types";
 import type { PasskeyAssertionCredential } from "./types";
 import type { PasskeyRegistrationCredential } from "./types";
 import type { AuthenticatorDataFixture, CeremonyCborValue, PasskeyAssertionFixture, PasskeyKeyPair, PasskeyRegistrationFixture } from "./types";
@@ -44,6 +46,16 @@ function wrapEcdsaSignature(raw: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffe
 }
 
 async function coseOf(algorithm: AuthAlgorithm, publicKey: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
+  if (isCoseMlDsaAlgorithm(algorithm)) {
+    const raw = new Uint8Array(await (crypto.subtle as SubtleCrypto & RawPublicSubtleCrypto).exportKey("raw-public", publicKey));
+    return ceremonyCborEncode(
+      new Map<CeremonyCborValue, CeremonyCborValue>([
+        [1, 7],
+        [3, algorithm],
+        [-1, raw],
+      ]),
+    );
+  }
   if (algorithm === -8) {
     const point = new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
     return ceremonyCborEncode(
@@ -84,7 +96,9 @@ export async function createPasskeyKeyPair(algorithm: AuthAlgorithm): Promise<Pa
       ? { name: "ECDSA", namedCurve: "P-256" }
       : algorithm === -8
         ? { name: "Ed25519" }
-        : { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
+        : algorithm === -257
+          ? { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }
+          : { name: COSE_ML_DSA[algorithm].name };
   const pair = (await crypto.subtle.generateKey(parameters as EcKeyGenParams, true, ["sign", "verify"])) as CryptoKeyPair;
 
   return {
@@ -94,7 +108,7 @@ export async function createPasskeyKeyPair(algorithm: AuthAlgorithm): Promise<Pa
       if (algorithm === -7) {
         return wrapEcdsaSignature(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, data)));
       }
-      const name = algorithm === -8 ? "Ed25519" : "RSASSA-PKCS1-v1_5";
+      const name = algorithm === -8 ? "Ed25519" : algorithm === -257 ? "RSASSA-PKCS1-v1_5" : COSE_ML_DSA[algorithm].name;
       return new Uint8Array(await crypto.subtle.sign({ name }, pair.privateKey, data));
     },
   };

@@ -346,6 +346,39 @@ describe("createAnonymousSession — key rotation", () => {
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", maxAge: 30 })).not.toThrow();
   });
 
+  const maxAges = [
+    {
+      maxAge: 0,
+      message: "createAnonymousSession: maxAge is 0, below the 1-second floor — a cookie signed under it would expire as it is minted.",
+    },
+    {
+      maxAge: 0.5,
+      message: "createAnonymousSession: maxAge is 0.5, below the 1-second floor — a cookie signed under it would expire as it is minted.",
+    },
+    {
+      maxAge: -1,
+      message: "createAnonymousSession: maxAge is -1, below the 1-second floor — a cookie signed under it would expire as it is minted.",
+    },
+    { maxAge: Number.NaN, message: "createAnonymousSession: maxAge is NaN, which is not a finite number." },
+    { maxAge: Number.POSITIVE_INFINITY, message: "createAnonymousSession: maxAge is Infinity, which is not a finite number." },
+  ];
+  for (const { maxAge, message } of maxAges) {
+    it(`refuses a cookie-storage maxAge of ${maxAge} at the call, before any request builds the cookie`, () => {
+      expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", maxAge })).toThrow(new Error(message));
+    });
+
+    it(`refuses a KV maxAge of ${maxAge} at the call where ttlSeconds carries the KV lifetime`, () => {
+      const kv = () => fakeSessionKV().kv;
+      expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: 3600, maxAge })).toThrow(new Error(message));
+    });
+  }
+
+  it("accepts a maxAge of one second, the floor, under either storage", () => {
+    const kv = () => fakeSessionKV().kv;
+    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", maxAge: 1 })).not.toThrow();
+    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, ttlSeconds: 3600, maxAge: 1 })).not.toThrow();
+  });
+
   it("refuses a call naming both kv and cookie storage", () => {
     const kv = () => fakeSessionKV().kv;
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, storage: "cookie" })).toThrow(
@@ -488,7 +521,10 @@ describe("createAnonymousSession single mount", () => {
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     const anonymous = createAnonymousSession<Env>({ ring: envRing, kv: (env) => env.SESSIONS });
-    const explicit = sessionMiddleware(createCookieSessionStorage(), createSignedCookie("explicit", { ring: await importKeyRing([SECRET]) }));
+    const explicit = sessionMiddleware(
+      createCookieSessionStorage(),
+      createSignedCookie("explicit", { ring: await importKeyRing([SECRET]), lifetime: 3600 }),
+    );
     for (const mw of order === "anonymous-first" ? [anonymous, explicit] : [explicit, anonymous]) app.use("*", mw);
     mapHandler(app, "POST", "/save", (context) => {
       sessionCtx.get(context).set("settings", { theme: "dark" });

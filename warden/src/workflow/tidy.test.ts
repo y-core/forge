@@ -67,6 +67,67 @@ describe("branchHeld()", () => {
   });
 });
 
+/** Task `id` from dev editing line `line` of the five-line `shared.md`, as tasks share CHANGELOG.md. */
+function sharedEdit(fixture: FixtureRepo, id: string, line: number): ReturnType<FixtureRepo["worktree"]> {
+  const wt = join(fixture.top, `work.task-${id}`);
+  fixture.git("worktree", "add", "--quiet", "-b", `task/${id}`, wt, "dev");
+  const t = fixture.worktree(wt);
+  const lines = SHARED.split("\n");
+  lines[line] = `${id}`;
+  t.commit("shared.md", lines.join("\n"), `Edit ${id}`);
+  return t;
+}
+
+/** Lands task `id` on dev as integrate does: one squashed commit of its change merged onto dev from where it forked. */
+function landOnDev(fixture: FixtureRepo, id: string): void {
+  const fork = fixture.git("merge-base", `task/${id}`, "dev");
+  const tree = fixture.git("merge-tree", "--write-tree", `--merge-base=${fork}`, "dev", `task/${id}`);
+  const commit = fixture.git("commit-tree", tree, "-p", "dev", "-m", `Land ${id}`);
+  fixture.git("update-ref", "refs/heads/dev", commit);
+}
+
+const SHARED = "one\ntwo\nthree\nfour\nfive\n";
+
+/** A repo whose dev holds `shared.md`, with task a landed and task b's later edit to the same file landed after it. */
+function landedBeneathLaterEdit(): { fixture: FixtureRepo; a: ReturnType<FixtureRepo["worktree"]> } {
+  const fixture = repo();
+  fixture.git("checkout", "--quiet", "dev");
+  fixture.commit("shared.md", SHARED, "shared");
+  fixture.git("checkout", "--quiet", "main");
+  const a = sharedEdit(fixture, "a", 0);
+  sharedEdit(fixture, "b", 4);
+  landOnDev(fixture, "a");
+  landOnDev(fixture, "b");
+  return { fixture, a };
+}
+
+describe("a landed task beneath another task's later edit to the same file", () => {
+  it("is held, so its worktree is removed and its branch deleted", () => {
+    const { fixture, a } = landedBeneathLaterEdit();
+    expect(branchHeld(fixture.cwd, "task/a", "refs/heads/dev")).toBe(true);
+    expect(removeTaskWorktree(fixture.cwd, fixture.cwd, "a", "refs/heads/dev")).toEqual([
+      { item: `task worktree ${a.cwd}`, state: "repaired", detail: "removed" },
+    ]);
+    expect(removeTaskBranch(fixture.cwd, "a", "refs/heads/dev")).toEqual({
+      item: "task/a",
+      state: "repaired",
+      detail: "deleted, its work is on dev",
+    });
+  });
+
+  it("is kept once the branch holds a commit dev lacks, a clean one or one conflicting with dev", () => {
+    const { fixture, a } = landedBeneathLaterEdit();
+    a.commit("shared.md", "a\ntwo\nthree\nfour\nfive\nsix\n", "Add six");
+    expect(branchHeld(fixture.cwd, "task/a", "refs/heads/dev")).toBe(false);
+    expect(removeTaskWorktree(fixture.cwd, fixture.cwd, "a", "refs/heads/dev")).toEqual([
+      { item: `task worktree ${a.cwd}`, state: "attention", detail: "its branch holds work dev does not, so it is kept" },
+    ]);
+    a.commit("shared.md", "a\ntwo\nthree\nfour\nmine\n", "Rewrite five");
+    expect(branchHeld(fixture.cwd, "task/a", "refs/heads/dev")).toBe(false);
+    expect(removeTaskBranch(fixture.cwd, "a", "refs/heads/dev").detail).toBe("holds work dev does not, so it is kept");
+  });
+});
+
 describe("reviewWorktreePath()", () => {
   it("puts the review worktree beside the clone's main worktree, and refuses a bad id", () => {
     const fixture = repo();

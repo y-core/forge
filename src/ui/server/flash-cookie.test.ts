@@ -29,6 +29,32 @@ describe("createFlash", () => {
   });
 });
 
+describe("createFlash — maxAge", () => {
+  const maxAges = [
+    { maxAge: 0, message: "createFlash: maxAge is 0, below the 1-second floor — a cookie signed under it would expire as it is minted." },
+    { maxAge: 0.5, message: "createFlash: maxAge is 0.5, below the 1-second floor — a cookie signed under it would expire as it is minted." },
+    { maxAge: -1, message: "createFlash: maxAge is -1, below the 1-second floor — a cookie signed under it would expire as it is minted." },
+    { maxAge: Number.NaN, message: "createFlash: maxAge is NaN, which is not a finite number." },
+    { maxAge: Number.POSITIVE_INFINITY, message: "createFlash: maxAge is Infinity, which is not a finite number." },
+  ];
+  for (const { maxAge, message } of maxAges) {
+    it(`refuses a maxAge of ${maxAge} at the call, before any request builds the cookie`, () => {
+      expect(() => createFlash({ ring: () => ring, maxAge })).toThrow(new Error(message));
+    });
+  }
+
+  it("accepts a maxAge of one second, the floor, and announces it", async () => {
+    const flash = createFlash({ ring: () => ring, maxAge: 1 });
+    const app = new Forge();
+    mapHandler(app, "GET", "/", async (c) => {
+      await flash.info(c, "brief");
+      return new Response("ok");
+    });
+    const header = (await app.request("/")).headers.get("Set-Cookie") ?? "";
+    expect(header.split("; ").find((part) => part.startsWith("Max-Age="))).toBe("Max-Age=1");
+  });
+});
+
 describe("ring", () => {
   it("hands the resolver the request's context, env included", async () => {
     const seen: unknown[] = [];

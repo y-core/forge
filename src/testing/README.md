@@ -472,6 +472,15 @@ import { serveWorker } from "@y-core/forge/testing/harness";
 const served = await serveWorker({ config: "./wrangler.jsonc", dev: true });
 ```
 
+The Worker runs under the config's `compatibility_flags`. Pass `compatibilityFlags` to run it under that list instead — the config's list is
+replaced, not extended, as a wrangler `env` block's is — so one config serves a spec with a flag and without it:
+
+```ts
+import { serveWorker } from "@y-core/forge/testing/harness";
+
+const served = await serveWorker({ config: "./wrangler.jsonc", compatibilityFlags: ["webcrypto_modern_algorithms"] });
+```
+
 Within one process, harness starts run one at a time, because the build conditions are read from the shared process environment. A dev harness and a
 strict harness can therefore be started together.
 

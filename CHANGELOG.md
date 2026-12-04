@@ -20,6 +20,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **Every signed cookie carries a signed expiry: `createSignedCookie` takes exactly one of `maxAge`, `expires` or `lifetime`.**
+  `SignedCookieOptions` is now a union. `createSignedCookie(name, { ring })` is a type error and throws at construction, and so does `lifetime`
+  combined with `maxAge` or `expires`, `maxAge` combined with `expires`, and a `maxAge` or `lifetime` under one second. `lifetime` (seconds) signs the expiry
+  into the value without sending `Max-Age`, for a cookie the browser drops at the end of its session. A cookie built without a lifetime used to
+  verify for as long as its key stayed on the ring; values signed that way carry no expiry segment and now read as `null`, so existing sessions
+  on such a cookie reset once. No compatibility path ships (`FORGE_STRUCTURE.md` §7). **Migration:** add `maxAge` for a persistent cookie or
+  `lifetime` for a browser-session cookie to every `createSignedCookie` call that passed neither; drop `expires` where it was given beside
+  `maxAge`.
 - **`knowledge_map` replaces `knowledge_outline`, and `warden map` replaces `warden outline`.** With no argument the map lists every governing
   document an index holds, the canon included, one line each: its path, title and description, under a heading naming its corpus, so a
   section's chunk id is `<corpus>:<path>#<section>`. A `path` lists that one document's sections, one line each with its chunk id, title and
@@ -62,9 +70,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   tokens per lookup and worse on `libs` canon questions (8 of 20 top-1 against 13), so the map lists documents instead.
   `explore-map-probe.json` records three headless Explore sessions whose prompts do not name warden: two called `knowledge_map`, none first.
   No verify tier runs the `map` route.
+- **ML-DSA passkeys are an opt-in algorithm.** `AuthAlgorithm` now also accepts COSE -48, -49 and -50 (ML-DSA-44/65/87, key type AKP). List
+  one or more in `algorithms` to advertise and verify them. `resolveAuthServices` throws at startup unless the Worker sets the
+  `webcrypto_modern_algorithms` compatibility flag. `AUTH_SUPPORTED_ALGORITHMS` is unchanged.
+- **`serveWorker` takes `compatibilityFlags`**, the flags the Worker runs under in place of its config's `compatibility_flags`, so one config
+  serves a spec with a flag and without it.
 
 ### Changed
 
+- **`createAnonymousSession` and `createFlash` refuse a `maxAge` that is not a finite number of at least one second when they are called.**
+  Both build their signed cookie on the first request, so such a `maxAge` used to surface only there, as `createSignedCookie`'s refusal. It now
+  throws synchronously from the factory, before the middleware or the flasher is returned.
 - **The no-argument `knowledge_map` is about 40% smaller, so a session that lists every document pays less for it in every later turn.**
   A namespace's README under `src/` now shares one line that names each by its path, and a line drops a title its path or description already
   says. A document without frontmatter, such as the root README, is described by its heading and its opening sentence. Forge's map falls from
@@ -77,6 +93,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   wrapped entry was cut at the line break in search and in `knowledge_map`. An entry now runs on through every following line indented by
   two or more spaces, joined with a space, until a blank line, an unindented line or the next entry. `validate-docs` still compares only the
   entry's leading phrase with its heading. Nothing to upgrade: the next index build carries the whole gloss.
+- **Integrate's clean removes a landed task's worktree and branch when a later task changed the same file on `dev`.** The clean compared
+  the branch's whole blobs with `dev`'s, so a file another task also edited, `CHANGELOG.md` nearly always, kept the worktree and branch as
+  holding work `dev` lacked. It now merges the branch's own change into `dev` from their fork with `git merge-tree`, and keeps the branch only
+  when that merge conflicts or changes `dev`'s tree. A branch with a commit `dev` lacks is still kept.
 
 ---
 

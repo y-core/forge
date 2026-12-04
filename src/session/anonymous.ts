@@ -48,6 +48,11 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
   const ttlSeconds = options.ttlSeconds ?? maxAge;
   if (options.kv !== undefined)
     assertKVSessionTtl("createAnonymousSession", options.ttlSeconds === undefined ? "maxAge" : "ttlSeconds", ttlSeconds);
+  if (!Number.isFinite(maxAge)) throw new Error(`createAnonymousSession: maxAge is ${maxAge}, which is not a finite number.`);
+  if (maxAge < 1)
+    throw new Error(
+      `createAnonymousSession: maxAge is ${maxAge}, below the 1-second floor — a cookie signed under it would expire as it is minted.`,
+    );
   // Keyed on `env` identity, never on `(cookieName, secure, ring)`: the cached middleware closes
   // over one tenant's KV namespace, so a value-keyed cache would serve tenant A's sessions to B.
   const cache = new WeakMap<object, Middleware>();

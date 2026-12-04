@@ -29,7 +29,7 @@ audience: consumer
 - §5 What Mounting Costs You: the bindings, the fixtures they break, the session lifetimes against AAL1 and AAL2, the reads each request makes,
   the navbar items, and the pre-release caveat
 - §6 Embedding an Auth View in Your Own Page: why the failure is a `Response`, the `guarded` claim, the shared CSRF policy, and the heading
-- §7 Rotating the Key Ring: the per-key seal bound, what crossing it costs, the cadence, and what dropping a retired secret early costs
+- §7 Rotating the Key Ring: the per-key seal bound, what crossing it costs, the cadence, the cost of an early drop, and a suite change
 - §8 Turnstile on the Anonymous Forms: which forms it covers, why it is an `AuthWebOptions` field, who names the actions, what a refusal answers,
   and why the forms submit over htmx
 
@@ -442,6 +442,15 @@ your deployment offers `totp-app` as mandatory**: where it is optional, nothing 
 a key id, because it deletes the complement of the active key and a wrong id would take the live enrolments. It takes the offered kinds and the
 mandatory ones as plain values rather than the registry, because a scheduled handler has no request to build factor services from.
 
+**A cipher-suite change is migrated exactly as a rotation.** A successor suite arrives as a key id under a new label
+([`src/crypto/keyring/README.md`][keyring-frame] "What a frame is" owns that ruling), so everything made under the old suite names a key id other
+than the active one. A verification re-seals the TOTP secret, `countSecretsNotUnder` and `authKeysRetirable` measure what is left,
+`purgeStaleTotpSecrets` bounds the wait, and the session middleware re-signs each cookie that names an old key id, signed expiry included
+([`src/session/README.md`][session-rotate] "Rotating a signing secret"). The tests that pin today's auth labels are `src/auth/keys/ring.test.ts`
+"authKeyId — the known answer", `src/auth/keys/token.test.ts` "the auth token known answer", `src/auth/web/guards.test.ts` "the approval digest
+known answer", and `src/auth/factors/totp-secret.test.ts` "a TOTP frame sealed before the keyring namespace existed", which opens an old TOTP
+frame byte for byte.
+
 The mechanism of a rotation, and what `importAuthKeyRing` demands of each secret, is [`src/auth/README.md`][auth-readme] section “Rotating the
 signing secret”.
 
@@ -525,6 +534,7 @@ swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 [iv-1d]: ./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-4a]: ./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ./INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
+[keyring-frame]: ../src/crypto/keyring/README.md#what-a-frame-is
 [namespaces-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
@@ -532,6 +542,7 @@ swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 [security-readme]: ../src/security/README.md
 [session-readme]: ../src/session/README.md
 [session-readme-start]: ../src/session/README.md#getting-started
+[session-rotate]: ../src/session/README.md#rotating-a-signing-secret
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret

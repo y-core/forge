@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { decodeCosePublicKey } from "./cose";
 import { createPasskeyKeyPair } from "./passkey.fixture";
-import { verifyPasskeySignature } from "./signature";
+import { importMlDsaPublicKey, verifyPasskeySignature } from "./signature";
 import type { CosePublicKey } from "./types";
 import type { PasskeyKeyPair } from "./types";
 
@@ -11,7 +11,7 @@ const DATA = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) as Uint8Array<ArrayBuffer>
 const KEYS: PasskeyKeyPair[] = [];
 
 beforeAll(async () => {
-  for (const algorithm of [-7, -8, -257] as const) KEYS.push(await createPasskeyKeyPair(algorithm));
+  for (const algorithm of [-7, -8, -257, -48, -49, -50] as const) KEYS.push(await createPasskeyKeyPair(algorithm));
 });
 
 function decoded(pair: PasskeyKeyPair): CosePublicKey {
@@ -54,5 +54,44 @@ describe("verifyPasskeySignature", () => {
     const pair = KEYS.find((candidate) => candidate.algorithm === -7);
     if (!pair) throw new Error("no ES256 fixture key");
     expect(await verifyPasskeySignature(decoded(pair), new Uint8Array(64).fill(1), DATA)).toBe(false);
+  });
+});
+
+describe("verifyPasskeySignature — ML-DSA", () => {
+  function pairFor(algorithm: number): PasskeyKeyPair {
+    const pair = KEYS.find((candidate) => candidate.algorithm === algorithm);
+    if (!pair) throw new Error(`no fixture key for ${algorithm}`);
+    return pair;
+  }
+
+  it("refuses an ML-DSA-65 signature with one bit flipped", async () => {
+    const pair = pairFor(-49);
+    const tampered = await pair.sign(DATA);
+    tampered[100] = (tampered[100] ?? 0) ^ 0x01;
+    expect(await verifyPasskeySignature(decoded(pair), tampered, DATA)).toBe(false);
+  });
+
+  it("refuses an ML-DSA-65 signature one byte short, without throwing", async () => {
+    const pair = pairFor(-49);
+    const genuine = await pair.sign(DATA);
+    expect(await verifyPasskeySignature(decoded(pair), genuine.slice(0, genuine.byteLength - 1), DATA)).toBe(false);
+  });
+
+  it("refuses an ML-DSA-44 signature checked under an ML-DSA-65 key", async () => {
+    const accepted = await verifyPasskeySignature(decoded(pairFor(-49)), await pairFor(-48).sign(DATA), DATA);
+    expect(accepted).toBe(false);
+  });
+});
+
+describe("importMlDsaPublicKey", () => {
+  it("imports a genuine ML-DSA-65 public key for verification", async () => {
+    const key = decoded(KEYS.find((candidate) => candidate.algorithm === -49) as PasskeyKeyPair) as { pub: Uint8Array<ArrayBuffer> };
+    const imported = await importMlDsaPublicKey("ML-DSA-65", key.pub);
+    expect([imported.type, imported.algorithm.name, imported.usages.join()]).toEqual(["public", "ML-DSA-65", "verify"]);
+  });
+
+  it("rejects a public key one byte short of its parameter set", async () => {
+    const key = decoded(KEYS.find((candidate) => candidate.algorithm === -49) as PasskeyKeyPair) as { pub: Uint8Array<ArrayBuffer> };
+    await expect(importMlDsaPublicKey("ML-DSA-65", key.pub.slice(0, 1951))).rejects.toMatchObject({ name: "DataError" });
   });
 });

@@ -7,6 +7,8 @@ import { importKeyRingUnder, keyRingKeyId, lookupKeyRingKey } from "../../crypto
 import type { KeyRing, KeyRingDomain } from "../../crypto/keyring/types";
 import { assertSecretStrength } from "../../crypto/primitives/strength";
 import { AUTH_SUPPORTED_ALGORITHMS } from "../config";
+import { COSE_ML_DSA, isCoseMlDsaAlgorithm } from "../passkey/cose";
+import { importMlDsaPublicKey } from "../passkey/signature";
 import type { AuthAlgorithm } from "../types";
 import type { AuthOptions, AuthServices } from "./types";
 
@@ -28,14 +30,27 @@ export function importAuthKeyRing(secrets: [string, ...string[]]): Promise<KeyRi
 }
 
 async function assertAlgorithmsAvailable(algorithms: readonly AuthAlgorithm[]): Promise<void> {
-  if (!algorithms.includes(-8)) return;
-  try {
-    await crypto.subtle.importKey("raw", new Uint8Array(32), { name: "Ed25519" }, false, ["verify"]);
-  } catch (cause) {
-    throw new Error(
-      "resolveAuthServices: COSE -8 (Ed25519) is configured but this runtime cannot import an Ed25519 key — raise the Worker's compatibility date, or drop -8 from `algorithms`",
-      { cause },
-    );
+  if (algorithms.includes(-8)) {
+    try {
+      await crypto.subtle.importKey("raw", new Uint8Array(32), { name: "Ed25519" }, false, ["verify"]);
+    } catch (cause) {
+      throw new Error(
+        "resolveAuthServices: COSE -8 (Ed25519) is configured but this runtime cannot import an Ed25519 key — raise the Worker's compatibility date, or drop -8 from `algorithms`",
+        { cause },
+      );
+    }
+  }
+  for (const algorithm of algorithms) {
+    if (!isCoseMlDsaAlgorithm(algorithm)) continue;
+    const { name, publicKeyBytes } = COSE_ML_DSA[algorithm];
+    try {
+      await importMlDsaPublicKey(name, new Uint8Array(publicKeyBytes));
+    } catch (cause) {
+      throw new Error(
+        `resolveAuthServices: COSE ${algorithm} (${name}) is configured but this runtime cannot import an ${name} key — add the \`webcrypto_modern_algorithms\` compatibility flag to the Worker, or drop ${algorithm} from \`algorithms\``,
+        { cause },
+      );
+    }
   }
 }
 

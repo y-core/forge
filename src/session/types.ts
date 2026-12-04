@@ -74,9 +74,14 @@ export interface SignedCookieReading {
   readonly current: boolean;
 }
 
-/** Options for `createSignedCookie`, minus the flags it fixes itself. @public */
-export interface SignedCookieOptions extends Omit<CookieAttributes, "httpOnly" | "sameSite" | "secure"> {
+interface SignedCookieShared extends Omit<CookieAttributes, "expires" | "httpOnly" | "maxAge" | "sameSite" | "secure"> {
   /** The active key signs and every key on the ring verifies, so a rotation keeps existing cookies valid; an `importKeyRing` ring only. */
   ring: KeyRing;
   sameSite?: "Strict" | "Lax";
 }
+
+/** Options for `createSignedCookie`, minus the flags it fixes itself. @public */
+export type SignedCookieOptions =
+  | (SignedCookieShared & { maxAge: number; expires?: never; lifetime?: never })
+  | (SignedCookieShared & { expires: Date; maxAge?: never; lifetime?: never })
+  | (SignedCookieShared & { lifetime: number; maxAge?: never; expires?: never });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
-import { decodeCoseKey, decodeCosePublicKey } from "./cose";
+import { decodeCoseKey, decodeCosePublicKey, isCoseMlDsaAlgorithm } from "./cose";
 import type { CborValue } from "./types";
 
 const X_HEX = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
@@ -115,7 +115,7 @@ describe("decodeCoseKey — EdDSA and RS256", () => {
     }
   });
 
-  it("refuses an algorithm outside the three it can verify", () => {
+  it("refuses an algorithm outside those it can verify", () => {
     expect(() =>
       decodeCoseKey(
         coseMap([
@@ -152,5 +152,86 @@ describe("decodeCosePublicKey", () => {
 
   it("refuses CBOR that is not a map", () => {
     expect(() => decodeCosePublicKey(hexToBytes("83010203"))).toThrow("decodeCosePublicKey: a COSE_Key must be a CBOR map");
+  });
+});
+
+/** The three ML-DSA parameter sets as RFC 9964 registers them: COSE id, WebCrypto name, raw public key length. */
+const ML_DSA_SETS = [
+  { algorithm: -48, name: "ML-DSA-44", bytes: 1312 },
+  { algorithm: -49, name: "ML-DSA-65", bytes: 1952 },
+  { algorithm: -50, name: "ML-DSA-87", bytes: 2592 },
+] as const;
+
+function akpMap(algorithm: number, pub: CborValue, kty = 7): Map<CborValue, CborValue> {
+  return coseMap([
+    [1, kty],
+    [3, algorithm],
+    [-1, pub],
+  ]);
+}
+
+describe("decodeCoseKey — ML-DSA", () => {
+  // Written by hand rather than through the fixture's encoder, so the ids, the AKP key type and the
+  // `pub` label are pinned on the wire and not merely in agreement with the code that writes them.
+  it("decodes the AKP key of each parameter set from its wire bytes, consuming all of them", () => {
+    const vectors = [
+      { prefix: "a3010703382f20590520", algorithm: -48, name: "ML-DSA-44", bytes: 1312 },
+      { prefix: "a30107033830205907a0", algorithm: -49, name: "ML-DSA-65", bytes: 1952 },
+      { prefix: "a3010703383120590a20", algorithm: -50, name: "ML-DSA-87", bytes: 2592 },
+    ];
+    for (const vector of vectors) {
+      const pubHex = "a5".repeat(vector.bytes);
+      const input = hexToBytes(`${vector.prefix}${pubHex}`);
+      const decoded = decodeCosePublicKey(input);
+      const key = decoded.key as { algorithm: number; name: string; pub: Uint8Array };
+      expect(`${vector.algorithm}: ${key.algorithm} ${key.name} ${bytesToHex(key.pub) === pubHex} ${decoded.bytesRead}`).toBe(
+        `${vector.algorithm}: ${vector.algorithm} ${vector.name} true ${input.length}`,
+      );
+    }
+  });
+
+  it("refuses a public key one byte short of and one byte past each parameter set's length", () => {
+    for (const set of ML_DSA_SETS) {
+      for (const length of [set.bytes - 1, set.bytes + 1]) {
+        expect(() => decodeCoseKey(akpMap(set.algorithm, new Uint8Array(length)))).toThrow(
+          `decodeCoseKey: label -1 must be ${set.bytes} bytes, got ${length}`,
+        );
+      }
+    }
+  });
+
+  it("refuses an ML-DSA algorithm under an EC2 or OKP key type", () => {
+    for (const kty of [2, 1]) {
+      expect(() => decodeCoseKey(akpMap(-49, new Uint8Array(1952), kty))).toThrow("decodeCoseKey: algorithm -49 requires an AKP key");
+    }
+  });
+
+  it("refuses an AKP key type carrying a classical algorithm", () => {
+    expect(() => decodeCoseKey(akpMap(-7, new Uint8Array(1952)))).toThrow("decodeCoseKey: algorithm -7 requires an EC2 key");
+  });
+
+  it("refuses an AKP key whose public key is missing or a text string", () => {
+    const missing = coseMap([
+      [1, 7],
+      [3, -49],
+    ]);
+    expect(() => decodeCoseKey(missing)).toThrow("decodeCoseKey: label -1 is missing or not a byte string");
+    expect(() => decodeCoseKey(akpMap(-49, "a5".repeat(1952)))).toThrow("decodeCoseKey: label -1 is missing or not a byte string");
+  });
+});
+
+describe("isCoseMlDsaAlgorithm", () => {
+  it("names exactly the three ML-DSA ids, and neither the classical ones nor their neighbours", () => {
+    const rows = [
+      { input: -48, expected: true },
+      { input: -49, expected: true },
+      { input: -50, expected: true },
+      { input: -7, expected: false },
+      { input: -8, expected: false },
+      { input: -257, expected: false },
+      { input: -47, expected: false },
+      { input: -51, expected: false },
+    ];
+    for (const row of rows) expect(`${row.input}: ${isCoseMlDsaAlgorithm(row.input)}`).toBe(`${row.input}: ${row.expected}`);
   });
 });

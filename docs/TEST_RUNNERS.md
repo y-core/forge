@@ -167,10 +167,11 @@ discovery pattern in `playwright.config.ts` is one `bun test` never collects, an
 harness from the `chromium` project.
 
 **`serveWorker` in `@y-core/forge/testing/harness` is the one start, for forge and its consumers alike**; its options — `entry`, `dev`,
-`siteHost`, and the `SITE_ORIGIN` it sets — are `src/testing/README.md`'s. An inline harness config has no `secrets` of its own, so under `entry`
-they reach the Worker as vars. Forge's specs reach it through `tests/workerd/harness.fixture.ts`, whose `harnessTest(options)` returns a Playwright
-`test` with a worker-scoped `served` fixture, closed when the worker ends. That wrapper stays unpublished, because publishing it would make
-`@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests share one Worker and files run side by side.
+`siteHost`, `compatibilityFlags`, and the `SITE_ORIGIN` it sets — are `src/testing/README.md`'s. An inline harness config has no `secrets` of its
+own, so under `entry` they reach the Worker as vars. Forge's specs reach it through `tests/workerd/harness.fixture.ts`, whose
+`harnessTest(options)` returns a Playwright `test` with a worker-scoped `served` fixture, closed when the worker ends. That wrapper stays
+unpublished, because publishing it would make `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests
+share one Worker and files run side by side.
 
 <!-- rule:forge-harness-copy-ignored --> `serveWorker` writes its config copy beside the Worker config and deletes it in `harness.close()`, so a run
 killed before then leaves an untracked file for the next `git add`; `validate-config-files` holds an app's `.gitignore` to it under `baseline`.

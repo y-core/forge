@@ -803,6 +803,11 @@ them where a value has to survive a round trip through an email or a URL and sha
 A token is authenticated before it is judged expired, so a reason is trustworthy when you get one. `AuthTokenReason` is for your logs and your
 branching, never for a client.
 
+**A token's first byte is a version that marks its frame layout, and the tag covers it.** `decodeAuthToken` refuses any other version as
+`unsupported-version`. The byte names no algorithm: the key id after it does, as every key id on a ring does
+([`src/crypto/keyring/README.md`][keyring-frame] "What a frame is"). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
+token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "authKeyId — the known answer" pins the key id.
+
 **Every `AuthTokenPurpose` is taken, and `identity` in particular is not a spare** — it is the email-change purpose. A new use needs a
 purpose of its own, which is a change to this namespace rather than a call you can make.
 
@@ -1235,8 +1240,9 @@ failure panel at `429`, with `Retry-After` set from the factor's `attemptWindowM
 "that did not match" and keeps that notice's `422`, so the status says nothing about whether the address has an account
 ([`AUTH_FLOWS.md`][af-2b] §2b).
 
-**A credential this runtime cannot verify is never advertised.** `AUTH_SUPPORTED_ALGORITHMS` is the default set, and COSE `-8` is opt-in behind a
-probe that throws at resolution rather than at the first sign-in ([`NAMESPACES.md`][namespaces-5h] §5h).
+**A credential this runtime cannot verify is never advertised.** `AUTH_SUPPORTED_ALGORITHMS` is the default set. COSE `-8` (Ed25519) and the
+ML-DSA ids `-48`, `-49` and `-50` are opt-in through `algorithms`, each behind a probe that throws at resolution rather than at the first
+sign-in. ML-DSA needs the compatibility flag `webcrypto_modern_algorithms` ([`CRYPTOGRAPHY.md`][cryptography-5] §5).
 
 **Forge's own auth pages default to `Cache-Control: no-store`** and carry `robots: "noindex"`. The header is merged rather than imposed, so a page
 naming its own still wins; a page you route yourself shall set both.
@@ -1272,6 +1278,7 @@ is the one shape with no in-band answer of that kind, so a malformed owner id co
 - [`src/form/README.md`][form-readme] — the CSRF policy, and the token every auth mutation carries
 - [`src/storage/README.md`][storage-readme] — the `D1Client` every adapter is built over, and the UUIDv7 set
 - [`src/crypto/README.md`][crypto-readme] — the `crypto` container, and the key ring this namespace signs and seals under
+- [`docs/CRYPTOGRAPHY.md`][cryptography-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
 
 [af]: ../../docs/AUTH_FLOWS.md
 [af-1]: ../../docs/AUTH_FLOWS.md#1-signup
@@ -1302,6 +1309,7 @@ is the one shape with no in-band answer of that kind, so a malformed owner id co
 [boundaries-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [crypto-readme]: ../crypto/README.md
+[cryptography-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
 [dm]: ../../docs/DATABASE_MANAGEMENT.md
 [dm-5]: ../../docs/DATABASE_MANAGEMENT.md#5-the-migration-lint-rules
 [eh-1c]: ../../docs/FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
@@ -1309,6 +1317,7 @@ is the one shape with no in-band answer of that kind, so a malformed owner id co
 [form-readme]: ../form/README.md
 [form-readme-refusal]: ../form/README.md#answering-a-refusal-yourself
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
+[keyring-frame]: ../crypto/keyring/README.md#what-a-frame-is
 [keyring-readme]: ../crypto/keyring/README.md
 [namespaces-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url

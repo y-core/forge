@@ -42,6 +42,7 @@ import type { AccessTokenStore, AuthAccessToken, AuthFactorKind, AuthSessionReco
 import {
   accessTokenCtx,
   approvalCode,
+  approvalCodeMatches,
   authFreshStepUpWindow,
   createAuthGuards,
   requireAdmin,
@@ -1292,6 +1293,18 @@ describe("requireApproval", () => {
       answers.push(locationOf(await app.request("/admin/users")));
     }
     expect(answers).toEqual(malformed.map(() => ({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" })));
+  });
+});
+
+describe("the approval digest known answer", () => {
+  const DIGEST = "iFsxdwVF.dtAKxJD4oi5avV9e-JQXRpgMTwNIn4B6zxrIf_Yvow4";
+
+  it("accepts a kid.mac digest pinned from this release for its code, and refuses it for another", async () => {
+    expect(retiredRing.activeKeyId).toBe("iFsxdwVF");
+    expect([
+      await approvalCodeMatches(retiredRing, DIGEST, "known-answer-code"),
+      await approvalCodeMatches(retiredRing, DIGEST, "another-code"),
+    ]).toEqual([true, false]);
   });
 });
 

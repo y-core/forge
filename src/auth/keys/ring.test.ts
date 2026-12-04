@@ -10,7 +10,7 @@ import { hexToBytes } from "../../crypto/primitives/bytes";
 import { createTestContext } from "../../testing/context";
 import { buildRequest } from "../../testing/request";
 import { v } from "../../validation/validation";
-import { importAuthKeyRing, resolveAuthServices } from "./ring";
+import { authKeyId, importAuthKeyRing, resolveAuthServices } from "./ring";
 import type { AuthOptions } from "./types";
 
 const KEY_1 = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
@@ -55,6 +55,12 @@ describe("importAuthKeyRing — kept apart from at-rest sealing", () => {
     );
 
     expect(await derivePseudonym(await importKeyRing([SECRET]), request)).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("authKeyId — the known answer", () => {
+  it("derives the key id pinned from this release, so a change to the auth key-id label fails here", async () => {
+    expect(await authKeyId(KEY_1)).toBe("ELUodSJ9");
   });
 });
 
@@ -249,6 +255,77 @@ describe("resolveAuthServices — with Ed25519 import unavailable", () => {
   it("resolves normally when -8 is not configured", async () => {
     const services = await resolveAuthServices(contextFor({}), { ring: () => ring() });
     expect(services.algorithms).toEqual([-7, -257]);
+  });
+});
+
+describe("resolveAuthServices — the ML-DSA capability probe", () => {
+  it("accepts -48, -49 and -50 on a runtime that can import ML-DSA keys", async () => {
+    const services = await resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-48, -49, -50, -7, -257] });
+    expect(services.algorithms).toEqual([-48, -49, -50, -7, -257]);
+  });
+});
+
+/** Swaps `importKey` for one that refuses the named algorithms, as workerd does without `webcrypto_modern_algorithms`. */
+function refuseImportOf(refused: (name: string) => boolean) {
+  const original = crypto.subtle.importKey.bind(crypto.subtle);
+  beforeAll(() => {
+    // oxlint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block
+    (crypto.subtle as any).importKey = (format: string, keyData: unknown, algorithm: unknown, ...rest: unknown[]) => {
+      const name = typeof algorithm === "string" ? algorithm : (algorithm as { name?: string })?.name;
+      if (name !== undefined && refused(name)) return Promise.reject(new Error("Unrecognized name."));
+      // oxlint-disable-next-line typescript/no-explicit-any -- pass-through to the real implementation
+      return (original as any)(format, keyData, algorithm, ...rest);
+    };
+  });
+  afterAll(() => {
+    // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+    (crypto.subtle as any).importKey = original;
+  });
+}
+
+describe("resolveAuthServices — with ML-DSA import unavailable", () => {
+  refuseImportOf((name) => name.startsWith("ML-DSA-"));
+
+  it("throws when -49 is configured, naming the compatibility flag and the opt-out", async () => {
+    await expect(resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-49, -7, -257] })).rejects.toThrow(
+      new Error(
+        "resolveAuthServices: COSE -49 (ML-DSA-65) is configured but this runtime cannot import an ML-DSA-65 key — add the `webcrypto_modern_algorithms` compatibility flag to the Worker, or drop -49 from `algorithms`",
+      ),
+    );
+  });
+
+  it("names ML-DSA-44 and the flag when -48 alone is configured", async () => {
+    await expect(resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-48] })).rejects.toThrow(
+      new Error(
+        "resolveAuthServices: COSE -48 (ML-DSA-44) is configured but this runtime cannot import an ML-DSA-44 key — add the `webcrypto_modern_algorithms` compatibility flag to the Worker, or drop -48 from `algorithms`",
+      ),
+    );
+  });
+
+  it("throws before the ring resolver is called, so a misconfiguration cannot half-succeed", async () => {
+    let calls = 0;
+    const resolve = (): KeyRing => {
+      calls++;
+      return ring();
+    };
+    await expect(resolveAuthServices(contextFor({}), { ring: resolve, algorithms: [-50] })).rejects.toThrow("COSE -50 (ML-DSA-87) is configured");
+    expect(calls).toBe(0);
+  });
+
+  it("resolves the defaults, and Ed25519 alone, when no ML-DSA id is configured", async () => {
+    expect((await resolveAuthServices(contextFor({}), { ring: () => ring() })).algorithms).toEqual([-7, -257]);
+    expect((await resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-8, -7, -257] })).algorithms).toEqual([-8, -7, -257]);
+  });
+});
+
+describe("resolveAuthServices — with only ML-DSA-87 import unavailable", () => {
+  refuseImportOf((name) => name === "ML-DSA-87");
+
+  it("refuses the configuration naming -50, and resolves one that leaves -50 out", async () => {
+    await expect(resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-48, -50] })).rejects.toThrow(
+      "COSE -50 (ML-DSA-87) is configured but this runtime cannot import an ML-DSA-87 key",
+    );
+    expect((await resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-48, -49] })).algorithms).toEqual([-48, -49]);
   });
 });
 

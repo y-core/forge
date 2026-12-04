@@ -132,7 +132,7 @@ export const HOSTILE_TEXT_ESCAPED = "Ada &amp; &quot;Bob&quot; &lt;script&gt;&#3
 export const fakeWebRing = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370"]);
 
 /** The session cookie every web unit mounts `sessionMiddleware` with. @internal */
-export const fakeSessionCookie = createSignedCookie("__session", { path: "/", ring: fakeWebRing });
+export const fakeSessionCookie = createSignedCookie("__session", { path: "/", ring: fakeWebRing, lifetime: 31_536_000 });
 
 /** Which kinds carry an enrolment row; email-OTP's enrolment is a verified email, so it has none. @internal */
 export const AUTH_EXPLICIT_FACTORS: readonly AuthFactorKind[] = ["passkey", "recovery-code", "totp-app"];

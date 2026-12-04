@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import { ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import { changedFiles, git, isAncestor, mainWorktree, worktreeEntries } from "./git";
+import { git, isAncestor, mainWorktree, mergeTree, treeOf, worktreeEntries } from "./git";
 import type { CleanItem } from "./push";
 import { taskId } from "./scope";
 
@@ -15,14 +15,15 @@ export function porcelain(cwd: string): string {
   return listed.ok ? listed.data : "unreadable";
 }
 
-/** Whether `upstream`, or the `carried` candidate, holds `branch`'s work: it contains the branch, or holds every file the branch changed as the branch does. @internal */
+/** Whether `upstream`, or the `carried` candidate, holds `branch`'s work: it contains the branch, or merging the branch's own change into it from their fork leaves it as it is. @internal */
 export function branchHeld(cwd: string, branch: string, upstream: string, carried?: string): boolean {
   if (isAncestor(cwd, branch, upstream)) return true;
   if (carried !== undefined && isAncestor(cwd, branch, carried)) return true;
   const fork = git(cwd, "merge-base", branch, upstream);
   if (!fork.ok) return false;
-  const files = changedFiles(cwd, fork.data, branch);
-  return files.ok && (files.data.length === 0 || git(cwd, "diff", "--quiet", branch, upstream, "--", ...files.data).ok);
+  const merged = mergeTree(cwd, fork.data, upstream, branch);
+  const held = treeOf(cwd, upstream);
+  return merged.ok && held.ok && merged.data.conflicts.length === 0 && merged.data.tree === held.data;
 }
 
 /** The worktrees that have `ref` checked out. @internal */

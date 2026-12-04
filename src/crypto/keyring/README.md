@@ -109,9 +109,26 @@ database write from moving a working secret between accounts. `sealAtRest` and `
 A frame is `kid(6) ‖ nonce(12) ‖ ciphertext‖tag(16)`, so an empty plaintext still seals to 34 bytes, and anything shorter is damaged. Store it as a
 blob.
 
-**The frame carries no version byte, and it never will.** A version byte would be a second frame format for every reader to accept. A new
-derivation arrives as a new domain string inside forge instead, so a frame you store today opens under every later release. `auth` seals its TOTP
-secrets in this same frame format. It seals them under its own domain, `y-core/forge/auth/v1`, so `openAtRest` never opens one.
+**The frame carries no version byte, and it never will.** A version byte would be a second frame format for every reader to accept. The key id
+already names the algorithms: it is derived from the root secret under a key-id label, and today's labels stand for AES-256-GCM, HMAC-SHA-256 and
+HKDF-SHA-256. The same holds for every value that carries a key id — a frame, a signature, a CSRF token, a signed cookie, a signed URL, and
+`auth`'s tokens and TOTP secrets. `auth` seals its TOTP secrets in this same frame format, under labels of its own, so `openAtRest` never opens
+one.
+
+**A successor cipher suite arrives as a new key-id label, and it migrates as a rotation.** Forge gives a new suite a new key-id label and new
+subkey labels, and never reuses a label. A value made under the old suite keeps opening or verifying while the ring still accepts that suite. Rows
+move by [re-sealing on open](#re-sealing-on-open) and by the sweep in [Retiring an old secret](#retiring-an-old-secret); [`AUTH_MOUNTING.md`][am-7]
+§7 says how `auth` and signed cookies move. Known answers pin today's labels, so a changed label fails a test before it ships:
+`src/crypto/keyring/seal.test.ts` "the keyring/v1 known answer", `src/crypto/keyring/signature.test.ts` "answers the pinned signature for a fixed
+secret, purpose and value", and `src/session/cookie.test.ts` "wire format — golden vectors".
+
+**Some values carry no key id, and each meets a suite change its own way:**
+
+- **A pseudonym** changes as it does on a rotation, and the pin under [Gotchas](#gotchas) keeps the old one.
+- **`auth`'s access-token, session and recovery-code hashes** are bare SHA-256, held to 32 bytes by a `CHECK` on each column in
+  `src/auth/schema.sql`. A different hash is a migration of its own, not a rotation.
+- **A TOTP code and a webhook signature** follow external standards, RFC 6238 and Standard Webhooks, and the standard sets the algorithm.
+- **A passkey credential** stores its COSE algorithm in a column of its own row.
 
 ### Re-sealing on open
 

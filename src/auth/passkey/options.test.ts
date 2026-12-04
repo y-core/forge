@@ -118,6 +118,15 @@ describe("createPasskeyRegistrationOptions", () => {
     ]);
   });
 
+  it("advertises exactly [-49, -7, -257], in that order, when ML-DSA-65 is opted into", async () => {
+    const built = await createPasskeyRegistrationOptions(ceremony({ algorithms: [-49, -7, -257] }), SUBJECT);
+    expect(built.ok && built.data.pubKeyCredParams).toEqual([
+      { type: "public-key", alg: -49 },
+      { type: "public-key", alg: -7 },
+      { type: "public-key", alg: -257 },
+    ]);
+  });
+
   it("asks for no attestation, whatever else is configured", async () => {
     const built = await createPasskeyRegistrationOptions(ceremony({ userVerification: "required", residentKey: "required" }), SUBJECT);
     expect(built.ok && built.data.attestation).toBe("none");

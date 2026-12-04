@@ -416,6 +416,9 @@ const PLANTS = [
   '  renderSuccess(message, { successAttr: c.req.query("marker") })',
   "  const url = await createSignedObjectUrl(ringOf(c.env.CSRF_SECRET), base, key);",
   'import { defineLintRule } from "../report";',
+  '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);',
+  '  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);',
+  'import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";',
 ].join("\n");
 
 function materialise(glob: string): string {

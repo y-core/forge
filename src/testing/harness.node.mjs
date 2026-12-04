@@ -18,13 +18,14 @@ var FORGE_DEV_DEFINE = { name: "__FORGE_DEV__", value: "true" };
 var FORGE_DEV_DEFINE_ARG = `${FORGE_DEV_DEFINE.name}:${FORGE_DEV_DEFINE.value}`;
 
 // src/testing/harness.ts
-function derivedConfig(raw, entry, armed = false) {
+function derivedConfig(raw, options = {}) {
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
   return {
     ...rest,
-    ...entry === void 0 ? {} : { main: resolve(entry) },
-    ...armed ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
+    ...options.entry === void 0 ? {} : { main: resolve(options.entry) },
+    ...options.compatibilityFlags === void 0 ? {} : { compatibility_flags: [...options.compatibilityFlags] },
+    ...options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
     ...Object.keys(dev).length > 0 ? { dev } : {}
   };
 }
@@ -56,7 +57,7 @@ function withSiteOrigin(input, origin) {
 async function serveWorker(options) {
   const derived = join(dirname(resolve(options.config)), `.wrangler-harness-${crypto.randomUUID()}.json`);
   const raw = experimental_readRawConfig({ config: options.config }).rawConfig;
-  writeFileSync(derived, JSON.stringify(derivedConfig(raw, options.entry, options.dev === true)));
+  writeFileSync(derived, JSON.stringify(derivedConfig(raw, options)));
   const input = harnessInput(options, derived);
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);

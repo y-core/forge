@@ -1801,7 +1801,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
 
   it('verifies one page\'s bound and unbound tokens under subject "session" with an unbound target path', async () => {
     const world = csrfWorld(ring);
-    const cookie = createSignedCookie("__session", { path: "/", ring: await importKeyRing([SESSION_SECRET]) });
+    const cookie = createSignedCookie("__session", { path: "/", ring: await importKeyRing([SESSION_SECRET]), lifetime: 3600 });
     const app = new Forge();
     applyMiddlewareChain(app, {
       securityHeaders: {},
@@ -1849,7 +1849,7 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
   const lasting = (maxAge?: number): SessionMiddleware =>
     sessionMiddleware(
       createCookieSessionStorage(),
-      createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? {} : { maxAge }) }),
+      createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? { lifetime: 3600 } : { maxAge }) }),
     );
 
   it("accepts a 1-minute cookie, and a chain with no session slot, when no contribution states a lifetime", () => {

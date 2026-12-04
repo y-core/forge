@@ -200,6 +200,23 @@ describe("decodeAuthToken — cross-domain isolation", () => {
   });
 });
 
+describe("the auth token known answer", () => {
+  const TOKEN = "AWRgcITQYmScAT12R3xbmVv5kgAAAZnILMAAAAABmcg6e6DuvU65NWgPisuy1ngWYMPQ1YmTVRq5gQulmGVaHglujrJliQeGs32XL3-Y7kaYrLzmGvF0VRoCBUM";
+
+  it("opens a verify token pinned from this release, inside its window, to its payload and timestamps", async () => {
+    const ring = await ringOf(SECRET_A);
+    expect(ring.activeKeyId).toBe("ZGBwhNBi");
+    expect(await decodeAuthToken(ring, "verify", TOKEN, { now: 1_760_000_000_001 })).toEqual({
+      ok: true,
+      data: { payload: "user:0190f5c2-7c1e-7000-8000-000000000001", issuedAt: 1_760_000_000_000, expiresAt: 1_760_000_900_000 },
+    });
+  });
+
+  it("derives the nonce key pinned from this release for that token", async () => {
+    expect(await authNonceKey(await ringOf(SECRET_A), TOKEN)).toEqual({ ok: true, data: "b14yrlQxysb6Itmd6olwjQUemuG-qFuIvFgBE2bmGYg" });
+  });
+});
+
 describe("authNonceKey", () => {
   it("returns a stable key for one token", async () => {
     const ring = await ringOf(SECRET_A);

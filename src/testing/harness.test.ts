@@ -18,7 +18,7 @@ describe("derivedConfig", () => {
   });
 
   it("replaces main with the absolute entry and keeps the declared secrets, which a path input's secrets satisfy", () => {
-    expect(derivedConfig(RAW, "/app/tests/entry.ts")).toEqual({ ...RAW, main: "/app/tests/entry.ts" });
+    expect(derivedConfig(RAW, { entry: "/app/tests/entry.ts" })).toEqual({ ...RAW, main: "/app/tests/entry.ts" });
   });
 
   it("drops local_protocol and keeps every other dev key", () => {
@@ -30,18 +30,37 @@ describe("derivedConfig", () => {
   });
 
   it("defines __FORGE_DEV__ as true for an armed Worker, as `forge cf dev` does", () => {
-    expect(derivedConfig(RAW, undefined, true)).toEqual({ ...RAW, define: { __FORGE_DEV__: "true" } });
+    expect(derivedConfig(RAW, { dev: true })).toEqual({ ...RAW, define: { __FORGE_DEV__: "true" } });
   });
 
   it("adds no define for a strict Worker", () => {
-    expect("define" in derivedConfig(RAW, "/app/tests/entry.ts")).toBe(false);
+    expect("define" in derivedConfig(RAW, { entry: "/app/tests/entry.ts" })).toBe(false);
   });
 
   it("keeps the config's own defines beside __FORGE_DEV__, and overrides a __FORGE_DEV__ it states", () => {
-    expect(derivedConfig({ ...RAW, define: { VERSION: '"1"', __FORGE_DEV__: "false" } }, undefined, true).define).toEqual({
+    expect(derivedConfig({ ...RAW, define: { VERSION: '"1"', __FORGE_DEV__: "false" } }, { dev: true }).define).toEqual({
       VERSION: '"1"',
       __FORGE_DEV__: "true",
     });
+  });
+
+  it("replaces the config's compatibility_flags with the ones given, as a wrangler env block does", () => {
+    expect(
+      derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: ["webcrypto_modern_algorithms"] })
+        .compatibility_flags,
+    ).toEqual(["webcrypto_modern_algorithms"]);
+  });
+
+  it("keeps the config's compatibility_flags when none are given", () => {
+    expect(derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, {}).compatibility_flags).toEqual(["nodejs_compat"]);
+  });
+
+  it("runs the Worker under no compatibility flags when given an empty list", () => {
+    expect(derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: [] }).compatibility_flags).toEqual([]);
+  });
+
+  it("adds no compatibility_flags to a config that states none", () => {
+    expect("compatibility_flags" in derivedConfig(RAW)).toBe(false);
   });
 });
 

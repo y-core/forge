@@ -431,6 +431,57 @@ describe("verifyPasskeyRegistration — a key no sign-in could ever use", () => 
   });
 });
 
+describe("verifyPasskeyRegistration — ML-DSA", () => {
+  async function registerWith(key: PasskeyKeyPair, overrides: Partial<PasskeyRegistrationVerifyOptions>) {
+    const credentials = fakeCredentials();
+    const outcome = await verifyPasskeyRegistration(
+      verifyOptions(fakeChallenges().store, credentials.store, overrides),
+      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential: await fakePasskeyRegistration({ ...base(), key }) },
+      AT,
+    );
+    return { outcome, created: credentials.created };
+  }
+
+  /** An attested AKP key of these bytes under -49, since only the public half is read at registration. */
+  function akp(pub: Uint8Array<ArrayBuffer>, kty = 7): PasskeyKeyPair {
+    const cosePublicKey = ceremonyCborEncode(
+      new Map<CeremonyCborValue, CeremonyCborValue>([
+        [1, kty],
+        [3, -49],
+        [-1, pub],
+      ]),
+    );
+    return { algorithm: -49, cosePublicKey, sign: () => Promise.reject(new Error("not used")) };
+  }
+
+  it("stores an ML-DSA-65 credential under -49 with its COSE key, once -49 is in `algorithms`", async () => {
+    const key = await createPasskeyKeyPair(-49);
+    const { outcome, created } = await registerWith(key, { algorithms: [-7, -257, -49] });
+    expect(outcome.ok).toBe(true);
+    expect(created.map((row) => ({ algorithm: row.algorithm, publicKey: row.publicKey }))).toEqual([
+      { algorithm: -49, publicKey: key.cosePublicKey },
+    ]);
+  });
+
+  it("refuses an ML-DSA-65 credential under the default allowlist, storing nothing", async () => {
+    const { outcome, created } = await registerWith(await createPasskeyKeyPair(-49), {});
+    expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
+    expect(created).toEqual([]);
+  });
+
+  it("refuses an AKP key one byte short, and -49 under an EC2 key type, storing nothing", async () => {
+    const rows = [
+      { name: "1951 bytes", key: akp(new Uint8Array(1951).fill(0xa5) as Uint8Array<ArrayBuffer>) },
+      { name: "kty 2", key: akp(new Uint8Array(1952).fill(0xa5) as Uint8Array<ArrayBuffer>, 2) },
+    ];
+    for (const row of rows) {
+      const { outcome, created } = await registerWith(row.key, { algorithms: [-7, -257, -49] });
+      expect(`${row.name}: ${outcome.ok ? "stored" : outcome.error}`).toBe(`${row.name}: unsupported-key`);
+      expect(created).toEqual([]);
+    }
+  });
+});
+
 describe("verifyPasskeyRegistration — the bounds on what reaches the store", () => {
   async function register(overrides: { credentialId?: Uint8Array<ArrayBuffer>; label?: string; transports?: readonly string[] }) {
     const credentials = fakeCredentials();

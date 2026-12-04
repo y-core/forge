@@ -1,16 +1,20 @@
 import { cborDecodeFirst } from "./cbor";
 import type { CborValue } from "./types";
+import type { CoseMlDsaAlgorithm } from "./types";
 import type { CosePublicKey } from "./types";
+import type { MlDsaParameterSet } from "./types";
 
 const LABEL_KTY = 1;
 const LABEL_ALG = 3;
 const LABEL_CRV = -1;
 const LABEL_X = -2;
 const LABEL_Y = -3;
+const LABEL_PUB = -1;
 
 const KTY_OKP = 1;
 const KTY_EC2 = 2;
 const KTY_RSA = 3;
+const KTY_AKP = 7;
 
 const CRV_P256 = 1;
 const CRV_ED25519 = 6;
@@ -19,6 +23,18 @@ const CRV_ED25519 = 6;
 const RSA_MODULUS_MIN_BYTES = 256;
 const RSA_MODULUS_MAX_BYTES = 1024;
 const RSA_EXPONENT_MAX_BYTES = 8;
+
+/** Each ML-DSA parameter set by its COSE algorithm id. @internal */
+export const COSE_ML_DSA: Readonly<Record<CoseMlDsaAlgorithm, MlDsaParameterSet>> = {
+  [-48]: { name: "ML-DSA-44", publicKeyBytes: 1312 },
+  [-49]: { name: "ML-DSA-65", publicKeyBytes: 1952 },
+  [-50]: { name: "ML-DSA-87", publicKeyBytes: 2592 },
+};
+
+/** Whether a COSE algorithm id names an ML-DSA parameter set. @internal */
+export function isCoseMlDsaAlgorithm(algorithm: number): algorithm is CoseMlDsaAlgorithm {
+  return algorithm === -48 || algorithm === -49 || algorithm === -50;
+}
 
 function integerAt(key: Map<CborValue, CborValue>, label: number): number {
   const value = key.get(label);
@@ -64,6 +80,12 @@ export function decodeCoseKey(key: Map<CborValue, CborValue>): CosePublicKey {
     if (kty !== KTY_OKP) throw new Error("decodeCoseKey: algorithm -8 requires an OKP key");
     if (integerAt(key, LABEL_CRV) !== CRV_ED25519) throw new Error("decodeCoseKey: algorithm -8 requires curve Ed25519");
     return { algorithm: -8, curve: "Ed25519", point: bytesAt(key, LABEL_X, 32) };
+  }
+
+  if (isCoseMlDsaAlgorithm(algorithm)) {
+    if (kty !== KTY_AKP) throw new Error(`decodeCoseKey: algorithm ${algorithm} requires an AKP key`);
+    const { name, publicKeyBytes } = COSE_ML_DSA[algorithm];
+    return { algorithm, name, pub: bytesAt(key, LABEL_PUB, publicKeyBytes) };
   }
 
   if (algorithm === -257) {

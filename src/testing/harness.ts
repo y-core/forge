@@ -15,6 +15,8 @@ export interface ServeWorkerOptions {
   entry?: string;
   /** Serve the Worker as `forge cf dev` builds it, every `#relax/*` import resolved to its development module and armed. */
   dev?: boolean;
+  /** The compatibility flags the Worker runs under, in place of the config's `compatibility_flags`; the config's own where unset. */
+  compatibilityFlags?: readonly string[];
   /** `localhost` for a WebAuthn journey, which refuses an IP address as an RP ID; `127.0.0.1` where unset. */
   siteHost?: "127.0.0.1" | "localhost";
   secrets?: Record<string, string>;
@@ -30,15 +32,16 @@ export interface ServedWorker {
 
 type RawConfig = Record<string, unknown> & { dev?: Record<string, unknown>; define?: Record<string, string> };
 
-/** `raw` as the harness serves it: `main` replaced by `entry` where one is given, `__FORGE_DEV__` defined for `armed`, and over plain http. @internal */
-export function derivedConfig(raw: RawConfig, entry?: string, armed = false): RawConfig {
+/** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, and over plain http. @internal */
+export function derivedConfig(raw: RawConfig, options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags"> = {}): RawConfig {
   // A test reaches the origin with a plain `fetch`, which refuses the self-signed certificate wrangler serves https on.
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
   return {
     ...rest,
-    ...(entry === undefined ? {} : { main: resolve(entry) }),
-    ...(armed ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
+    ...(options.entry === undefined ? {} : { main: resolve(options.entry) }),
+    ...(options.compatibilityFlags === undefined ? {} : { compatibility_flags: [...options.compatibilityFlags] }),
+    ...(options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
     ...(Object.keys(dev).length > 0 ? { dev } : {}),
   };
 }
@@ -85,7 +88,7 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
   // because only a path input takes vars and secrets that bind over `.dev.vars`.
   const derived = join(dirname(resolve(options.config)), `.wrangler-harness-${crypto.randomUUID()}.json`);
   const raw = experimental_readRawConfig({ config: options.config }).rawConfig as RawConfig;
-  writeFileSync(derived, JSON.stringify(derivedConfig(raw, options.entry, options.dev === true)));
+  writeFileSync(derived, JSON.stringify(derivedConfig(raw, options)));
   const input = harnessInput(options, derived);
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);

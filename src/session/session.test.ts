@@ -36,7 +36,7 @@ const OLD_RING = await importKeyRing([OLD_SECRET]);
 const NEW_RING = await importKeyRing([NEW_SECRET]);
 const ROTATING_RING = await importKeyRing([NEW_SECRET, OLD_SECRET]);
 
-const sessionCookie = createSignedCookie("__session", { path: "/", ring: OLD_RING });
+const sessionCookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, lifetime: 600 });
 
 describe("sessionMiddleware with cookie storage", () => {
   it("creates a new session for requests with no session cookie", async () => {
@@ -391,7 +391,7 @@ function carry(res: Response): string {
 
 /** No `rotating` anywhere: the cookie holds the ring, so the middleware derives it. */
 function rotationApp(ring: KeyRing, storage: SessionStorage, options?: SessionCookieOptions, maxAge?: number) {
-  const cookie = createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? {} : { maxAge }) });
+  const cookie = createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? { lifetime: 3600 } : { maxAge }) });
   const app = new Forge();
   app.use("*", sessionMiddleware(storage, cookie, options));
   mapHandler(app, "GET", "/id", (c) => new Response(sessionCtx.get(c).id));
@@ -411,12 +411,12 @@ describe("sessionMiddleware key rotation", () => {
     const sent = carry(seeded);
 
     const serve = rotationApp(ROTATING_RING, createCookieSessionStorage());
-    expect(sent.split(".")[1]).toBe(OLD_RING.activeKeyId);
+    expect(sent.split(".").at(-2)).toBe(OLD_RING.activeKeyId);
     expect((await serve.cookie.read(sent))?.current).toBe(false);
     const res = await serve.app.request("/id", { headers: { cookie: sent } });
     const issued = carry(res);
 
-    expect(issued.split(".")[1]).toBe(ROTATING_RING.activeKeyId);
+    expect(issued.split(".").at(-2)).toBe(ROTATING_RING.activeKeyId);
     expect(await serve.cookie.read(issued)).toEqual({ value: await seed.cookie.parse(sent), current: true });
   });
 
@@ -540,8 +540,8 @@ describe("sessionMiddleware key rotation", () => {
   });
 
   it("derives rotating from the cookie's own ring", async () => {
-    expect(createSignedCookie("__session", { ring: OLD_RING }).rotating).toBe(false);
-    expect(createSignedCookie("__session", { ring: ROTATING_RING }).rotating).toBe(true);
+    expect(createSignedCookie("__session", { ring: OLD_RING, lifetime: 600 }).rotating).toBe(false);
+    expect(createSignedCookie("__session", { ring: ROTATING_RING, lifetime: 600 }).rotating).toBe(true);
   });
 
   it("still emits on a genuine write when rotating is not set", async () => {
@@ -597,7 +597,7 @@ describe("sessionMiddleware reissue", () => {
   });
 
   it("carries tightened attributes to a client holding a valid session", async () => {
-    const loose = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Lax" });
+    const loose = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Lax", lifetime: 600 });
     const seedApp = new Forge();
     seedApp.use("*", sessionMiddleware(createCookieSessionStorage(), loose));
     mapHandler(seedApp, "POST", "/set", (c) => {
@@ -606,7 +606,7 @@ describe("sessionMiddleware reissue", () => {
     });
     const sent = carry(await seedApp.request("/set", { method: "POST" }));
 
-    const tight = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Strict" });
+    const tight = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Strict", lifetime: 600 });
     const serveApp = new Forge();
     serveApp.use("*", sessionMiddleware(createCookieSessionStorage(), tight, { reissue: true }));
     mapHandler(serveApp, "GET", "/quiet", () => new Response("ok"));
@@ -623,7 +623,7 @@ describe("sessionMiddleware suppression edges", () => {
     const seed = rotationApp(OLD_RING, storage);
     const sent = carry(await seed.app.request("/set", { method: "POST" }));
 
-    const cookie = createSignedCookie("__session", { path: "/", ring: OLD_RING });
+    const cookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, lifetime: 600 });
     const app = new Forge();
     app.use("*", sessionMiddleware(createCookieSessionStorage(), cookie));
     mapHandler(app, "GET", "/", (c) => {

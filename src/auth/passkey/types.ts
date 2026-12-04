@@ -15,14 +15,39 @@ export interface CborDecoded {
   readonly bytesRead: number;
 }
 
+/** The COSE algorithm identifiers of the ML-DSA parameter sets. @internal */
+export type CoseMlDsaAlgorithm = -48 | -49 | -50;
+
+/** The WebCrypto algorithm name of an ML-DSA parameter set. @internal */
+export type MlDsaAlgorithmName = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
+
+/** One ML-DSA parameter set: its WebCrypto name and the byte length of its raw public key. @internal */
+export interface MlDsaParameterSet {
+  readonly name: MlDsaAlgorithmName;
+  readonly publicKeyBytes: number;
+}
+
+/** The `"raw-public"` overloads of SubtleCrypto that ML-DSA needs and the DOM lib does not yet declare. @internal */
+export interface RawPublicSubtleCrypto {
+  importKey(
+    format: "raw-public",
+    keyData: BufferSource,
+    algorithm: AlgorithmIdentifier,
+    extractable: boolean,
+    keyUsages: readonly KeyUsage[],
+  ): Promise<CryptoKey>;
+  exportKey(format: "raw-public", key: CryptoKey): Promise<ArrayBuffer>;
+}
+
 /** The COSE algorithm identifiers a WebAuthn credential may be verified under. @internal */
-export type CoseAlgorithm = -7 | -8 | -257;
+export type CoseAlgorithm = -7 | -8 | -257 | CoseMlDsaAlgorithm;
 
 /** A COSE public key reduced to the algorithm and the raw material WebCrypto imports. @internal */
 export type CosePublicKey =
   | { readonly algorithm: -7; readonly curve: "P-256"; readonly point: Uint8Array<ArrayBuffer> }
   | { readonly algorithm: -8; readonly curve: "Ed25519"; readonly point: Uint8Array<ArrayBuffer> }
-  | { readonly algorithm: -257; readonly modulus: Uint8Array<ArrayBuffer>; readonly exponent: Uint8Array<ArrayBuffer> };
+  | { readonly algorithm: -257; readonly modulus: Uint8Array<ArrayBuffer>; readonly exponent: Uint8Array<ArrayBuffer> }
+  | { readonly algorithm: CoseMlDsaAlgorithm; readonly name: MlDsaAlgorithmName; readonly pub: Uint8Array<ArrayBuffer> };
 
 /** Why authenticator data was refused. Each condition is its own reason. @public */
 export type AuthDataReason = "invalid-backup-state" | "malformed" | "rp-id-mismatch" | "unsupported-key" | "user-not-present" | "user-not-verified";

@@ -20,7 +20,9 @@ Cryptography for the app lives under `crypto`. **There is no top-level `crypto` 
 
 - [`src/crypto/keyring/README.md`][keyring-readme] — the key ring, sealing, pseudonyms, rotation and retirement
 - [`docs/NAMESPACES.md`][namespaces-5k] §5k — what belongs under `crypto`, and why `primitives` is sealed
+- [`docs/CRYPTOGRAPHY.md`][cryptography] — the algorithm behind each primitive, its post-quantum status, and the rules a new primitive meets
 
+[cryptography]: ../../docs/CRYPTOGRAPHY.md
 [keyring-readme]: ./keyring/README.md
 [namespaces-3b]: ../../docs/NAMESPACES.md#3b-internal-namespaces
 [namespaces-5k]: ../../docs/NAMESPACES.md#5k-cryptokeyring--values-signed-or-sealed-under-the-apps-own-root-secret

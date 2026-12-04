@@ -7,8 +7,20 @@ import { env as processEnv } from "node:process";
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { localPushTargets } from "../../../src/tooling/cli/remote";
-import { checkedGreen, commitOf, git, gitWithInput, isAncestor, isClean, mainWorktree, treeOf, type WorkflowEnv, worktreeEntries } from "./git";
-import { type IntegratedTask, integratedTasks, mergeTree } from "./integrate";
+import {
+  checkedGreen,
+  commitOf,
+  git,
+  gitWithInput,
+  isAncestor,
+  isClean,
+  mainWorktree,
+  mergeTree,
+  treeOf,
+  type WorkflowEnv,
+  worktreeEntries,
+} from "./git";
+import { type IntegratedTask, integratedTasks } from "./integrate";
 import { withMainLock } from "./lock";
 import { commitMessageFault, refuseMessage } from "./message";
 import {

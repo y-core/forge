@@ -88,6 +88,17 @@ export function isAncestor(cwd: string, ancestor: string, descendant: string): b
   return git(cwd, "merge-base", "--is-ancestor", ancestor, descendant).ok;
 }
 
+// Renames stay undetected, so a task's edit to a file dev moved conflicts at the reviewed path instead of landing at a path nobody reviewed.
+/** The three-way merge of `tip` onto `dev` from `base`: the merged tree and the conflicted paths. @internal */
+export function mergeTree(cwd: string, base: string, dev: string, tip: string): Result<{ tree: string; conflicts: string[] }, string> {
+  const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "-X", "no-renames", `--merge-base=${base}`, dev, tip];
+  const run = spawnSync("git", args, { cwd, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
+  if (run.error !== undefined) return err(`git ${args.join(" ")} did not start: ${run.error.message}`);
+  if (run.status !== 0 && run.status !== 1) return err(`git ${args.join(" ")} failed (exit ${String(run.status)}): ${(run.stderr ?? "").trim()}`);
+  const [tree = "", ...conflicts] = nulSplit(run.stdout ?? "");
+  return ok({ tree, conflicts: run.status === 1 ? conflicts : [] });
+}
+
 /** The paths that differ between two commits, a deletion included, with renames read as a deletion and an addition. @internal */
 export function changedFiles(cwd: string, from: string, to: string, paths: readonly string[] = []): Result<string[], string> {
   const listed = git(cwd, "diff", "--name-only", "--no-renames", "-z", from, to, "--", ...paths);

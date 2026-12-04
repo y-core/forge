@@ -2850,4 +2850,100 @@ export default defineRules([
     statement: "Forge's own source under `src/` and `warden/src/` shall import a concrete file, never the `@y-core/forge` package specifier.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
+  {
+    id: "forge-crypto-symmetric-256",
+    statement: "A primitive keyed by a key forge owns shall have at least 256 bits of key and at least 256 bits of hash output.",
+    detectors: [
+      {
+        // The HOTP primitive and the TOTP test helper are exempt: the authenticator apps set that algorithm, not forge.
+        kind: "rg",
+        pattern: String.raw`["']SHA-1["']|\blength:\s*(128|192)\b`,
+        paths: ["src/"],
+        exclude: [
+          "src/crypto/primitives/hotp.ts",
+          "src/crypto/primitives/types.ts",
+          "src/testing/**",
+          "*.test.*",
+          "*.fixture.*",
+          "*.browser.ts",
+          "*.md",
+          "*.mjs",
+        ],
+        level: "fail",
+        examples: {
+          hits: [
+            [
+              "src/crypto/primitives/hmac.ts",
+              '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-1" }, false, ["sign", "verify"]);',
+            ],
+            [
+              "src/crypto/primitives/aead.ts",
+              '  return crypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, false, ["encrypt", "decrypt"]);',
+            ],
+          ],
+          passes: [
+            [
+              "src/crypto/primitives/hmac.ts",
+              '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);',
+            ],
+            ["src/crypto/primitives/hotp.ts", 'const DEFAULT_HASH: HotpHash = "SHA-1";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-crypto-asymmetric-post-quantum",
+    statement: "An asymmetric primitive that forge adds for a key it owns shall be post-quantum or hybrid, never classical alone.",
+    detectors: [
+      {
+        // Passkey verification is exempt: the authenticator owns that key, and the probe in ring.ts tests the runtime for it.
+        kind: "rg",
+        pattern: String.raw`(name:\s*|\b(sign|verify|generateKey|deriveBits|deriveKey)\(\s*)["'](ECDSA|ECDH|Ed25519|X25519|Ed448|X448|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP)["']`,
+        paths: ["src/"],
+        exclude: ["src/auth/passkey/**", "src/auth/keys/ring.ts", "src/testing/**", "*.test.*", "*.fixture.*", "*.browser.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage: "Verifying a signature under a key a third party owns is not a key forge owns; a key forge generates or holds is the violation.",
+        examples: {
+          hits: [
+            [
+              "src/crypto/keyring/sign.ts",
+              '  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);',
+            ],
+            ["src/security/webhook.ts", '  return crypto.subtle.sign("Ed25519", key, body);'],
+          ],
+          passes: [
+            ["src/auth/passkey/signature.ts", '  return crypto.subtle.importKey("raw", key.point, { name: "Ed25519" }, false, ["verify"]);'],
+            [
+              "src/crypto/primitives/hmac.ts",
+              '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);',
+            ],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-crypto-no-js-post-quantum",
+    statement:
+      "Worker code shall reach a post-quantum primitive only through the runtime's `crypto.subtle`, never through a JavaScript implementation.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`["'](@noble/post-quantum|crystals-kyber|crystals-dilithium|mlkem|dilithium-crystals)(/[^"']*)?["']`,
+        paths: ["src/", "package.json"],
+        exclude: ["*.md"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/auth/passkey/signature.ts", 'import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";'],
+            ["package.json", '    "@noble/post-quantum": "^0.5.0",'],
+          ],
+          passes: [
+            ["src/auth/passkey/signature.ts", '  return crypto.subtle.importKey("raw-public", key, { name: "ML-DSA-65" }, false, ["verify"]);'],
+          ],
+        },
+      },
+    ],
+  },
 ]);

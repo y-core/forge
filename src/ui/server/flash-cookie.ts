@@ -26,6 +26,9 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
   const { ring: ringResolver, name = "flash", maxAge = 60, ...attributes } = options;
 
   assertUnwrappedKeyRing("createFlash", ringResolver);
+  if (!Number.isFinite(maxAge)) throw new Error(`createFlash: maxAge is ${maxAge}, which is not a finite number.`);
+  if (maxAge < 1)
+    throw new Error(`createFlash: maxAge is ${maxAge}, below the 1-second floor — a cookie signed under it would expire as it is minted.`);
   const resolveRing = createKeyRingResolver(ringResolver);
   const cookies = new WeakMap<KeyRing, SignedCookie>();
 

@@ -15,7 +15,7 @@ import type { SessionKVBinding } from "./types";
 const HEX_SECRET = "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d";
 const SESSION_SECRET = "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6";
 const sessionRing = await importKeyRing([SESSION_SECRET]);
-const sessionCookie = createSignedCookie("__session", { path: "/", ring: sessionRing });
+const sessionCookie = createSignedCookie("__session", { path: "/", ring: sessionRing, lifetime: 3600 });
 
 function fakeSessionKV(): { kv: SessionKVBinding; puts: string[]; deletes: string[] } {
   const data = new Map<string, string>();
@@ -118,7 +118,7 @@ describe("sessionMiddleware composed with a CSRF mint stage", () => {
 
     const build = async (secrets: [string, ...string[]]) => {
       const app = new Forge();
-      const cookie = createSignedCookie("__session", { path: "/", ring: await importKeyRing(secrets) });
+      const cookie = createSignedCookie("__session", { path: "/", ring: await importKeyRing(secrets), lifetime: 3600 });
       applyMiddlewareChain(app, {
         securityHeaders: {},
         session: sessionMiddleware(storage, cookie, { rotating: secrets.length > 1 }),

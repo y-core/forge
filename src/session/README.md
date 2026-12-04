@@ -142,8 +142,8 @@ once, record the revocation somewhere strongly consistent and check it.
 ## Rotating a signing secret
 
 **The secret is a key ring: hex root secrets comma-joined, newest first.** The first is the active key and signs; every key on the ring verifies,
-so existing cookies keep working. A cookie value names the key that signed it, as `value.kid.signature`, and the cookie reports `rotating` whenever
-the ring holds more than one key.
+so existing cookies keep working. A cookie value names the key that signed it, as `expiry.value.kid.signature`, and the cookie reports
+`rotating` whenever the ring holds more than one key.
 
 ```ts
 import { createKeyRingResolver, importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
@@ -152,8 +152,11 @@ import { createSignedCookie } from "@y-core/forge/session";
 const sessionRing = createKeyRingResolver<Env>((env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)));
 
 // inside a handler
-const cookie = createSignedCookie("__Host-session", { ring: await sessionRing(c) });
+const cookie = createSignedCookie("__Host-session", { ring: await sessionRing(c), maxAge: 60 * 60 * 24 * 30 });
 ```
+
+**Every signed cookie expires.** Pass exactly one of `maxAge`, `expires` or `lifetime`; leaving all three out is a type error, and throws for a
+caller the type never saw ([Security](#security)).
 
 Build the resolver at module scope, so the ring and the keys derived from it are imported once per `env`, not on every request.
 
@@ -294,14 +297,17 @@ silently drop. A `__Secure-` or `__Host-` name is `Secure` by default under `cre
 the path replays the session. Development is https at every hop ([`WORKERS_PLATFORM.md`][wp-4e] §4e), so a local server that cannot hold a
 session needs its transport fixed.
 
-**A configured lifetime is enforced by the signature, not announced by `Max-Age`.** Where `createSignedCookie` is given `maxAge` or `expires`, the
-expiry is embedded in the value and covered by the HMAC, so a captured cookie stops verifying on the server at the instant its header claimed.
-`Max-Age` alone is a request that a client may ignore, and a cookie lifted out of a proxy log or a browser profile ignores it by construction. There
-is no clock-skew grace and no legacy format: a value carrying no expiry where one is configured is not a value of that cookie. `parse` answers
-`null` for it, the same answer that a tampered value gets. This is what makes cookie storage's revocation story finite rather than "never". A
-lifetime that would bind nothing throws instead of quietly minting an unbounded value: an already-elapsed `expires` at construction, and, on a
-cookie that carries a lifetime, a per-call override that zeroes it for a non-empty value. Clearing the cookie — `serialize("", { maxAge: 0 })` — is
-unaffected.
+**Every signed cookie carries an expiry, enforced by the signature rather than announced by `Max-Age`.** `createSignedCookie` takes exactly one of
+`maxAge`, `expires` or `lifetime`: none, or more than one, is a type error and throws at construction, so no value it signs verifies for as long
+as its key stays on the ring. `lifetime` (seconds) is the browser-session form: the expiry is signed into the value, but no `Max-Age` or
+`Expires` is sent, so the browser drops the cookie when its session ends and the server refuses it `lifetime` seconds after it was set either way.
+The expiry is embedded in the value and covered by the HMAC, so a captured cookie stops verifying on the server at the instant it was given.
+`Max-Age` alone is a request that a client may ignore, and a cookie lifted out of a proxy log or a browser profile ignores it by construction.
+There is no clock-skew grace and no legacy format: a value carrying no expiry — every value signed before this rule included — is not a value of
+the cookie, and `parse` answers `null` for it, as for a tampered one. This is what makes cookie storage's revocation story finite rather than
+"never". A lifetime that would bind nothing throws instead of minting an unbounded value: a `maxAge` or `lifetime` under one second and an
+already-elapsed `expires` at construction, and a per-call override that zeroes the expiry for a non-empty value. Clearing the cookie —
+`serialize("", { maxAge: 0 })` — is unaffected.
 
 **The enforced expiry is absolute from the last emit, not from login.** It is re-armed on exactly the events that re-arm `Max-Age` — a session write
 or `reissue: true` — so an active visitor is never signed out mid-session. Bounding a session from the moment it was created is a different

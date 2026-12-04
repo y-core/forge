@@ -20,22 +20,22 @@ const EXPIRY_LIMIT = 9_999_999_999;
 
 const SIGNED_COOKIE_PURPOSE = "signed-cookie";
 
-/** The epoch second past which a value serialized under `attributes` stops verifying, or `null` where they bound nothing. */
-function expiryOf(attributes: ResolvedAttributes): number | null {
+/** The epoch second past which a value serialized under `attributes`, else under `lifetime`, stops verifying, or `null` where neither binds one. */
+function expiryOf(attributes: ResolvedAttributes, lifetime: number | undefined): number | null {
   const now = Math.floor(Date.now() / 1000);
   let at: number;
   if (attributes.maxAge !== undefined) {
     if (!Number.isFinite(attributes.maxAge)) throw new Error(`createSignedCookie: maxAge must be a finite number (got ${attributes.maxAge})`);
-    // A non-positive `maxAge` is a delete instruction rather than a lifetime, so it binds nothing:
-    // embedding `exp = now` would mint a value that is already past its own expiry.
-    if (attributes.maxAge <= 0) return null;
+    // A `maxAge` under one second binds nothing: a non-positive one is a delete instruction rather
+    // than a lifetime, and a fraction would mint a value already past its own expiry.
+    if (attributes.maxAge < 1) return null;
     at = now + Math.floor(attributes.maxAge);
   } else if (attributes.expires !== undefined) {
     at = Math.floor(attributes.expires.getTime() / 1000);
     if (!Number.isFinite(at)) throw new Error("createSignedCookie: expires must be a valid date");
-    // Answering `null` here would spell "no lifetime configured", and a cookie asked to expire in the
-    // past would instead sign every value it ever mints to verify forever.
     if (at <= now) throw new Error(`createSignedCookie: expires must be in the future (got ${attributes.expires?.toISOString()})`);
+  } else if (lifetime !== undefined) {
+    at = now + Math.floor(lifetime);
   } else {
     return null;
   }
@@ -48,7 +48,18 @@ function expiryOf(attributes: ResolvedAttributes): number | null {
 /** Creates a cookie that is always httpOnly and HMAC-signed under a key ring, naming the signing key id on the wire. @public */
 export function createSignedCookie(name: string, options: SignedCookieOptions): SignedCookie {
   if (name === "") throw new Error("createSignedCookie: name must not be empty");
-  const { ring, sameSite, ...rest } = options;
+  const given = (["maxAge", "expires", "lifetime"] as const).filter((key) => options[key] !== undefined);
+  if (given.length !== 1)
+    throw new Error(
+      `createSignedCookie: "${name}" takes exactly one of maxAge, expires or lifetime, so every value it signs carries an expiry (got ${given.length === 0 ? "none" : given.join(" and ")})`,
+    );
+  const { ring, sameSite, lifetime, ...rest } = options;
+  if (lifetime !== undefined && !Number.isFinite(lifetime))
+    throw new Error(`createSignedCookie: lifetime is ${lifetime}, which is not a finite number.`);
+  if (lifetime !== undefined && lifetime < 1)
+    throw new Error(
+      `createSignedCookie: lifetime is ${lifetime}, below the 1-second floor — a value signed under it would expire as it is minted.`,
+    );
   // `secure` is hardcoded, not an option: development is https at every hop, so it is correct there
   // by construction (`WORKERS_PLATFORM.md` §4e), and relaxing it ships a cookie readable in transit.
   const defaults: CookieAttributes = {
@@ -60,16 +71,19 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
   };
   refuseHostPrefixScope("createSignedCookie", name, defaults);
   refuseInsecurePrefix("createSignedCookie", name, defaults);
-  // Fixed at construction because `parse` has no per-call attributes to consult: a value omitting an
-  // expiry where a lifetime is configured is not a value of this cookie, and answers `null`.
-  const bounded = expiryOf(mergeAttributes(defaults, undefined)) !== null;
+  if (expiryOf(mergeAttributes(defaults, undefined), lifetime) === null)
+    throw new Error(
+      rest.maxAge !== undefined && rest.maxAge > 0
+        ? `createSignedCookie: maxAge is ${rest.maxAge}, below the 1-second floor — a value signed under it would expire as it is minted.`
+        : `createSignedCookie: maxAge is ${rest.maxAge}, which deletes the cookie rather than bounding it — give a positive maxAge, a future expires or a lifetime.`,
+    );
   const purpose = `${SIGNED_COOKIE_PURPOSE}/${name}`;
 
-  async function sign(operation: string, payload: string, expiry: number | null): Promise<string> {
+  async function sign(operation: string, payload: string, expiry: number): Promise<string> {
     const kid = ring.activeKeyId;
     // The HMAC covers the expiry, so `Max-Age` stops being client-advisory. Neither standard base64
     // nor a base64url kid holds a `.`, so the segments split apart.
-    const signed = `${expiry === null ? payload : `${expiry}.${payload}`}.${kid}`;
+    const signed = `${expiry}.${payload}.${kid}`;
     const { mac } = await signWithKeyRing(operation, ring, purpose, signed);
     return `${signed}.${base64Encode(mac).replace(/=+$/, "")}`;
   }
@@ -88,7 +102,6 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
     // attacker's number, and answering "expired" ahead of "forged" draws a distinction no caller wants.
     if ((await verifyWithKeyRing(operation, ring, purpose, kid, signed, signature)) !== "verified") return null;
     const current = kid === ring.activeKeyId;
-    if (!bounded) return { value: decodePayload(covered), current };
     const split = covered.indexOf(".");
     if (split === -1) return { value: null, current };
     const expiry = covered.slice(0, split);
@@ -124,14 +137,9 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
       refuseInsecurePrefix("serialize", name, merged);
       // `""` short-circuits both directions: the destroy path costs no encode and no HMAC.
       if (value === "") return setCookie(name, "", merged);
-      let expiry: number | null = null;
-      if (bounded) {
-        expiry = expiryOf(merged);
-        // `bounded` is fixed at construction but these attributes are not, so an override can leave a
-        // lifetime-carrying cookie with nothing to embed — and `read` rejects exactly that value.
-        if (expiry === null)
-          throw new Error(`serialize: "${name}" carries a lifetime, so a non-empty value needs a positive maxAge or a future expires`);
-      }
+      const expiry = expiryOf(merged, lifetime);
+      if (expiry === null)
+        throw new Error(`serialize: "${name}" carries a lifetime, so a non-empty value needs a positive maxAge or a future expires`);
       return setCookie(name, await sign("serialize", encodePayload(value), expiry), merged);
     },
   };

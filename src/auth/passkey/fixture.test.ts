@@ -40,7 +40,7 @@ describe("ceremonyCborEncode", () => {
 describe("createPasskeyKeyPair", () => {
   it("produces a COSE key the verifier decodes and a signature it accepts, for every algorithm", async () => {
     const data = new Uint8Array([1, 2, 3, 4]);
-    for (const algorithm of [-7, -8, -257] as const) {
+    for (const algorithm of [-7, -8, -257, -48, -49, -50] as const) {
       const pair: PasskeyKeyPair = await createPasskeyKeyPair(algorithm);
       const key = decodeCosePublicKey(pair.cosePublicKey).key;
       const accepted = await verifyPasskeySignature(key, await pair.sign(data), data);

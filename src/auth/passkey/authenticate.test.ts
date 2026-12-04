@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
 import { ok } from "../../result/result";
 import { uuidv7 } from "../../storage/db/uuid";
 import type { AuthAlgorithm, AuthChallenge, AuthCredential, AuthUser, ChallengeStore, CredentialStore, UserStore } from "../types";
 import { verifyPasskeyAuthentication } from "./authenticate";
-import { PASSKEY_FLAG, createPasskeyKeyPair, fakeClientData, fakePasskeyAssertion } from "./passkey.fixture";
-import type { PasskeyAuthenticationVerifyOptions } from "./types";
+import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyAssertion } from "./passkey.fixture";
+import type { CeremonyCborValue, PasskeyAuthenticationVerifyOptions } from "./types";
 import type { PasskeyKeyPair } from "./types";
 
 const RP_ID = "example.com";
@@ -23,7 +23,7 @@ const AT = 1_700_000_000_000;
 const KEYS: Partial<Record<AuthAlgorithm, PasskeyKeyPair>> = {};
 
 beforeAll(async () => {
-  for (const algorithm of [-7, -8, -257] as const) KEYS[algorithm] = await createPasskeyKeyPair(algorithm);
+  for (const algorithm of [-7, -8, -257, -48, -49, -50] as const) KEYS[algorithm] = await createPasskeyKeyPair(algorithm);
 });
 
 function keyFor(algorithm: AuthAlgorithm): PasskeyKeyPair {
@@ -225,6 +225,81 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+  });
+});
+
+describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
+  async function signIn(algorithm: AuthAlgorithm, row: AuthCredential, overrides: Partial<PasskeyAuthenticationVerifyOptions>) {
+    const credentials = fakeCredentials(row);
+    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(algorithm), signCount: 5 });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), overrides),
+      { sessionId: SESSION_ID, credential: assertion },
+      AT,
+    );
+    return { outcome, uses: credentials.uses };
+  }
+
+  function akp(algorithm: number, pub: Uint8Array<ArrayBuffer>, kty = 7): Uint8Array<ArrayBuffer> {
+    return ceremonyCborEncode(
+      new Map<CeremonyCborValue, CeremonyCborValue>([
+        [1, kty],
+        [3, algorithm],
+        [-1, pub],
+      ]),
+    );
+  }
+
+  it("accepts an assertion under each parameter set once its id is in `algorithms`, and records the use", async () => {
+    for (const algorithm of [-48, -49, -50] as const) {
+      const row = credentialRow({ publicKey: keyFor(algorithm).cosePublicKey, algorithm, signCount: 4 });
+      const { outcome, uses } = await signIn(algorithm, row, { algorithms: [-7, -257, algorithm] });
+      expect(`${algorithm}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${algorithm}: accepted`);
+      expect(uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 5, backedUp: false, at: AT }]);
+    }
+  });
+
+  it("refuses the same assertion under the default allowlist, writing nothing", async () => {
+    for (const algorithm of [-48, -49, -50] as const) {
+      const row = credentialRow({ publicKey: keyFor(algorithm).cosePublicKey, algorithm, signCount: 4 });
+      const { outcome, uses } = await signIn(algorithm, row, {});
+      expect(`${algorithm}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${algorithm}: unsupported-algorithm`);
+      expect(uses).toEqual([]);
+    }
+  });
+
+  it("refuses an ML-DSA-65 key stored under the ML-DSA-44 column", async () => {
+    const row = credentialRow({ publicKey: keyFor(-49).cosePublicKey, algorithm: -48, signCount: 4 });
+    const { outcome, uses } = await signIn(-49, row, { algorithms: [-48, -49] });
+    expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
+    expect(uses).toEqual([]);
+  });
+
+  it("refuses a stored ML-DSA-65 key one byte short, and one under an EC2 key type", async () => {
+    const rows = [
+      { name: "1951 bytes", publicKey: akp(-49, new Uint8Array(1951).fill(0xa5)) },
+      { name: "kty 2", publicKey: akp(-49, new Uint8Array(1952).fill(0xa5), 2) },
+    ];
+    for (const row of rows) {
+      const { outcome, uses } = await signIn(-49, credentialRow({ publicKey: row.publicKey, algorithm: -49, signCount: 4 }), { algorithms: [-49] });
+      expect(`${row.name}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${row.name}: unsupported-key`);
+      expect(uses).toEqual([]);
+    }
+  });
+
+  it("refuses an ML-DSA-65 assertion whose signature has one bit flipped, writing nothing", async () => {
+    const credentials = fakeCredentials(credentialRow({ publicKey: keyFor(-49).cosePublicKey, algorithm: -49, signCount: 4 }));
+    const genuine = await fakePasskeyAssertion({ ...base(), key: keyFor(-49), signCount: 5 });
+    const signature = base64urlDecode(genuine.response.signature);
+    signature[100] = (signature[100] ?? 0) ^ 0x01;
+    const tampered = { ...genuine, response: { ...genuine.response, signature: base64urlEncode(signature) } };
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), { algorithms: [-49] }),
+      { sessionId: SESSION_ID, credential: tampered },
+      AT,
+    );
+    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(credentials.uses).toEqual([]);
   });
 });
 
