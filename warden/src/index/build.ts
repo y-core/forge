@@ -5,9 +5,9 @@ import { linkDefinitions, stripFences } from "../checks/docs";
 import { chunkDocument, frontmatter, opening } from "../corpus/chunk";
 import { fnv1a } from "../corpus/hash";
 import { headerOf, relationsOf } from "../corpus/relate";
-import { renderStatements, statementsDigest } from "../rules/render";
+import { renderStatements } from "../rules/render";
 import type { Chunk, Relation, SourceDoc } from "../types";
-import { stampVersions } from "./db";
+import { stampSchemaVersion } from "./db";
 
 /** What one build did, for a caller reporting it. @public */
 export interface BuildReport {
@@ -61,7 +61,6 @@ export function load(sources: readonly SourceDoc[], packageName?: string, statem
 export function build(
   db: Database,
   sources: readonly SourceDoc[],
-  canonVersion: string,
   packageName?: string,
   statements: ReadonlyMap<string, string> = new Map(),
 ): BuildReport {
@@ -73,7 +72,7 @@ export function build(
     db.run("DELETE FROM source");
 
     const insertSource = db.prepare(
-      "INSERT INTO source (corpus, tree, path, title, description, weight, size, mtime, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      "INSERT INTO source (corpus, tree, path, title, description, size, mtime, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     );
     const insertChunk = db.prepare(
       "INSERT INTO chunk (id, source_id, section, title, heading_path, gloss, rules, body, ordinal, searchable, line, end_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -82,17 +81,9 @@ export function build(
 
     for (const entry of loaded) {
       const { doc } = entry;
-      const row = insertSource.get(
-        doc.corpus,
-        doc.tree ?? null,
-        doc.path,
-        entry.title,
-        entry.description,
-        doc.weight,
-        entry.size,
-        entry.mtime,
-        entry.hash,
-      ) as { id: number } | null;
+      const row = insertSource.get(doc.corpus, doc.tree ?? null, doc.path, entry.title, entry.description, entry.size, entry.mtime, entry.hash) as {
+        id: number;
+      } | null;
       const sourceId = row?.id ?? 0;
       for (const chunk of entry.chunks) {
         insertChunk.run(
@@ -113,7 +104,7 @@ export function build(
       for (const relation of entry.relations) insertRelation.run(relation.from, relation.kind, relation.to ?? null, relation.raw);
     }
 
-    stampVersions(db, canonVersion, statementsDigest(statements));
+    stampSchemaVersion(db);
   });
 
   write();

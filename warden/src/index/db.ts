@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { INDEXER_VERSION, SCHEMA, SCHEMA_VERSION } from "./schema";
+import { SCHEMA, SCHEMA_VERSION } from "./schema";
 
 /** Where the gate builds its own, separate so a developer's working index cannot change a verdict. @public */
 export function gateIndexPath(root: string): string {
@@ -50,10 +50,7 @@ export function writeMeta(db: Database, key: string, value: string): void {
   db.run("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [key, value]);
 }
 
-/** The versions a stale index is recognised by, cheapest gate first. @public */
-export function stampVersions(db: Database, canonVersion: string, rulesDigest: string): void {
+/** Stamps the schema version a database of another shape is recognised by. @public */
+export function stampSchemaVersion(db: Database): void {
   writeMeta(db, "schema_version", SCHEMA_VERSION);
-  writeMeta(db, "indexer_version", INDEXER_VERSION);
-  writeMeta(db, "canon_version", canonVersion);
-  writeMeta(db, "rules_digest", rulesDigest);
 }

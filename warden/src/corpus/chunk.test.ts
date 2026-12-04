@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { SourceDoc } from "../types";
 import { chunkDocument, frontmatter, glossary, opening, proseOf, ruleClauses } from "./chunk";
 
-const DOC: SourceDoc = { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/nowhere/CODE_RULES.md", weight: 1.3 };
+const DOC: SourceDoc = { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/nowhere/CODE_RULES.md" };
 
 const SOURCE = [
   "---",
@@ -148,7 +148,7 @@ describe("chunkDocument() — a fence-only section that carries a gloss", () => 
 });
 
 describe("chunkDocument() — a heading quoted inside a fence", () => {
-  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md", weight: 0.9 };
+  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md" };
   const source = ["# UI", "", "## One", "", "Before.", "", "```md", "## Fake Heading", "```", "", "After.", ""].join("\n");
 
   it("is a line of an example, not a boundary — the section stays whole", () => {
@@ -161,7 +161,7 @@ describe("chunkDocument() — a heading quoted inside a fence", () => {
 });
 
 describe("chunkDocument() — a document with no section numbers", () => {
-  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md", weight: 0.9 };
+  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md" };
   const source = ["# UI", "", "## Sub-path A", "", "### Exports", "", "One.", "", "## Sub-path B", "", "### Exports", "", "Two.", ""].join("\n");
 
   it("qualifies a repeated slug by its parent", () => {
@@ -192,7 +192,7 @@ describe("chunkDocument() — a document with no section numbers", () => {
   // In a consumer an export table competes with every question about any identifier it names at
   // once; it is taken out of ranking only, staying readable and outlined.
   it("keeps the library's export table out of a consumer's search index but not out of the corpus", () => {
-    const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md", weight: 0.65 };
+    const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const byName = new Map(chunkDocument(library, source).map((chunk) => [chunk.section, chunk]));
     const exports = byName.get("~sub-path-a~exports");
 
@@ -202,7 +202,7 @@ describe("chunkDocument() — a document with no section numbers", () => {
   });
 
   it("leaves a section of the library that is not an export table searchable", () => {
-    const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md", weight: 0.65 };
+    const library: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const prose = ["# UI", "", "## Usage", "", "Mount the controller in the layout.", ""].join("\n");
 
     expect(chunkDocument(library, prose)[0]?.searchable).toBe(true);
@@ -216,7 +216,7 @@ describe("chunkDocument() — a document with no section numbers", () => {
 });
 
 describe("chunkDocument() — the line span each section carries", () => {
-  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md", weight: 0.9 };
+  const readme: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/nowhere/README.md" };
 
   it("records the 1-indexed heading line and the last line of the block", () => {
     // 1: # UI  2: (blank)  3: ## One  4: (blank)  5: First.  6: (blank)  7: ## Two  8: (blank)  9: Second.
@@ -247,7 +247,7 @@ describe("chunkDocument() — the line span each section carries", () => {
       "",
       "Body.",
     ].join("\n");
-    const doc: SourceDoc = { corpus: "project", path: "docs/A.md", file: "/nowhere/A.md", weight: 1.2 };
+    const doc: SourceDoc = { corpus: "project", path: "docs/A.md", file: "/nowhere/A.md" };
 
     expect(chunkDocument(doc, source).map((chunk) => `${chunk.section} ${chunk.line}-${chunk.endLine}`)).toEqual(["1 10-12"]);
   });

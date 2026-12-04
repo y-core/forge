@@ -8,18 +8,16 @@ and this repository's own in `docs/`. Cite the canon by document and section (`A
 `docs/`.
 
 Agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-tester` and `cc-reviewer`. A task moved to review ends with the `handoff` skill,
-which records its scope and dispatches `cc-reviewer` in a detached worktree of the task's own, `~/work/forge-eval-consumer-review-<id>`. Reviewed
-work lands on `dev`, which lives only in the clone, and reaches `origin` by promotion through the `push` skill, which pushes one sha the user
-approved (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release` skill, which pushes the release commit alone under its
-fixed subject (`AGENT_WORKFLOW.md` §4b). A code review starts with the `warden-review` skill.
+which records its scope, `uncommitted` or `HEAD~<n>..HEAD`, and dispatches `cc-reviewer` to review it in place. On a clean verdict `cc-tester`
+runs the full gate, and the task is committed on `main` once the user approves the commit; the user pushes (`AGENT_WORKFLOW.md` §5b). A release
+the user asked for goes through the `release` skill, which commits and tags the release on `main` (`AGENT_WORKFLOW.md` §4b). A code review
+starts with the `warden-review` skill.
 
-Sessions start in `/src/forge-eval-consumer`, the repository's own checkout, and stay there. Agents work in `~/work/forge-eval-consumer`, a clone
-whose `origin` is `/src/forge-eval-consumer`, which the workspace script makes: `bun .claude/skills/handoff/scripts/workspace.ts` prints it, and
-`task <id>` prints a task's worktree. Every branch and worktree stays in the clone, and no agent edits files or runs git in
-`/src/forge-eval-consumer` (`AGENT_WORKFLOW.md` §4b).
+Sessions and agents work in `/src/forge-eval-consumer`, the repository's own checkout, on `main`, one handoff at a time. No agent commits without
+the user's approval, and none pushes, switches branch or makes a worktree (`AGENT_WORKFLOW.md` §4b).
 
-When compacting, keep the task ids and their lanes, the epic, each task's worktree path and branch, any open handoff, each in-review task's scope
-and review worktree, the approved but unpushed sha with its subject, and the last check.
+When compacting, keep the task ids and their lanes, the epic, any open handoff, each in-review task's scope, the reviewed but uncommitted task
+awaiting approval, and the last check.
 
 ## Checks
 
@@ -27,8 +25,7 @@ and review worktree, the approved but unpushed sha with its subject, and the las
 | --- | --- | --- |
 | Interim | `bun run verify:static` | While writing — every step that judges the source without running it |
 | Task | `bun run verify:unit` | Before a task moves to review; yours to run |
-| Integrate | `bun run verify:unit` on the merged tree, through the check cache | On a clean verdict, before a task lands on `dev`; the integrate script runs it |
-| Promotion | `bun run verify` on the approved sha | Before every push to `main`, a hotfix and a release commit included — sent to `cc-tester` |
+| Approval | `bun run verify` on the reviewed tree | Before the user approves a commit — sent to `cc-tester`; a release is gated by `verify:scheduled` in the release command instead |
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6e) |
 
 Not findable from `package.json`: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a tier's steps. The steps live in

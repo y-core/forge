@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type { SourceDoc } from "../types";
 import { build, load } from "./build";
 import { openDatabase } from "./db";
+import { SCHEMA_VERSION } from "./schema";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -23,7 +24,7 @@ function fixture(files: Record<string, string>, prefix: string): SourceDoc[] {
     const full = join(root, path);
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, source, "utf-8");
-    return { corpus: "project" as const, path, file: full, weight: 1.2 };
+    return { corpus: "project" as const, path, file: full };
   });
 }
 
@@ -58,7 +59,7 @@ describe("build()", () => {
     const db = openDatabase(":memory:");
     const sources = fixture({ "docs/A.md": doc("A", "See `B.md` §1."), "docs/B.md": doc("B", "Body.") }, "warden-build-");
 
-    const report = build(db, sources, "1.0.0");
+    const report = build(db, sources);
 
     expect(report).toEqual({ documents: 2, chunks: 2, relations: 1, unresolved: 0, ambiguous: [] });
     db.close();
@@ -66,7 +67,7 @@ describe("build()", () => {
 
   it("keeps the prose the tokenizer saw out of the content table, which is a third of the file", () => {
     const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-no-search-body-"), "1.0.0");
+    build(db, fixture({ "docs/A.md": doc("A", "The comment budget.") }, "warden-no-search-body-"));
 
     expect(() => db.query("SELECT search_body FROM chunk").all()).toThrow();
     db.close();
@@ -92,7 +93,7 @@ describe("build()", () => {
       "The honeypot table.",
       "",
     ].join("\n");
-    build(db, fixture({ "docs/A.md": source }, "warden-organising-"), "1.0.0");
+    build(db, fixture({ "docs/A.md": source }, "warden-organising-"));
 
     // Addressable, so a `§3` citation resolves.
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk WHERE section = '3'").get()?.c).toBe(1);
@@ -103,8 +104,8 @@ describe("build()", () => {
 
   it("replaces the previous index rather than appending to it", () => {
     const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "Body."), "docs/B.md": doc("B", "Body.") }, "warden-replace-a-"), "1.0.0");
-    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-replace-b-"), "1.0.0");
+    build(db, fixture({ "docs/A.md": doc("A", "Body."), "docs/B.md": doc("B", "Body.") }, "warden-replace-a-"));
+    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-replace-b-"));
 
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM source").get()?.c).toBe(1);
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk").get()?.c).toBe(1);
@@ -114,15 +115,15 @@ describe("build()", () => {
   it("counts a citation that resolves to nothing as unresolved rather than dropping it", () => {
     const db = openDatabase(":memory:");
 
-    expect(build(db, fixture({ "docs/A.md": doc("A", "See `ABSENT.md` §1.") }, "warden-unresolved-"), "1.0.0").unresolved).toBe(1);
+    expect(build(db, fixture({ "docs/A.md": doc("A", "See `ABSENT.md` §1.") }, "warden-unresolved-")).unresolved).toBe(1);
     db.close();
   });
 
-  it("stamps the versions a stale index is recognised by", () => {
+  it("stamps the schema version a stale index is recognised by", () => {
     const db = openDatabase(":memory:");
-    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-stamp-"), "9.9.9");
+    build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-stamp-"));
 
-    expect(db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'canon_version'").get()?.value).toBe("9.9.9");
+    expect(db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value).toBe(SCHEMA_VERSION);
     db.close();
   });
 });

@@ -77,19 +77,6 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["warden/src/rules/canon/shared/AGENT_GUIDE.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/shared/AGENT_WORKFLOW.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   [
-    "warden/claude/skills/shared/handoff/scripts/handoff.ts",
-    "a two-line entry point — `handoffScript` is tested in `warden/src/workflow/script.test.ts`",
-  ],
-  ["warden/claude/skills/shared/push/scripts/push.ts", "a two-line entry point — `pushScript` is tested in `warden/src/workflow/script.test.ts`"],
-  [
-    "warden/claude/skills/shared/handoff/scripts/workspace.ts",
-    "a two-line entry point — `workspaceScript` is tested in `warden/src/workflow/script.test.ts`",
-  ],
-  [
-    "warden/claude/skills/shared/handoff/scripts/integrate.ts",
-    "a two-line entry point — `integrateScript` is tested in `warden/src/workflow/script.test.ts`",
-  ],
-  [
     "src/render/markdown/editor/client/theme.ts",
     "a declared CodeMirror theme — the classes it styles are drawn and asserted by `decorations.test.ts` and `mount.browser.ts`",
   ],

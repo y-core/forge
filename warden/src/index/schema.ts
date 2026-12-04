@@ -1,8 +1,5 @@
 /** Bumped whenever the tables change shape, a mismatch rebuilding rather than migrating. @public */
-export const SCHEMA_VERSION = "6";
-
-/** Bumped whenever chunking, glossing or weighting changes what the same documents would produce. @public */
-export const INDEXER_VERSION = "11";
+export const SCHEMA_VERSION = "7";
 
 /** The full DDL, run inside one transaction on a fresh database. @public */
 export const SCHEMA = `
@@ -18,7 +15,6 @@ CREATE TABLE source (
   path        TEXT NOT NULL,
   title       TEXT NOT NULL,
   description TEXT NOT NULL,
-  weight      REAL NOT NULL,
   size        INTEGER NOT NULL,
   mtime       REAL NOT NULL,
   hash        TEXT NOT NULL,

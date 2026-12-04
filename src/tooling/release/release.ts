@@ -13,21 +13,13 @@ import { definitionList } from "../term/grid";
 import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
 import {
   commit,
-  commitSummary,
-  commitWithSubject,
-  commitsWithSubject,
   committedPaths,
   createTag,
   currentBranch,
   defaultBranch,
-  deleteTag,
-  fetchRemote,
   getLastCommitMessage,
   gitCommonDir,
-  isAncestor,
   isWorkingTreeClean,
-  moveTag,
-  pushTag,
   readFileAtRef,
   remoteTags,
   resolveTree,
@@ -83,34 +75,12 @@ interface ReleaseTarget {
   current: Map<string, string | null>;
 }
 
-interface CarriedTag {
-  kind: "carried";
-  previous: string;
-  publishing: string;
-}
-
-interface RemadeTag {
-  kind: "re-made";
-  previous: string;
-  publishing: string;
-  /** The commit the local tag names. */
-  from: string;
-  /** The one commit on the publishing branch with its subject, `package.json` version and tree. */
-  to: string;
-}
-
-type PreviousTag = CarriedTag | RemadeTag;
-
 const RELEASE_SUBJECT = /^chore: release (\S+)$/;
 
 const GATE_RECORD_DIR = "forge-release";
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
-}
-
-function shellWord(word: string): string {
-  return /^[\w./@:+-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
 function versionOf(manifest: string | null): string | null {
@@ -227,19 +197,11 @@ export function createReleaseCommand(
     committedPaths,
     tagExists,
     createTag,
-    moveTag,
-    fetchRemote,
-    commitSummary,
-    commitWithSubject,
-    commitsWithSubject,
-    pushTag,
-    deleteTag,
     readChangelog,
     writeChangelog,
     writeChangelogSections,
     readRepositoryUrl,
     tagIsAncestorOfHead,
-    isAncestor,
     remoteTags,
     currentBranch,
     defaultBranch,
@@ -261,7 +223,6 @@ export function createReleaseCommand(
     changelogFile = "CHANGELOG.md",
     sectionsFile = "config/changelog-sections.json",
     gateCommand = [...DEFAULT_GATE_COMMAND],
-    tagOn = "here",
   } = config;
 
   const releaseFiles = [...new Set(["package.json", changelogFile, sectionsFile])];
@@ -285,181 +246,12 @@ export function createReleaseCommand(
     return { state: "committed", promotes, date: releasedDate(head.changelog, version), wasEmpty: false, targets: new Map(), current: new Map() };
   }
 
-  function pushedTip(publishing: string, subject: string | null, since: string | null, version: string, tag: string): string | null {
-    try {
-      deps.fetchRemote(cwd);
-    } catch (err) {
-      throw new ReleaseError("git-error", `Could not fetch origin, so ${tag} was not cut: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    const ref = `refs/remotes/origin/${publishing}`;
-    const tip = deps.commitSummary(cwd, ref);
-    if (tip === null) {
-      throw new ReleaseError(
-        "wrong-branch",
-        `The remote publishes from ${publishing}, but origin/${publishing} does not exist after the fetch, so ${tag} was not cut.\n` +
-          "Set the publishing branch with `git remote set-head origin --auto`, then release again.",
-      );
-    }
-    const tree = deps.resolveTree(cwd, "HEAD");
-    if (subject === null) return tip.tree === tree ? tip.commit : null;
-    const short = tip.commit.slice(0, 8);
-    if (tip.subject === subject) {
-      if (tip.tree === tree) return tip.commit;
-      throw new ReleaseError(
-        "publishing-mismatch",
-        `${publishing}'s tip ${short} is the ${version} release commit over a tree the gate never passed here, so ${tag} was not cut.\n` +
-          `The push carried other work into it. Run the release again in a worktree at that tip (\`git worktree add --detach ${shellWord(`../release-${tag}`)} origin/${shellWord(publishing)}\`, then \`bun run release --allow-branch\` there): it gates the pushed tree before tagging it.`,
-      );
-    }
-    if (tip.tree === tree) {
-      throw new ReleaseError(
-        "publishing-mismatch",
-        `${publishing}'s tip ${short} carries the gated tree under "${tip.subject}" rather than "${subject}", so ${tag} was not cut.\n` +
-          "The release commit is recognised by its subject, and a pushed commit cannot be reworded: check the tip and tag it on the host by hand.",
-      );
-    }
-    const found = deps.commitWithSubject(cwd, ref, subject, since);
-    if (found !== null) {
-      throw new ReleaseError(
-        "publishing-mismatch",
-        `${publishing} has moved past the ${version} release commit ${found.slice(0, 8)}, and its tip ${short} is "${tip.subject}", so ${tag} was not cut.\n` +
-          `Only a tip that is the release commit is tagged here: check ${found.slice(0, 8)} and tag it on the host by hand.`,
-      );
-    }
-    return null;
-  }
-
-  // AGENT_WORKFLOW §4b reserves a tag push for this command, and CI publishes every pushed tag, so only a
-  // tag on this command's release commit, which the publishing branch carries, is pushed for the user.
   function historyRewritten(previous: string): ReleaseError {
     return new ReleaseError(
       "history-rewritten",
       `${previous} is no longer an ancestor of HEAD — published history was rewritten.\n` +
         `Consumers installed the tarball released at ${previous}, so the tag no longer names what they hold, ` +
-        "and no version change signals it. Recover the rewritten commits with `git reflog` and rebuild HEAD on top of the tag.",
-    );
-  }
-
-  function checkPrevious(previous: string, version: string, dry: boolean, rewritten: boolean): PreviousTag {
-    const publishing = deps.defaultBranch(cwd);
-    if (publishing === null) {
-      throw new ReleaseError(
-        "tag-unpushed",
-        `${previous} exists locally but not on the remote, and the remote names no publishing branch to check it against, so ${version} was not cut.\n` +
-          `Set it with \`git remote set-head origin --auto\`, then release again: it pushes ${previous} once that branch carries it.`,
-      );
-    }
-    const tagVersion = previous.startsWith(tagPrefix) ? previous.slice(tagPrefix.length) : previous;
-    const ref = `refs/tags/${previous}`;
-    const taggedCommit = deps.commitSummary(cwd, ref);
-    const subject = taggedCommit?.subject ?? null;
-    const taggedVersion = versionOf(deps.readFileAtRef(cwd, ref, "package.json"));
-    const releaseSubject = `chore: release ${tagVersion}`;
-    if (taggedCommit === null || subject !== releaseSubject || taggedVersion !== tagVersion) {
-      throw new ReleaseError(
-        "tag-unpushed",
-        `${previous} exists locally but not on the remote, and its commit is not the ${tagVersion} release commit this command cuts ` +
-          `(subject "${subject ?? ""}", package.json at ${taggedVersion ?? "no version"}), so the command will not publish it, and ${version} was not cut.\n` +
-          `Pushing or deleting ${previous} is the user's step on the host, once they have checked which commit it names. Then run \`bun run release\` again.`,
-      );
-    }
-    if (!dry) {
-      try {
-        deps.fetchRemote(cwd);
-      } catch (err) {
-        throw new ReleaseError(
-          "git-error",
-          `Could not fetch origin, so ${version} was not cut: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    }
-    const branch = `refs/remotes/origin/${publishing}`;
-    if (deps.isAncestor(cwd, previous, branch)) {
-      if (rewritten) throw historyRewritten(previous);
-      return { kind: "carried", previous, publishing };
-    }
-    const titled = deps.commitsWithSubject(cwd, branch, releaseSubject, null);
-    if (titled.length === 0) {
-      throw new ReleaseError(
-        "tag-unpushed",
-        `${previous} exists locally but not on the remote, and origin/${publishing} does not carry its commit, so ${version} was not cut.\n` +
-          `Push that commit to ${publishing} through the repository's push flow (in an agent clone, the \`push\` skill), then run \`bun run release\` again: it pushes ${previous} once ${publishing} carries it.`,
-      );
-    }
-    const remade = titled.filter(
-      (sha) => deps.commitSummary(cwd, sha)?.tree === taggedCommit.tree && versionOf(deps.readFileAtRef(cwd, sha, "package.json")) === tagVersion,
-    );
-    const [to] = remade;
-    if (remade.length !== 1 || to === undefined) {
-      throw new ReleaseError(
-        "tag-unpushed",
-        `${previous} exists locally but not on the remote, and origin/${publishing} does not carry its commit ${taggedCommit.commit.slice(0, 8)}: ` +
-          `${remade.length} of the ${titled.length} "${releaseSubject}" commit${titled.length === 1 ? "" : "s"} there have package.json at ${tagVersion} and its tree, ` +
-          `and only exactly one is re-pointed to, so ${version} was not cut.\n` +
-          `Re-pointing, pushing or deleting ${previous} is the user's step on the host, once they have checked which commit it should name. Then run \`bun run release\` again.`,
-      );
-    }
-    return { kind: "re-made", previous, publishing, from: taggedCommit.commit, to };
-  }
-
-  function pushPrevious({ previous, publishing }: CarriedTag, version: string): void {
-    try {
-      deps.pushTag(cwd, previous);
-    } catch (err) {
-      throw new ReleaseError(
-        "tag-push-failed",
-        `Pushing ${previous}, which ${publishing} carries, to origin failed, so ${version} was not cut: ${err instanceof Error ? err.message : String(err)}\n` +
-          "Run the release again once origin accepts it.",
-      );
-    }
-    console.log(`  Pushed ${previous}, which ${publishing} carries, to origin.`);
-  }
-
-  function repointPrevious({ previous, publishing, from, to }: RemadeTag, version: string, dry: boolean): void {
-    const was = from.slice(0, 8);
-    const now = to.slice(0, 8);
-    if (dry) {
-      console.log(
-        `  (${previous} names ${was}, which ${publishing} carries re-made as ${now} — the release re-points ${previous} there, pushes it and stops)`,
-      );
-      console.log("\nDry run — no changes made.");
-      return;
-    }
-    try {
-      deps.moveTag(cwd, previous, to, from);
-    } catch (err) {
-      throw new ReleaseError(
-        "git-error",
-        `Re-pointing ${previous} from ${was} to ${now} failed, so nothing was pushed and ${version} was not cut: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    try {
-      deps.pushTag(cwd, previous);
-    } catch (err) {
-      throw new ReleaseError(
-        "tag-push-failed",
-        `Re-pointed ${previous} from ${was} to ${publishing}'s ${now}, but pushing it to origin failed, so ${version} was not cut: ${err instanceof Error ? err.message : String(err)}\n` +
-          `Run the release again once origin accepts it: ${publishing} carries ${previous} now, so it pushes the tag.`,
-      );
-    }
-    console.log(
-      `\n${previous} named ${was}, which the push re-made as ${publishing}'s ${now} with the same tree, so it was re-pointed there and pushed to origin.`,
-    );
-    console.log(
-      deps.isAncestor(cwd, to, "HEAD")
-        ? "Run `bun run release` again: it resolves the next version from there."
-        : `HEAD does not carry ${now}. Run the release again in a worktree at it (\`git worktree add --detach ${shellWord(`../release-after-${previous}`)} origin/${shellWord(publishing)}\`, then \`bun run release --allow-branch\` there).`,
-    );
-  }
-
-  function printAwaitingPush(publishing: string, version: string, tag: string, justCommitted: boolean): void {
-    console.log(
-      justCommitted
-        ? `\nCommitted "chore: release ${version}" here; ${tag} is cut once it reaches ${publishing}.`
-        : `\nThe release commit has not reached ${publishing} yet, so ${tag} was not cut.`,
-    );
-    console.log(
-      `Push it to ${publishing} through the repository's push flow (in an agent clone, the \`push\` skill), keeping its subject, then run \`bun run release\` here again.`,
+        "and no version change signals it. The user recovers the rewritten commits with `git reflog` and rebuilds HEAD on top of the tag.",
     );
   }
 
@@ -578,32 +370,19 @@ export function createReleaseCommand(
       // The amend floor (BUILD_TOOLING §2j) is otherwise a habit: both invariants are properties of
       // the commit that publishes a release, so this is the last point either can still be answered.
       let published: string[] | null | undefined;
-      let previousToPush: CarriedTag | null = null;
       if (result.previous !== null) {
         const previous = result.previous;
-        const pushable = tagOn === "pushed";
-        const rewritten = !deps.tagIsAncestorOfHead(cwd, previous);
-        if (rewritten && !pushable) throw historyRewritten(previous);
+        if (!deps.tagIsAncestorOfHead(cwd, previous)) throw historyRewritten(previous);
 
         published = deps.remoteTags(cwd);
-        if (rewritten && (published === null || published.includes(previous))) throw historyRewritten(previous);
         if (published === null) {
           console.log(`  (remote unreachable — could not confirm ${previous} is pushed)`);
-        } else if (!published.includes(previous) && (rewritten || result.reason !== "in-sync")) {
-          if (!pushable) {
-            throw new ReleaseError(
-              "tag-unpushed",
-              `${previous} exists locally but not on the remote, so no consumer can fetch it, and ${result.version} is not cut on top of it.\n` +
-                `The user pushes it from the host, then runs \`bun run release\` again:\n  git push origin refs/tags/${previous}`,
-            );
-          }
-          const found = checkPrevious(previous, result.version, dry, rewritten);
-          if (found.kind === "re-made") {
-            repointPrevious(found, result.version, dry);
-            return;
-          }
-          if (dry) console.log(`  (${previous} is on ${found.publishing} but not on the remote — the release pushes it first)`);
-          else previousToPush = found;
+        } else if (!published.includes(previous) && result.reason !== "in-sync") {
+          throw new ReleaseError(
+            "tag-unpushed",
+            `${previous} exists locally but not on the remote, so no consumer can fetch it, and ${result.version} is not cut on top of it.\n` +
+              `The user pushes it from the host, then runs \`bun run release\` again:\n  git push origin refs/tags/${previous}`,
+          );
         }
       }
 
@@ -615,21 +394,9 @@ export function createReleaseCommand(
         );
         const remote = published === undefined ? deps.remoteTags(cwd) : published;
         if (remote !== null && !remote.includes(tag)) {
-          console.log(
-            tagOn === "pushed"
-              ? `${tag} is tagged here but not on the remote. Delete it with \`git tag -d ${tag}\` and run \`bun run release\` again: it checks the publishing branch's tip, tags it and pushes the tag.`
-              : `${tag} is not on the remote yet. The user pushes it from the host:\n  git push origin refs/tags/${tag}`,
-          );
+          console.log(`${tag} is not on the remote yet. The user pushes it from the host:\n  git push origin refs/tags/${tag}`);
         }
         return;
-      }
-
-      if (tagOn === "pushed") {
-        const remote = published === undefined ? deps.remoteTags(cwd) : published;
-        if (remote !== null && remote.includes(tag)) {
-          console.log(`\n${tag} is already on the remote. Run \`git fetch --tags\` and \`bun run release\` here to confirm.`);
-          return;
-        }
       }
 
       const version = result.version;
@@ -672,12 +439,15 @@ export function createReleaseCommand(
         const allowed = new Set([...releaseFiles, ...(stageFiles ?? [])]);
         const strays = working.filter((path) => !allowed.has(path));
         if (working.length === 0) {
-          throw new ReleaseError("working-tree-dirty", "Working tree is not clean. Commit or stash changes first, or use --allow-dirty.");
+          throw new ReleaseError(
+            "working-tree-dirty",
+            "Working tree is not clean. Commit the changes or have the user set them aside, or run the release with --allow-dirty.",
+          );
         }
         if (strays.length > 0) {
           throw new ReleaseError(
             "working-tree-dirty",
-            `Working tree changes ${strays.join(", ")}, which the ${version} release does not carry. Commit or stash them first, or use --allow-dirty.`,
+            `Working tree changes ${strays.join(", ")}, which the ${version} release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.`,
           );
         }
       }
@@ -702,8 +472,6 @@ export function createReleaseCommand(
           changelogNote = `[${version}] — ${target.date ?? ""}  (${toWrite.length === 0 ? "already written" : `rewrites ${toWrite.join(", ")}`})${allowed}`;
       }
 
-      const pushedTag = tagOn === "pushed";
-
       // One definition list rather than four literals whose alignment lived inside the label
       // strings, where renaming one silently misaligned the other three.
       for (const line of definitionList(
@@ -713,7 +481,6 @@ export function createReleaseCommand(
           ...(result.evidence ? [{ term: "because:", description: becauseRow(result.evidence, result.previous) }] : []),
           { term: "tag:", description: tag },
           { term: "changelog:", description: changelogNote },
-          { term: "commit:", description: pushedTag ? "here; tagged once pushed to the publishing branch" : "here" },
         ],
         { indent: 2, gap: 1 },
       )) {
@@ -727,7 +494,6 @@ export function createReleaseCommand(
 
       // The tag is the publish trigger and CI runs the gate only after it is public, so a red gate
       // there leaves a fetchable tag with no asset and a version that cannot be reused.
-      let publishesFrom: string | null = null;
       if (!allowBranch) {
         const branch = deps.currentBranch(cwd);
         // Answered without the remote, so it is answered whether or not the remote answers its own.
@@ -736,34 +502,20 @@ export function createReleaseCommand(
             "wrong-branch",
             "HEAD is detached, so the release commit would sit on no branch.\n" +
               `A branch push would then publish nothing, and ${tag} would name a commit no branch carries. ` +
-              "Check out the branch you are releasing, or use --allow-branch.",
+              "The user checks out the branch being released, or runs the release with --allow-branch.",
           );
         }
-        publishesFrom = deps.defaultBranch(cwd);
+        const publishesFrom = deps.defaultBranch(cwd);
         if (publishesFrom === null) {
           console.log(`  (remote names no publishing branch — could not confirm ${branch} is the one it publishes from)`);
         } else if (branch !== publishesFrom) {
           throw new ReleaseError(
             "wrong-branch",
             `HEAD is on ${branch}, and the remote publishes from ${publishesFrom}.\n` +
-              `A tag cut here publishes commits ${publishesFrom} does not carry. Switch branch, or use --allow-branch.`,
+              `A tag cut here publishes commits ${publishesFrom} does not carry. The user switches branch, or runs the release with --allow-branch.`,
           );
         }
       }
-      let publishing: string | null = null;
-      if (pushedTag) {
-        publishing = allowBranch ? deps.defaultBranch(cwd) : publishesFrom;
-        if (publishing === null) {
-          throw new ReleaseError(
-            "wrong-branch",
-            'The remote names no publishing branch, and with `tagOn: "pushed"` the tag goes on the tip of the branch the release commit is pushed to, so there is none to check.\n' +
-              "Set it with `git remote set-head origin --auto`, then release again.",
-          );
-        }
-      }
-
-      // Every guard has passed and nothing is written yet, so this is the first point a push may be made.
-      if (previousToPush !== null) pushPrevious(previousToPush, version);
 
       const snapshot = (): { baseTree: string; files: Record<string, string> } => {
         const files: Record<string, string> = {};
@@ -791,15 +543,6 @@ export function createReleaseCommand(
           throw partWritten(err);
         }
       };
-
-      let tipToTag: string | null = null;
-      if (publishing !== null && toCommit.length === 0) {
-        tipToTag = pushedTip(publishing, state === "committed" ? message : null, result.previous, version, tag);
-        if (tipToTag === null) {
-          printAwaitingPush(publishing, version, tag, false);
-          return;
-        }
-      }
 
       // A fresh release gates before it writes, so a red gate leaves nothing behind; any other
       // writes first, so the gate runs over the bytes the release commits.
@@ -861,43 +604,17 @@ export function createReleaseCommand(
             throw new ReleaseError(
               "commit-mismatch",
               `Commit "${message}" changed ${changed.length === 0 ? "no path" : strays.join(", ")} instead of only ${toCommit.join(", ")}, so ${tag} was not cut.\n` +
-                "Undo the commit, keeping the release files in the working tree:\n  git reset HEAD^",
+                "The user undoes the commit, keeping the release files in the working tree:\n  git reset HEAD^",
             );
           }
         }
       }
 
-      if (publishing !== null && tipToTag === null) {
-        printAwaitingPush(publishing, version, tag, committed && toCommit.length > 0);
-        return;
-      }
-
       try {
-        deps.createTag(cwd, tag, tipToTag ?? undefined);
+        deps.createTag(cwd, tag);
       } catch (err) {
         const landed = committed ? `Commit "${message}" landed unpushed and untagged; ` : "";
         throw new ReleaseError("git-error", `${landed}creating tag ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-
-      if (tipToTag !== null) {
-        try {
-          deps.pushTag(cwd, tag);
-        } catch (err) {
-          const why = err instanceof Error ? err.message : String(err);
-          let undo = `The local ${tag} is deleted again. Run the release again once origin accepts it: it checks ${publishing}'s tip before tagging.`;
-          try {
-            deps.deleteTag(cwd, tag);
-          } catch (del) {
-            undo = `Deleting the local ${tag} failed too: ${del instanceof Error ? del.message : String(del)}\nRun \`git tag -d ${tag}\`, then release again.`;
-          }
-          throw new ReleaseError(
-            "tag-push-failed",
-            `Tagged ${tipToTag.slice(0, 8)} as ${tag}, but pushing the tag to origin failed: ${why}\n${undo}`,
-          );
-        }
-        console.log(`\nTagged ${publishing}'s tip ${tipToTag.slice(0, 8)} as ${tag} and pushed the tag. Publish from the host:`);
-        console.log("  git push && git push --tags");
-        return;
       }
 
       console.log(`\nTagged ${tag}. Push from the host:`);

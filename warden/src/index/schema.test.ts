@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
-import { INDEXER_VERSION, SCHEMA, SCHEMA_VERSION } from "./schema";
+import { SCHEMA, SCHEMA_VERSION } from "./schema";
 
 describe("SCHEMA", () => {
   it("applies whole to a fresh database", () => {
@@ -27,6 +27,5 @@ describe("SCHEMA", () => {
 describe("versions", () => {
   it("are plain strings, so a mismatch is a rebuild rather than a migration", () => {
     expect(SCHEMA_VERSION).toMatch(/^\d+$/);
-    expect(INDEXER_VERSION).toMatch(/^\d+$/);
   });
 });

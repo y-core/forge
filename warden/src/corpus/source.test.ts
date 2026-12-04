@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { canonSources, discover, localSources, repoRelative, weightOf } from "./source";
+import { canonSources, discover, localSources, repoRelative } from "./source";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -20,24 +20,6 @@ function tree(files: readonly string[], prefix: string): string {
   }
   return root;
 }
-
-describe("weightOf()", () => {
-  it("ranks the canon above this repository's docs, and both above a README", () => {
-    expect(weightOf("canon", "CODE_RULES.md")).toBe(1.3);
-    expect(weightOf("project", "src/ui/design/floor.md")).toBe(1.3);
-    expect(weightOf("project", "docs/NAMESPACES.md")).toBe(1.2);
-    expect(weightOf("project", "src/ui/design/reference/04-color.md")).toBe(1.0);
-    expect(weightOf("project", "src/ui/README.md")).toBe(0.9);
-    expect(weightOf("project", "README.md")).toBe(0.9);
-  });
-
-  // Swept, not chosen: 0.9 is the highest weight at which no golden entry in any consuming
-  // repository moves.
-  it("sits a dependency document below this repository's own docs, and its README below both", () => {
-    expect(weightOf("dependency", "forge/UI_CLASS_COMPOSITION.md")).toBe(0.9);
-    expect(weightOf("dependency", "forge/src/ui/README.md")).toBe(0.65);
-  });
-});
 
 describe("canonSources()", () => {
   const canon = tree(["shared/AGENT_GUIDE.md", "libs/CODE_RULES.md", "apps/APP_ARCHITECTURE.md"], "warden-canon-");

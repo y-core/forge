@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { WARDEN_ROOT } from "../paths";
-import { audienceOf, dependencyRootOf, dependencyWeightOf, libraryRoot, librarySources } from "./dependency";
+import { audienceOf, dependencyRootOf, libraryRoot, librarySources } from "./dependency";
 import { discover } from "./source";
 
 const roots: string[] = [];
@@ -75,21 +75,6 @@ describe("librarySources()", () => {
     expect(readme?.path).toBe("forge/src/ui/README.md");
     expect(readme?.corpus).toBe("dependency");
     expect(readme?.tree).toBeUndefined();
-  });
-
-  // One assertion, because the ordering is the invariant: a library README must not outrank the
-  // library's own rules, nor the consuming repository's README at 0.9.
-  it("weighs a README below a docs entry", () => {
-    const weights = Object.fromEntries(librarySources(tree(LIBRARY)).map((source) => [source.path, source.weight]));
-
-    expect(weights).toEqual({ "forge/UI_CLASS_COMPOSITION.md": 0.9, "forge/src/ui/README.md": 0.65 });
-  });
-});
-
-describe("dependencyWeightOf()", () => {
-  it("answers by the kind of document, so `weightOf` and discovery cannot drift", () => {
-    expect(dependencyWeightOf("forge/src/ui/README.md")).toBe(0.65);
-    expect(dependencyWeightOf("forge/TESTING.md")).toBe(0.9);
   });
 });
 

@@ -54,9 +54,9 @@ Placement → check existing exports → types → implement (Web APIs only, fac
 files → co-located tests (`cc-test`) → the `unit` task check.
 
 Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on `verify:unit`, which `cc-dev` and
-`cc-test` run; the promotion gate goes to `cc-tester` before every push to main (`AGENT_WORKFLOW.md` §4). **A wave groups changes for review**
-(§5b): put the changes that belong together in one wave, small enough to review whole. A reviewed task lands on `dev`; when `dev` reaches `origin`
-is the user's call, one approved promotion at a time.
+`cc-test` run; the full gate goes to `cc-tester` before the user approves a commit (`AGENT_WORKFLOW.md` §4). **A wave groups changes for review**:
+put the changes that belong together in one wave, small enough to review whole. One handoff is in the checkout at a time, and it is committed on
+`main` once it is reviewed and the user approves; the user pushes.
 
 | Category | Shape | When |
 | --- | --- | --- |

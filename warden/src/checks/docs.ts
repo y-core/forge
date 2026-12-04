@@ -736,7 +736,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   const chunkSectionsOf = (target: string): Set<string> => {
     const held = chunkSectionCache.get(target);
     if (held !== undefined) return held;
-    const doc = { corpus: "project" as const, path: target, file: target, weight: 0 };
+    const doc = { corpus: "project" as const, path: target, file: target };
     const sections = new Set(chunkDocument(doc, readFileSync(target, "utf-8")).map((chunk) => chunk.section));
     chunkSectionCache.set(target, sections);
     return sections;

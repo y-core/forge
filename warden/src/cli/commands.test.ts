@@ -188,15 +188,7 @@ describe("warden — dispatch", () => {
   });
 
   it("mounts the governance verbs alone, with no retrieval verb left", () => {
-    expect(createWardenCommands().commands.map((command) => command.name)).toEqual([
-      "sync",
-      "natives",
-      "show",
-      "rules",
-      "check",
-      "workspace",
-      "catalogue",
-    ]);
+    expect(createWardenCommands().commands.map((command) => command.name)).toEqual(["sync", "natives", "show", "rules", "check", "catalogue"]);
   });
 
   it("dispatches every removed retrieval verb as unknown", async () => {
@@ -206,7 +198,7 @@ describe("warden — dispatch", () => {
   });
 
   it("declares --root once and shares it, so no verb can describe the same flag differently", () => {
-    const commands = createWardenCommands().commands.filter((command) => !["show", "workspace"].includes(command.name));
+    const commands = createWardenCommands().commands.filter((command) => command.name !== "show");
     const [first] = commands.map((command) => command.flags.root);
 
     expect(first).toBeDefined();
@@ -215,9 +207,5 @@ describe("warden — dispatch", () => {
 
   it("gives `show` no --root, because it writes a shipped example rather than reading a repository", () => {
     expect(createWardenCommands().commands.find((command) => command.name === "show")?.flags.root).toBeUndefined();
-  });
-
-  it("gives `workspace` no --root, because it acts on the checkout it runs in", () => {
-    expect(createWardenCommands().commands.find((command) => command.name === "workspace")?.flags.root).toBeUndefined();
   });
 });

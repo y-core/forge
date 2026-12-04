@@ -4,9 +4,9 @@ import type { Chunk, SourceDoc } from "../types";
 import { citationTarget, headerOf, relationsOf, resolveCitation, resolveDoc } from "./relate";
 
 const SOURCES: SourceDoc[] = [
-  { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/c/CODE_RULES.md", weight: 1.3 },
-  { corpus: "canon", tree: "libs", path: "TESTING.md", file: "/c/TESTING.md", weight: 1.3 },
-  { corpus: "project", path: "docs/TESTING.md", file: "/r/docs/TESTING.md", weight: 1.2 },
+  { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/c/CODE_RULES.md" },
+  { corpus: "canon", tree: "libs", path: "TESTING.md", file: "/c/TESTING.md" },
+  { corpus: "project", path: "docs/TESTING.md", file: "/r/docs/TESTING.md" },
 ];
 
 const DOC = SOURCES[2] as SourceDoc;
@@ -44,7 +44,7 @@ describe("resolveDoc()", () => {
   });
 
   it("prefers the citing document's own tree when both trees carry the name", () => {
-    const shared: SourceDoc = { corpus: "canon", tree: "shared", path: "TESTING.md", file: "/c/s/TESTING.md", weight: 1.3 };
+    const shared: SourceDoc = { corpus: "canon", tree: "shared", path: "TESTING.md", file: "/c/s/TESTING.md" };
 
     expect(resolveDoc("TESTING.md", [...SOURCES, shared], shared)).toBe("canon:TESTING.md");
   });
@@ -52,13 +52,13 @@ describe("resolveDoc()", () => {
   it("falls back to the citing document's corpus, so a cross-tree citation resolves at all", () => {
     // A `shared` rule citing a `libs` document has no same-tree candidate. Without this step it
     // lands back among every match and is dropped — and an unresolved edge only warns.
-    const shared: SourceDoc = { corpus: "canon", tree: "shared", path: "AGENT_GUIDE.md", file: "/c/s/AGENT_GUIDE.md", weight: 1.3 };
+    const shared: SourceDoc = { corpus: "canon", tree: "shared", path: "AGENT_GUIDE.md", file: "/c/s/AGENT_GUIDE.md" };
 
     expect(resolveDoc("TESTING.md", [...SOURCES, shared], shared)).toBe("canon:TESTING.md");
   });
 
   it("still refuses when the citing document's own corpus is the ambiguous one", () => {
-    const second: SourceDoc = { corpus: "canon", tree: "libs", path: "sub/TESTING.md", file: "/c/sub/TESTING.md", weight: 1.3 };
+    const second: SourceDoc = { corpus: "canon", tree: "libs", path: "sub/TESTING.md", file: "/c/sub/TESTING.md" };
 
     expect(resolveDoc("TESTING.md", [...SOURCES, second], SOURCES[1])).toBeUndefined();
   });
@@ -79,8 +79,8 @@ describe("resolveCitation()", () => {
   // A bare filename in a consumer's own document never means the installed library's copy: they
   // wrote it about their own repository.
   it("puts the installed library last, behind the canon and this repository's own", () => {
-    const library: SourceDoc = { corpus: "dependency", path: "forge/TESTING.md", file: "/n/forge/TESTING.md", weight: 1.1 };
-    const citing: SourceDoc = { corpus: "dependency", path: "forge/OTHER.md", file: "/n/forge/OTHER.md", weight: 1.1 };
+    const library: SourceDoc = { corpus: "dependency", path: "forge/TESTING.md", file: "/n/forge/TESTING.md" };
+    const citing: SourceDoc = { corpus: "dependency", path: "forge/OTHER.md", file: "/n/forge/OTHER.md" };
 
     expect(resolveCitation("TESTING.md", [...SOURCES, library], DOC)).toEqual({ kind: "resolved", id: "project:docs/TESTING.md" });
     // From inside the library, its own corpus wins on the first tier rather than on the last one.
@@ -89,10 +89,10 @@ describe("resolveCitation()", () => {
 });
 
 describe("resolveCitation() — a citation made from the installed library", () => {
-  const README: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md", weight: 0.7 };
-  const LIBRARY_DOC: SourceDoc = { corpus: "dependency", path: "forge/ERROR_HANDLING.md", file: "/n/forge/ERROR_HANDLING.md", weight: 0.95 };
-  const CONSUMER_DOC: SourceDoc = { corpus: "project", path: "docs/ERROR_HANDLING.md", file: "/r/docs/ERROR_HANDLING.md", weight: 1.2 };
-  const CANON_DOC: SourceDoc = { corpus: "canon", tree: "shared", path: "ERROR_HANDLING.md", file: "/c/s/ERROR_HANDLING.md", weight: 1.3 };
+  const README: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
+  const LIBRARY_DOC: SourceDoc = { corpus: "dependency", path: "forge/ERROR_HANDLING.md", file: "/n/forge/ERROR_HANDLING.md" };
+  const CONSUMER_DOC: SourceDoc = { corpus: "project", path: "docs/ERROR_HANDLING.md", file: "/r/docs/ERROR_HANDLING.md" };
+  const CANON_DOC: SourceDoc = { corpus: "canon", tree: "shared", path: "ERROR_HANDLING.md", file: "/c/s/ERROR_HANDLING.md" };
 
   it("never lands on the consumer's same-named document", () => {
     expect(resolveCitation("docs/ERROR_HANDLING.md", [CONSUMER_DOC], README)).toEqual({ kind: "none" });
@@ -113,7 +113,7 @@ describe("resolveCitation() — a citation made from the installed library", () 
   });
 
   it("still resolves a tree-qualified canon spelling, which needs no stripping", () => {
-    const canon: SourceDoc = { corpus: "canon", tree: "apps", path: "WORKERS_PLATFORM.md", file: "/c/a/WORKERS_PLATFORM.md", weight: 1.3 };
+    const canon: SourceDoc = { corpus: "canon", tree: "apps", path: "WORKERS_PLATFORM.md", file: "/c/a/WORKERS_PLATFORM.md" };
 
     expect(resolveCitation("apps/WORKERS_PLATFORM.md", [canon], README)).toEqual({ kind: "resolved", id: "canon:WORKERS_PLATFORM.md" });
   });
@@ -125,14 +125,14 @@ describe("resolveCitation() — a citation made from the installed library", () 
   // A consumer carrying its own `src/ui/README.md` matches the same spelling twice, and each side
   // settles on its own copy at the first tier rather than reporting an ambiguity.
   it("settles a README spelling both corpora carry, per corpus", () => {
-    const own: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/r/src/ui/README.md", weight: 0.9 };
+    const own: SourceDoc = { corpus: "project", path: "src/ui/README.md", file: "/r/src/ui/README.md" };
 
     expect(resolveCitation("ui/README.md", [own, README], README)).toEqual({ kind: "resolved", id: "dependency:forge/src/ui/README.md" });
     expect(resolveCitation("ui/README.md", [own, README], DOC)).toEqual({ kind: "resolved", id: "project:src/ui/README.md" });
   });
 
   it("resolves a bare README.md cited from the canon to the repository's root README", () => {
-    const root: SourceDoc = { corpus: "project", path: "README.md", file: "/r/README.md", weight: 0.9 };
+    const root: SourceDoc = { corpus: "project", path: "README.md", file: "/r/README.md" };
 
     expect(resolveCitation("README.md", [root], SOURCES[0])).toEqual({ kind: "resolved", id: "project:README.md" });
   });
@@ -198,8 +198,8 @@ describe("relationsOf()", () => {
   // `DEFERRED_DOC` captures one leading segment, so `src/ui/README.md` arrives as `ui/README.md`
   // and the served `<package>/src/...` spelling matches it through the `endsWith` arm.
   it("resolves a deferral naming a namespace README of the installed library", () => {
-    const readme: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md", weight: 0.7 };
-    const citing: SourceDoc = { corpus: "dependency", path: "forge/UI_SSR_COMPONENTS.md", file: "/n/forge/UI_SSR_COMPONENTS.md", weight: 0.95 };
+    const readme: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
+    const citing: SourceDoc = { corpus: "dependency", path: "forge/UI_SSR_COMPONENTS.md", file: "/n/forge/UI_SSR_COMPONENTS.md" };
 
     expect(relationsOf(citing, [], "> Defers to: `src/ui/README.md` for the signatures.", [readme])).toEqual([
       { from: "dependency:forge/UI_SSR_COMPONENTS.md", kind: "defers", raw: "ui/README.md", to: "dependency:forge/src/ui/README.md" },
@@ -207,8 +207,8 @@ describe("relationsOf()", () => {
   });
 
   it("emits one edge for a deferral written as a markdown link to a namespace README", () => {
-    const readme: SourceDoc = { corpus: "dependency", path: "forge/src/auth/README.md", file: "/n/forge/src/auth/README.md", weight: 0.7 };
-    const citing: SourceDoc = { corpus: "dependency", path: "forge/AUTH_MOUNTING.md", file: "/n/forge/AUTH_MOUNTING.md", weight: 0.95 };
+    const readme: SourceDoc = { corpus: "dependency", path: "forge/src/auth/README.md", file: "/n/forge/src/auth/README.md" };
+    const citing: SourceDoc = { corpus: "dependency", path: "forge/AUTH_MOUNTING.md", file: "/n/forge/AUTH_MOUNTING.md" };
     const header = "> Defers to: [`src/auth/README.md`](../src/auth/README.md) for the surface.";
 
     expect(relationsOf(citing, [], header, [readme])).toEqual([

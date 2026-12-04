@@ -343,9 +343,9 @@ describe("the shipped session skills", () => {
     }
   });
 
-  it("render the repository's own per-task review worktree into cc-reviewer", () => {
+  it("render the repository's own checkout into cc-reviewer, which reviews in place", () => {
     const text = layerTree(syncTrees(join(WARDEN_ROOT, "claude"), "libs")[0]?.from ?? [], "cornellaw").get("cc-reviewer.md") ?? "";
-    expect([text.includes("~/work/cornellaw-review-<id>"), text.includes("~/work/forge-review")]).toEqual([true, false]);
+    expect([text.includes("`/src/cornellaw`"), text.includes("/src/forge"), text.includes("~/work/")]).toEqual([true, false, false]);
   });
 
   // A reviewer rung over a cross-session message has to be running; an agent the handoff dispatches does not.
@@ -354,20 +354,37 @@ describe("the shipped session skills", () => {
     expect([text.includes("`cc-reviewer`"), text.includes("SendMessage"), text.includes("ListAgents")]).toEqual([true, false, false]);
   });
 
-  // A closed task reaches the server only through `push`; a handoff whose reply names no such skill strands it in `done`.
-  it("hand a closed task from handoff to push, which writes git and so restricts no tool", () => {
-    expect(readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8")).toContain("invoke the `push` skill");
-    expect(readFileSync(join(SKILLS, "push/SKILL.md"), "utf-8")).not.toMatch(/^disallowed-tools:/m);
+  // The user pushes from the host; a handoff that names a push skill strands its task waiting on one that no longer ships.
+  it("ship no push skill and no handoff script, and have handoff end at the user's commit approval", () => {
+    const handoff = readFileSync(join(SKILLS, "handoff/SKILL.md"), "utf-8");
+    expect([existsSync(join(SKILLS, "push")), existsSync(join(SKILLS, "handoff/scripts")), handoff.includes("`push` skill")]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(handoff).toContain("ask the user to approve the commit");
   });
 
-  // The merge skill was renamed push; a consumer synced before the rename keeps no stale merge skill to invoke.
-  it("take a consumer's old merge skill away and give it push", () => {
-    const repo = tree({ ".claude/skills/merge/SKILL.md": "name: merge", ".claude/skills/merge/scripts/merge.ts": "" }, "warden-sync-merge-");
+  // A consumer synced under the clone workflow keeps no stale skill or script to invoke.
+  it("take a consumer's old merge and push skills and handoff scripts away", () => {
+    const repo = tree(
+      {
+        ".claude/skills/merge/SKILL.md": "name: merge",
+        ".claude/skills/push/SKILL.md": "name: push",
+        ".claude/skills/push/scripts/push.ts": "",
+        ".claude/skills/handoff/scripts/handoff.ts": "",
+      },
+      "warden-sync-merge-",
+    );
     const skills = syncTrees(join(WARDEN_ROOT, "claude"), "apps").filter((synced) => synced.tree === ".claude/skills");
 
     sync(repo, plan(skills));
 
-    expect([existsSync(join(repo, ".claude/skills/merge")), existsSync(join(repo, ".claude/skills/push/scripts/push.ts"))]).toEqual([false, true]);
+    expect([".claude/skills/merge", ".claude/skills/push", ".claude/skills/handoff/scripts"].map((path) => existsSync(join(repo, path)))).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });
 
@@ -446,7 +463,7 @@ describe("the shipped fleet settings", () => {
       .some((subcommand) => subcommand !== "" && settings.permissions.deny.some((rule: string) => ruleMatches(rule, subcommand)));
   };
 
-  // The developing session commits (AGENT_WORKFLOW.md §4b) and only the push and release scripts push; these rewrite, discard or publish.
+  // The developing session commits (AGENT_WORKFLOW.md §4b) and only the user pushes; these rewrite, discard or publish.
   const HARMFUL = [
     "apply p.diff",
     "clean -fdx",
@@ -614,7 +631,7 @@ describe("the shipped fleet settings", () => {
     }
   });
 
-  // No permission pattern can confine a clone target to ~/work, so every agent clone is denied and provisioning goes through `warden workspace`.
+  // No permission pattern can confine a clone target, so every agent clone is denied; agents work in the one checkout (AGENT_WORKFLOW.md §4b).
   it("denies every agent clone, into /src, a relative or parent path, and ~/work alike", () => {
     for (const command of [
       "git clone /src/forge /src/y",
@@ -633,22 +650,12 @@ describe("the shipped fleet settings", () => {
     }
   });
 
-  it("leaves the workspace command an agent provisions with usable", () => {
-    for (const command of [
-      "bun warden/src/bin.ts workspace",
-      "bun x warden workspace",
-      "bun .claude/skills/handoff/scripts/workspace.ts task feat-1",
-      "cd ~/work/forge && git worktree add --detach ~/work/forge.release origin/main",
-    ]) {
-      expect([command, denies(command)]).toEqual([command, false]);
-    }
-  });
-
   // No deny list enumerates every spelling of a push, so every `git push` is denied; the git an agent does run stays usable.
   it("leaves the non-push git an agent runs usable, plainly and behind `-C`", () => {
-    const spellings = ["status", "log --oneline -3", "fetch origin", "commit -m x", "worktree add ../w task/x", "rebase origin/main"].flatMap(
-      (verb) => [`git ${verb}`, `git -C /src/forge ${verb}`],
-    );
+    const spellings = ["status", "log --oneline -3", "diff HEAD", "fetch origin", "commit -m x"].flatMap((verb) => [
+      `git ${verb}`,
+      `git -C /src/forge ${verb}`,
+    ]);
     expect(spellings.filter((command) => denies(command))).toEqual([]);
   });
 
@@ -668,7 +675,7 @@ describe("the shipped fleet settings", () => {
     }
   });
 
-  it("leaves read-only git and the reviewer's detached checkouts usable, `git -C <dir>` included", () => {
+  it("leaves the read-only git a reviewer runs usable, `git -C <dir>` included", () => {
     for (const command of [
       "git status",
       "git -C /src/forge status --short",
@@ -679,8 +686,6 @@ describe("the shipped fleet settings", () => {
       "git diff a..b",
       "git show HEAD",
       "git merge-base origin/main HEAD",
-      "git worktree add --detach ~/work/forge-review-x abc123",
-      "git checkout --detach abc123",
       "G=git; $G status --short",
     ]) {
       expect(denies(command)).toBe(false);

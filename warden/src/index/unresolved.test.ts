@@ -32,7 +32,6 @@ const sources: SourceDoc[] = [
     tree: "libs",
     path: "CODE_RULES.md",
     file: write(root, "CODE_RULES.md", doc("Rules", "> Defers to: [`TESTING.md`](./docs/TESTING.md) §1 for the gate.", "Body.")),
-    weight: 1.3,
   },
   {
     corpus: "project",
@@ -42,12 +41,11 @@ const sources: SourceDoc[] = [
       "docs/TESTING.md",
       doc("Testing", "> Defers to: `CODE_RULES.md` §5c for the budget.", "See `CODE_RULES.md` §5c, and `ABSENT.md` §1."),
     ),
-    weight: 1.2,
   },
 ];
 
 const db = openDatabase(":memory:");
-build(db, sources, "1.0.0");
+build(db, sources);
 
 describe("unresolved()", () => {
   it("keeps a citation that resolved to nothing, with the spelling the document wrote", () => {

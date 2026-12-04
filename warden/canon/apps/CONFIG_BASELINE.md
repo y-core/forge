@@ -137,7 +137,7 @@ The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so tha
 
 | Script | Runs |
 | --- | --- |
-| `verify` | `forge verify` — the `runtime` tier, the promotion gate |
+| `verify` | `forge verify` — the `runtime` tier, the approval gate |
 | `verify:static` | `forge verify --tier static` — the interim check |
 | `verify:unit` | `forge verify --tier unit` — the task check |
 | `verify:scheduled` | `forge verify --tier scheduled` — what a tag and the daily cron run ([`TESTING.md`][testing-6a] §6a) |

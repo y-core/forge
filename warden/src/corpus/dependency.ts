@@ -5,17 +5,6 @@ import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import { libraryPrefix, WARDEN_ROOT } from "../paths";
 import type { SourceDoc } from "../types";
 
-/** Retrieval weight for an installed library's document. @public */
-export const DEPENDENCY_WEIGHT = 0.9;
-
-/** Retrieval weight for an installed library's namespace README. @public */
-export const DEPENDENCY_README_WEIGHT = 0.65;
-
-/** The weight an installed library's document carries, by the kind of document it is. @public */
-export function dependencyWeightOf(path: string): number {
-  return path.endsWith("README.md") ? DEPENDENCY_README_WEIGHT : DEPENDENCY_WEIGHT;
-}
-
 /** Who a document is written for. Declared in its own frontmatter, never derived. @public */
 export type Audience = "consumer" | "internal";
 
@@ -72,7 +61,7 @@ export function librarySources(root: string, docsDir = "docs"): SourceDoc[] {
   return [...docs, ...readmes]
     .map(({ entry, path }) => ({ path, file: resolve(root, entry) }))
     .filter(({ file }) => cachedAudience(file) === "consumer")
-    .map(({ path, file }) => ({ corpus: "dependency" as const, path, file, weight: dependencyWeightOf(path) }))
+    .map(({ path, file }) => ({ corpus: "dependency" as const, path, file }))
     .sort((left, right) => (left.path < right.path ? -1 : 1));
 }
 

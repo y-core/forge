@@ -52,7 +52,7 @@ describe("checkDocs() — nested document discovery", () => {
     expect(result.summary).toBe("2 documents verified, 0 warnings.");
   });
 
-  it("does not require a document to be registered anywhere — warden indexes it, so nothing lists it", () => {
+  it("does not require a document to be registered anywhere — documents live in known directories, so nothing lists them", () => {
     const root = fixtureRoot({ ".decisions/governance/TESTING.md": doc("Testing", "Body."), "CLAUDE.md": index("- nothing here") });
 
     expect(run(root).ok).toBe(true);

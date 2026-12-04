@@ -36,8 +36,8 @@ for existing text, with the correction log under `tmp/`. `PLAIN_LANGUAGE.md` hol
 `CODE_RULES.md` §5 governs it.
 
 - **`docs/`** follows `AGENT_GUIDE.md` exactly — frontmatter, numbered sections, the `## 0. Quick Reference`, cross-references. Read the sections
-  that bear on the document. Do not work from another project's memory. `CLAUDE.md` registers no document: warden indexes `docs/`
-  (`AGENT_GUIDE.md` §5c).
+  that bear on the document. Do not work from another project's memory. `CLAUDE.md` registers no document: documents live in known
+  directories (`AGENT_GUIDE.md` §1, §5c).
 - **READMEs teach use, not workings**: one paragraph on the problem, an import line, `## Getting started` with the common case in one block that
   runs, then one section per task a developer wants to do, optional `## Gotchas` and `## See also`. **Sections are named for tasks, never for
   symbols.** Write no export table and no parameter table that restates a signature: the source and LSP serve those. A namespace README has
@@ -84,7 +84,6 @@ Wait for that. Never poll with a `sleep`, `pgrep` or `until` loop: a `pgrep -f` 
 <task id> → <lane>, or "no ledger item"
 ```
 
-Update the ledger when the doc pass closes a task. Work only in the worktree under `~/work/` that you were given, and never in `/src/{{repo}}`: your
-shell starts each command in the session's checkout, so `cd` into the worktree in the same command. Commit on the `task/<id>` branch that you were
-given. **Never switch branch, rebase, push or touch `main`** (`AGENT_WORKFLOW.md` §5b). Delegate only sizeable claim-checking. Never delegate the
-decision of which file owns a rule: when two files could own it, decide or escalate (`AGENT_WORKFLOW.md` §4a).
+Update the ledger when the doc pass closes a task. Work in `/src/{{repo}}` on `main`, the one checkout. **Commit nothing: the developing session
+commits once the user approves. Never push, switch branch, rebase or make a worktree** (`AGENT_WORKFLOW.md` §4b, §5b). Delegate only sizeable
+claim-checking. Never delegate the decision of which file owns a rule: when two files could own it, decide or escalate (`AGENT_WORKFLOW.md` §4a).

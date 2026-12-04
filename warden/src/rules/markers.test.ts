@@ -15,7 +15,7 @@ function scan(markdown: string, doc: Partial<SourceDoc> = {}) {
   const path = doc.path ?? "docs/RULES.md";
   const root = gateFixtureRoot({ [path]: markdown }, "warden-markers-");
   roots.push(root);
-  return collectMarkers(root, [{ corpus: "project", path, file: join(root, path), weight: 1, ...doc }]);
+  return collectMarkers(root, [{ corpus: "project", path, file: join(root, path), ...doc }]);
 }
 
 function opens(markdown: string): boolean[] {
@@ -47,7 +47,7 @@ describe("collectMarkers() — where a marker sits", () => {
   it("carries a canon document's tree and canon-relative path", () => {
     const root = gateFixtureRoot({ "canon/libs/TESTING.md": "## 3. Tests\n\n<!-- rule:libs-testing-x --> Prose.\n" }, "warden-markers-");
     roots.push(root);
-    const doc: SourceDoc = { corpus: "canon", tree: "libs", path: "TESTING.md", file: join(root, "canon/libs/TESTING.md"), weight: 1.3 };
+    const doc: SourceDoc = { corpus: "canon", tree: "libs", path: "TESTING.md", file: join(root, "canon/libs/TESTING.md") };
 
     expect(collectMarkers(root, [doc]).sites[0]).toMatchObject({
       corpus: "canon",

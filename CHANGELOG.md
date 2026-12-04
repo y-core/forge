@@ -18,7 +18,34 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **Agents work on `main` in the repository's own checkout, one handoff at a time; the clone, the worktrees, the `dev` trunk and the scripts that
+  ran them are removed.** A task is reviewed in place by `cc-reviewer` (scope `uncommitted`, or `HEAD~<n>..HEAD`), the full gate runs through
+  `cc-tester`, and the session commits once the user approves; the user pushes from the host. Removed: the `push` skill, the `handoff` skill's
+  `handoff.ts`, `integrate.ts` and `workspace.ts`, `warden workspace`, and from `@y-core/forge/warden` `TASK_CHECK`, `WorkflowEnv`, `handoff`,
+  `HandedOff`, `HandoffReport`, `HandoffTask`, `integrate`, `IntegratedTask`, `IntegrateOptions`, `IntegrateReport`, `clean`, `CleanItem`,
+  `CleanOptions`, `CleanReport`, `push`, `PUSH_ARGV`, `pushStatus`, `realignDev`, `PushOptions`, `PushReport`, `PushStatus`, `StatusOptions`,
+  `handoffScript`, `integrateScript`, `pushScript`, `workspaceScript`, `coverage`, `formatScope`, `loadScope`, `parseScope`, `recordScope`,
+  `scopeFiles`, `Coverage`, `FileCoverage`, `RecordedScope`, `ReviewedTask`, `Scope`, `StaleTask`, `resolveWorkspace` and `Workspace`.
+  `AGENT_WORKFLOW.md` §4b, §5a and §5b state the new flow. No compatibility path ships (`FORGE_STRUCTURE.md` §7). **Migration:** run `warden
+  sync`; replace the workflow paragraphs and the Checks table of `CLAUDE.md` with the shipped seed's (`warden/claude/seed/`), dropping the
+  Integrate row and turning Promotion into Approval; delete the `~/work/<repo>` clone and its worktrees once nothing in them is wanted; on the
+  host repository run `git config --unset receive.denyCurrentBranch`.
+- **`forge release` commits and tags the release where it runs, and never pushes; `tagOn` is removed.** The `"pushed"` mode, which tagged the
+  publishing branch's tip after a push and pushed that one tag, is gone with its `publishing-mismatch` and `tag-push-failed` refusals. A previous
+  tag the remote lacks is refused as `tag-unpushed`, naming the user's `git push origin refs/tags/<tag>`. `ReleaseDeps.createTag` and the
+  release's `createTag` take no target commit, and the dry-run summary drops its `commit:` row. No compatibility path ships. **Migration:** delete
+  `tagOn` from `config/release.config.ts`; after a release, push from the host with `git push && git push --tags`.
+- **The warden index drops its retrieval-only data**: the `source.weight` column and the `indexer_version`, `canon_version` and `rules_digest`
+  stamps, with `SCHEMA_VERSION` raised to 7, so an existing gate index is rebuilt on its next run. `build()` no longer takes a canon version,
+  `stampVersions()` is renamed `stampSchemaVersion()` and takes only the database, and `SourceDoc` has no `weight`. Removed from
+  `@y-core/forge/warden`: `weightOf`, `dependencyWeightOf`, `DEPENDENCY_WEIGHT`, `DEPENDENCY_README_WEIGHT` and `INDEXER_VERSION`. **Migration:**
+  drop `weight` from any hand-built `SourceDoc` and the version argument from any `build()` call.
+
+### Fixed
+
+- **The synced `cc-doc` agent no longer claims `docs/` is indexed**: documents live in known directories, as `AGENT_GUIDE.md` §1 and §5c state.
 
 ---
 

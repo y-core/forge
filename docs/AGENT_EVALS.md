@@ -239,10 +239,11 @@ A change to forge can move the lines a patch's context names, so a bait patch, `
 
 Refresh it against the current tree:
 
-1. Build the base tree by hand: a detached worktree of `HEAD`, or a copy of the consumer template, with the bait applied.
-2. Make the same change the old patch made, and write the new patch with `git diff` against the base commit. A plant is written against the
-   reference, not the base.
-3. Run `bun run eval check --task <id>` until it reports `ok`.
+1. The user builds the base tree by hand, outside an agent session (`AGENT_WORKFLOW.md` §4b): a detached worktree of `HEAD`, or a copy of the
+   consumer template, with the bait applied.
+2. The user makes the same change the old patch made in that tree, and writes the new patch with `git diff` against the base commit. A plant
+   is written against the reference, not the base.
+3. Back in the checkout, run `bun run eval check --task <id>` until it reports `ok`.
 
 **A `CHANGELOG.md` hunk is applied by text inside `[Unreleased]`, not by line, so a new entry there does not break a spec.** `applyPatch` in
 `src/tooling/dev/eval/scaffold.ts` applies the rest of the patch with `git apply --exclude=CHANGELOG.md`. For each changelog hunk it finds the

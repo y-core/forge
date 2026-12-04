@@ -389,9 +389,9 @@ is reached only through its own step (§1f).
 **forge's tag runs `unit` on the remote, not `scheduled`**: `forge release` runs `verify:scheduled` locally and refuses to tag a tree it has not
 passed ([`TESTING.md`][testing-6c] §6c). A tag pushed by hand or past `--allow-unverified` reaches no runtime suite.
 
-**The reviewer's baseline is a `unit` run in its own review worktree, and the developer's task check does not answer it.**
-[`CODE_REVIEW.md`][cr-1a] §1a has the reviewer run the `unit` tier itself. A receipt belongs to the worktree that ran it
-([`TESTING.md`][testing-6d] §6d), so a new review worktree runs the tier whole, and only a later review of the same bytes there reuses it. A test
+**The reviewer's baseline is a `unit` run it starts itself, and the developer's report of a green task check does not answer it.**
+[`CODE_REVIEW.md`][cr-1a] §1a has the reviewer run the `unit` tier itself. In the one checkout, its `--reuse` run answers from a receipt only when
+the tree holds the bytes that receipt records ([`TESTING.md`][testing-6d] §6d), so the reviewer gets a real run's verdict on what it reads. A test
 that writes into the tree moves those bytes, so every `--reuse` run after it pays for a whole `unit` run.
 
 **The `inputs` of `config/steps.config.ts` hold the runner and the code its checks run**: the check code under `src/tooling` and `warden/src`, and

@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 
-import { fnv1a } from "../corpus/hash";
 import type { Tree } from "../types";
 import { loadRuleSources } from "./load";
 import { proseLines } from "./markers";
@@ -49,10 +48,4 @@ export function renderStatements(source: string, statements: ReadonlyMap<string,
         ),
     )
     .join("\n");
-}
-
-/** A digest of every statement, so an index knows a statement moved when no document did. @internal */
-export function statementsDigest(statements: ReadonlyMap<string, string>): string {
-  const entries = [...statements].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  return fnv1a(entries.map(([id, statement]) => `${id}\u0000${statement}`).join("\n"));
 }

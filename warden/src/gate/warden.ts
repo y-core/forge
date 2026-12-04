@@ -14,7 +14,6 @@ import { unresolved } from "../index/unresolved";
 import { CANON_ROOT, packageNameOf } from "../paths";
 import { ruleStatements } from "../rules/render";
 import { type Corpus, CORPORA, type SourceDoc, type Tree } from "../types";
-import { canonVersion } from "../version";
 
 /** What the index check needs to know about the project. @public */
 export interface WardenCheckConfig extends DependencyOptions {
@@ -55,7 +54,7 @@ export function checkWarden(config: WardenCheckConfig): CheckResult {
     let statements: ReadonlyMap<string, string> = new Map();
     try {
       statements = ruleStatements({ root, kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
-      report = build(db, sources, canonVersion(), packageNameOf(root), statements);
+      report = build(db, sources, packageNameOf(root), statements);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const collision = duplicateChunkId(sources, statements);

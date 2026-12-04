@@ -7,8 +7,8 @@ audience: internal
 # `@y-core/forge/tooling/release`
 
 `forge release` cuts a release from what git already knows. It resolves the next version from the commit subjects since the latest tag, refuses a
-few states it guards against, promotes `CHANGELOG.md`, updates `package.json`, commits both, and creates the tag. It pushes nothing but the
-release tag, and that only under `tagOn: "pushed"`.
+few states it guards against, promotes `CHANGELOG.md`, updates `package.json`, commits both, and creates the tag. It pushes nothing: the
+user pushes the commit and the tag from the host.
 
 It stages exactly what it wrote, so most projects configure nothing.
 
@@ -97,78 +97,7 @@ working tree. This sequence is supported:
 an entry written into `[<version>]` itself, takes today's date. **A release file you have already committed is not committed again**, and
 when every one of them is, the run tags HEAD with no commit. The states behind this are [`BUILD_TOOLING.md`][bt-2a] §2a's.
 
-The run commits and tags itself and prints only the push to run on the host, unless `tagOn` is `"pushed"`.
-
-### A clone that tags after the push
-
-A clone whose push flow may give the release commit a new sha says so in its release config:
-
-```ts
-// config/release.config.ts
-import { defineReleaseConfig } from "@y-core/forge/tooling/release";
-
-export default defineReleaseConfig({ tagOn: "pushed" });
-```
-
-The release then runs in this order:
-
-1. Run `bun run release` in the clone. It runs the gate, writes and commits the release, and cuts no tag. The summary's `commit:` row reads
-   `here; tagged once pushed to the publishing branch`.
-2. Push the release commit to the publishing branch through the repository's push flow. In an agent clone, the `push` skill pushes it alone
-   and keeps its subject, `chore: release <version>`.
-3. Run `bun run release` in the clone again. It fetches `origin`, checks the publishing branch's tip, tags that tip and pushes only the tag.
-4. On the host, run `git push && git push --tags` yourself. This step is the user's, never the agent session's.
-
-The first run prints:
-
-```text
-Committed "chore: release <version>" here; v<version> is cut once it reaches <publishing>.
-Push it to <publishing> through the repository's push flow (in an agent clone, the `push` skill), keeping its subject, then run `bun run release` here again.
-```
-
-A run before the push has landed prints `The release commit has not reached <publishing> yet, so v<version> was not cut.` and the same second line.
-Once it has landed:
-
-```text
-Tagged <publishing>'s tip <sha> as v<version> and pushed the tag. Publish from the host:
-  git push && git push --tags
-```
-
-`<publishing>` is the branch the remote publishes from, `origin/HEAD`, never the branch the clone is on: a release run on `task/<id>` under
-`--allow-branch` still tags the publishing branch. Its tip is tagged only when it holds the tree the gate passed and the release subject; the push
-may give the commit a new sha, so no sha is compared. When the release files were already committed under another subject, the tree alone is
-checked.
-
-The run refuses as `publishing-mismatch`, cutting no tag, when the tip:
-
-- **is the release commit over another tree**: the push carried other work in. Release again in a worktree at that tip,
-  `git worktree add --detach ../release-v<version> origin/<publishing>` and then `bun run release --allow-branch` there, which gates the pushed
-  tree.
-- **carries the gated tree under another subject**: check the tip and tag it on the host by hand.
-- **has moved past the release commit**: check the commit the error names and tag it on the host by hand.
-
-When the tag is cut but the remote lacks it, the run prints `git tag -d v<version>`: delete the local tag and release again, and the run checks the
-tip and pushes it. When the _previous_ release's tag is here but not on the remote, the run checks that the tag names its release commit: the
-subject `chore: release <version>` and `package.json` at the tag's version. If it does not, the run refuses as `tag-unpushed` and names pushing or
-deleting it as the user's step on the host. Otherwise the run fetches `origin`. Once `origin/<publishing>` carries the commit and the dirty-tree and
-branch guards pass, the run pushes that tag itself, before the gate, then goes on with the release. If HEAD does not descend from the tag, a branch
-that carries its commit is refused as `history-rewritten` instead. When the branch does not carry the commit but carries exactly one commit with its
-subject, `package.json` version and tree, the push re-made the release commit under a new sha. The run moves the local tag to that commit, pushes
-it, and stops; run it again, and it resolves the next version from there. This holds whether or not HEAD carries the old commit. A `--dry` run
-prints what it would do and stops, moving and pushing nothing. When the branch carries no commit with that subject, the run refuses as
-`tag-unpushed` and names the push flow. When it carries such commits but not exactly one that matches, the run refuses as `tag-unpushed` and names
-re-pointing, pushing or deleting the tag as the user's step on the host.
-
-```text
-v<previous> named <old-sha>, which the push re-made as <publishing>'s <sha> with the same tree, so it was re-pointed there and pushed to origin.
-Run `bun run release` again: it resolves the next version from there.
-```
-
-When the tag is already on the remote and the clone lacks it, the run writes nothing and prints:
-
-```text
-v<version> is already on the remote. Run `git fetch --tags` and `bun run release` here to confirm.
-```
+The run commits and tags itself and prints only the push to run on the host.
 
 ---
 
@@ -178,22 +107,19 @@ Some refusals have an `--allow-*` flag and some have none. Read the ones with no
 
 | Refused because | Do instead |
 | --- | --- |
-| The working tree is dirty | Commit or stash; `--allow-dirty` defeats the guard's only purpose |
+| The working tree is dirty | Commit the changes, or have the user set them aside; `--allow-dirty` defeats the guard's only purpose |
 | `[Unreleased]` is empty and commits exist | Write the entry; `--allow-empty-changelog` is for a tooling release with no entry |
 | The changelog does not parse | Fix the document — no flag reaches this one |
-| The previous tag is not an ancestor of HEAD | Recover the rewritten commits with `git reflog` and rebuild HEAD on the tag — no flag reaches this one. With `tagOn: "pushed"`, a previous tag that a reachable remote lacks is checked as the next row says, but it still refuses here once the publishing branch carries its commit: pushing that commit does not get past this one |
-| A reachable remote does not carry the previous tag | With `tagOn: "pushed"` and a tag on the release commit that HEAD descends from, push that commit to the publishing branch, then release: the run pushes the tag itself. A tag whose release commit the push re-made, as the one commit with its subject, `package.json` version and tree, is re-pointed to it and pushed, and the run stops: release again. A tag on any other commit is the user's to check, then push or delete on the host. When the branch has commits with the release subject but not exactly one that matches, re-pointing, pushing or deleting the tag is the user's step on the host. Under any other `tagOn`, the user pushes it from the host with `git push origin refs/tags/<previous-tag>`, then releases |
-| HEAD is detached | Check out the branch you are releasing; `--allow-branch` if you meant it |
-| The remote names no publishing branch, with `tagOn: "pushed"` | `git remote set-head origin --auto`, then release — no flag reaches this one |
-| `publishing-mismatch`: the publishing branch's tip is not the gated release commit | Act on what the error names; no tag is cut — no flag reaches this one |
-| `tag-push-failed`: origin refused the tag | Release again once origin accepts it; the local tag is already deleted |
-| HEAD is not on the branch the remote publishes from | Switch branch; `--allow-branch` for a deliberate release branch |
+| The previous tag is not an ancestor of HEAD | The user recovers the rewritten commits with `git reflog` and rebuilds HEAD on the tag — no flag reaches this one |
+| A reachable remote does not carry the previous tag | The user pushes it from the host with `git push origin refs/tags/<previous-tag>`, then releases |
+| HEAD is detached | The user checks out the branch being released; `--allow-branch` if that was meant |
+| HEAD is not on the branch the remote publishes from | The user switches branch; `--allow-branch` for a deliberate release branch |
 | The gate failed | Fix what it reported; `--allow-unverified` tags a tree no gate has passed |
 | The gate could not be run | Name this project's gate with `gateCommand`; `--allow-unverified` releases without one |
 | The commit failed with the version already written | Fix the cause (a pre-commit hook, most often) and run the release again; it writes only what still differs |
 | `release-partial`: `package.json` changes more than its version, or the changelog edits a section that already shipped | Commit a `package.json` change of your own first, or restore the file from HEAD with `git show HEAD:./<file> > <file>` — no flag reaches this one |
 | `version-mismatch`: another version is already written, or committed and untagged | Run the release again with that version to finish it, then release the next one |
-| The release commit changed a path it never staged, or none | `git reset HEAD^`, which the error names; no tag is cut — no flag reaches this one |
+| The release commit changed a path it never staged, or none | The user undoes it with `git reset HEAD^`, which the error names; no tag is cut — no flag reaches this one |
 
 **Run the release again after any failure**: every run re-derives the release from the working tree and never promotes the changelog twice
 ([Finishing a release over several runs](#finishing-a-release-over-several-runs)).
@@ -208,7 +134,7 @@ a failing one exits. The refusal names `gateCommand` rather than telling you to 
 and by `git remote set-head`, so a repository created locally and pushed has none. **A detached HEAD is refused either way**: a branch push
 would publish nothing, and the tag would name a commit no branch carries.
 
-The ancestry and tag-push checks enforce the tag floor ([`BUILD_TOOLING.md`][bt-2j] §2j).
+The ancestry and `tag-unpushed` checks enforce the tag floor ([`BUILD_TOOLING.md`][bt-2j] §2j).
 
 ---
 
@@ -307,8 +233,8 @@ itself.
 the release again: it finds the release commit at HEAD, writes and commits nothing, and cuts only the tag. It runs the gate again only when no
 gate record covers that commit.
 
-**The gate record lives in the git directory every worktree of the clone shares**, as `forge-release/<tag>.json`, so a run in any of its worktrees
-reuses a gate another one passed — the tag run in a fresh worktree at `origin/<publishing>` among them.
+**The gate record lives in the repository's git directory**, as `forge-release/<tag>.json`, out of the working tree, so a resumed run reuses a gate
+an earlier one passed, and a linked worktree shares it.
 
 ---
 
@@ -321,7 +247,7 @@ reuses a gate another one passed — the tag run in a fresh worktree at `origin/
 [bt-2a]: ../../../docs/BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
 [bt-2c]: ../../../docs/BUILD_TOOLING.md#2c-git-and-manifest-internals
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
-[bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-task-branches-and-the-amend-floor
+[bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
 [cli-readme]: ../cli/README.md
 [fc-4c]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
 [gate-readme]: ../gate/README.md

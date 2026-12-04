@@ -23,9 +23,9 @@ Take the scope from the request. Default to the **uncommitted working tree** whe
 
 | The user said | Review |
 | --- | --- |
-| nothing, "my changes", "the diff" | `git diff HEAD` plus untracked files |
+| nothing, "my changes", "the diff", a handoff's `uncommitted` | `git diff HEAD` plus untracked files |
 | a commit, or `<sha>^!` | `git show <sha>` — that commit alone |
-| a range, `<a>..<b>`, with ` -- <paths>` or without | `git diff <a>..<b> -- <paths>`, and `git log <a>..<b>` for the messages — a handoff's scope |
+| a range, `<a>..<b>`, with ` -- <paths>` or without | `git diff <a>..<b> -- <paths>`, and `git log <a>..<b>` for the messages — a handoff's `HEAD~<n>..HEAD` |
 | a branch | that branch's diff against the merge base |
 | a path or a namespace | every file under it |
 | "the codebase", "everything" | the whole tree, namespace by namespace |
@@ -35,9 +35,11 @@ Take the scope from the request. Default to the **uncommitted working tree** whe
 1. **Reach the rules.** Read `CODE_REVIEW.md` for your repository's kind (`AGENT_GUIDE.md` §1 says where the canon lives). The section
    numbers below are that document's own.
 2. **Establish a green baseline first** (§1a). Before you read anything, run the `unit` tier with `--reuse` (`AGENT_WORKFLOW.md` §4) on the tree
-   under review. For a commit or a range, that tree is the worktree checked out at its tip (`AGENT_WORKFLOW.md` §5b). The baseline keeps a
-   pre-existing failure from being attributed to the change. Run it yourself: a receipt from another worktree does not answer it (`TESTING.md`
-   §6). The full gate is not part of a review.
+   under review. For `uncommitted`, and for `HEAD~<n>..HEAD` on a clean checkout (`git status --short` prints nothing), that tree is the checkout
+   itself (`AGENT_WORKFLOW.md` §5b); for any other commit, range or branch, the baseline speaks for the checkout, not the reviewed commits, and the
+   report says so. The baseline keeps a pre-existing failure from being attributed to the change. Start it yourself: `--reuse` answers only from a
+   receipt the gate wrote for these exact bytes, never from a report that a check was green (`AGENT_WORKFLOW.md` §4, `TESTING.md` §6). The full gate
+   is not part of a review.
 3. **Work the tiers in order.** §3a is gated. §3b is one `warden check` run over the scope (`--diff <ref>` or `--files <a,b>`, with `--root` when
    the tree under review is not the current directory); read each hit against the triage it carries. §3c is judgement. Do not re-inspect by
    hand a rule the gate already proves.

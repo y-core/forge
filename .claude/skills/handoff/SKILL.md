@@ -1,78 +1,58 @@
 ---
 name: handoff
 description: >
-  Hand finished work to review and land what passes on `dev` — record each task's scope and check its tip with the handoff script, move the
-  tasks to review with the printed prefix, dispatch the `cc-reviewer` agent in the background with the printed brief alone, then integrate
-  each task the verdict closes. Use when work moves to `review`, or when the push skill reopens a stale task or hands off a promotion's
-  integrated review. Takes task ids, an epic or a wave, and defaults to the tasks this session just finished.
+  Hand finished work to review and take what passes to the user's commit — confirm the task check is green, move the task to review with its
+  scope, dispatch the `cc-reviewer` agent in the background with the brief alone, then, on a clean verdict, run the full gate through
+  `cc-tester` and ask the user to approve the commit. Use when work moves to `review`. Takes task ids, an epic or a wave, and defaults to the
+  tasks this session just finished.
 argument-hint: "[task-ids|epic|wave]"
 ---
 
 # Handoff
 
-Hand each finished task to review as a recorded, checked scope, then start a reviewer in the background. You own the work; the reviewer is
-**`cc-reviewer`**, which starts with nothing but the ledger. A task the reviewer closes lands on `dev`, the trunk that lives only in the clone
-under `~/work` and is never pushed (`AGENT_WORKFLOW.md` §4b).
+Hand each finished task to review as a stated scope, then start a reviewer in the background. You own the work; the reviewer is
+**`cc-reviewer`**, which starts with nothing but the ledger. Everything happens in `/src/forge`, the one checkout, on `main`
+(`AGENT_WORKFLOW.md` §5b).
 
 **The ledger is the payload and the brief is only a doorbell.** Prose in the brief is a second copy that can disagree with the record. It also
 anchors a reader whose value is that it has no opinion yet.
 
-**Where the work happens.** A task's worktree is `~/work/forge.task-<id>`, on `task/<id>` cut from `dev`. Make it, or find it, with
-`bun .claude/skills/handoff/scripts/workspace.ts task <id>`, which prints its path; add `--from main` to cut a hotfix from `origin/main`. Run
-`bun install --frozen-lockfile` in a new worktree. Agents work only in that worktree. The session stays in `/src/forge`: every script below
-runs from there and acts on the clone. Never make a worktree or a branch in `/src/forge`, and never run git there yourself
-(`AGENT_WORKFLOW.md` §5b).
-
 1. **Settle the set.** Take the ids you were given. If you were given none, take the tasks this session just finished. An epic or a wave names
-   a set; it never widens one.
-2. **Record each task's scope and check it** (`AGENT_WORKFLOW.md` §5a, §5b) with one call:
+   a set; it never widens one. One handoff is in the checkout at a time: usually one task, or a set the user handed over together
+   (`AGENT_WORKFLOW.md` §4b).
+2. **Check it.** `bun run verify:unit` is green on the tree as it stands. A red check is not a handoff: fix the cause and run it again.
+3. **State the scope** (`AGENT_WORKFLOW.md` §5a). It is `uncommitted` for work not yet committed, the usual case, or `HEAD~<n>..HEAD`, on a clean
+   checkout (`git status --short` prints nothing), for commits already on `main` that no review has read, such as a release commit
+   (`HEAD~1..HEAD`).
+4. **Move each task to `review`** with a resolution that starts `scope: <scope>; check: verify:unit green;` and then says what was done. For a
+   task already in `review`, write the new prefix with `edit_task`.
+5. **Dispatch** one background `Agent`, `subagent_type: cc-reviewer`, whose prompt is the brief and nothing else: no summary, no hint where to
+   look, no expected verdict.
 
-   ```bash
-   bun .claude/skills/handoff/scripts/handoff.ts <id>[=<scope>] … [--since <id>=<reviewed tip>] [--integrated <id>]
+   ```text
+   handoff: <n> task(s) in review
+   ids: <task-id>, ...
+   scope: <task-id> <scope>
    ```
 
-   A scope is `<base>..<tip>`, with ` -- <paths>` after it to limit the scope to those paths. One commit is `<sha>^..<sha>`. With no scope, the
-   script takes `dev..task/<id>`, or the branch's fork point from `dev` once a promotion rewrote `dev` under it; with neither it stops and asks
-   for the scope. Name the scope whenever the work is not exactly that range: a hotfix (`<id>=origin/main..task/<id>`), a commit shared with
-   another task, or a reopened task's proposed scope. Quote an argument whose scope holds ` -- <paths>`, so the shell passes it as one word.
+**Do not review in this thread**, and do not review by an agent that wrote the work. **Do not change the tree while the review runs**: the reviewer
+reads the checkout as it stands. **The verdict is the reviewer's**: do not re-word or overturn it. Moving a task on after it — to `done` once its
+commit lands, back to `doing` on a red gate or a declined approval — is yours. Tell the user the review is running, then stop; the notification is
+the verdict.
 
-   - **`--since <id>=<reviewed tip>`** goes only on a task that was reviewed and reopened: by the push skill's `stale:` line, exactly as it
-     prints it, or by a refused integration. The brief then names that tip, and the reviewer reads only the change since. When a rebase left
-     that tip off the new tip's history, the brief names the reviewed scope instead, `since <old base>..<old tip>`, and the reviewer reads the
-     range-diff between it and the new scope: the task's own change and its conflict resolution, none of what `dev` gained. A tip handed off
-     but never judged is no reviewed tip, so a plain re-handoff names none.
-   - **`--integrated <id>`** goes only on a promotion's integrated review, which the push skill hands off with the scope
-     `origin/main..<X>`. The brief marks its scope line `integrated`. The script refuses it with paths.
+**On the verdict:**
 
-   The script moves no branch: it does not rebase and does not squash. For each task it checks every commit message in the scope, runs
-   `bun run verify:unit` on the tip's tree, and records the scope. A green log for the same tree is reused, so that tree is not checked again.
-   The script then prints each resolution prefix and the brief.
-
-   **A non-zero exit is not a handoff**: fix the cause, commit, and run the script again. If a commit message is refused, reword that commit.
-3. **Move each task to `review`** with a resolution that starts with the printed `scope: …; check: verify:unit green;` and then says what was
-   done. A `done` task that was reopened moves back the same way. For a task already in `review`, write the new prefix with `edit_task`.
-4. **Dispatch** one background `Agent`, `subagent_type: cc-reviewer`, whose prompt is the printed brief and nothing else: no summary, no hint
-   where to look, no expected verdict.
-
-**Do not review in this thread**, and do not review by an agent that wrote the work. **One review per tip**: only a new tip gets a new review.
-**The verdict is the reviewer's**: do not close, reopen or re-word what it wrote. Tell the user the review is running, then stop; the
-notification is the verdict.
-
-**On the verdict**, act on each closed task:
-
-- **A task cut from `dev`** lands on `dev` at once, with no prompt. Call `get_task`: its resolution starts `reviewed <tip>;`, and its summary
-  is the commit subject. Run one call per task:
-
-  ```bash
-  bun .claude/skills/handoff/scripts/integrate.ts <id>=<reviewed tip> --subject "<task summary>"
-  ```
-
-  The script lands the task as one commit on `dev`, once `bun run verify:unit` is green on the merged tree, and then removes the task's review
-  worktree, and its worktree and branch once `dev` holds them. **A refusal moves nothing.** On a conflict or a red check, move the task back to
-  `doing`, rebase `task/<id>` onto `dev` in its worktree, and hand it off again with `--since <id>=<reviewed tip>`. Report any other refusal
-  and stop.
-- **A hotfix or a promotion's integrated review** is not integrated: invoke the `push` skill with its id, which pushes it.
-
-Fix a filed finding inside the scope of the task it was found in, never as a task of its own. Hand off the task and its bugs together, and let
-each bug's resolution name the task's new tip (`AGENT_WORKFLOW.md` §5b). Integration puts work on `dev` only: when `dev` reaches `origin` is the
-user's call, through the `push` skill.
+- **A filed finding** reopens its task, and every task of a set that shares its `uncommitted` scope. Fix it inside the task's scope, never as a
+  task of its own, then hand off the task, its set and its bugs together as a new review.
+- **A clean verdict on a release commit** needs nothing further: the release command already gated and committed it, and the user's request was
+  its approval (`AGENT_WORKFLOW.md` §4b). Move the task to `done`, tell the user the version and the tag, and stop.
+- **Any other clean verdict** goes to the full gate: dispatch `cc-tester` to run `bun run verify` on the checkout. On red, move the task back to
+  `doing`; the owner fixes the cause and the task is handed off again. For commits already on `main` (`HEAD~<n>..HEAD`), there is nothing to
+  commit: after a green gate, run `bun run verify:unit --reuse` and move the task to `done` only when it prints `reused the passing runtime run of
+  tree <hash>` for the `tree <hash>` the reviewer recorded.
+- **On green**, ask the user to approve the commit, naming the task, the files it changes and the subject, which is the task's summary. One
+  handoff is one commit, a set included; a set the user wants as several commits goes back as several handoffs. Once they approve, run `bun run
+  verify:unit --reuse` and commit only when it prints `reused the passing runtime run of tree <hash>` for the `tree <hash>` the reviewer recorded.
+  A miss runs only the `unit` tier and is no answer: send the gate to `cc-tester` again. Commit with exactly the approved subject; then move the
+  task to `done`, unless it is a reopened release task, which waits for the release re-run (`AGENT_WORKFLOW.md` §4b). A declined approval moves
+  the task back to `doing`. Never push: the user pushes from the host.

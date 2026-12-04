@@ -12,7 +12,6 @@ import { ROOT_FLAG } from "./flags";
 import { DEFAULT_ARCH, placeNatives } from "./natives";
 import { createRulesCommand } from "./rules";
 import { show, SUBJECTS, type Subject } from "./show";
-import { createWorkspaceCommand } from "./workspace";
 
 /** Builds the `warden` command tree. @public */
 export function createWardenCommands(): CommandBase {
@@ -93,7 +92,6 @@ export function createWardenCommands(): CommandBase {
 
   addCommand(root, createRulesCommand());
   addCommand(root, createCheckCommand());
-  addCommand(root, createWorkspaceCommand());
   createCatalogueCommand(root);
 
   return root;

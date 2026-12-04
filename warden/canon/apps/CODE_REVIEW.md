@@ -33,9 +33,10 @@ description: "How to review an application: the blocking invariants, tiered dete
 
 ### 1a. Pre-Review Preparation
 
-1. **Establish a green baseline** — run the `unit` tier yourself in the review worktree before reviewing, so pre-existing failures are not
-   attributed to the change (`AGENT_WORKFLOW.md` §4). A receipt belongs to the worktree that ran it (`TESTING.md` §6c), so the author's task
-   check does not answer the baseline. The full gate is not the reviewer's to run.
+1. **Establish a green baseline** — run the `unit` tier yourself on the tree under review before reviewing, so pre-existing failures are not
+   attributed to the change (`AGENT_WORKFLOW.md` §4). A reuse answers only from a receipt for those exact bytes (`TESTING.md` §6c), so the
+   author's report of a green task check never does. Where the scope is not the checkout as it stands, the baseline speaks for the checkout
+   and the report says so. The full gate is not the reviewer's to run.
 2. **Read the route map, then the controller binding.** Together they answer "which routes exist and what guards each one" — the single question
    most review findings turn on.
 3. **Read each changed handler end to end** before judging any line in it.

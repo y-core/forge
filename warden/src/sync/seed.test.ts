@@ -80,16 +80,16 @@ describe("seed()", () => {
     expect(readFileSync(join(repo, "CLAUDE.md"), "utf-8")).toBe("/mcp/starter");
   });
 
-  // AGENT_WORKFLOW.md §5b puts each repository's reviewer in its own worktree; a shared literal would point two reviewers at one.
-  it("names the repository's own review worktree in each shipped CLAUDE.md seed", () => {
+  // AGENT_WORKFLOW.md §4b puts every agent in the repository's own checkout; a shared literal would point two repositories at one.
+  it("names the repository's own checkout in each shipped CLAUDE.md seed", () => {
     for (const kind of ["libs", "apps"] as const) {
-      const repo = mkdtempSync(join(tmpdir(), `warden-seed-review-${kind}-`));
+      const repo = mkdtempSync(join(tmpdir(), `warden-seed-checkout-${kind}-`));
       roots.push(repo);
 
       seed(repo, seedFiles(join(WARDEN_ROOT, "claude"), kind), "cornellaw");
 
       const text = readFileSync(join(repo, "CLAUDE.md"), "utf-8");
-      expect([kind, text.includes("`~/work/cornellaw-review-<id>`"), text.includes("~/work/forge-review")]).toEqual([kind, true, false]);
+      expect([kind, text.includes("`/src/cornellaw`"), text.includes("/src/forge"), text.includes("~/work/")]).toEqual([kind, true, false, false]);
     }
   });
 });

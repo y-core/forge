@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
-import { renderStatements, ruleStatements, statementsDigest } from "./render";
+import { renderStatements, ruleStatements } from "./render";
 
 const DEFINE = resolve(import.meta.dir, "define.ts");
 
@@ -37,29 +37,6 @@ describe("renderStatements()", () => {
 
   it("leaves a marker whose id has no statement as written", () => {
     expect(renderStatements("<!-- rule:forge-unknown --> Because.", STATEMENTS)).toBe("<!-- rule:forge-unknown --> Because.");
-  });
-});
-
-describe("statementsDigest()", () => {
-  it("is independent of insertion order and moves with any statement", () => {
-    const a = new Map([
-      ["forge-a", "A."],
-      ["forge-b", "B."],
-    ]);
-    const b = new Map([
-      ["forge-b", "B."],
-      ["forge-a", "A."],
-    ]);
-
-    expect(statementsDigest(a)).toBe(statementsDigest(b));
-    expect(statementsDigest(a)).not.toBe(
-      statementsDigest(
-        new Map([
-          ["forge-a", "A."],
-          ["forge-b", "C."],
-        ]),
-      ),
-    );
   });
 });
 

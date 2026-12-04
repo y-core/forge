@@ -3,20 +3,10 @@ import { posix, relative, resolve, sep } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import { CANON_ROOT } from "../paths";
-import type { Corpus, SourceDoc, Tree } from "../types";
-import { dependencyWeightOf, librarySources } from "./dependency";
+import type { SourceDoc, Tree } from "../types";
+import { librarySources } from "./dependency";
 
 const CANON_TREES: readonly Tree[] = ["shared", "libs", "apps"];
-
-/** Retrieval weight by path, derived from where a document lives rather than declared in it. @public */
-export function weightOf(corpus: Corpus, path: string): number {
-  if (corpus === "canon") return 1.3;
-  if (corpus === "dependency") return dependencyWeightOf(path);
-  if (path === "src/ui/design/floor.md") return 1.3;
-  if (path.startsWith("docs/")) return 1.2;
-  if (path.startsWith("src/ui/design/")) return 1.0;
-  return 0.9;
-}
 
 /** The canon documents of the trees a repository of `kind` is subject to — `shared` and its own. @public */
 export function canonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
@@ -24,7 +14,7 @@ export function canonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
   return trees.flatMap((tree) =>
     collectFiles(canonRoot, tree, (name) => name.endsWith(".md")).map((entry) => {
       const path = entry.slice(tree.length + 1);
-      return { corpus: "canon" as const, tree, path, file: resolve(canonRoot, entry), weight: weightOf("canon", path) };
+      return { corpus: "canon" as const, tree, path, file: resolve(canonRoot, entry) };
     }),
   );
 }
@@ -38,9 +28,7 @@ export function localSources(root: string, kind: Tree, docsDir = "docs"): Source
     ...(kind === "libs" && existsSync(resolve(root, "README.md")) ? ["README.md"] : []),
     ...(existsSync(resolve(root, "warden/README.md")) ? ["warden/README.md"] : []),
   ];
-  return [...new Set(paths)]
-    .sort()
-    .map((path) => ({ corpus: "project" as const, path, file: resolve(root, path), weight: weightOf("project", path) }));
+  return [...new Set(paths)].sort().map((path) => ({ corpus: "project" as const, path, file: resolve(root, path) }));
 }
 
 /** Every document one index covers, canon first, each path posix-spelled so an id is host-independent. @public */

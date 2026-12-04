@@ -53,8 +53,6 @@ export interface SourceDoc {
   path: string;
   /** Absolute path on disk. */
   file: string;
-  /** Retrieval weight, derived from the path and therefore incapable of drifting. */
-  weight: number;
 }
 
 /** One indexed section. @public */

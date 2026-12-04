@@ -3,11 +3,9 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 
 import { captureStreams } from "../cli/proc";
-import { localPushTargets } from "../cli/remote";
 import type { SpawnSync, StreamCapture } from "../cli/types";
 import { worktreeGitEnv } from "../cli/worktree";
 import { parseSemVer } from "../gate/semver";
-import type { CommitSummary } from "./types";
 import { ReleaseError } from "./types";
 
 function failureDetail(r: StreamCapture): string {
@@ -120,7 +118,7 @@ export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string
   return gitExec(["rev-parse", "--verify", `${ref}^{tree}`], cwd, spawn, worktreeGitEnv());
 }
 
-/** The absolute git directory every worktree of the clone at `cwd` shares. */
+/** The absolute git directory every worktree of the repository at `cwd` shares. */
 export function gitCommonDir(cwd: string, spawn?: SpawnSync): string {
   return gitExec(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, spawn, worktreeGitEnv());
 }
@@ -157,7 +155,7 @@ export function commit(cwd: string, message: string, files: string[], spawn?: Sp
     throw new ReleaseError(
       "index-stale",
       `${next.slice(0, 8)} "${message}" landed, but the index still holds the old ${files.join(" ")}: ${err instanceof Error ? err.message : String(err)}\n` +
-        `Bring it in line with:\n  git reset -q -- ${files.join(" ")}`,
+        `The user brings it in line with:\n  git reset -q -- ${files.join(" ")}`,
     );
   }
   // A reset that read `.git/index` as missing exits 0 having written back the release paths alone.
@@ -166,7 +164,7 @@ export function commit(cwd: string, message: string, files: string[], spawn?: Sp
     throw new ReleaseError(
       "index-stale",
       `${next.slice(0, 8)} "${message}" landed, but the index no longer matches it at ${strays.length} path(s), ${strays.slice(0, 3).join(", ")} among them.\n` +
-        "Unless you staged those yourself, restore it from the commit with:\n  git reset -q",
+        "Unless the user staged those, they restore it from the commit with:\n  git reset -q",
     );
   }
   return true;
@@ -188,58 +186,7 @@ export function tagExists(cwd: string, tag: string, spawn?: SpawnSync): boolean 
   return gitExec(["tag", "--list", tag], cwd, spawn) !== "";
 }
 
-/** Creates a git tag named `tag` on `target`, or on HEAD when none is named. */
-export function createTag(cwd: string, tag: string, target?: string, spawn?: SpawnSync): void {
-  gitExec(["tag", tag, ...(target !== undefined ? [target] : [])], cwd, spawn);
-}
-
-/** Moves the local `tag` from `expected` to `target`, failing when it no longer names `expected`. */
-export function moveTag(cwd: string, tag: string, target: string, expected: string, spawn?: SpawnSync): void {
-  gitExec(["update-ref", "-m", `release: re-point ${tag}`, `refs/tags/${tag}`, target, expected], cwd, spawn);
-}
-
-/** Fetches `remote`, so its remote-tracking branches are current. */
-export function fetchRemote(cwd: string, remote = "origin", spawn?: SpawnSync): void {
-  gitExec(["fetch", "--quiet", remote], cwd, spawn);
-}
-
-/** The commit, tree and subject `ref` names, or `null` when it does not resolve. */
-export function commitSummary(cwd: string, ref: string, spawn?: SpawnSync): CommitSummary | null {
-  const env = worktreeGitEnv();
-  const r = captureStreams("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd, env }, spawn);
-  if (r.exited && r.code === 1) return null;
-  if (r.code !== 0) throw new ReleaseError("git-error", `git rev-parse failed: ${failureDetail(r)}`);
-  const [sha = "", tree = "", subject = ""] = gitExec(["log", "-1", "--format=%H%x00%T%x00%s", r.stdout.trim()], cwd, spawn, env).split("\0");
-  return { commit: sha, tree, subject };
-}
-
-/** Every commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, newest first. */
-export function commitsWithSubject(cwd: string, ref: string, subject: string, since: string | null, spawn?: SpawnSync): string[] {
-  const range = since === null ? ref : `${since}..${ref}`;
-  const output = gitExec(["log", "--format=%H%x00%s", range], cwd, spawn, worktreeGitEnv());
-  return output.split("\n").flatMap((line) => {
-    const [sha = "", lineSubject] = line.split("\0");
-    return lineSubject === subject ? [sha] : [];
-  });
-}
-
-/** The newest commit in `since..ref`, or all of `ref` when `since` is `null`, whose subject is exactly `subject`, or `null`. */
-export function commitWithSubject(cwd: string, ref: string, subject: string, since: string | null, spawn?: SpawnSync): string | null {
-  return commitsWithSubject(cwd, ref, subject, since, spawn)[0] ?? null;
-}
-
-/** Pushes `refs/tags/<tag>` to `remote`, and nothing else. */
-export function pushTag(cwd: string, tag: string, remote = "origin", spawn?: SpawnSync): void {
-  const targets = localPushTargets(cwd, remote, spawn);
-  if (!targets.ok)
-    throw new ReleaseError(
-      "git-error",
-      `${tag} is not pushed — ${targets.error}. The release pushes its tag only to a local origin, the host repo; publishing beyond it is the user's step on the host`,
-    );
-  gitExec(["push", remote, `refs/tags/${tag}`], cwd, spawn);
-}
-
-/** Deletes the local `tag`. */
-export function deleteTag(cwd: string, tag: string, spawn?: SpawnSync): void {
-  gitExec(["tag", "-d", tag], cwd, spawn);
+/** Creates a git tag named `tag` on HEAD. */
+export function createTag(cwd: string, tag: string, spawn?: SpawnSync): void {
+  gitExec(["tag", tag], cwd, spawn);
 }
