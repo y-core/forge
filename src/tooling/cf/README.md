@@ -269,15 +269,27 @@ A `success: false` there is the token; a `success: true` alongside a failing syn
 
 ```bash
 forge cf sync zone --config config/site.config.ts   # read-only report, the default
-forge cf sync zone --commit                         # writes the entry point rulesets
+forge cf sync zone --commit                         # writes forge's own rules, keeps every other
 forge cf sync zone --check                          # exit non-zero on drift, for the gate
 ```
 
 It reads the `zone` block of a [`@y-core/forge/site`][site-readme] config and reconciles two phase entry point rulesets:
 `http_request_firewall_custom` for the route-derived allow-list, and `http_request_dynamic_redirect` for a host-to-apex redirect.
 
-**If you wrote a rule by hand in the dashboard, the first `--commit` deletes it.** A commit replaces each phase's whole rule list
-([`BUILD_TOOLING.md`][bt-4f] §4f), so add any rule you keep to the site config first.
+**Forge owns only the rules it marked.** Each of its rules carries a `ref`, `forge:firewall:allow` or `forge:redirect:apex`; every other rule
+in the phase — one you wrote in the dashboard, AI Crawl Control's block rule, another tool's — is foreign, and `--commit` writes it back unchanged,
+with its `id` and in its place ([`BUILD_TOOLING.md`][bt-4f] §4f). The report has one row per rule, with an `Owner` column: forge's rows read
+`in sync`, `create`, `update` or `delete on --commit`, foreign rows read `kept` and never count as drift. A phase holding only foreign rules is
+never written, and an existing ruleset keeps its description.
+
+**The first sync after upgrading adopts forge's old rules.** A rule without a `ref` whose description is the one forge writes
+(`Allow-list: <apex> served surface` or your `allow.description`; `Redirect <hosts> to <apex>` with every host under the apex) reads
+`adopt on --commit`, naming the claimed rule's own description, and is claimed in place, not duplicated. A path redirect such as
+`Redirect /old-shop to <apex>` is foreign and kept. More than one such rule in a phase refuses that phase, naming each; delete or rename the
+extras in the dashboard.
+
+**Forge never reorders a foreign rule.** Cloudflare advises that AI Crawl Control's rule go first in the firewall phase; that move is yours, in the
+dashboard, and later syncs keep it. Before the first `--commit` on a production zone, run the dry run and check every foreign rule reads `kept`.
 
 **Run `forge cf sync zone --commit` before you push and deploy**, and put `--check` in the gate so that a forgotten sync fails locally. Why the
 order runs one way is [`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b.
@@ -627,7 +639,7 @@ removed key or a changed type. `--force` rewrites the whole file and reports wha
 [bt-4c]: ../../../docs/BUILD_TOOLING.md#4c-the-id-is-the-bindings-identity
 [bt-4d]: ../../../docs/BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
 [bt-4e]: ../../../docs/BUILD_TOOLING.md#4e-a-key-rotates-only-when-marked
-[bt-4f]: ../../../docs/BUILD_TOOLING.md#4f-the-zone-config-is-the-only-source
+[bt-4f]: ../../../docs/BUILD_TOOLING.md#4f-forge-owns-only-its-marked-rules
 [bt-4g]: ../../../docs/BUILD_TOOLING.md#4g-config-edits-are-surgical-or-refused
 [bt-4h]: ../../../docs/BUILD_TOOLING.md#4h-the-env-schema-is-generated-never-assembled
 [bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed

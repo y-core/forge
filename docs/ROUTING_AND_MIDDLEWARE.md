@@ -617,7 +617,7 @@ because that is the only host whose surface was enumerated. The dynamic-redirect
 [b-2b]: ../warden/canon/apps/BOUNDARIES.md#2b-guards-are-declared-never-inline
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-3a]: ../warden/canon/libs/BOUNDARIES.md#3a-the-boundary-rule
-[bt-4f]: ./BUILD_TOOLING.md#4f-the-zone-config-is-the-only-source
+[bt-4f]: ./BUILD_TOOLING.md#4f-forge-owns-only-its-marked-rules
 [cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
 [fe-2]: ./FORGE_ERRORS.md#2-fragment-renderers-renderhtmx-namespace
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard

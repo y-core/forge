@@ -2,7 +2,7 @@ import process, { env } from "node:process";
 
 import { resolveSiteConfig } from "../../../site/config";
 import { SITE_FILES } from "../../../site/robots";
-import type { SiteConfig, ZoneRule } from "../../../site/types";
+import type { SiteConfig } from "../../../site/types";
 import { buildAllowRule, buildRedirectRule } from "../../../site/zone";
 import { createCommand } from "../../cli/command";
 import { loadConfigModule } from "../../cli/config-module";
@@ -10,7 +10,6 @@ import { CliError } from "../../cli/errors";
 import type { CliContext, LoadedConfigModule } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import type { Colorize } from "../../term/types";
-import { styleAction } from "../account/commands";
 import { createCfClient } from "../api/client";
 import { ZONE_PHASES, zoneRulesetEntrypoint } from "../api/endpoints";
 import { classifyCfError } from "../api/errors";
@@ -18,7 +17,8 @@ import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError } from "../api/types";
 import { renderSections } from "../table";
 import type { TableRow, TableSection } from "../types";
-import type { SyncAction } from "../types";
+import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
+import type { AdoptableDescriptions, OwnedZoneRule, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
 
 /** The API-token permission each phase needs, named in the failure row. @internal */
 const PHASE_PERMISSIONS: Record<string, string> = {
@@ -26,24 +26,34 @@ const PHASE_PERMISSIONS: Record<string, string> = {
   http_request_dynamic_redirect: "Zone → Dynamic Redirect: Edit",
 };
 
-/** One phase's reconciliation: what is there, what should be, and whether they differ. @internal */
+/** One phase's reconciliation: what is there, what forge would write, and one row per rule. @internal */
 interface PhasePlan {
   /** The `sync zone` name for this phase — `firewall` or `redirect`. */
   name: string;
   phase: string;
-  desired: ZoneRule[];
-  remote: ZoneRule[] | null;
+  desired: OwnedZoneRule[];
+  /** Unmarked remote descriptions forge claims as its own, per `ref`. */
+  adoptable: AdoptableDescriptions;
+  remote: RemoteZoneRule[] | null;
+  remoteDescription?: string | undefined;
+  /** Whether the entry point ruleset exists, so a write knows whether it is creating it. */
+  exists?: boolean;
+  /** The merged rule list a write would send. */
+  rules?: RemoteZoneRule[];
+  rows?: ZoneRuleRow[];
+  inSync?: boolean;
   error?: string;
   /** The upstream message, printed under the table — too long for the row, too useful to drop. */
   errorDetail?: string;
-  /** Set once this phase's own PUT succeeded, which is what `updated` claims on its row. */
-  written?: boolean;
 }
 
 const ZONE_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to the site config", default: "config/site.config.ts" },
-  commit: { type: "boolean" as const, description: "Write the entry point rulesets. Without this flag nothing is written anywhere" },
-  check: { type: "boolean" as const, description: "Exit non-zero when the zone is out of step with the config. For CI" },
+  commit: {
+    type: "boolean" as const,
+    description: "Write forge's rules into the entry point rulesets. Without this flag nothing is written anywhere",
+  },
+  check: { type: "boolean" as const, description: "Exit non-zero when forge's rules in the zone are out of step with the config. For CI" },
   json: { type: "boolean" as const, description: "Print the run as a JSON document instead of a table. The only thing written to stdout" },
   "zone-id": { type: "string" as const, description: "Cloudflare zone ID. Prefer the CLOUDFLARE_ZONE_ID environment variable" },
   "api-token": { type: "string" as const, description: "Cloudflare API token. Prefer the CLOUDFLARE_API_TOKEN environment variable" },
@@ -63,97 +73,102 @@ async function loadSiteConfigModule(root: string, configPath: string): Promise<R
   return resolveSiteConfig(loaded.value);
 }
 
-/** The rules each phase should hold, derived from the config alone. @public */
-export function planZoneRules(config: ReturnType<typeof resolveSiteConfig>): Array<Pick<PhasePlan, "name" | "phase" | "desired">> {
+/** The rules each phase should hold, derived from the config alone, each carrying forge's `ref`. @public */
+export function planZoneRules(config: ReturnType<typeof resolveSiteConfig>): Array<Pick<PhasePlan, "name" | "phase" | "desired" | "adoptable">> {
   const { zone } = config;
   if (zone === null) throw new CliError("invalid-args", "The site config declares no `zone` block — nothing to reconcile.");
 
   const allow = zone.allow;
   const redirect = zone.redirect;
+  const allowRule = allow
+    ? buildAllowRule(
+        { apex: zone.apex, paths: allow.paths, prefixes: allow.prefixes ?? [], files: [...(allow.files ?? []), ...SITE_FILES] },
+        { action: allow.action, ...(allow.description !== undefined ? { description: allow.description } : {}) },
+      )
+    : null;
+  const redirectRule = redirect
+    ? buildRedirectRule({ from: redirect.from, apex: zone.apex, ...(redirect.statusCode !== undefined ? { statusCode: redirect.statusCode } : {}) })
+    : null;
+
+  const defaultAllow = `Allow-list: ${zone.apex} served surface`;
 
   return [
     {
       name: "firewall",
       phase: ZONE_PHASES.firewall,
-      desired: allow
-        ? [
-            buildAllowRule(
-              { apex: zone.apex, paths: allow.paths, prefixes: allow.prefixes ?? [], files: [...(allow.files ?? []), ...SITE_FILES] },
-              { action: allow.action, ...(allow.description !== undefined ? { description: allow.description } : {}) },
-            ),
-          ]
-        : [],
+      desired: allowRule ? [{ ...allowRule, ref: ZONE_RULE_REFS.allow }] : [],
+      adoptable: { [ZONE_RULE_REFS.allow]: (description) => description === defaultAllow || description === allowRule?.description },
     },
     {
       name: "redirect",
       phase: ZONE_PHASES.redirect,
-      desired: redirect
-        ? [
-            buildRedirectRule({
-              from: redirect.from,
-              apex: zone.apex,
-              ...(redirect.statusCode !== undefined ? { statusCode: redirect.statusCode } : {}),
-            }),
-          ]
-        : [],
+      desired: redirectRule ? [{ ...redirectRule, ref: ZONE_RULE_REFS.redirect }] : [],
+      adoptable: {
+        [ZONE_RULE_REFS.redirect]: (description) => description === redirectRule?.description || redirectFromSubdomains(description, zone.apex),
+      },
     },
   ];
 }
 
-/** Recursively sorts object keys, leaving array order intact, so a comparison is about values. @internal */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== "object") return value;
-  const record = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(record)
-      .sort()
-      .map((key) => [key, canonical(record[key])]),
-  );
+/** Whether a description is the builder's `Redirect <hosts> to <apex>` with every host under the apex, as only forge could have written. @internal */
+function redirectFromSubdomains(description: string, apex: string): boolean {
+  const suffix = ` to ${apex}`;
+  if (!description.startsWith("Redirect ") || !description.endsWith(suffix)) return false;
+  const hosts = description.slice("Redirect ".length, -suffix.length).split(", ");
+  return hosts.every((host) => host.endsWith(`.${apex}`) && /^[a-z0-9.-]+$/i.test(host) && !host.startsWith("."));
 }
 
-/** The fields this tool sets, so a remote rule is compared on those and not on `id` or `version`. @internal */
-function comparable(rule: ZoneRule): string {
-  return JSON.stringify(
-    canonical({
-      action: rule.action,
-      expression: rule.expression,
-      description: rule.description,
-      enabled: rule.enabled,
-      action_parameters: rule.action_parameters ?? null,
-    }),
-  );
+/** The label each rule action reads as in the table. @internal */
+const RULE_ACTION_LABELS: Record<ZoneRuleAction, string> = {
+  "in-sync": "in sync",
+  create: "create on --commit",
+  update: "update on --commit",
+  delete: "delete on --commit",
+  adopt: "adopt on --commit",
+  keep: "kept",
+  created: "created",
+  updated: "updated",
+  deleted: "deleted",
+  adopted: "adopted",
+};
+
+/** Renders a rule action's label in its outcome class's color, as `styleAction` does for account rows. */
+function styleRuleAction(action: ZoneRuleAction | "error", style: Colorize): string {
+  if (action === "error") return style.red("error");
+  const label = RULE_ACTION_LABELS[action];
+  switch (action) {
+    case "in-sync":
+    case "created":
+    case "updated":
+    case "deleted":
+    case "adopted":
+      return style.green(label);
+    case "create":
+    case "update":
+    case "adopt":
+      return style.cyan(label);
+    case "delete":
+      return style.yellow(label);
+    default:
+      return style.dim(label);
+  }
 }
 
-/** Whether a phase's remote rules already match the config, compared in order on the fields this tool sets. @public */
-export function rulesInSync(desired: readonly ZoneRule[], remote: readonly ZoneRule[] | null): boolean {
-  if (remote === null || remote.length !== desired.length) return false;
-  return desired.every((rule, index) => {
-    const found = remote[index];
-    return found !== undefined && comparable(found) === comparable(rule);
-  });
+/** Whether forge's own rules in this phase differ from the config; foreign rules never count. @internal */
+function phaseDrifted(plan: PhasePlan): boolean {
+  return plan.error === undefined && plan.inSync === false;
 }
 
-/** @internal */
-function phaseInSync(plan: PhasePlan): boolean {
-  return rulesInSync(plan.desired, plan.remote);
-}
-
-/** Which of `sync`'s outcomes this phase is in, read from this phase's own write. @internal */
-export function phaseAction(plan: PhasePlan): SyncAction {
-  if (plan.error !== undefined) return "error";
-  if (!phaseInSync(plan)) return "drift";
-  return plan.written === true ? "updated" : "in-sync";
-}
-
-/** Renders one phase as a report row. @internal */
-function phaseRow(plan: PhasePlan, style: Colorize): TableRow {
-  return {
+/** Renders a phase as one report row per rule, or one error row. @internal */
+function phaseRows(plan: PhasePlan, style: Colorize): TableRow[] {
+  if (plan.error !== undefined) return [{ Phase: plan.phase, Rule: "", Owner: "", Action: styleRuleAction("error", style), Detail: plan.error }];
+  return (plan.rows ?? []).map((row) => ({
     Phase: plan.phase,
-    Rules: String(plan.desired.length),
-    Action: styleAction(phaseAction(plan), style),
-    Detail: plan.error ?? `${plan.remote?.length ?? 0} remote → ${plan.desired.length} desired`,
-  };
+    Rule: row.owner === "forge" ? (row.ref ?? "") : row.description,
+    Owner: row.owner,
+    Action: styleRuleAction(row.action, style),
+    Detail: row.owner === "forge" ? row.description : row.ref === null ? "" : `ref ${row.ref}`,
+  }));
 }
 
 async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
@@ -179,27 +194,29 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     const path = zoneRulesetEntrypoint(zoneId, planned.phase);
     const read = await client.get(path, CF_OPERATIONS.getZoneEntrypointRuleset);
     if (read.ok) {
-      plans.push({ ...planned, remote: read.data.rules });
+      plans.push(merge({ ...planned, remote: read.data.rules, remoteDescription: read.data.description, exists: true }));
       continue;
     }
     // A phase with no entry point ruleset yet is not an error: the first write creates it.
     const kind = classifyCfError(read.error);
-    if (kind === "not-found") plans.push({ ...planned, remote: [] });
+    if (kind === "not-found") plans.push(merge({ ...planned, remote: [], exists: false }));
     else plans.push({ ...planned, remote: null, ...describeFailure(read.error, planned.phase) });
   }
 
   let committed = false;
   if (flags.commit === true) {
     for (const plan of plans) {
-      if (plan.error !== undefined || phaseInSync(plan)) continue;
+      if (plan.error !== undefined || plan.inSync !== false || plan.rules === undefined) continue;
+      const description = plan.exists === true ? plan.remoteDescription : `Managed by forge cf sync zone from ${configPath}`;
       const written = await client.put(
         zoneRulesetEntrypoint(zoneId, plan.phase),
-        { description: `Managed by forge cf sync zone from ${configPath}`, rules: plan.desired },
+        { ...(description === undefined ? {} : { description }), rules: plan.rules },
         CF_OPERATIONS.putZoneEntrypointRuleset,
       );
       if (written.ok) {
-        plan.remote = plan.desired;
-        plan.written = true;
+        plan.remote = plan.rules;
+        plan.rows = (plan.rows ?? []).map((row) => ({ ...row, action: committedAction(row.action) }));
+        plan.inSync = true;
         committed = true;
       } else {
         Object.assign(plan, describeFailure(written.error, plan.phase));
@@ -207,7 +224,11 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     }
   }
 
-  const drifted = plans.filter((plan) => plan.error === undefined && !phaseInSync(plan));
+  const drifted = plans.filter(phaseDrifted);
+  const foreign = plans.reduce(
+    (count, plan) => count + (plan.error === undefined ? (plan.rows ?? []).filter((row) => row.owner === "foreign").length : 0),
+    0,
+  );
   const failed = plans.filter((plan) => plan.error !== undefined);
 
   if (flags.json === true) {
@@ -218,9 +239,10 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
           committed,
           phases: plans.map((plan) => ({
             phase: plan.phase,
-            inSync: phaseInSync(plan),
+            inSync: plan.error === undefined && plan.inSync === true,
             desired: plan.desired,
             remote: plan.remote,
+            rules: (plan.rows ?? []).map(({ ref, owner, action, description }) => ({ ref, owner, action, description })),
             ...(plan.error !== undefined ? { error: plan.error, errorDetail: plan.errorDetail } : {}),
           })),
         },
@@ -231,23 +253,37 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   } else {
     const section: TableSection = {
       title: `Zone rules — ${config.zone?.apex}`,
-      note: flags.commit === true ? "written by --commit" : "read-only; --commit writes the entry point rulesets",
-      rows: plans.map((plan) => phaseRow(plan, style)),
+      note: flags.commit === true ? "written by --commit" : "read-only; --commit writes forge's own rules and keeps every other in place",
+      rows: plans.flatMap((plan) => phaseRows(plan, style)),
       // The row's `detail` column is truncated to fit; the upstream message is the part that
       // actually diagnoses, so it goes below the grid where it has the width to be read.
       footers: [
         ...failed.map((plan) => plan.errorDetail ?? ""),
+        ...(foreign > 0
+          ? [
+              `${foreign} foreign ${foreign === 1 ? "rule" : "rules"} kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.`,
+            ]
+          : []),
         ...(drifted.length > 0 && failed.length === 0 && flags.commit !== true
           ? ["Sync before you push: allowing a path that does not exist yet is harmless, deploying one that is not yet allowed is an outage."]
           : []),
       ].filter((line) => line !== ""),
     };
-    // `Action` and `Detail` are prose and may wrap; `Phase` is an identifier and truncates.
-    console.log(renderSections([section], { style, wrap: ["Action", "Detail"], ...(ctx?.width === undefined ? {} : { width: ctx.width }) }));
+    // `Rule`, `Action` and `Detail` are prose and may wrap; `Phase` is an identifier and truncates.
+    console.log(
+      renderSections([section], { style, wrap: ["Rule", "Action", "Detail"], ...(ctx?.width === undefined ? {} : { width: ctx.width }) }),
+    );
   }
 
   if (failed.length > 0) process.exitCode = 1;
   else if (flags.check === true && drifted.length > 0) process.exitCode = 1;
+}
+
+/** Merges the phase's desired rules into what was read, or records why forge refuses to. @internal */
+function merge(plan: PhasePlan): PhasePlan {
+  const merged = planPhaseRules(plan.desired, plan.remote ?? [], plan.adoptable);
+  if (!merged.ok) return { ...plan, error: "adoption refused — more than one candidate", errorDetail: `${plan.phase}: ${merged.error}` };
+  return { ...plan, ...merged.data };
 }
 
 /** Why a phase could not be read or written: a short row reason, and Cloudflare's own words below. @internal */
@@ -273,7 +309,7 @@ export function createSyncZoneCommand() {
   return createCommand({
     name: "zone",
     description:
-      "Compare the zone's WAF and redirect rules against the site config and report on them. Read-only unless --commit, which replaces the entry point rulesets",
+      "Compare forge's WAF and redirect rules in the zone against the site config and report on them. Read-only unless --commit, which writes forge's own rules and keeps every other rule as and where it is",
     flags: ZONE_FLAGS,
     run: (_args, flags, ctx) => runSyncZone(flags as LooseFlags, ctx),
   });

@@ -102,6 +102,8 @@ async function reconcileBuildVars(pin: Extract<BunPin, { kind: "exact" }>, ctx: 
     }
 
     const query = scope.key === "previews_base_config" ? PATCH_EXISTING_PREVIEWS : "";
+    // PATCH merges `environment_variables` key by key; only a key sent as `null` is deleted, so every other variable survives
+    // (https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/, "Update build settings").
     const body = { [scope.key]: { environment_variables: { [VARIABLE]: { value: pin.version, is_secret: false } } } };
     const written = await client.patch(`${read.path}${query}`, body, CF_OPERATIONS.patchWorkerBuildSettings);
     const failure = written.ok ? undefined : surfaceDetail(describeCfFailure(written.error, ctx.scriptName, CI));

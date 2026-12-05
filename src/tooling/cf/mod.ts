@@ -76,5 +76,5 @@ export type {
   WranglerEnvironmentConfig,
 } from "./types";
 export { ACTION_LABELS, RESOURCE_TYPES } from "./types";
-export { createSyncZoneCommand, planZoneRules, rulesInSync } from "./zone/commands";
+export { createSyncZoneCommand, planZoneRules } from "./zone/commands";
 export { createSyncLifecycleCommand } from "./lifecycle/commands";

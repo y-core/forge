@@ -39,6 +39,8 @@ const binding = v.object({
 
 // Loose so `--json` keeps the `id`, `version` and `ref` Cloudflare assigns to each rule.
 const zoneRule = v.looseObject({
+  id: v.exactOptional(v.string()),
+  ref: v.exactOptional(v.string()),
   action: v.string(),
   expression: v.string(),
   description: v.optional(v.string(), ""),
@@ -151,6 +153,9 @@ export const CF_OPERATIONS = {
   listWorkerPreviews: { name: `GET ${BUILD_SETTINGS}/previews`, paging: "page", result: v.array(previewSummary) },
   getWorkerPreview: { name: `GET ${BUILD_SETTINGS}/previews/{preview_id}`, result: jsonTable(v.object({ settings: v.nullish(buildScope) })) },
   patchWorkerBuildSettings: { name: `PATCH ${BUILD_SETTINGS}`, result: v.unknown() },
-  getZoneEntrypointRuleset: { name: `GET ${ZONE_ENTRYPOINT}`, result: jsonTable(v.object({ rules: v.optional(v.array(zoneRule), []) })) },
+  getZoneEntrypointRuleset: {
+    name: `GET ${ZONE_ENTRYPOINT}`,
+    result: jsonTable(v.object({ description: v.exactOptional(v.string()), rules: v.optional(v.array(zoneRule), []) })),
+  },
   putZoneEntrypointRuleset: { name: `PUT ${ZONE_ENTRYPOINT}`, result: v.unknown() },
 } satisfies Record<string, CfOperation<unknown> | CfListOperation<unknown>>;

@@ -49,7 +49,7 @@ audience: consumer
 - §4c The id is the binding's identity: lookup order, naming, and what `--commit` leaves to the app
 - §4d Secrets are never read back or echoed: values, vars and the API token
 - §4e A key rotates only when marked: the markers, the local and remote split, and why a ring is never pushed
-- §4f The zone config is the only source: whole-phase replacement and the lifecycle rule
+- §4f Forge owns only its marked rules: zone rules merged by `ref`, and the lifecycle rule
 - §4g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
 - §4h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
 - §5 Terminal output measured in one place: strings only, threaded color, and the sink
@@ -429,11 +429,15 @@ retired secret still opening a token in flight, which is the early drop [`AUTH_M
 forge cannot prove that a push keeps the keys every sealed row still needs. For that reason `--commit --rotate` on a ring is refused, `--rotate all`
 without `--local` leaves rings out, and the deployed ring is rotated by hand.
 
-### 4f. The zone config is the only source
+### 4f. Forge owns only its marked rules
 
-**A zone phase's rules are replaced whole** by a `PUT`, so a dashboard rule the site config does not describe does not survive `--commit`. A release
-runs zone sync, then push, then deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the gate catches a forgotten sync. **An R2
-lifecycle sync touches only forge's rule.** The run reads every rule, replaces forge's by its id and writes the others back unchanged.
+**A zone phase is merged, never replaced.** Forge's rules carry a `ref` starting `forge:` and are matched by it: a changed one is replaced where it
+stands, a new one is appended, and one the site config does not declare is dropped. Every other rule is foreign and is written back as read, in
+place, with its `id` and `ref`; forge never reorders one, and a foreign rule never counts as drift. A phase whose forge rules already match is not
+written, and an existing ruleset keeps its own description. **Adoption is one-time:** an unmarked rule whose description is the one a forge builder
+writes is claimed in place, and more than one such rule in a phase refuses the phase rather than guess. A release runs zone sync, then push,
+then deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the gate catches a forgotten sync. **An R2 lifecycle sync touches only
+forge's rule** the same way: the run reads every rule, replaces forge's by its id and writes the others back unchanged.
 
 ### 4g. Config edits are surgical or refused
 

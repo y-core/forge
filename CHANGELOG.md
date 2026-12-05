@@ -18,7 +18,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`forge cf sync zone --commit` owns only the rules it marked, and writes every other rule back unchanged and in place.** Forge's rules carry
+  the `ref` `forge:firewall:allow` or `forge:redirect:apex` and are created, updated and deleted by it; a foreign rule (AI Crawl Control's, a
+  dashboard rule) keeps its `id`, `ref` and position and never counts as drift for `--check`. A phase holding only foreign rules is not written,
+  and an existing ruleset keeps its description. The first sync adopts, once and in place, an unmarked rule whose description is the one forge
+  writes; more than one candidate in a phase refuses that phase. The table is one row per rule, `Phase | Rule | Owner | Action | Detail`, and each
+  `--json` phase gains `rules: [{ ref, owner, action, description }]` (`BUILD_TOOLING.md` §4f).
+- **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref` and `adoptable`.** **Migration:** run
+  `forge cf sync zone --check` in place of a positional `rulesInSync(desired, remote)` comparison; it fails only on forge's own rules. Before the
+  first `--commit` on a production zone, run the dry run and check every foreign rule reads `kept`.
 
 ---
 

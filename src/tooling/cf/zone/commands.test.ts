@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { accountRoutes, adminRoutes } from "../../../auth/web/routes";
 import { routePaths } from "../../../router/filter";
 import { resolveSiteConfig } from "../../../site/config";
-import type { SiteConfig, ZoneRule } from "../../../site/types";
+import type { SiteConfig } from "../../../site/types";
 import { ZonePatternError } from "../../../site/zone";
 import { CliError } from "../../cli/errors";
-import { createSyncZoneCommand, phaseAction, planZoneRules, rulesInSync } from "./commands";
+import { createSyncZoneCommand, planZoneRules } from "./commands";
+import type { RemoteZoneRule } from "./types";
 
 const roots: string[] = [];
 
@@ -90,75 +91,35 @@ describe("planZoneRules", () => {
   it("refuses a config with no zone block rather than silently clearing both phases", () => {
     expect(() => plan({ ...base, zone: undefined })).toThrow(/no `zone` block/);
   });
-});
 
-describe("rulesInSync", () => {
-  const rule: ZoneRule = { action: "block", expression: "(true)", description: "d", enabled: true };
-
-  it("ignores the id and version fields a remote rule carries besides", () => {
-    const remote = { ...rule, id: "abc123", version: "7", last_updated: "2026-08-29" } as ZoneRule;
-    expect(rulesInSync([rule], [remote])).toBe(true);
+  it("marks each rule with forge's ref", () => {
+    expect(plan(base).map((p) => p.desired.map((rule) => rule.ref))).toEqual([["forge:firewall:allow"], ["forge:redirect:apex"]]);
   });
 
-  it("reports drift on a changed expression", () => {
-    expect(rulesInSync([rule], [{ ...rule, expression: "(false)" }])).toBe(false);
+  it("adopts an unmarked rule carrying the default or the configured allow description, and nothing else", () => {
+    const [firewall] = plan({
+      ...base,
+      zone: { ...base.zone, apex: "example.com", allow: { action: "block", paths: ["/"], description: "Mine" } },
+    });
+    const adopts = firewall?.adoptable["forge:firewall:allow"];
+    expect(
+      ["Allow-list: example.com served surface", "Mine", "Allow-list: other.com served surface", "AI Crawl Control"].map((d) => adopts?.(d)),
+    ).toEqual([true, true, false, false]);
   });
 
-  it("reports drift on a changed action, which is the managed_challenge-to-block flip", () => {
-    expect(rulesInSync([{ ...rule, action: "managed_challenge" }], [rule])).toBe(false);
-  });
-
-  it("reports drift on a differing rule count", () => {
-    expect(rulesInSync([rule], [rule, rule])).toBe(false);
-    expect(rulesInSync([], [rule])).toBe(false);
-  });
-
-  it("treats an unreadable phase as out of sync rather than as matching", () => {
-    expect(rulesInSync([], null)).toBe(false);
-  });
-
-  it("treats two empty lists as in sync, so a phase neither side uses is not written every run", () => {
-    expect(rulesInSync([], [])).toBe(true);
-  });
-
-  it("ignores the key order a server serialised action_parameters in", () => {
-    const mine: ZoneRule = {
-      ...rule,
-      action: "redirect",
-      action_parameters: { from_value: { status_code: 301, target_url: { expression: "x" }, preserve_query_string: true } },
-    };
-    const returned: ZoneRule = {
-      ...rule,
-      action: "redirect",
-      action_parameters: { from_value: { preserve_query_string: true, status_code: 301, target_url: { expression: "x" } } },
-    };
-    expect(rulesInSync([mine], [returned])).toBe(true);
-  });
-
-  it("compares action_parameters, so a changed redirect target is drift", () => {
-    const redirect: ZoneRule = { ...rule, action: "redirect", action_parameters: { from_value: { status_code: 301 } } };
-    expect(rulesInSync([redirect], [{ ...redirect, action_parameters: { from_value: { status_code: 308 } } }])).toBe(false);
-  });
-});
-
-describe("phaseAction", () => {
-  const rule: ZoneRule = { action: "block", expression: "(true)", description: "d", enabled: true };
-  const firewall = { name: "firewall", phase: "http_request_firewall_custom" };
-
-  it("reports a phase this run wrote as updated", () => {
-    expect(phaseAction({ ...firewall, desired: [rule], remote: [rule], written: true })).toBe("updated");
-  });
-
-  it("reports a phase the commit loop skipped as in-sync, whatever another phase did", () => {
-    expect(phaseAction({ ...firewall, desired: [rule], remote: [rule] })).toBe("in-sync");
-  });
-
-  it("reports an unwritten difference as drift", () => {
-    expect(phaseAction({ ...firewall, desired: [rule], remote: [] })).toBe("drift");
-  });
-
-  it("reports a phase that failed as error, written or not", () => {
-    expect(phaseAction({ ...firewall, desired: [rule], remote: null, error: "auth failed" })).toBe("error");
+  it("adopts an unmarked redirect only from hosts under this apex, never a dashboard path redirect", () => {
+    const [, redirect] = plan(base);
+    const adopts = redirect?.adoptable["forge:redirect:apex"];
+    expect(
+      [
+        "Redirect www.example.com to example.com",
+        "Redirect old.example.com, www.example.com to example.com",
+        "Redirect /old-shop to example.com",
+        "Redirect shop to example.com",
+        "Redirect www.other.com to example.com",
+        "Redirect www to other.com",
+      ].map((d) => adopts?.(d)),
+    ).toEqual([true, true, false, false, false, false]);
   });
 });
 
@@ -178,31 +139,244 @@ describe("sync zone — the site config module", () => {
   });
 });
 
-describe("sync zone --commit", () => {
-  it("describes each written ruleset as managed by `forge cf sync zone`, naming the config", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
-    roots.push(dir);
-    const config = join(dir, "site.ts");
-    writeFileSync(config, `export default ${JSON.stringify(base)};\n`, "utf-8");
+/** Shaped like the rule AI Crawl Control appends when a crawler is blocked. */
+const crawlControl: RemoteZoneRule = {
+  id: "9f1c0d",
+  ref: "9f1c0d",
+  version: "4",
+  last_updated: "2026-11-30T10:00:00Z",
+  action: "block",
+  expression: '(cf.verified_bot_category eq "AI Crawler")',
+  description: "AI Crawl Control - Block AI bots by User Agent",
+  enabled: true,
+};
 
-    const puts: unknown[] = [];
-    const original = globalThis.fetch;
-    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") puts.push(JSON.parse(String(init.body)));
-      return Response.json({ success: true, errors: [], messages: [], result: { rules: [] } });
-    }) as unknown as typeof globalThis.fetch;
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      const cmd = createSyncZoneCommand();
-      const flags = { config, commit: true, json: true, "zone-id": "zone", "api-token": "token" };
-      await cmd.run?.([], flags as Parameters<NonNullable<typeof cmd.run>>[1]);
-    } finally {
-      globalThis.fetch = original;
-      log.mockRestore();
+type Ruleset = { description?: string; rules: RemoteZoneRule[] };
+
+/** Runs `sync zone` against a fake zone whose phases hold `zone`, absent meaning no entry point yet. */
+async function runZone(
+  zone: Partial<Record<"http_request_firewall_custom" | "http_request_dynamic_redirect", Ruleset>>,
+  flags: Record<string, boolean>,
+  config: SiteConfig = base,
+): Promise<{ puts: Array<{ phase: string; body: Ruleset }>; lines: string[]; exitCode: typeof process.exitCode; configPath: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
+  roots.push(dir);
+  const configPath = join(dir, "site.ts");
+  writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`, "utf-8");
+
+  const puts: Array<{ phase: string; body: Ruleset }> = [];
+  const original = globalThis.fetch;
+  const before = process.exitCode;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const phase = String(url).split("/phases/")[1]?.split("/")[0] as keyof typeof zone;
+    if (init?.method === "PUT") {
+      puts.push({ phase, body: JSON.parse(String(init.body)) });
+      return Response.json({ success: true, errors: [], messages: [], result: {} });
     }
+    const ruleset = zone[phase];
+    if (ruleset === undefined) {
+      return Response.json({ success: false, errors: [{ code: 10009, message: "not found" }], messages: [], result: null }, { status: 404 });
+    }
+    return Response.json({ success: true, errors: [], messages: [], result: ruleset });
+  }) as unknown as typeof globalThis.fetch;
+  const lines: string[] = [];
+  const log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+  try {
+    process.exitCode = 0;
+    const cmd = createSyncZoneCommand();
+    await cmd.run?.([], { config: configPath, "zone-id": "zone", "api-token": "token", ...flags } as Parameters<NonNullable<typeof cmd.run>>[1]);
+    return { puts, lines, exitCode: process.exitCode, configPath };
+  } finally {
+    globalThis.fetch = original;
+    process.exitCode = before ?? 0;
+    log.mockRestore();
+  }
+}
 
+const desired = (config: SiteConfig = base) => {
+  const [firewall, redirect] = plan(config);
+  return { allow: firewall?.desired[0] as RemoteZoneRule, redirect: redirect?.desired[0] as RemoteZoneRule };
+};
+const { version: _v, last_updated: _l, ...crawlControlWritten } = crawlControl;
+
+describe("sync zone --commit", () => {
+  it("describes a ruleset it creates as managed by `forge cf sync zone`, naming the config", async () => {
+    const { puts, configPath } = await runZone({}, { commit: true, json: true });
     expect(puts.length).toBe(2);
-    for (const body of puts) expect(body).toMatchObject({ description: `Managed by forge cf sync zone from ${config}` });
+    for (const { body } of puts) expect(body).toMatchObject({ description: `Managed by forge cf sync zone from ${configPath}` });
+  });
+
+  it("keeps the description of a ruleset that exists", async () => {
+    const { puts } = await runZone(
+      { http_request_firewall_custom: { description: "Theirs", rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { commit: true, json: true },
+    );
+    expect(puts.map((put) => [put.phase, put.body.description])).toEqual([
+      ["http_request_firewall_custom", "Theirs"],
+      ["http_request_dynamic_redirect", undefined],
+    ]);
+  });
+
+  it("keeps a foreign rule byte for byte, less version and last_updated, and at its index, while creating forge's", async () => {
+    const { puts } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { commit: true, json: true },
+    );
+    expect(puts[0]?.body.rules).toEqual([crawlControlWritten as RemoteZoneRule, desired().allow]);
+  });
+
+  it("updates forge's rule by ref where it stands, keeping the foreign rule around it in place", async () => {
+    const { allow, redirect } = desired();
+    const stale = { ...allow, id: "f1", version: "2", action: "block" };
+    const { puts } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl, stale] }, http_request_dynamic_redirect: { rules: [redirect] } },
+      { commit: true, json: true },
+    );
+    expect(puts.map((put) => put.phase)).toEqual(["http_request_firewall_custom"]);
+    expect(puts[0]?.body.rules).toEqual([crawlControlWritten as RemoteZoneRule, { ...allow, id: "f1" }]);
+  });
+
+  it("deletes forge's rule by ref when the config drops it, and writes the foreign rule back alone", async () => {
+    const { allow } = desired();
+    const config = { ...base, zone: { apex: "example.com" } };
+    const { puts } = await runZone(
+      { http_request_firewall_custom: { rules: [{ ...allow, id: "f1" }, crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { commit: true, json: true },
+      config,
+    );
+    expect(puts).toEqual([{ phase: "http_request_firewall_custom", body: { rules: [crawlControlWritten as RemoteZoneRule] } }]);
+  });
+
+  it("never writes a phase that holds only foreign rules and declares nothing", async () => {
+    const config = { ...base, zone: { apex: "example.com" } };
+    const { puts } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { commit: true, json: true },
+      config,
+    );
+    expect(puts).toEqual([]);
+  });
+
+  it("adopts an unmarked rule forge wrote before refs, in place, rather than duplicating it", async () => {
+    const { allow, redirect } = desired();
+    const { ref: _ref, ...unmarked } = allow;
+    const { puts, lines } = await runZone(
+      {
+        http_request_firewall_custom: { rules: [{ ...unmarked, id: "old1" }, crawlControl] },
+        http_request_dynamic_redirect: { rules: [redirect] },
+      },
+      { commit: true, json: true },
+    );
+    expect(puts[0]?.body.rules).toEqual([{ ...allow, id: "old1" }, crawlControlWritten as RemoteZoneRule]);
+    const output = JSON.parse(lines.join("\n"));
+    expect(output.phases[0].rules.map((rule: { action: string }) => rule.action)).toEqual(["adopted", "keep"]);
+  });
+
+  it("refuses a phase with two adoption candidates, writes nothing to it and exits 1", async () => {
+    const { allow, redirect } = desired();
+    const { ref: _ref, ...unmarked } = allow;
+    const { puts, lines, exitCode } = await runZone(
+      {
+        http_request_firewall_custom: {
+          rules: [
+            { ...unmarked, id: "a" },
+            { ...unmarked, id: "b", description: "Allow-list: example.com served surface" },
+          ],
+        },
+        http_request_dynamic_redirect: { rules: [redirect] },
+      },
+      { commit: true, json: true },
+    );
+    expect(puts).toEqual([]);
+    const [firewall] = JSON.parse(lines.join("\n")).phases;
+    expect(firewall.error).toBe("adoption refused — more than one candidate");
+    expect(firewall.errorDetail).toContain('"Allow-list: example.com served surface" and "Allow-list: example.com served surface"');
+    expect(exitCode).toBe(1);
+  });
+
+  it("keeps a dashboard path redirect to the apex and appends forge's rule rather than adopting it", async () => {
+    const dashboard: RemoteZoneRule = {
+      id: "d1",
+      ref: "d1",
+      version: "1",
+      action: "redirect",
+      expression: '(http.request.uri.path eq "/old-shop")',
+      description: "Redirect /old-shop to example.com",
+      enabled: true,
+      action_parameters: { from_value: { status_code: 301, target_url: { value: "https://example.com/shop" } } },
+    };
+    const { version: _version, ...dashboardWritten } = dashboard;
+    const { puts, lines } = await runZone(
+      { http_request_firewall_custom: { rules: [desired().allow] }, http_request_dynamic_redirect: { rules: [dashboard] } },
+      { commit: true, json: true },
+    );
+    expect(puts).toEqual([{ phase: "http_request_dynamic_redirect", body: { rules: [dashboardWritten, desired().redirect] } }]);
+    const [, redirect] = JSON.parse(lines.join("\n")).phases;
+    expect(redirect.rules.map((rule: { owner: string; action: string }) => [rule.owner, rule.action])).toEqual([
+      ["foreign", "keep"],
+      ["forge", "created"],
+    ]);
+  });
+});
+
+describe("sync zone --check and the report", () => {
+  it("names the claimed rule's own description on an adopt row", async () => {
+    const { allow, redirect } = desired();
+    const { ref: _ref, ...unmarked } = redirect;
+    const claimed = { ...unmarked, id: "old", description: "Redirect old.example.com to example.com" };
+    const { lines } = await runZone(
+      { http_request_firewall_custom: { rules: [allow] }, http_request_dynamic_redirect: { rules: [claimed] } },
+      { json: true },
+    );
+    const [, phase] = JSON.parse(lines.join("\n")).phases;
+    expect(phase.rules).toEqual([
+      { ref: "forge:redirect:apex", owner: "forge", action: "adopt", description: "Redirect old.example.com to example.com" },
+    ]);
+  });
+
+  it("passes --check when only foreign rules sit beside forge's matching ones", async () => {
+    const { allow, redirect } = desired();
+    const { exitCode, puts } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl, allow] }, http_request_dynamic_redirect: { rules: [crawlControl, redirect] } },
+      { check: true, json: true },
+    );
+    expect([exitCode, puts.length]).toEqual([0, 0]);
+  });
+
+  it("fails --check on forge drift", async () => {
+    const { exitCode } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { check: true, json: true },
+    );
+    expect(exitCode).toBe(1);
+  });
+
+  it("carries one entry per rule in --json, with ref, owner, action and description", async () => {
+    const { lines } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { json: true },
+    );
+    const [firewall, redirect] = JSON.parse(lines.join("\n")).phases;
+    expect(firewall.rules).toEqual([
+      { ref: "9f1c0d", owner: "foreign", action: "keep", description: crawlControl.description },
+      { ref: "forge:firewall:allow", owner: "forge", action: "create", description: "Allow-list: example.com served surface" },
+    ]);
+    expect(redirect.rules.map((rule: { action: string }) => rule.action)).toEqual(["create"]);
+  });
+
+  it("shows the Owner column, kept and adopt rows, and the foreign-rule footer in the table", async () => {
+    const { allow, redirect } = desired();
+    const { ref: _ref, ...unmarked } = allow;
+    const { lines } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl, unmarked] }, http_request_dynamic_redirect: { rules: [redirect] } },
+      {},
+    );
+    const table = lines.join("\n");
+    expect(table).toContain("Owner");
+    expect(table).toContain("foreign");
+    expect(table).toContain("kept");
+    expect(table).toContain("adopt on --commit");
+    expect(table).toContain("1 foreign rule kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.");
   });
 });
 
