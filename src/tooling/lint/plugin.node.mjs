@@ -661,6 +661,87 @@ var catalogWrongRawInput = defineLintRule("forge-ui-catalog-wrong-raw-input", {
   }
 });
 
+// src/tooling/lint/rules/control-barrel.ts
+var BOUND_CONTROL_NAMES = /* @__PURE__ */ new Set([
+  "CheckboxGroup",
+  "FileInput",
+  "Input",
+  "NumberField",
+  "OtpInput",
+  "RadioGroup",
+  "Select",
+  "Slider",
+  "Switch",
+  "Textarea",
+  "Toggle",
+  "ToggleGroup"
+]);
+function barrelOf(specifier) {
+  if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
+  if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
+  return void 0;
+}
+function importedName(specifier) {
+  if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") return void 0;
+  const imported = specifier.imported;
+  return imported?.name ?? (typeof imported?.value === "string" ? imported.value : void 0);
+}
+
+// src/tooling/lint/rules/catalog-wrong-unbound-input.ts
+var CONTROLS_SOURCE = /\/ui\/controls\/[^/]+$/;
+function spreadsFieldAttr(attribute, fieldAttrNames) {
+  if (attribute.type !== "JSXSpreadAttribute") return false;
+  const argument = attribute.argument;
+  if (argument?.type !== "CallExpression" || argument.callee?.type !== "Identifier") return false;
+  return fieldAttrNames.has(argument.callee.name);
+}
+var catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-unbound-input", {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "A control bound to a signal is the `ui/controls` one taking `bind`, never the `ui/core` one handed `data-field` by hand."
+    }
+  },
+  create(context, report) {
+    const fieldAttrNames = /* @__PURE__ */ new Set(["fieldAttr"]);
+    const namespaces = /* @__PURE__ */ new Set();
+    const shadowed = /* @__PURE__ */ new Map();
+    const inControls = CONTROLS_SOURCE.test((context.filename ?? "").replaceAll("\\", "/"));
+    return {
+      ImportDeclaration(node) {
+        const declaration = node;
+        const source = declaration.source?.value;
+        if (declaration.importKind === "type" || typeof source !== "string") return;
+        const specifiers = declaration.specifiers ?? [];
+        for (const specifier of specifiers) {
+          const local = specifier.local?.name;
+          if (local !== void 0 && importedName(specifier) === "fieldAttr") fieldAttrNames.add(local);
+        }
+        if (barrelOf(source) !== "ui/core" || inControls && source.startsWith("../core/")) return;
+        for (const specifier of specifiers) {
+          const local = specifier.local?.name;
+          if (local === void 0) continue;
+          if (specifier.type === "ImportNamespaceSpecifier") {
+            namespaces.add(local);
+            continue;
+          }
+          const name = importedName(specifier);
+          if (name !== void 0 && BOUND_CONTROL_NAMES.has(name)) shadowed.set(local, name);
+        }
+      },
+      JSXOpeningElement(node) {
+        const tag = openingTag(node);
+        const [root = "", part] = tag.split(".");
+        const name = shadowed.get(root) ?? (part !== void 0 && namespaces.has(root) && BOUND_CONTROL_NAMES.has(part) ? part : void 0);
+        if (name === void 0) return;
+        const bound = attributeNamed(node, "data-field") !== void 0 || attributesOf(node).some((attribute) => spreadsFieldAttr(attribute, fieldAttrNames));
+        if (!bound) return;
+        report(`\`<${tag}>\` from \`ui/core\` is bound by hand \u2014 render \`${name}\` from \`ui/controls\` and pass \`bind\``, node.loc);
+      }
+    };
+  }
+});
+
 // src/tooling/lint/rules/color-theme-no-raw-utility.ts
 var PALETTE_HUES = "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
 var COLOR_UTILITIES = "bg|text|border|ring|from|via|to|fill|stroke|divide|outline|decoration|accent|caret|placeholder|shadow";
@@ -1261,16 +1342,6 @@ var colorTokenOnly = defineLintRule("forge-ui-color-token-only", {
 });
 
 // src/tooling/lint/rules/control-one-barrel.ts
-function barrelOf(specifier) {
-  if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
-  if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
-  return void 0;
-}
-function importedName(specifier) {
-  if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") return void 0;
-  const imported = specifier.imported;
-  return imported?.name ?? (typeof imported?.value === "string" ? imported.value : void 0);
-}
 var controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
   meta: {
     type: "problem",
@@ -1690,6 +1761,87 @@ var formScopeConsistent = defineLintRule("forge-ui-form-scope-consistent", {
             `\`${participant.label}\` ${stated}, but \`${reference.label}\` states ${reference.scope} \u2014 its id no longer matches the one the rest of the field points at.`,
             participant.node.loc
           );
+        }
+      }
+    };
+  }
+});
+
+// src/tooling/lint/rules/interaction-filter-collapses.ts
+var COLLAPSING = /* @__PURE__ */ new Set(["hidden", "invisible", "collapse", "[display:none]", "[visibility:hidden]", "[visibility:collapse]"]);
+var ZERO_EXTENT = /^(?:(?:max-)?[hw]|size)-(?:0|\[0(?:px|rem|em|%)?\])$/;
+var FILTER_ITEM = "Filter.Item";
+function utilityOf(token) {
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < token.length; index += 1) {
+    const char = token[index];
+    if (char === "[" || char === "(") depth += 1;
+    else if (char === "]" || char === ")") depth = Math.max(0, depth - 1);
+    else if (char === ":" && depth === 0) start = index + 1;
+  }
+  return token.slice(start).replace(/^!|!$/g, "");
+}
+function collapsingUtility(text) {
+  return text.split(/\s+/).find((token) => {
+    if (token === "") return false;
+    const utility = utilityOf(token);
+    return COLLAPSING.has(utility) || ZERO_EXTENT.test(utility);
+  });
+}
+function identifierNames(node, out = /* @__PURE__ */ new Set()) {
+  if (node.type === "Identifier") out.add(node.name);
+  for (const child of childrenOf(node)) identifierNames(child, out);
+  return out;
+}
+function isStatedFalse(value) {
+  if (value?.type !== "JSXExpressionContainer") return false;
+  const expression = value.expression;
+  return expression?.type === "Literal" && expression.value === false;
+}
+var classMessage = (token) => `\`${token}\` on a \`<Filter.Item>\` collapses the chip by hand \u2014 \`Filter\` already clips the unchosen chips and keeps them in the radio group`;
+var interactionFilterCollapses = defineLintRule("forge-ui-interaction-filter-collapses", {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "`Filter` clips its unchosen chips itself, so a chip's own class or attribute never collapses one out of the radio group."
+    }
+  },
+  create(_context, report) {
+    const constantText = /* @__PURE__ */ new Map();
+    const references = [];
+    const visitor = classExpressionVisitor((found) => {
+      if (found.node.type === "VariableDeclarator") {
+        const id = found.node.id;
+        if (id?.type === "Identifier") constantText.set(id.name, found.text);
+        return;
+      }
+      if (found.node.type !== "JSXAttribute" || found.node.parent == null) return;
+      if (openingTag(found.node.parent) !== FILTER_ITEM) return;
+      const token = collapsingUtility(found.text);
+      if (token !== void 0) report(classMessage(token), found.loc);
+    });
+    return {
+      ...visitor,
+      JSXOpeningElement(node) {
+        if (openingTag(node) !== FILTER_ITEM) return;
+        for (const name of ["class", "className"]) {
+          const attribute = attributeNamed(node, name);
+          if (attribute?.value == null) continue;
+          for (const referenced of identifierNames(attribute.value)) references.push({ name: referenced, loc: attribute.loc });
+        }
+        const hidden = attributeNamed(node, "hidden");
+        if (hidden === void 0 || isStatedFalse(hidden.value)) return;
+        report(
+          "`hidden` on a `<Filter.Item>` lands on its radio and drops it from the group \u2014 `Filter` already clips the unchosen chips and keeps them in the radio group",
+          hidden.loc
+        );
+      },
+      "Program:exit"() {
+        for (const { name, loc } of references) {
+          const text = constantText.get(name);
+          const token = text === void 0 ? void 0 : collapsingUtility(text);
+          if (token !== void 0) report(classMessage(token), loc);
         }
       }
     };
@@ -2392,6 +2544,7 @@ var lintPlugin = {
     "a11y-one-live-region": a11yOneLiveRegion,
     "a11y-state-attrs-source": a11yStateAttrsSource,
     "catalog-wrong-raw-input": catalogWrongRawInput,
+    "catalog-wrong-unbound-input": catalogWrongUnboundInput,
     "color-theme-no-raw-utility": colorThemeNoRawUtility,
     "color-token-only": colorTokenOnly,
     "control-one-barrel": controlOneBarrel,
@@ -2399,6 +2552,7 @@ var lintPlugin = {
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
     "form-scope-consistent": formScopeConsistent,
+    "interaction-filter-collapses": interactionFilterCollapses,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,
     "loader-no-header-mutation": loaderNoHeaderMutation,

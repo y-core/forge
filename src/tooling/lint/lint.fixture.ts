@@ -183,9 +183,10 @@ export function traverse(visitor: Visitor, node: AstNode, parent?: AstNode): voi
 }
 
 /** Every message `rule` reports over `root`. */
-export function runRule(rule: LintRule, root: AstNode): string[] {
+export function runRule(rule: LintRule, root: AstNode, filename?: string): string[] {
   const reported: string[] = [];
   const context: RuleContext = {
+    ...(filename === undefined ? {} : { filename }),
     report: (diagnostic) => reported.push(diagnostic.message),
     sourceCode: { getDisableDirectives: () => ({ directives: [] }) },
   };

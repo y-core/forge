@@ -8,6 +8,7 @@ import { a11yNoAriaReadonlyOnButton } from "./rules/a11y-no-aria-readonly-on-but
 import { a11yOneLiveRegion } from "./rules/a11y-one-live-region.ts";
 import { a11yStateAttrsSource } from "./rules/a11y-state-attrs-source.ts";
 import { catalogWrongRawInput } from "./rules/catalog-wrong-raw-input.ts";
+import { catalogWrongUnboundInput } from "./rules/catalog-wrong-unbound-input.ts";
 import { colorThemeNoRawUtility } from "./rules/color-theme-no-raw-utility.ts";
 import { colorTokenOnly } from "./rules/color-token-only.ts";
 import { controlOneBarrel } from "./rules/control-one-barrel.ts";
@@ -15,6 +16,7 @@ import { dataSlotBeforeSpread } from "./rules/data-slot-before-spread.ts";
 import { exactMarkupAssertion } from "./rules/exact-markup-assertion.ts";
 import { focusRing } from "./rules/focus-ring.ts";
 import { formScopeConsistent } from "./rules/form-scope-consistent.ts";
+import { interactionFilterCollapses } from "./rules/interaction-filter-collapses.ts";
 import { interactionFilterGroupRequired } from "./rules/interaction-filter-group-required.ts";
 import { interactionFocusVisible } from "./rules/interaction-focus-visible.ts";
 import { loaderNoHeaderMutation } from "./rules/loader-no-header-mutation.ts";
@@ -51,6 +53,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "a11y-one-live-region": a11yOneLiveRegion,
     "a11y-state-attrs-source": a11yStateAttrsSource,
     "catalog-wrong-raw-input": catalogWrongRawInput,
+    "catalog-wrong-unbound-input": catalogWrongUnboundInput,
     "color-theme-no-raw-utility": colorThemeNoRawUtility,
     "color-token-only": colorTokenOnly,
     "control-one-barrel": controlOneBarrel,
@@ -58,6 +61,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
     "form-scope-consistent": formScopeConsistent,
+    "interaction-filter-collapses": interactionFilterCollapses,
     "interaction-filter-group-required": interactionFilterGroupRequired,
     "interaction-focus-visible": interactionFocusVisible,
     "loader-no-header-mutation": loaderNoHeaderMutation,

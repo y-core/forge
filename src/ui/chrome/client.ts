@@ -7,6 +7,7 @@ import { registerScope } from "../client/resume";
 import { computed, createSignal, effect, withOwner } from "../client/signal";
 import type { ReadonlySignal, Signal } from "../client/types";
 import { mountViewportCollapse } from "../client/viewport-collapse";
+import { MD_DOWN_QUERY } from "../client/viewport-disclosure";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "../contracts/navbar-contract";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
 import type { NavbarAction, ThemeAction } from "../contracts/types";
@@ -183,6 +184,8 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
   },
   on: {
     closeNav: ({ root }) => {
+      const win = ownerWindow(root);
+      if (typeof win.matchMedia === "function" && !win.matchMedia(MD_DOWN_QUERY).matches) return;
       const bar = root.querySelector<HTMLDetailsElement>("[data-slot~='navbar']");
       if (bar) bar.open = false;
     },

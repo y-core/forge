@@ -127,7 +127,10 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-catalog-wrong-unbound-input",
     statement: "A signal-bound control shall be bound through the `ui/controls` `Input`, not the `ui/core` `Input`, which has no `bind` prop.",
-    detectors: [{ kind: "review" }],
+    detectors: [
+      { kind: "test", path: "src/ui/core/input.test.tsx" },
+      { kind: "lint", key: "forge/catalog-wrong-unbound-input" },
+    ],
   },
   { id: "forge-ui-design-read", statement: "An agent shall emit the Design Read before it builds.", detectors: [{ kind: "review" }] },
   {
@@ -1076,12 +1079,12 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-nav-drawer-glyphs",
     statement: "An application shall give a rail that opens off-canvas the `panel-open` and `panel-close` glyphs, and a top bar its hamburger.",
-    detectors: [{ kind: "review" }],
+    detectors: [{ kind: "test", path: "src/ui/chrome/navbar.test.tsx" }],
   },
   {
     id: "forge-ui-nav-drawer-dismiss",
     statement: "A drawer shall be dismissable four ways, by the toggle, the backdrop, Escape, and a link inside it.",
-    detectors: [{ kind: "review" }],
+    detectors: [{ kind: "test", path: "src/ui/chrome/navbar.browser.ts" }],
   },
   {
     id: "forge-ui-nav-drawer-containing-block",
@@ -1213,7 +1216,11 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-interaction-filter-collapses",
     statement: "An application shall collapse `Filter`'s unchosen chips by clipping them out of sight, not with `display:none`.",
-    detectors: [{ kind: "review" }],
+    detectors: [
+      { kind: "test", path: "src/ui/core/filter.test.tsx" },
+      { kind: "test", path: "src/ui/core/filter.browser.ts" },
+      { kind: "lint", key: "forge/interaction-filter-collapses" },
+    ],
   },
   {
     id: "forge-ui-interaction-filter-reset-reachable",

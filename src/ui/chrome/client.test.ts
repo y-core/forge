@@ -553,14 +553,19 @@ describe("navbar scope — the drawer gate", () => {
 });
 
 describe("navbar scope — closeNav", () => {
-  it("shuts the disclosure when a link inside it fires the action", () => {
+  it.each([
+    { outcome: "shuts the disclosure below `md`, where the bar is a drawer", matchMedia: () => ({ matches: true }), after: false },
+    { outcome: "leaves the disclosure open at `md` and up, where a rail is no drawer", matchMedia: () => ({ matches: false }), after: true },
+    { outcome: "shuts the disclosure in a realm that cannot answer the query, as a phone would", matchMedia: undefined, after: false },
+  ])("a link firing the action $outcome", ({ matchMedia, after }) => {
     const tree = navbarTree();
     const release = resume(tree.doc as never);
     const before = tree.bar.open;
+    (tree.doc.defaultView as unknown as { matchMedia: (() => { matches: boolean }) | undefined }).matchMedia = matchMedia;
 
     tree.anyone.dispatchEvent(new FakeEvent("click"));
 
-    expect({ before, after: tree.bar.open }).toEqual({ before: true, after: false });
+    expect({ before, after: tree.bar.open }).toEqual({ before: true, after });
     release();
   });
 });

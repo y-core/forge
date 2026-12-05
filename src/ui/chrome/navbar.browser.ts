@@ -297,6 +297,24 @@ function geometry(page: Page, panel: string) {
   }, panel);
 }
 
+const INLINE: NavDefinition = {
+  sections: [
+    {
+      items: [
+        { label: "Home", href: "home" },
+        {
+          label: "File",
+          items: [
+            { label: "New", href: "new" },
+            { label: "Open", href: "open" },
+          ],
+        },
+        { label: "About", href: "about" },
+      ],
+    },
+  ],
+};
+
 test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, () => {
   test.use({ viewport: { width: 375, height: 700 } });
 
@@ -331,6 +349,17 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
     await page.click(BACKDROP, { position: { x: 340, y: 400 } });
 
     await expect.poll(() => isDrawerOpen(page)).toBe(false);
+  });
+
+  test("closes when a link inside it is followed, and still follows it", async ({ page }) => {
+    await mountDrawer(page, INLINE);
+    await page.click(TOGGLE);
+    expect(await isDrawerOpen(page)).toBe(true);
+
+    await page.click(`${PANEL} > [data-slot~='navbar-section'] > a[href='#about']`);
+
+    await expect.poll(() => isDrawerOpen(page)).toBe(false);
+    expect(await page.evaluate(() => location.hash)).toBe("#about");
   });
 
   test("closes on Escape, and hands focus back to the toggle", async ({ page }) => {
@@ -429,24 +458,6 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
   });
 });
 
-const INLINE: NavDefinition = {
-  sections: [
-    {
-      items: [
-        { label: "Home", href: "home" },
-        {
-          label: "File",
-          items: [
-            { label: "New", href: "new" },
-            { label: "Open", href: "open" },
-          ],
-        },
-        { label: "About", href: "about" },
-      ],
-    },
-  ],
-};
-
 const DISCLOSURE = "[data-slot~='navbar-disclosure']";
 const DISCLOSURE_TRIGGER = "[data-slot~='navbar-disclosure-trigger']";
 
@@ -524,6 +535,18 @@ test.describe("Navbar — a menu in the drawer opens in the flow", { tag: "@cros
     expect(await focusedText(page)).toBe("Open");
     await page.keyboard.press("Tab");
     expect(await focusedText(page)).toBe("About");
+  });
+
+  test("closes when a link inside an opened disclosure is followed", async ({ page }) => {
+    await mountDrawer(page, INLINE);
+    await page.click(TOGGLE);
+    await page.click(DISCLOSURE_TRIGGER);
+    await expect.poll(async () => (await disclosureLayout(page)).open).toBe(true);
+
+    await page.click(`${PANEL} ${DISCLOSURE} a[href='#new']`);
+
+    await expect.poll(() => isDrawerOpen(page)).toBe(false);
+    expect(await page.evaluate(() => location.hash)).toBe("#new");
   });
 });
 
@@ -681,6 +704,19 @@ test.describe("Navbar — the rail keeps its disclosure at desktop width", { tag
 
     await page.click("[data-slot~='navbar-toggle']");
     await expect.poll(isRailOpen).toBe(false);
+  });
+
+  test("a drawer rail stays open at desktop width when a link inside it is followed, since it is no drawer there", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountStyledRails(page);
+    await page.evaluate(() => window.forgeResume.resume());
+    const link = `${LEADING_PANEL} a[href='#home']`;
+    expect(await page.getAttribute(link, "data-on-click")).toBe("closeNav");
+
+    await page.click(link);
+
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#home");
+    expect(await page.evaluate((rail) => document.querySelector<HTMLDetailsElement>(rail)?.open ?? null, LEADING)).toBe(true);
   });
 });
 

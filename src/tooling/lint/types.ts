@@ -88,6 +88,7 @@ export interface RuleScope {
 export interface RuleContext {
   /** The options the config gave the rule, validated against its `meta.schema`. */
   options?: readonly unknown[];
+  filename?: string | undefined;
   report: (diagnostic: { message: string; node?: unknown; loc?: SourceLocation }) => void;
   sourceCode: {
     getDisableDirectives: () => { directives: readonly DisableDirective[] };
@@ -142,6 +143,19 @@ export interface JsxOpeningElementNode extends AstNode {
   name?: AstNode | undefined;
   attributes?: readonly AstNode[] | undefined;
 }
+
+/** The barrel a control name comes from: `ui/core` unbound, `ui/controls` bound to a signal. @internal */
+export type ControlBarrel = "ui/core" | "ui/controls";
+
+/** An import declaration, as the control rules read it. @internal */
+export type ImportNode = AstNode & { source?: LiteralNode; importKind?: string; specifiers?: readonly AstNode[] };
+
+/** One specifier of an import declaration, as the control rules read it. @internal */
+export type SpecifierNode = AstNode & {
+  importKind?: string;
+  imported?: AstNode & { name?: string; value?: unknown };
+  local?: (AstNode & { name?: string }) | undefined;
+};
 
 /** A modern-platform CSS rule this check enforces. @public */
 export type ModernCssRuleId =

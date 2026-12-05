@@ -148,6 +148,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
     seq: { n: 0 },
     disclosureSeq: { n: 0 },
     collapsible,
+    drawer: collapsedAs === "drawer",
   };
   const pinClass = cn(PIN_BASE, collapsible === "always" ? RAIL_PIN_CLASS[resolvedPlacement] : PLACEMENT_PIN_CLASS[resolvedPlacement]);
   const pinsBar = collapsible === "always" && (resolvedPlacement === "left" || resolvedPlacement === "right");

@@ -1,7 +1,9 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { JSXNode } from "../../render/jsx/types";
+import { scopeAttrs } from "../contracts/scope-attrs";
 import { currentAttrs } from "../contracts/state-attrs";
+import type { NavbarAction } from "../contracts/types";
 import { Menu } from "../core/menu";
 import { Popover } from "../core/popover";
 import { slotToken } from "../core/utils/as-child";
@@ -112,6 +114,7 @@ function renderInlineItem(item: NavItem, ctx: NavRenderCtx): JSXNode {
       href={ctx.resolveHref(item.href)}
       data-slot={slotToken("navbar-link")}
       {...currentAttrs(item.current ?? false)}
+      {...(ctx.drawer ? scopeAttrs<NavbarAction>({ onClick: "closeNav" }) : {})}
       class={BAR_LINK}
       {...filterAttrs(item, ctx.activeFilters)}>
       {item.label}
@@ -216,7 +219,13 @@ function renderItem(item: NavItem, depth: number, ctx: NavRenderCtx): JSXNode {
   }
 
   return (
-    <a href={href} data-slot={slotToken("navbar-link")} {...currentAttrs(item.current ?? false)} class={BAR_LINK} {...fattrs}>
+    <a
+      href={href}
+      data-slot={slotToken("navbar-link")}
+      {...currentAttrs(item.current ?? false)}
+      {...(ctx.drawer ? scopeAttrs<NavbarAction>({ onClick: "closeNav" }) : {})}
+      class={BAR_LINK}
+      {...fattrs}>
       {item.label}
     </a>
   );

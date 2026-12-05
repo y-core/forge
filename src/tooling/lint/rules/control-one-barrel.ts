@@ -1,24 +1,6 @@
 import { defineLintRule } from "../report.ts";
-import type { AstNode, LiteralNode } from "../types.ts";
-
-type Barrel = "ui/core" | "ui/controls";
-
-type ImportNode = AstNode & { source?: LiteralNode; importKind?: string; specifiers?: readonly AstNode[] };
-type SpecifierNode = AstNode & { importKind?: string; imported?: AstNode & { name?: string; value?: unknown } };
-
-/** Which shadowing barrel a specifier reaches, published subpath or relative source alike. */
-function barrelOf(specifier: string): Barrel | undefined {
-  if (/(?:^|\/)ui\/core(?:\/|$)|^\.\.\/core\//.test(specifier)) return "ui/core";
-  if (/(?:^|\/)ui\/controls(?:\/|$)|^\.\.\/controls\//.test(specifier)) return "ui/controls";
-  return undefined;
-}
-
-/** The exported name a named import takes, before any `as` renames it locally. */
-function importedName(specifier: SpecifierNode): string | undefined {
-  if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") return undefined;
-  const imported = specifier.imported;
-  return imported?.name ?? (typeof imported?.value === "string" ? imported.value : undefined);
-}
+import type { AstNode, ControlBarrel, ImportNode, SpecifierNode } from "../types.ts";
+import { barrelOf, importedName } from "./control-barrel.ts";
 
 /** One exported name imported from both `ui/core` and `ui/controls`, whether or not either import renames it. */
 export const controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
@@ -27,7 +9,7 @@ export const controlOneBarrel = defineLintRule("forge-ui-control-one-barrel", {
     docs: { description: "`ui/controls` shadows the `ui/core` control names, so a module takes each name from one of the two barrels." },
   },
   create(_context, report) {
-    const firstSeen = new Map<string, Barrel>();
+    const firstSeen = new Map<string, ControlBarrel>();
     return {
       ImportDeclaration(node: AstNode): void {
         const declaration = node as ImportNode;

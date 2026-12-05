@@ -61,6 +61,15 @@ describe("Input", () => {
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
     expect(classesOf(await render(<Input class='my-input' />)).at(-1)).toBe("my-input");
   });
+
+  it("has no `bind`, so a signal handed to it stamps no `data-field` for the client to attach to", async () => {
+    const markup = await render(
+      // @ts-expect-error — the `ui/core` Input has no `bind`; the bound one is `ui/controls`'
+      <Input bind='email' />,
+    );
+
+    expect("data-field" in attrsOf(markup)).toBe(false);
+  });
 });
 
 describe("Input — format", () => {
