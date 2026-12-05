@@ -21,9 +21,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 ### Breaking Changes
 
 - **`cloudflareWorkerSteps()` emits `validate-declared-imports` on the `static` tier, so an app's gate fails an import of a package its
-  `package.json` does not declare.** The row walks the preset's `sources` and `config/`, counts `import type` sites, accepts a declared `@types/*`
-  for a type-only import, and has no opt-out (`FORGE_CONSUMPTION.md` §2b). **Migration:** `bun add` each package the row names, or `bun add -d`
-  where only tests and tooling import it.
+  `package.json` does not declare.** The row walks the preset's `sources` and `config/`, and `playwright.config.ts` under `browser: true`, which
+  must carry that exact name. It counts `import type` sites, accepts a declared `@types/*` for a type-only import, and fails a bare target in
+  `package.json`'s `imports` map at any depth of conditions and fallbacks, which no `@types/*` satisfies. It has no opt-out
+  (`FORGE_CONSUMPTION.md` §2b). **Migration:** `bun add` each package the row names, or `bun add -d` where only tests and tooling import it.
 - **Agents work on `main` in the repository's own checkout, one handoff at a time; the clone, the worktrees, the `dev` trunk and the scripts that
   ran them are removed.** A task is reviewed in place by `cc-reviewer` (scope `uncommitted`, or `HEAD~<n>..HEAD`), the full gate runs through
   `cc-tester`, and the session commits once the user approves; the user pushes from the host. Removed: the `push` skill, the `handoff` skill's
@@ -74,6 +75,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 ### Fixed
 
 - **The synced `cc-doc` agent no longer claims `docs/` is indexed**: documents live in known directories, as `AGENT_GUIDE.md` §1 and §5c state.
+- **`validate-config-files` follows an extensionless, an absolute and an array `extends` when it reads a tsconfig's `types`**, with a later
+  array entry winning as in TypeScript. An app whose parent tsconfig sets `types` through such an `extends` now gets the verdict that parent
+  earns, which changes a verdict that shipped in 0.8.3: a parent listing an ambient package, or the node shim in a Worker program, now fails.
+- **A drawer `Navbar` closes on any plain link click in its panel, slot links included**: `mountNavDrawer` now closes on a primary-button,
+  unmodified click on a same-tab `a[href]` inside the panel, a client-routed one included, and the rendered links no longer carry
+  `data-on-click="closeNav"`. The backdrop keeps it.
+- **The open drawer panel clears a toggle pushed inward by content beyond the bar**, such as a banner above a top bar or a footer below a bottom
+  one: `mountNavDrawer` measures the toggle while the drawer is open and the panel pads past it, falling back to the bar's row without scripting.
 
 ---
 

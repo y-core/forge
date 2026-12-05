@@ -37,10 +37,10 @@ const OPEN_A =
   '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur" open><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div class="hidden flex-col justify-between gap-4 p-2 group-open:flex md:flex md:flex-row md:items-center md:h-(--forge-navbar-row)"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 const DRAWER_TOP_A =
-  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur max-md:bg-transparent max-md:backdrop-blur-none" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row) max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col justify-between gap-4 p-2 md:flex md:flex-row md:items-center md:h-(--forge-navbar-row) max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:start-0 max-md:border-e motion-safe:max-md:-translate-x-full motion-safe:max-md:rtl:translate-x-full max-md:pt-(--forge-navbar-row)"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" data-on-click="closeNav" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
+  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="z-40 sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto"><nav><details data-slot="navbar" data-side="top" class="group bg-background/95 backdrop-blur max-md:bg-transparent max-md:backdrop-blur-none" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden h-(--forge-navbar-row) max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-hamburger"></use></svg></span><span class="hidden group-open:inline" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 22 22" class="" aria-hidden="true"><use href="/sprite.svg#icon-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col justify-between gap-4 p-2 md:flex md:flex-row md:items-center md:h-(--forge-navbar-row) max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:start-0 max-md:border-e motion-safe:max-md:-translate-x-full motion-safe:max-md:rtl:translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1 md:flex-row md:items-center"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 const DRAWER_RAIL_RIGHT_A =
-  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="h-full"><nav class="h-full"><details data-slot="navbar" data-side="right" class="group bg-background/95 backdrop-blur z-40 sticky top-0 right-0 max-h-dvh overflow-y-auto max-md:bg-transparent max-md:backdrop-blur-none max-md:max-h-none max-md:overflow-visible" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="sticky top-0 flex cursor-pointer list-none items-center justify-start bg-background/95 p-3 focus-ring group-open:justify-end max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-open"></use></svg></span><span class="hidden group-open:inline -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col gap-4 p-2 md:hidden md:group-open:flex max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:end-0 max-md:border-s motion-safe:max-md:translate-x-full motion-safe:max-md:rtl:-translate-x-full max-md:pt-(--forge-navbar-row)"><div data-slot="navbar-section" class="flex flex-col gap-1"><a href="/route/a" data-slot="navbar-link" data-on-click="closeNav" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
+  '<div data-scope="navbar" data-island-state="{&quot;filters&quot;:[]}" class="h-full"><nav class="h-full"><details data-slot="navbar" data-side="right" class="group bg-background/95 backdrop-blur z-40 sticky top-0 right-0 max-h-dvh overflow-y-auto max-md:bg-transparent max-md:backdrop-blur-none max-md:max-h-none max-md:overflow-visible" data-navbar-drawer><summary data-slot="navbar-toggle" aria-label="Menu" class="sticky top-0 flex cursor-pointer list-none items-center justify-start bg-background/95 p-3 focus-ring group-open:justify-end max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)"><span class="group-open:hidden -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-open"></use></svg></span><span class="hidden group-open:inline -scale-x-100 rtl:scale-x-100" aria-hidden="true"><svg data-slot="icon" width="22" height="22" viewBox="0 0 24 24" class="" aria-hidden="true"><use href="/sprite.svg#icon-panel-close"></use></svg></span></summary><div data-slot="navbar-backdrop" data-on-click="closeNav" aria-hidden="true" class="hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]"></div><div class="flex-col gap-4 p-2 md:hidden md:group-open:flex max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100 max-md:end-0 max-md:border-s motion-safe:max-md:translate-x-full motion-safe:max-md:rtl:-translate-x-full max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"><div data-slot="navbar-section" class="flex flex-col gap-1"><a href="/route/a" data-slot="navbar-link" class="inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground">A</a></div></div></details></nav></div>';
 
 describe("Navbar — structure", () => {
   it("renders the root with data-slot=navbar inside a resumable scope", async () => {
@@ -277,7 +277,7 @@ describe("Navbar — drawer mode", () => {
     expect(out).toBe(DRAWER_TOP_A);
   });
 
-  it("stamps the close action on every link a drawer renders, top-level and inside a disclosure, and on none inline", async () => {
+  it("stamps no close action on any link, drawer or inline, top-level or inside a disclosure, which the drawer's controller closes on instead", async () => {
     const nested: NavDefinition = {
       sections: [
         {
@@ -291,26 +291,17 @@ describe("Navbar — drawer mode", () => {
     const links = async (props: { collapsible?: "always"; collapsedAs?: "drawer" }) =>
       [
         ...(await render(<Navbar config={nested} resolveHref={id} icon={icon} {...props} />)).matchAll(/<a [^>]*data-slot="navbar-link"[^>]*>/g),
-      ].map(([tag]) => [attrOf(tag, "href"), attrOf(tag, "data-on-click")]);
+      ].map(([tag]) => attrsOf(tag));
+    const unstamped = [
+      { href: "/route/a", "data-slot": "navbar-link" },
+      { href: "/route/n", "data-slot": "navbar-link" },
+    ];
 
     expect({
       barDrawer: await links({ collapsedAs: "drawer" }),
       railDrawer: await links({ collapsible: "always", collapsedAs: "drawer" }),
       inline: await links({}),
-    }).toEqual({
-      barDrawer: [
-        ["/route/a", "closeNav"],
-        ["/route/n", "closeNav"],
-      ],
-      railDrawer: [
-        ["/route/a", "closeNav"],
-        ["/route/n", "closeNav"],
-      ],
-      inline: [
-        ["/route/a", ""],
-        ["/route/n", ""],
-      ],
-    });
+    }).toEqual({ barDrawer: unstamped, railDrawer: unstamped, inline: unstamped });
   });
 
   it("renders no backdrop at all in the inline default", async () => {
@@ -372,7 +363,7 @@ describe("Navbar — drawer mode", () => {
       "max-md:border-e",
       "motion-safe:max-md:-translate-x-full",
       "motion-safe:max-md:rtl:translate-x-full",
-      "max-md:pt-(--forge-navbar-row)",
+      "max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]",
     ]);
     expect(panel).not.toContain("motion-reduce:max-md:transition-none");
     expect(panel).toContain("motion-reduce:max-md:opacity-0");
@@ -522,14 +513,14 @@ describe("Navbar — drawer mode", () => {
     );
 
     expect(Object.fromEntries(clearance)).toEqual({
-      "mobile top": ["max-md:pt-(--forge-navbar-row)"],
-      "mobile bottom": ["max-md:pb-(--forge-navbar-row)"],
-      "mobile left": ["max-md:pt-(--forge-navbar-row)"],
-      "mobile right": ["max-md:pb-(--forge-navbar-row)"],
-      "always top": ["max-md:pt-(--forge-navbar-row)"],
-      "always bottom": ["max-md:pb-(--forge-navbar-row)"],
-      "always left": ["max-md:pt-(--forge-navbar-row)"],
-      "always right": ["max-md:pt-(--forge-navbar-row)"],
+      "mobile top": ["max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"],
+      "mobile bottom": ["max-md:pb-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-bottom,0px))]"],
+      "mobile left": ["max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"],
+      "mobile right": ["max-md:pb-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-bottom,0px))]"],
+      "always top": ["max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"],
+      "always bottom": ["max-md:pb-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-bottom,0px))]"],
+      "always left": ["max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"],
+      "always right": ["max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]"],
     });
   });
 

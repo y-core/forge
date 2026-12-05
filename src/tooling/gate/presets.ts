@@ -344,7 +344,12 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
   const devTrees = { root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }), packages: [PACKAGE] };
   steps.push(devBoundaryStep({ ...devTrees, relaxAlias: RELAX_ALIAS }));
   steps.push(deployUnarmedStep({ root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }) }));
-  steps.push(declaredImportsStep({ root, sources: [...sources, ...(options.configFiles === false ? [] : ["config/"])] }));
+  const declaredSources = [
+    ...sources,
+    ...(options.configFiles === false ? [] : ["config/"]),
+    ...(options.browser === true ? ["playwright.config.ts"] : []),
+  ];
+  steps.push(declaredImportsStep({ root, sources: declaredSources }));
   if (options.configFiles !== false) steps.push(configFileStep({ root, baseline: true }));
 
   // A suite split by the question each set answers needs a label apiece, which is what `testSets`

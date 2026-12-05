@@ -184,7 +184,8 @@ import { Navbar } from "@y-core/forge/ui/chrome";
 ```
 
 Costs: the drawer's `inset-y-0` resolves against the header's own box, so the panel is one header tall and clipped, and no amount of `z-index`
-recovers it — the trap is geometric, not paint order.
+recovers it — the trap is geometric, not paint order. Under the right shape, the panel's clearance past its toggle is measured against the
+viewport, so it holds inside a sticky header too.
 
 ```tsx
 import { Navbar } from "@y-core/forge/ui/chrome";

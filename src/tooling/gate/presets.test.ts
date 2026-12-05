@@ -1705,6 +1705,21 @@ describe("cloudflareWorkerSteps() — watches", () => {
     ]);
   });
 
+  it("watches `playwright.config.ts` in the declared-imports row under browser: true", () => {
+    expect(watchesOf(workerRows({ browser: true }))["validate-declared-imports"]).toEqual([
+      "src",
+      "src/**",
+      "tests",
+      "tests/**",
+      "config",
+      "config/**",
+      "playwright.config.ts",
+      "playwright.config.ts/**",
+      "package.json",
+      "tsconfig*.json",
+    ]);
+  });
+
   it("watches the whole root for a vendor tree directly under it", () => {
     expect(watchesOf(workerRows({ vendorDir: "vendor" }))["validate-vendor-boundary"]).toEqual(["**"]);
   });
@@ -1927,5 +1942,56 @@ describe("appContrast()", () => {
 
     expect(built).toEqual(raw);
     expect(palettePath).toBeFunction();
+  });
+});
+
+describe("cloudflareWorkerSteps() — the declared-imports row and the Playwright config", () => {
+  const PLAYWRIGHT_CONFIG = 'import { defineConfig } from "@playwright/test";\n\nexport default defineConfig({});\n';
+  const UNDECLARED = "`@playwright/test` is imported but `package.json` does not declare it, so it resolves only as another package's dependency";
+
+  const app = (files: Record<string, string>): Record<string, string> => ({
+    "package.json": JSON.stringify({ name: "app" }),
+    "src/worker.ts": "export default {};\n",
+    "tests/worker.test.ts": "export {};\n",
+    "config/x.config.ts": "export default {};\n",
+    ...files,
+  });
+
+  async function declaredImports(files: Record<string, string>, options: CloudflareWorkerStepOptions): Promise<CheckResult> {
+    const root = gateFixtureRoot(app(files), "forge-presets-");
+    try {
+      return await runRow(workerRows({ root, ...options }), "validate-declared-imports");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("fails an undeclared `@playwright/test` at its import in `playwright.config.ts` under browser: true", async () => {
+    const result = await declaredImports({ "playwright.config.ts": PLAYWRIGHT_CONFIG }, { browser: true });
+
+    expect(result.ok).toBe(false);
+    expect(result.findings.map((finding) => [finding.file, finding.line, finding.message])).toEqual([["playwright.config.ts", 1, UNDECLARED]]);
+  });
+
+  it("passes the config once `@playwright/test` is declared", async () => {
+    const manifest = JSON.stringify({ name: "app", devDependencies: { "@playwright/test": "1.0.0" } });
+    const result = await declaredImports({ "package.json": manifest, "playwright.config.ts": PLAYWRIGHT_CONFIG }, { browser: true });
+
+    expect(result.findings).toEqual([]);
+  });
+
+  it("does not scan `playwright.config.ts` without browser: true", async () => {
+    const result = await declaredImports({ "playwright.config.ts": PLAYWRIGHT_CONFIG }, {});
+
+    expect(result.findings).toEqual([]);
+  });
+
+  it("refuses a missing `playwright.config.ts` under browser: true, as a source that names nothing", async () => {
+    const result = await declaredImports({}, { browser: true });
+
+    expect(result.ok).toBe(false);
+    expect(result.findings.map((finding) => finding.message)).toEqual([
+      "`sources` entry `playwright.config.ts` names no file or directory under the root",
+    ]);
   });
 });

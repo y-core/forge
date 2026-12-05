@@ -206,11 +206,13 @@ a deployment's config: the settings `forge cf deploy` refuses, listed in [Deploy
 `cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a `forge cf deploy` line
 that carries a development setting. [`BUILD_TOOLING.md`][bt-8b] §8b owns the rule.
 
-**`validate-declared-imports` follows it on the `static` tier, and has no opt-out.** It fails an import, in `sources` and in `config/`, of a
-package that `package.json` does not declare: such a package resolves only as a dependency of another, and can vanish in that package's next
-release. An `import type` counts as well, and a declared `@types/*` package satisfies one. The row skips Node built-ins, `bun` and `bun:*`,
-`cloudflare:*`, `#` imports, the aliases a root `tsconfig*.json` lists under `paths`, and the app's own package name.
-[`FORGE_CONSUMPTION.md`][fc-2b] §2b owns the rule.
+**`validate-declared-imports` follows it on the `static` tier, and has no opt-out.** It fails an import, in `sources`, in `config/` and, under
+`browser: true`, in `playwright.config.ts`, of a package that `package.json` does not declare: such a package resolves only as a dependency of
+another, and can vanish in that package's next release. An `import type` counts as well, and a declared `@types/*` package satisfies one. A bare
+target in `package.json`'s `imports` map counts as a value import at any depth of conditions and fallbacks, and is reported at its line in
+`package.json`. The row skips Node built-ins, `bun` and `bun:*`, `cloudflare:*`, `#` imports, the app's own package name, and the aliases a
+root `tsconfig*.json` lists under `paths`, gathered through a relative or absolute `extends`, with or without `.json` and in an array, but not
+through a package one. [`FORGE_CONSUMPTION.md`][fc-2b] §2b owns the rule.
 
 **`validate-dev-bundle` follows `validate-dev-boundary`, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild, from the
 project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,

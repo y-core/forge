@@ -1,4 +1,5 @@
-import { activeElement, contains, ownerDocument, ownerWindow } from "./dom";
+import { activeElement, afterTransitions, asElement, closestAcross, contains, eventTarget, ownerDocument, ownerWindow } from "./dom";
+import { clamp } from "./popover-anchor";
 import type { NavDrawerOptions } from "./types";
 import { MD_DOWN_QUERY, resolveDisclosure, trackViewport } from "./viewport-disclosure";
 
@@ -11,6 +12,9 @@ const FOCUSABLE =
 // An app's backdrop is a sibling `div` like the panel, so the default keys on what a panel holds rather than on markup it may not carry.
 const DEFAULT_PANEL_SELECTOR = `:scope > :not(summary, [data-slot~='navbar-backdrop']):has(${FOCUSABLE})`;
 
+const CLEAR_TOP_PROPERTY = "--forge-nav-drawer-clear-top";
+const CLEAR_BOTTOM_PROPERTY = "--forge-nav-drawer-clear-bottom";
+
 const mountedDrawers = new WeakMap<Element, () => void>();
 
 // The reflected `popover` normalises case and an invalid value to `manual`, which never light-dismisses.
@@ -22,6 +26,16 @@ function transitionSpan(style: CSSStyleDeclaration): number {
   const longest = (list: string) =>
     Math.max(0, ...list.split(",").map((time) => (Number.parseFloat(time) || 0) * (time.trim().endsWith("ms") ? 1 : 1000)));
   return longest(style.transitionDuration) + longest(style.transitionDelay);
+}
+
+// `defaultPrevented` is never read: a client-routed link prevents the navigation, yet the reader still left the menu.
+function followsLink(event: MouseEvent, panel: HTMLElement): boolean {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
+  const link = closestAcross(asElement(eventTarget(event)), "a[href]");
+  if (link === null || !contains(panel, link)) return false;
+  if (link.getAttribute("role") === "button" || link.hasAttribute("download")) return false;
+  const target = (link.getAttribute("target") ?? "").toLowerCase();
+  return target === "" || target === "_self";
 }
 
 interface ScrollLock {
@@ -53,7 +67,7 @@ function releaseScrollLock(doc: Document): void {
   else doc.documentElement.style.setProperty("overflow", lock.saved);
 }
 
-/** Gives an open off-canvas disclosure its modal behaviour — Escape, scroll lock, focus trap — while `query` matches, and returns a disposer. @public */
+/** Gives an open off-canvas disclosure its modal behavior — Escape, scroll lock, focus trap, close on a followed link — while `query` matches, and returns a disposer. @public */
 export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   const el = resolveDisclosure("mountNavDrawer", options);
 
@@ -149,6 +163,40 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     pendingFocus = win.requestAnimationFrame(retry);
   };
 
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+
+  // The panel is fixed to the viewport, so a banner or footer beyond the bar pushes the toggle past the row its padding reserves.
+  const measureClearance = () => {
+    if (panel === null || summary === null) return;
+    const extent = doc.documentElement.clientHeight;
+    const toggle = summary.getBoundingClientRect();
+    panel.style.setProperty(CLEAR_TOP_PROPERTY, `${clamp(Math.ceil(toggle.bottom), 0, extent)}px`);
+    panel.style.setProperty(CLEAR_BOTTOM_PROPERTY, `${clamp(extent - toggle.top, 0, extent)}px`);
+  };
+
+  const removeClearance = () => {
+    if (panel === null) return;
+    panel.style.removeProperty(CLEAR_TOP_PROPERTY);
+    panel.style.removeProperty(CLEAR_BOTTOM_PROPERTY);
+    // Chrome writes a pending CSSOM change back as `style=""` after removal unless the attribute is read first.
+    if (panel.getAttribute("style") === "") panel.removeAttribute("style");
+  };
+
+  const clearClearance = () => {
+    if (!isActive()) removeClearance();
+  };
+
+  // Kept through the exit slide so the links do not jump, unless an htmx swap would copy the attribute mid-slide.
+  const clearAfterExit = () => {
+    if (panel === null) return;
+    doc.addEventListener("htmx:before:swap", clearClearance, { once: true, capture: true, signal });
+    afterTransitions(panel, () => {
+      doc.removeEventListener("htmx:before:swap", clearClearance, { capture: true });
+      clearClearance();
+    });
+  };
+
   let focusDropped = false;
 
   const applyState = () => {
@@ -156,12 +204,14 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     if (isActive()) {
       focusDropped = false;
       lock();
+      measureClearance();
       isolate();
       focusFirstItem();
       return;
     }
     unlock();
     release();
+    clearAfterExit();
     const active = activeElement(el);
     if (contains(panel, active) || (focusDropped && (active === null || active === doc.body))) summary?.focus();
     focusDropped = false;
@@ -193,8 +243,6 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     first.focus();
   };
 
-  const lifetime = new AbortController();
-  const { signal } = lifetime;
   el.addEventListener("toggle", applyState, { signal });
   query.addEventListener("change", applyState, { signal });
   doc.addEventListener("keydown", onKeydown, { signal });
@@ -212,8 +260,23 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     },
     { signal },
   );
+  panel?.addEventListener(
+    "click",
+    (event) => {
+      if (isActive() && followsLink(event as MouseEvent, panel)) el.open = false;
+    },
+    { signal, capture: true },
+  );
+  win.addEventListener(
+    "resize",
+    () => {
+      if (isActive()) measureClearance();
+    },
+    { signal },
+  );
   if (isActive()) {
     lock();
+    measureClearance();
     isolate();
   }
 
@@ -222,6 +285,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     cancelPendingFocus();
     unlock();
     release();
+    removeClearance();
     mountedDrawers.delete(el);
   };
 

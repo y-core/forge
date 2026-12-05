@@ -55,7 +55,11 @@ const DRAWER_PANEL_BASE = cn(
   "max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100",
 );
 
-const DRAWER_CLEARANCE_CLASS: Record<NavBlockEdge, string> = { top: "max-md:pt-(--forge-navbar-row)", bottom: "max-md:pb-(--forge-navbar-row)" };
+/** Pads the panel past its toggle: the 56px row, or how far `mountNavDrawer` measured the open toggle reaching in from the viewport edge. */
+const DRAWER_CLEARANCE_CLASS: Record<NavBlockEdge, string> = {
+  top: "max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]",
+  bottom: "max-md:pb-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-bottom,0px))]",
+};
 
 /** Which edge the panel slides from — derived from `placement` unless `drawerEdge` overrides it, since a top bar's leading edge may already hold an app's own drawer. */
 const DRAWER_EDGE_CLASS: Record<NavDrawerEdge, string> = {
@@ -148,7 +152,6 @@ export const Navbar: FC<NavbarProps> = (props) => {
     seq: { n: 0 },
     disclosureSeq: { n: 0 },
     collapsible,
-    drawer: collapsedAs === "drawer",
   };
   const pinClass = cn(PIN_BASE, collapsible === "always" ? RAIL_PIN_CLASS[resolvedPlacement] : PLACEMENT_PIN_CLASS[resolvedPlacement]);
   const pinsBar = collapsible === "always" && (resolvedPlacement === "left" || resolvedPlacement === "right");

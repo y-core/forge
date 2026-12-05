@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { jsx } from "../../render/jsx/jsx-runtime";
 import { render } from "../../testing/render";
 import { compiledCss, mount, renderedClasses, withCompiledCss } from "../client/browser.fixture";
 import { Drawer } from "../core/drawer";
@@ -487,6 +488,98 @@ function disclosureLayout(page: Page) {
   );
 }
 
+/** Slot content the renderer never touches, beside a nested menu: what a panel listener sees that no rendered link stamp could reach. */
+const SLOTS: NavDefinition = {
+  sections: [
+    {
+      items: [
+        { slot: jsx("a", { id: "slot-link", href: "#slot", children: "Slot link" }) },
+        { slot: jsx("button", { id: "slot-button", type: "button", children: "Slot button" }) },
+        { slot: jsx("a", { id: "slot-blank", href: "#blank", target: "_blank", children: "New tab" }) },
+        { slot: jsx("a", { id: "slot-routed", href: "#routed", children: "Routed" }) },
+        { label: "File", items: [{ label: "New", href: "new" }] },
+      ],
+    },
+  ],
+};
+
+/** The drawer over `SLOTS`, its routed link handled the way a client router handles one: on the link itself, cancelled and kept from bubbling. */
+async function mountSlotDrawer(page: Page): Promise<void> {
+  await mountDrawer(page, SLOTS);
+  await page.evaluate(() => {
+    document.getElementById("slot-routed")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+  });
+}
+
+async function openSlotDrawer(page: Page): Promise<void> {
+  await mountSlotDrawer(page);
+  await page.click(TOGGLE);
+  await expect.poll(() => isDrawerOpen(page)).toBe(true);
+}
+
+const hash = (page: Page) => page.evaluate(() => location.hash);
+
+test.describe("Navbar — the drawer closes on a link followed from anywhere in its panel", { tag: "@cross-engine" }, () => {
+  test.use({ viewport: { width: 375, height: 700 } });
+
+  test("a slot link closes it, and is still followed", async ({ page }) => {
+    await openSlotDrawer(page);
+
+    await page.click("#slot-link");
+
+    await expect.poll(() => isDrawerOpen(page)).toBe(false);
+    expect(await hash(page)).toBe("#slot");
+  });
+
+  test("a slot button leaves it open", async ({ page }) => {
+    await openSlotDrawer(page);
+
+    await page.click("#slot-button");
+
+    expect(await isDrawerOpen(page)).toBe(true);
+  });
+
+  test("a ControlOrMeta click on a slot link leaves it open, and this tab where it was", async ({ page }) => {
+    await openSlotDrawer(page);
+
+    await page.click("#slot-link", { modifiers: ["ControlOrMeta"] });
+
+    expect({ open: await isDrawerOpen(page), hash: await hash(page) }).toEqual({ open: true, hash: "" });
+  });
+
+  test("a target=_blank link leaves it open while the link opens its new tab", async ({ page }) => {
+    await openSlotDrawer(page);
+    const popup = page.waitForEvent("popup");
+
+    await page.click("#slot-blank");
+
+    await (await popup).close();
+    expect({ open: await isDrawerOpen(page), hash: await hash(page) }).toEqual({ open: true, hash: "" });
+  });
+
+  test("a nested menu's summary leaves it open, and opens the menu in the flow", async ({ page }) => {
+    await openSlotDrawer(page);
+    const menu = `${PANEL} details[data-slot~='navbar-disclosure']`;
+
+    await page.click(`${menu} > summary`);
+
+    await expect.poll(() => page.evaluate((selector) => document.querySelector<HTMLDetailsElement>(selector)?.open ?? null, menu)).toBe(true);
+    expect(await isDrawerOpen(page)).toBe(true);
+  });
+
+  test("a client-routed link that cancels the click and stops its propagation still closes it, and the hash stays put", async ({ page }) => {
+    await openSlotDrawer(page);
+
+    await page.click("#slot-routed");
+
+    await expect.poll(() => isDrawerOpen(page)).toBe(false);
+    expect(await hash(page)).toBe("");
+  });
+});
+
 test.describe("Navbar — a menu in the drawer opens in the flow", { tag: "@cross-engine" }, () => {
   test.use({ viewport: { width: 375, height: 700 } });
 
@@ -711,7 +804,6 @@ test.describe("Navbar — the rail keeps its disclosure at desktop width", { tag
     await mountStyledRails(page);
     await page.evaluate(() => window.forgeResume.resume());
     const link = `${LEADING_PANEL} a[href='#home']`;
-    expect(await page.getAttribute(link, "data-on-click")).toBe("closeNav");
 
     await page.click(link);
 
@@ -1035,20 +1127,33 @@ const EDGE_LINKS: NavDefinition = {
   ],
 };
 
-async function mountEdgeDrawer(page: Page, placement: NavPlacement, after = ""): Promise<void> {
-  const edgeDrawer = await render(Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, placement, collapsedAs: "drawer" }));
-  const body = PINS_TO_BOTTOM.includes(placement) ? `${ROWS}${edgeDrawer}` : `${edgeDrawer}${ROWS}`;
-  await mount(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`);
+/** A 24px strip of page content outside the bar: a banner above it, or a footer below a bottom one. */
+const BEYOND = '<div id="beyond" style="height: 24px">beyond the bar</div>';
+
+/** With `beyond`, the drawer's controller runs too: it measures how far the toggle reaches into the open panel. */
+async function mountBeyond(page: Page, html: string, beyond: boolean): Promise<void> {
+  await mount(page, html, beyond ? EXPOSE : {});
+  if (beyond) await page.evaluate(() => window.forgeResume.resume());
 }
 
-async function mountEdgeRail(page: Page, placement: "left" | "right", after = ""): Promise<void> {
+/** With `beyond`, a bottom bar's page is scrolled to its end, so the footer sits under the bar. */
+async function mountEdgeDrawer(page: Page, placement: NavPlacement, after = "", beyond = false): Promise<void> {
+  const edgeDrawer = await render(Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, placement, collapsedAs: "drawer" }));
+  const extra = beyond ? BEYOND : "";
+  const pinsToBottom = PINS_TO_BOTTOM.includes(placement);
+  const body = pinsToBottom ? `${ROWS}${edgeDrawer}${extra}` : `${extra}${edgeDrawer}${ROWS}`;
+  await mountBeyond(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`, beyond);
+  if (beyond && pinsToBottom) await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+}
+
+async function mountEdgeRail(page: Page, placement: "left" | "right", after = "", beyond = false): Promise<void> {
   const rail = await render(
     Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, collapsible: "always", collapsedAs: "drawer", placement }),
   );
   const item = `<div class="w-64 shrink-0 max-md:w-auto has-[[data-slot~=navbar]:not([open])]:w-14">${rail}</div>`;
   const main = `<main class="flex-1 min-w-0">${ROWS}</main>`;
-  const body = `<div class="flex min-h-dvh">${placement === "left" ? `${item}${main}` : `${main}${item}`}</div>`;
-  await mount(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`);
+  const body = `${beyond ? BEYOND : ""}<div class="flex min-h-dvh">${placement === "left" ? `${item}${main}` : `${main}${item}`}</div>`;
+  await mountBeyond(page, `${DETAILS_CONTENT_RULE}${await withCompiledCss(body)}${after}`, beyond);
 }
 
 type CornerHits = [boolean, boolean, boolean, boolean];
@@ -1143,6 +1248,47 @@ test.describe("Navbar — an open drawer rail leaves its first and last links cl
 
     expect(measured).toEqual({ toggle: 46, scrollPaddingTop: 0 });
   });
+});
+
+/** Clicks the toggle where it sits on screen: `page.click` would first scroll a stuck toggle back to its place in the flow. */
+async function tapToggle(page: Page): Promise<void> {
+  const box = await page.evaluate((toggle) => {
+    const rect = (document.querySelector(toggle) as Element).getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, TOGGLE);
+  await page.mouse.click(box.x, box.y);
+}
+
+test.describe("Navbar — an open drawer under content beyond its bar leaves its edge links clear of the toggle", { tag: "@cross-engine" }, () => {
+  test.use({ viewport: { width: 375, height: 700 }, reducedMotion: "reduce" });
+
+  const mounts = [
+    { title: "a top drawer bar under a 24px banner at scroll 0", mount: (page: Page) => mountEdgeDrawer(page, "top", "", true) },
+    { title: "a bottom drawer bar above a 24px footer scrolled to the end", mount: (page: Page) => mountEdgeDrawer(page, "bottom", "", true) },
+    { title: "a left drawer rail under a 24px banner at scroll 0", mount: (page: Page) => mountEdgeRail(page, "left", "", true) },
+    { title: "a right drawer rail under a 24px banner at scroll 0", mount: (page: Page) => mountEdgeRail(page, "right", "", true) },
+    {
+      title: "a top drawer bar under a 24px banner scrolled 200px, so the bar is stuck to the top edge",
+      mount: async (page: Page) => {
+        await mountEdgeDrawer(page, "top", "", true);
+        await page.evaluate(() => window.scrollTo({ top: 200, behavior: "instant" }));
+      },
+    },
+  ];
+
+  for (const { title, mount: mountCase } of mounts) {
+    test(`${title} takes a hit across each edge link's whole box, and its toggle still closes it`, async ({ page }) => {
+      await mountCase(page);
+
+      await tapToggle(page);
+
+      await expect.poll(() => edgeLinkHits(page)).toEqual({ first: [true, true, true, true], last: [true, true, true, true] });
+
+      await tapToggle(page);
+
+      await expect.poll(() => isDrawerOpen(page)).toBe(false);
+    });
+  }
 });
 
 const MOTION_TOKENS = "<style>html{--forge-motion-enter:300ms;--forge-motion-exit:250ms}</style>";

@@ -158,7 +158,6 @@ export interface NavRenderCtx {
   /** The disclosure twin's own counter, so a twin never shifts an id the desktop copy mints. */
   disclosureSeq: { n: number };
   collapsible: NavCollapsible;
-  drawer: boolean;
 }
 
 /** Desktop edge the bar pins to; drives the responsive sticky class. @public */

@@ -167,6 +167,57 @@ describe("checkDeclaredImports", () => {
     expect(check({ ...tsconfigs, "package.json": manifest(), "src/a.ts": 'import { x } from "@app/x";\n' }).ok).toBe(true);
   });
 
+  it.each([
+    [
+      "an `extends` written without `.json`",
+      {
+        "tsconfig.json": '{ "extends": "./config/tsconfig.base" }',
+        "config/tsconfig.base.json": '{ "compilerOptions": { "paths": { "@app/*": ["../src/*"] } } }',
+      },
+    ],
+    [
+      "the later base of an array `extends`",
+      {
+        "tsconfig.json": '{ "extends": ["./config/a.json", "./config/b.json"] }',
+        "config/a.json": '{ "compilerOptions": { "paths": { "@other/*": ["../src/*"] } } }',
+        "config/b.json": '{ "compilerOptions": { "paths": { "@app/*": ["../src/*"] } } }',
+      },
+    ],
+    [
+      "an earlier base of an array `extends` whose later base sets no `paths`",
+      {
+        "tsconfig.json": '{ "extends": ["./config/a.json", "./config/b.json"] }',
+        "config/a.json": '{ "compilerOptions": { "paths": { "@app/*": ["../src/*"] } } }',
+        "config/b.json": '{ "compilerOptions": {} }',
+      },
+    ],
+  ])("skips a `paths` alias reached through %s, and still fails an unrelated import", (_, tsconfigs) => {
+    const result = check({ ...tsconfigs, "package.json": manifest(), "src/a.ts": 'import "@app/x";\nimport "left-pad";\n' });
+    expect(result.findings.map((finding) => [finding.message, finding.line])).toEqual([[undeclared("left-pad"), 2]]);
+  });
+
+  it("takes only the later base's `paths` from an array `extends`, so the earlier base's alias is reported", () => {
+    const result = check({
+      "tsconfig.json": '{ "extends": ["./config/a.json", "./config/b.json"] }',
+      "config/a.json": '{ "compilerOptions": { "paths": { "@far/*": ["../src/*"] } } }',
+      "config/b.json": '{ "compilerOptions": { "paths": { "@near/*": ["../src/*"] } } }',
+      "package.json": manifest(),
+      "src/a.ts": 'import "@near/x";\nimport "@far/x";\n',
+    });
+    expect(result.findings.map((finding) => finding.message)).toEqual([undeclared("@far/x")]);
+  });
+
+  it("stops at a base whose `paths` is empty, not reaching a grandparent's", () => {
+    const result = check({
+      "tsconfig.json": '{ "extends": "./config/a.json" }',
+      "config/a.json": '{ "extends": "./b.json", "compilerOptions": { "paths": {} } }',
+      "config/b.json": '{ "compilerOptions": { "paths": { "@app/*": ["../src/*"] } } }',
+      "package.json": manifest(),
+      "src/a.ts": 'import "@app/x";\n',
+    });
+    expect(result.findings.map((finding) => finding.message)).toEqual([undeclared("@app/x")]);
+  });
+
   it("skips the aliases of every root tsconfig together", () => {
     const result = check({
       "tsconfig.json": '{ "compilerOptions": { "paths": { "@a/*": ["./src/*"] } } }',
@@ -259,5 +310,104 @@ describe("checkDeclaredImports", () => {
     const result = check({ "package.json": manifest(), "src/notes.md": "# notes\n" });
     expect(result.ok).toBe(false);
     expect(result.findings[0]?.message).toContain("matched no module");
+  });
+});
+
+describe("checkDeclaredImports — the imports map", () => {
+  const SOURCE = { "src/a.ts": "export {};\n" };
+
+  const withImports = (imports: unknown, fields: Record<string, unknown> = {}) => manifest({ ...fields, imports });
+
+  function findingsOf(files: Record<string, string>): [string, string | undefined, number | undefined, readonly string[] | undefined][] {
+    return check({ ...SOURCE, ...files }).findings.map((finding) => [finding.message, finding.file, finding.line, finding.detail]);
+  }
+
+  it("fails a bare target of an undeclared package, at its line in package.json", () => {
+    const text = ["{", '  "name": "@acme/app",', '  "imports": {', '    "#db": "pg"', "  }", "}", ""].join("\n");
+    const result = check({ ...SOURCE, "package.json": text });
+    expect(result.ok).toBe(false);
+    expect(result.findings).toEqual([{ level: "fail", message: undeclared("pg"), file: "package.json", line: 4, detail: [DECLARE] }]);
+  });
+
+  it("fails a subpath target nested in condition objects as its package", () => {
+    const text = [
+      "{",
+      '  "name": "@acme/app",',
+      '  "imports": {',
+      '    "#db": {',
+      '      "node": { "import": "pg/pool" },',
+      '      "default": "./src/db.ts"',
+      "    }",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    expect(findingsOf({ "package.json": text })).toEqual([[undeclared("pg"), "package.json", 5, [DECLARE]]]);
+  });
+
+  it("fails a bare target inside a fallback array", () => {
+    const text = ["{", '  "name": "@acme/app",', '  "imports": {', '    "#pad": ["./src/pad.ts",', '      "left-pad"]', "  }", "}", ""].join("\n");
+    expect(findingsOf({ "package.json": text })).toEqual([[undeclared("left-pad"), "package.json", 5, [DECLARE]]]);
+  });
+
+  it("fails a starred subpath target as its package", () => {
+    const text = ["{", '  "name": "@acme/app",', '  "imports": {', '    "#vendor/*": "some-pkg/*"', "  }", "}", ""].join("\n");
+    expect(findingsOf({ "package.json": text })).toEqual([[undeclared("some-pkg"), "package.json", 4, [DECLARE]]]);
+  });
+
+  it.each([
+    ["a bare `*`", { "#all": "*" }],
+    ["a starred scoped name", { "#scoped/*": "@acme/*" }],
+  ])("judges no %s target", (_, imports) => {
+    expect(findingsOf({ "package.json": withImports(imports) })).toEqual([]);
+  });
+
+  it.each([
+    ["a declared package", withImports({ "#v": "valibot/sub" }, { dependencies: { valibot: "1.0.0" } })],
+    ["the app's own name", withImports({ "#self": "@acme/app/sub" })],
+    ["a relative file", withImports({ "#local": "./src/local.ts" })],
+    ["a Node built-in", withImports({ "#fs": "node:fs" })],
+    ["`bun`", withImports({ "#bun": "bun" })],
+    ["`null`", withImports({ "#gone": null, "#cond": { browser: null, default: "./src/a.ts" } })],
+  ])("passes a target naming %s", (_, text) => {
+    expect(check({ ...SOURCE, "package.json": text })).toEqual({
+      ok: true,
+      findings: [],
+      summary: "every package the 1 modules import is declared",
+    });
+  });
+
+  it("does not let a declared `@types/*` package satisfy a target, which loads the package's value", () => {
+    const text = withImports({ "#pad": "left-pad" }, { devDependencies: { "@types/left-pad": "1.0.0" } });
+    expect(findingsOf({ "package.json": text }).map(([message, file]) => [message, file])).toEqual([[undeclared("left-pad"), "package.json"]]);
+  });
+
+  it("fails a target spelled like a `paths` alias, since `imports` resolves no tsconfig alias", () => {
+    const files = {
+      "tsconfig.json": '{ "compilerOptions": { "paths": { "@app/*": ["./src/*"] } } }',
+      "package.json": withImports({ "#x": "@app/x" }),
+    };
+    expect(findingsOf(files).map(([message, file]) => [message, file])).toEqual([[undeclared("@app/x"), "package.json"]]);
+  });
+
+  it("reports a package both imported and targeted once, at the import, naming the target as a further site", () => {
+    const text = ["{", '  "name": "@acme/app",', '  "imports": { "#pad": "left-pad" }', "}", ""].join("\n");
+    const result = check({ "package.json": text, "src/a.ts": '\nimport pad from "left-pad";\n' });
+    expect(result.findings).toEqual([
+      { level: "fail", message: undeclared("left-pad"), file: "src/a.ts", line: 2, detail: [DECLARE, "also imported at: package.json:3"] },
+    ]);
+  });
+
+  it.each([
+    ["an array", ["left-pad"]],
+    ["a string", "left-pad"],
+    ["`null`", null],
+  ])("refuses an `imports` that is %s, at package.json, before judging any import", (_, imports) => {
+    const result = check({ "package.json": withImports(imports), "src/a.ts": 'import "zod";\n' });
+    expect(result).toEqual({
+      ok: false,
+      findings: [{ level: "fail", message: "`imports` is not an object, so its targets cannot be judged", file: "package.json" }],
+      summary: "",
+    });
   });
 });

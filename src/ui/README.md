@@ -1176,7 +1176,11 @@ rather than blanking the row mid-flick, and adds **no autoplay**: the strip is s
 and **stops driving it the moment the user toggles it themselves**, per mount and not persisted. It **throws** when the element it was told to drive
 is absent or is not a disclosure, and **reports** when the realm has no `matchMedia`. `mountNavDrawer` is its off-canvas sibling: it gives an open
 `<details>` its modal behavior — Escape, scroll lock, focus trap — for as long as its media query matches. On open it moves focus to the panel's
-first focusable control, waiting out the disclosure's open transition (`::details-content` as well as the panel's own). **The panel is the first
+first focusable control, waiting out the disclosure's open transition (`::details-content` as well as the panel's own). **A plain link click inside
+the panel closes it** — a primary-button click with no modifier on an `a[href]` that opens in the same tab and is neither a `download` nor a
+`role="button"` — even when a client router prevents the navigation. While open it writes `--forge-nav-drawer-clear-top` and
+`--forge-nav-drawer-clear-bottom` on the panel, how far the toggle reaches in from each viewport edge, re-measured on resize, and clears them once
+the panel's exit transition ends. **The panel is the first
 child of the `<details>` that holds a focusable control**, skipping the `<summary>` and a `navbar-backdrop` slot, so an unmarked backdrop placed
 before the panel is passed over; pass `panelSelector` when your panel is not a direct child. When nothing focusable resolves, it **warns** rather
 than throws, since a menu with no links is valid markup and the chrome mounts drawers itself.
@@ -1476,7 +1480,8 @@ attribute you pass land on the inner `<details>`: they dress the bar, and do not
 **A top or bottom bar sizes its row from `--forge-navbar-height`, and its height is reserved as the page's scroll padding**, so a focused control
 scrolls clear of it; on a phone a `left` bar pins to the top and a `right` bar to the bottom and reserves the same way, and at `md` and up it is a
 column and reserves nothing. Resize the bar by setting the token on `html`, never with a height class, which the reserve cannot see; neither goes
-below the 28px [Floor][floor] (§1f). A drawer's toggle fills that row on a phone, and the open panel clears it.
+below the 28px [Floor][floor] (§1f). A drawer's toggle fills that row on a phone, and the open panel clears the toggle wherever it sits, even
+when a banner above the bar or a footer below it pushes the toggle inward.
 
 `Dock` is the phone-width alternative: a fixed bottom bar of three to five equal-weight destinations, hidden above a breakpoint you choose. It is
 markup only — no scope, no controller. While the bar shows, forge's stylesheet reserves its height at the foot of the page: as scroll padding, so a

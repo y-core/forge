@@ -2,12 +2,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 
-import { stripJsonc } from "../../cli/jsonc";
+import { findMember, parseJsoncTree, stripJsonc } from "../../cli/jsonc";
+import type { JsoncNode } from "../../cli/types";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports } from "./namespace-graph-parse";
 import { packageOf } from "./packaging";
-import { resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { lineAt, resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { extendedConfigs } from "./tsconfig-extends";
 import type { DeclaredImportsCheckConfig } from "./types";
 
 const MODULE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
@@ -27,6 +29,12 @@ interface ImportSite {
 interface Manifest {
   name: string | undefined;
   declared: Set<string>;
+  text: string;
+}
+
+interface TargetSite {
+  pkg: string;
+  site: ImportSite;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -47,7 +55,7 @@ function matchesAlias(key: string, specifier: string): boolean {
 export function importedPackage(specifier: string, aliases: readonly string[]): string | null {
   if (specifier.startsWith(".") || specifier.startsWith("/")) return null;
   if (specifier.startsWith("#") || specifier.includes("${") || SCHEME.test(specifier)) return null;
-  if (specifier === "bun" || isBuiltin(specifier)) return null;
+  if (isBuiltin(specifier)) return null;
   if (aliases.some((key) => matchesAlias(key, specifier))) return null;
   return packageOf(specifier);
 }
@@ -59,27 +67,52 @@ function typesPackage(name: string): string {
 function readManifest(root: string): Manifest | string {
   const path = resolve(root, "package.json");
   if (!existsSync(path)) return "is missing, so no import can be judged against what it declares";
+  const text = readFileSync(path, "utf-8");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf-8"));
+    parsed = JSON.parse(text);
   } catch (error) {
     return `does not parse — ${error instanceof Error ? error.message : String(error)}`;
   }
   if (!isRecord(parsed)) return "is not a JSON object";
   const declared = new Set(DEPENDENCY_FIELDS.flatMap((field) => Object.keys(isRecord(parsed[field]) ? parsed[field] : {})));
-  return { name: typeof parsed["name"] === "string" ? parsed["name"] : undefined, declared };
+  return { name: typeof parsed["name"] === "string" ? parsed["name"] : undefined, declared, text };
 }
 
-// The nearest `paths` along the relative `extends` chain; a package `extends` is not followed.
-function nearestPaths(path: string, seen: Set<string>): string[] {
-  if (seen.has(path) || !existsSync(path)) return [];
+function stringLeaves(node: JsoncNode): JsoncNode[] {
+  if (node.kind === "object") return node.members.flatMap((member) => stringLeaves(member.value));
+  if (node.kind === "array") return node.elements.flatMap(stringLeaves);
+  return node.kind === "string" ? [node] : [];
+}
+
+// A bare target in the `imports` map loads a package as surely as an import statement does, at any depth of conditions and fallbacks.
+function importsTargetSites(text: string): TargetSite[] | Finding {
+  const tree = parseJsoncTree(text);
+  const imports = tree.ok ? findMember(tree.data, "imports") : undefined;
+  if (imports === undefined) return [];
+  if (imports.value.kind !== "object") return fail("`imports` is not an object, so its targets cannot be judged", { file: "package.json" });
+  return stringLeaves(imports.value).flatMap((leaf) => {
+    const target: unknown = JSON.parse(text.slice(leaf.start, leaf.end));
+    if (typeof target !== "string") return [];
+    // A starred subpath (`some-pkg/*`) still loads its package; a star in the package name itself names none.
+    const pkg = importedPackage(target, []);
+    return pkg === null || pkg.includes("*") ? [] : [{ pkg, site: { file: "package.json", line: lineAt(text, leaf.start), kind: "value" } }];
+  });
+}
+
+// The nearest `paths` along the `extends` chain, the later of two parents winning; a package `extends` is not followed.
+function nearestPaths(path: string, seen: Set<string>): string[] | undefined {
+  if (seen.has(path) || !existsSync(path)) return undefined;
   seen.add(path);
   const config: unknown = JSON.parse(stripJsonc(readFileSync(path, "utf-8")));
-  if (!isRecord(config)) return [];
+  if (!isRecord(config)) return undefined;
   const options = config["compilerOptions"];
   if (isRecord(options) && isRecord(options["paths"])) return Object.keys(options["paths"]);
-  const parent = config["extends"];
-  return typeof parent === "string" && parent.startsWith(".") ? nearestPaths(resolve(dirname(path), parent), seen) : [];
+  for (const parent of extendedConfigs(dirname(path), config["extends"]).toReversed()) {
+    const inherited = nearestPaths(parent, seen);
+    if (inherited !== undefined) return inherited;
+  }
+  return undefined;
 }
 
 function pathAliases(root: string): string[] | Finding {
@@ -89,7 +122,7 @@ function pathAliases(root: string): string[] | Finding {
   const aliases = new Set<string>();
   for (const file of files) {
     try {
-      for (const key of nearestPaths(resolve(root, file), new Set())) aliases.add(key);
+      for (const key of nearestPaths(resolve(root, file), new Set()) ?? []) aliases.add(key);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return fail(`cannot read \`${file}\`'s \`paths\`: ${message}`, { file });
@@ -110,27 +143,31 @@ function undeclaredFinding(pkg: string, first: ImportSite, rest: readonly Import
   });
 }
 
-/** Fails every import of a package the root `package.json` does not declare, which resolves only through another package's dependency. @public */
+/** Fails every import, and every bare `imports` target, of a package the root `package.json` does not declare, which resolves only through another package's dependency. @public */
 export function checkDeclaredImports(config: DeclaredImportsCheckConfig): CheckResult {
   const unresolved = unresolvedSourceEntries(config.root, config.sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
   const manifest = readManifest(config.root);
   if (typeof manifest === "string") return checkResult([fail(manifest, { file: "package.json" })], "");
+  const targets = importsTargetSites(manifest.text);
+  if (!Array.isArray(targets)) return checkResult([targets], "");
   const aliases = pathAliases(config.root);
   if (!Array.isArray(aliases)) return checkResult([aliases], "");
   const files = resolveSources(config.root, config.sources, (name) => MODULE.test(name));
   if (files.length === 0) return scannedNothing(`\`${config.sources.join("`, `")}\` matched no module`, "declared-imports");
 
   const undeclared = new Map<string, ImportSite[]>();
+  const record = (pkg: string | null, site: ImportSite): void => {
+    if (pkg === null || pkg === manifest.name || manifest.declared.has(pkg)) return;
+    if (site.kind === "type" && manifest.declared.has(typesPackage(pkg))) return;
+    undeclared.set(pkg, [...(undeclared.get(pkg) ?? []), site]);
+  };
   for (const file of files) {
     for (const ref of parseImports(readFileSync(resolve(config.root, file), "utf-8"))) {
-      const kind = file.endsWith(".d.ts") ? "type" : ref.kind;
-      const pkg = importedPackage(ref.specifier, aliases);
-      if (pkg === null || pkg === manifest.name || manifest.declared.has(pkg)) continue;
-      if (kind === "type" && manifest.declared.has(typesPackage(pkg))) continue;
-      undeclared.set(pkg, [...(undeclared.get(pkg) ?? []), { file, line: ref.line, kind }]);
+      record(importedPackage(ref.specifier, aliases), { file, line: ref.line, kind: file.endsWith(".d.ts") ? "type" : ref.kind });
     }
   }
+  for (const { pkg, site } of targets) record(pkg, site);
   const findings = [...undeclared.keys()].sort().flatMap((pkg) => {
     const [first, ...rest] = undeclared.get(pkg) ?? [];
     return first === undefined ? [] : [undeclaredFinding(pkg, first, rest)];

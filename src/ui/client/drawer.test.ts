@@ -31,6 +31,8 @@ class FakeMediaQueryList {
 
 class FakeStyle {
   readonly properties = new Map<string, string>();
+  // A CSSOM write creates the `style` attribute, and removing the last property leaves it behind as `style=""`.
+  hasAttribute = false;
 
   getPropertyValue(name: string): string {
     return this.properties.get(name) ?? "";
@@ -38,6 +40,16 @@ class FakeStyle {
 
   setProperty(name: string, value: string): void {
     this.properties.set(name, value);
+    this.hasAttribute = true;
+  }
+
+  attribute(): string | null {
+    return this.hasAttribute ? [...this.properties].map(([name, value]) => `${name}: ${value};`).join(" ") : null;
+  }
+
+  dropAttribute(): void {
+    this.properties.clear();
+    this.hasAttribute = false;
   }
 
   removeProperty(name: string): void {
@@ -75,6 +87,27 @@ class FakeNode {
   inert = false;
   parentElement: FakeNode | null = null;
   readonly children: FakeNode[] = [];
+  tag = "div";
+  readonly attributes = new Map<string, string>();
+  rect = { top: 0, bottom: 0 };
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name);
+  }
+
+  closest(selector: string): FakeNode | null {
+    if (selector !== "a[href]") throw new Error(`the fake answers closest("a[href]") only, not ${selector}`);
+    if (this.tag === "a" && this.hasAttribute("href")) return this;
+    return this.parentElement?.closest(selector) ?? null;
+  }
+
+  getBoundingClientRect(): { top: number; bottom: number } {
+    return { ...this.rect };
+  }
 
   focus(): void {
     if (this.refusesFocus) return;
@@ -96,10 +129,30 @@ class FakeNode {
   }
 }
 
+interface FakeTransition {
+  transitionProperty: string;
+  finished: Promise<undefined>;
+}
+
 class FakePanel extends FakeNode {
   readonly items: FakeNode[] = [];
   queried: string[] = [];
   openSurface: FakeNode | null = null;
+  readonly style = new FakeStyle();
+  running: FakeTransition[] = [];
+
+  override getAttribute(name: string): string | null {
+    return name === "style" ? this.style.attribute() : super.getAttribute(name);
+  }
+
+  removeAttribute(name: string): void {
+    if (name === "style") this.style.dropAttribute();
+    else this.attributes.delete(name);
+  }
+
+  getAnimations(): FakeTransition[] {
+    return this.running;
+  }
 
   querySelectorAll(selector: string): FakeNode[] {
     if (selector.includes(":popover-open")) return this.openSurface === null ? [] : [this.openSurface];
@@ -135,10 +188,43 @@ class FakePanel extends FakeNode {
   }
 }
 
+class FakeListeners {
+  readonly byType = new Map<string, Set<(event: unknown) => void>>();
+  private readonly once = new Set<(event: unknown) => void>();
+
+  add(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal; once?: boolean }): void {
+    const signal = options?.signal;
+    if (signal?.aborted) return;
+    const set = this.byType.get(type) ?? new Set<(event: unknown) => void>();
+    set.add(listener);
+    this.byType.set(type, set);
+    if (options?.once === true) this.once.add(listener);
+    signal?.addEventListener("abort", () => this.remove(type, listener), { once: true });
+  }
+
+  remove(type: string, listener: (event: unknown) => void): void {
+    this.byType.get(type)?.delete(listener);
+    this.once.delete(listener);
+  }
+
+  count(): number {
+    return [...this.byType.values()].reduce((total, set) => total + set.size, 0);
+  }
+
+  fire(type: string, event: unknown): void {
+    for (const listener of this.byType.get(type) ?? []) {
+      if (this.once.has(listener)) this.remove(type, listener);
+      listener(event);
+    }
+  }
+}
+
 class FakeDocument {
   readonly nodeType = 9;
-  readonly documentElement = { style: new FakeStyle() };
-  readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+  readonly documentElement = { style: new FakeStyle(), clientHeight: 700 };
+  private readonly registry = new FakeListeners();
+  readonly listeners = this.registry.byType;
+  readonly windowListeners = new FakeListeners();
   activeElement: FakeNode | null = null;
   readonly body = new FakeNode();
 
@@ -151,6 +237,8 @@ class FakeDocument {
     requestAnimationFrame: (callback: (time: number) => void) => number;
     cancelAnimationFrame: (id: number) => void;
     getComputedStyle: (element: unknown, pseudo?: string) => { transitionDuration: string; transitionDelay: string };
+    addEventListener: FakeListeners["add"];
+    removeEventListener: FakeListeners["remove"];
   };
 
   constructor(media: FakeMediaQueryList, queries: string[]) {
@@ -163,28 +251,25 @@ class FakeDocument {
       cancelAnimationFrame: this.frames.cancel,
       getComputedStyle: (_element: unknown, pseudo?: string) =>
         pseudo === "::details-content" ? this.detailsContentTransition : this.panelTransition,
+      addEventListener: (type, listener, options) => this.windowListeners.add(type, listener, options),
+      removeEventListener: (type, listener) => this.windowListeners.remove(type, listener),
     };
   }
 
-  addEventListener(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal }): void {
-    const signal = options?.signal;
-    if (signal?.aborted) return;
-    const set = this.listeners.get(type) ?? new Set<(event: unknown) => void>();
-    set.add(listener);
-    this.listeners.set(type, set);
-    signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
+  addEventListener(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal; once?: boolean }): void {
+    this.registry.add(type, listener, options);
   }
 
   removeEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.get(type)?.delete(listener);
+    this.registry.remove(type, listener);
   }
 
   listenerCount(): number {
-    return [...this.listeners.values()].reduce((total, set) => total + set.size, 0);
+    return this.registry.count();
   }
 
   fire(type: string, event: unknown): void {
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    this.registry.fire(type, event);
   }
 
   press(key: string, shiftKey = false): { defaultPrevented: boolean } {
@@ -226,6 +311,8 @@ class FakeDetails extends FakeNode {
     for (let i = 0; i < links; i += 1) {
       const link = new FakeNode();
       link.ownerDocument = doc;
+      link.tag = "a";
+      link.attributes.set("href", `#item-${i}`);
       this.panel.items.push(link);
     }
   }
@@ -706,6 +793,7 @@ describe("mountNavDrawer", () => {
     expect(f.el.listenerCount()).toBe(0);
     expect(f.el.panel.listenerCount()).toBe(0);
     expect(f.doc.listenerCount()).toBe(0);
+    expect(f.doc.windowListeners.count()).toBe(0);
     expect(mountNavDrawer({ element: f.element })).not.toBe(first);
   });
 
@@ -888,5 +976,353 @@ describe("mountNavDrawer — items the browser renders nothing of", () => {
     f.el.userToggle();
 
     expect(f.doc.activeElement).toBe(f.el.panel.items[1] as FakeNode);
+  });
+});
+
+interface ClickInit {
+  button?: number;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  defaultPrevented?: boolean;
+}
+
+function clickIn(f: Fixture, target: FakeNode, init: ClickInit = {}): void {
+  f.el.panel.fire("click", {
+    button: 0,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    ...init,
+    target,
+    composedPath: () => [target],
+  });
+}
+
+function panelLink(f: Fixture, attributes: Record<string, string> = {}): FakeNode {
+  const link = f.el.panel.items[0] as FakeNode;
+  for (const [name, value] of Object.entries(attributes)) link.attributes.set(name, value);
+  return link;
+}
+
+describe("mountNavDrawer — a link followed from the open panel", () => {
+  it.each([
+    { title: "a plain primary click", init: {} },
+    { title: "a click a client router already prevented", init: { defaultPrevented: true } },
+  ])("closes the drawer on $title", ({ init }) => {
+    const f = fixture(true, true);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, panelLink(f), init);
+
+    expect(f.el.open).toBe(false);
+  });
+
+  it.each([
+    { title: "an empty target", target: "" },
+    { title: "_self in any case", target: "_SELF" },
+  ])("closes the drawer on a link with $title, which opens in this tab", ({ target }) => {
+    const f = fixture(true, true);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, panelLink(f, { target }));
+
+    expect(f.el.open).toBe(false);
+  });
+
+  it("closes the drawer on a click landing on an element inside the link", () => {
+    const f = fixture(true, true);
+    const label = new FakeNode();
+    label.tag = "span";
+    label.parentElement = panelLink(f);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, label);
+
+    expect(f.el.open).toBe(false);
+  });
+
+  it.each([
+    { title: "a Ctrl click, which opens a background tab", init: { ctrlKey: true } },
+    { title: "a Meta click, which opens a background tab", init: { metaKey: true } },
+    { title: "a Shift click, which opens a new window", init: { shiftKey: true } },
+    { title: "an Alt click, which downloads", init: { altKey: true } },
+    { title: "a middle click", init: { button: 1 } },
+  ])("leaves the drawer open on $title", ({ init }) => {
+    const f = fixture(true, true);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, panelLink(f), init);
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it.each([
+    { title: 'target="_blank"', attributes: { target: "_blank" } },
+    { title: "a named target frame", attributes: { target: "preview" } },
+    { title: "download", attributes: { download: "" } },
+    { title: 'role="button"', attributes: { role: "button" } },
+  ])("leaves the drawer open on a link carrying $title, which takes the reader nowhere in this tab", ({ attributes }) => {
+    const f = fixture(true, true);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, panelLink(f, attributes));
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it("leaves the drawer open on a click that lands on no link", () => {
+    const f = fixture(true, true);
+    const button = new FakeNode();
+    button.tag = "button";
+    f.el.panel.items.push(button);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, button);
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it("leaves the drawer open on a click whose nearest link encloses the panel rather than sitting inside it", () => {
+    const f = fixture(true, true);
+    const outer = new FakeNode();
+    outer.tag = "a";
+    outer.attributes.set("href", "#outside");
+    const inner = new FakeNode();
+    inner.parentElement = outer;
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, inner);
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it("leaves a disclosure open above the breakpoint, where it is no drawer", () => {
+    const f = fixture(false, true);
+    mountNavDrawer({ element: f.element });
+
+    clickIn(f, panelLink(f));
+
+    expect(f.el.open).toBe(true);
+  });
+
+  it("closes nothing once disposed", () => {
+    const f = fixture(true, true);
+    const dispose = mountNavDrawer({ element: f.element });
+
+    dispose();
+    clickIn(f, panelLink(f));
+
+    expect(f.el.open).toBe(true);
+  });
+});
+
+const CLEAR_TOP = "--forge-nav-drawer-clear-top";
+const CLEAR_BOTTOM = "--forge-nav-drawer-clear-bottom";
+
+function clearance(f: Fixture): { top: string | undefined; bottom: string | undefined; style: string | null } {
+  const { properties } = f.el.panel.style;
+  return { top: properties.get(CLEAR_TOP), bottom: properties.get(CLEAR_BOTTOM), style: f.el.panel.getAttribute("style") };
+}
+
+const CLEARED = { top: undefined, bottom: undefined, style: null };
+
+function runningExit(f: Fixture): () => Promise<void> {
+  const { promise: finished, resolve } = Promise.withResolvers<undefined>();
+  f.el.panel.running = [{ transitionProperty: "translate", finished }];
+  return async () => {
+    resolve(undefined);
+    await finished;
+    await Promise.resolve();
+  };
+}
+
+describe("mountNavDrawer — the open panel's clearance of its toggle", () => {
+  it.each([
+    { title: "a toggle at the top edge clears its own row", rect: { top: 0, bottom: 56 }, top: "56px", bottom: "700px" },
+    { title: "a toggle under a 24px banner clears the banner too", rect: { top: 24, bottom: 80 }, top: "80px", bottom: "676px" },
+    {
+      title: "a fractional toggle edge rounds the top clearance up, never under the toggle",
+      rect: { top: 23.5, bottom: 79.5 },
+      top: "80px",
+      bottom: "676.5px",
+    },
+    { title: "a bottom toggle above a 24px footer clears the footer too", rect: { top: 620, bottom: 676 }, top: "676px", bottom: "80px" },
+    { title: "a toggle reaching past the bottom edge is clamped to the viewport", rect: { top: 680, bottom: 736 }, top: "700px", bottom: "20px" },
+    { title: "a toggle scrolled above the top edge is clamped to the viewport", rect: { top: -60, bottom: -4 }, top: "0px", bottom: "700px" },
+  ])("writes on open how far the toggle reaches in from each edge of a 700px viewport: $title", ({ rect, top, bottom }) => {
+    const f = fixture(true);
+    f.el.summary.rect = rect;
+    mountNavDrawer({ element: f.element });
+
+    f.el.userToggle();
+
+    expect([clearance(f).top, clearance(f).bottom]).toEqual([top, bottom]);
+  });
+
+  it("measures a drawer that was already open at mount", () => {
+    const f = fixture(true, true);
+    f.el.summary.rect = { top: 24, bottom: 80 };
+
+    mountNavDrawer({ element: f.element });
+
+    expect(clearance(f)).toEqual({ top: "80px", bottom: "676px", style: `${CLEAR_TOP}: 80px; ${CLEAR_BOTTOM}: 676px;` });
+  });
+
+  it("measures when the viewport narrows under a disclosure already open, so it becomes a drawer", () => {
+    const f = fixture(false, true);
+    f.el.summary.rect = { top: 24, bottom: 80 };
+    mountNavDrawer({ element: f.element });
+
+    f.media.set(true);
+
+    expect([clearance(f).top, clearance(f).bottom]).toEqual(["80px", "676px"]);
+  });
+
+  it("re-measures on a window resize while open", () => {
+    const f = fixture(true);
+    f.el.summary.rect = { top: 24, bottom: 80 };
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+
+    f.doc.documentElement.clientHeight = 500;
+    f.el.summary.rect = { top: 0, bottom: 56 };
+    f.doc.windowListeners.fire("resize", {});
+
+    expect([clearance(f).top, clearance(f).bottom]).toEqual(["56px", "500px"]);
+  });
+
+  it("writes nothing on a window resize while shut", () => {
+    const f = fixture(true);
+    mountNavDrawer({ element: f.element });
+
+    f.doc.windowListeners.fire("resize", {});
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("writes nothing above the breakpoint, on open or on resize", () => {
+    const f = fixture(false);
+    mountNavDrawer({ element: f.element });
+
+    f.el.userToggle();
+    f.doc.windowListeners.fire("resize", {});
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("removes the properties and the style attribute they created on close, at once when nothing is transitioning", () => {
+    const f = fixture(true);
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+
+    f.el.userToggle();
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("keeps the clearance through the panel's exit transition, and removes it once the transition ends", async () => {
+    const f = fixture(true);
+    f.el.summary.rect = { top: 24, bottom: 80 };
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+    const finishExit = runningExit(f);
+
+    f.el.userToggle();
+    const during = clearance(f);
+    await finishExit();
+
+    expect({ during, after: clearance(f) }).toEqual({
+      during: { top: "80px", bottom: "676px", style: `${CLEAR_TOP}: 80px; ${CLEAR_BOTTOM}: 676px;` },
+      after: CLEARED,
+    });
+  });
+
+  it("removes the clearance at once when an htmx swap arrives during the exit transition, and listens for no later swap", () => {
+    const f = fixture(true);
+    mountNavDrawer({ element: f.element });
+    const listening = f.doc.listenerCount();
+    f.el.userToggle();
+    runningExit(f);
+    f.el.userToggle();
+
+    f.doc.fire("htmx:before:swap", {});
+
+    expect({ clearance: clearance(f), listeners: f.doc.listenerCount() }).toEqual({ clearance: CLEARED, listeners: listening });
+  });
+
+  it("stops listening for an htmx swap once the exit transition ends", async () => {
+    const f = fixture(true);
+    mountNavDrawer({ element: f.element });
+    const listening = f.doc.listenerCount();
+    f.el.userToggle();
+    const finishExit = runningExit(f);
+    f.el.userToggle();
+    const during = f.doc.listenerCount();
+
+    await finishExit();
+
+    expect({ during, after: f.doc.listenerCount() }).toEqual({ during: listening + 1, after: listening });
+  });
+
+  it("keeps a reopened drawer's clearance when the previous close's exit transition ends", async () => {
+    const f = fixture(true);
+    f.el.summary.rect = { top: 0, bottom: 56 };
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+    const finishExit = runningExit(f);
+    f.el.userToggle();
+
+    f.el.summary.rect = { top: 24, bottom: 80 };
+    f.el.userToggle();
+    await finishExit();
+
+    expect([clearance(f).top, clearance(f).bottom]).toEqual(["80px", "676px"]);
+  });
+
+  it("removes the clearance when the viewport widens under an open drawer", () => {
+    const f = fixture(true);
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+
+    f.media.set(false);
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("removes the clearance at once on dispose, even mid exit transition", () => {
+    const f = fixture(true);
+    const dispose = mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+    runningExit(f);
+    f.el.userToggle();
+
+    dispose();
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("removes the clearance on dispose from a drawer left open", () => {
+    const f = fixture(true);
+    const dispose = mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+
+    dispose();
+
+    expect(clearance(f)).toEqual(CLEARED);
+  });
+
+  it("leaves the panel's own inline style, and so its style attribute, when it removes the clearance", () => {
+    const f = fixture(true);
+    f.el.panel.style.setProperty("color", "red");
+    const dispose = mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+
+    dispose();
+
+    expect(clearance(f)).toEqual({ top: undefined, bottom: undefined, style: "color: red;" });
   });
 });

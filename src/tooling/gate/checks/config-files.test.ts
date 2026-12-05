@@ -739,7 +739,7 @@ describe("checkConfigFiles() — the node program", () => {
     it("takes `include` from a relative base it extends, without the `.json` spelled", () => {
       const files = {
         "tsconfig.shared.json": JSON.stringify({ compilerOptions: { types: [] }, include: ["lib/**/*.ts"] }),
-        "tsconfig.worker.json": JSON.stringify({ extends: "./tsconfig.shared", compilerOptions: { types: [] } }),
+        "tsconfig.worker.json": JSON.stringify({ extends: "./tsconfig.shared" }),
         "lib/x.ts": REFERENCING,
         "src/x.ts": REFERENCING,
       };
@@ -784,6 +784,16 @@ describe("checkConfigFiles() — the node program", () => {
           { "tests/fixtures/x/base.json": JSON.stringify(listed), "tests/fixtures/x/tsconfig.json": JSON.stringify({ extends: "./base.json" }) },
           ["tests/fixtures/x/tsconfig.json"],
         ),
+      ).toEqual([["tests/fixtures/x/tsconfig.json", undefined, LISTED]]);
+    });
+
+    it("fails it in a base a named program extends without the `.json` spelled", () => {
+      const listed = { compilerOptions: { types: ["@y-core/forge/testing/node"] }, include: ["src/**/*.ts"] };
+
+      expect(
+        library({ "tests/fixtures/x/base.json": JSON.stringify(listed), "tests/fixtures/x/tsconfig.json": JSON.stringify({ extends: "./base" }) }, [
+          "tests/fixtures/x/tsconfig.json",
+        ]),
       ).toEqual([["tests/fixtures/x/tsconfig.json", undefined, LISTED]]);
     });
 
@@ -977,6 +987,42 @@ describe("checkConfigFiles() — a library's ambient types", () => {
       ],
       ["tsconfig.node.json", 'sets `types` to `["node"]` — a library\'s compiler includes no ambient type package, so set it to `[]`'],
     ]);
+  });
+
+  const UNSET =
+    "sets no `compilerOptions.types`, so every installed `@types/*` is included — a library's compiler includes no ambient type package, so set it to `[]`";
+  const NODE_LISTED = 'sets `types` to `["node"]` — a library\'s compiler includes no ambient type package, so set it to `[]`';
+
+  it("follows an `extends` written without `.json`, failing the package its base lists and passing its base's `[]`", () => {
+    const child = JSON.stringify({ extends: "./bases/library" });
+
+    expect(typesFindings({ "tsconfig.json": child, "bases/library.json": JSON.stringify({ compilerOptions: { types: ["node"] } }) })).toEqual([
+      ["tsconfig.json", NODE_LISTED],
+    ]);
+    expect(typesFindings({ "tsconfig.json": child, "bases/library.json": JSON.stringify({ compilerOptions: { types: [] } }) })).toEqual([]);
+  });
+
+  it("follows an absolute `extends`", () => {
+    const root = gateFixtureRoot({ "bases/library.json": JSON.stringify({ compilerOptions: { types: [] } }) }, "forge-config-types-");
+    roots.push(root);
+
+    expect(typesFindings({ "tsconfig.json": JSON.stringify({ extends: join(root, "bases/library") }) })).toEqual([]);
+  });
+
+  it.each([
+    { order: "the listing base last", parents: ["./bases/empty.json", "./bases/node.json"], expected: [["tsconfig.json", NODE_LISTED]] },
+    { order: "the empty base last", parents: ["./bases/node.json", "./bases/empty.json"], expected: [] },
+    { order: "a base setting no `types` last", parents: ["./bases/empty.json", "./bases/unset.json"], expected: [] },
+    { order: "only bases setting no `types`", parents: ["./bases/unset.json", "./bases/unset.json"], expected: [["tsconfig.json", UNSET]] },
+  ])("takes `types` from the later base of an array `extends`, with $order", ({ parents, expected }) => {
+    expect(
+      typesFindings({
+        "tsconfig.json": JSON.stringify({ extends: parents }),
+        "bases/empty.json": JSON.stringify({ compilerOptions: { types: [] } }),
+        "bases/node.json": JSON.stringify({ compilerOptions: { types: ["node"] } }),
+        "bases/unset.json": JSON.stringify({ compilerOptions: {} }),
+      }),
+    ).toEqual(expected);
   });
 
   it("reports root tsconfigs in name order, whatever order the directory lists them in", () => {

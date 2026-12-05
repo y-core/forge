@@ -7,6 +7,7 @@ import { stripJsonc } from "../../cli/jsonc";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { balancedSpan, blankSourceComments, blankSourceLiterals, collectFiles, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
+import { extendedConfigs } from "./tsconfig-extends";
 import type { ConfigFileCheckConfig } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
@@ -370,17 +371,19 @@ function checkManifest(root: string, baseline: boolean): Finding[] {
   ];
 }
 
-/** The `types` list a tsconfig sets, itself or through the chain of relative files it extends; undefined where none in the chain sets one. */
-function declaredTypes(root: string, file: string, seen: Set<string> = new Set()): Json | undefined {
-  const path = resolve(root, file);
+/** The `types` list the tsconfig at `path` sets, itself or through the files it extends, the later of two parents winning; undefined where none sets one. */
+function declaredTypes(path: string, seen: Set<string> = new Set()): Json | undefined {
   if (seen.has(path) || !existsSync(path)) return undefined;
   seen.add(path);
   const config = readJson(path);
   if (typeof config === "string") return undefined;
   const types = entriesOf(config["compilerOptions"])["types"];
   if (types !== undefined) return types;
-  const parent = config["extends"];
-  return typeof parent === "string" && parent.startsWith(".") ? declaredTypes(dirname(path), parent, seen) : undefined;
+  for (const parent of extendedConfigs(dirname(path), config["extends"]).toReversed()) {
+    const inherited = declaredTypes(parent, seen);
+    if (inherited !== undefined) return inherited;
+  }
+  return undefined;
 }
 
 // An absent `types` key includes every installed `@types/*` package, which widens what the source believes the runtime offers.
@@ -389,7 +392,7 @@ function checkAmbientTypes(root: string): Finding[] {
     .filter((name) => /^tsconfig(?:\.[\w-]+)*\.json$/.test(name))
     .sort();
   return files.flatMap((file) => {
-    const types = declaredTypes(root, file);
+    const types = declaredTypes(resolve(root, file));
     if (Array.isArray(types) && types.length === 0) return [];
     const what =
       types === undefined
@@ -492,10 +495,11 @@ function programPatterns(path: string, seen: Set<string> = new Set()): ProgramPa
   if (typeof config === "string") return undefined;
   if ("include" in config || "files" in config)
     return { dir: dirname(path), include: stringsOf(config["include"]), files: stringsOf(config["files"]) };
-  const parent = config["extends"];
-  if (typeof parent !== "string" || !parent.startsWith(".")) return undefined;
-  const target = resolve(dirname(path), parent);
-  return programPatterns(target.endsWith(".json") ? target : `${target}.json`, seen);
+  for (const parent of extendedConfigs(dirname(path), config["extends"]).toReversed()) {
+    const inherited = programPatterns(parent, seen);
+    if (inherited !== undefined) return inherited;
+  }
+  return undefined;
 }
 
 function isProgramFile(path: string): boolean {
@@ -599,7 +603,7 @@ function checkWorkerProgram(root: string, program: string, defaulted: boolean): 
   const config = readJson(path);
   if (typeof config === "string") return defaulted ? [] : [fail(config, { file: program })];
   const findings: Finding[] = [];
-  const types = declaredTypes(root, program);
+  const types = declaredTypes(path);
   if (Array.isArray(types) && types.includes(NODE_SHIM))
     findings.push(
       fail(
