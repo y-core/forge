@@ -23,6 +23,7 @@ export {
   cssCoverageStep,
   cssSourcesStep,
   cssTokensStep,
+  declaredImportsStep,
   designScaleStep,
   deployUnarmedStep,
   devBoundaryStep,
@@ -155,6 +156,8 @@ export {
   validateCrossEngineTags,
 } from "./checks/cross-engine-tags";
 export type { StubGlobalsCheckConfig } from "./checks/types";
+export type { DeclaredImportsCheckConfig } from "./checks/types";
+export { checkDeclaredImports } from "./checks/declared-imports";
 export { checkStubGlobals, declaredStubGlobals, findStubGlobalReferences } from "./checks/stub-globals";
 export type { BundleCheckConfig, IccProfileCheckConfig, NodeBundle, NodeExportsCheckConfig, NodeManifest } from "./checks/types";
 export { bundleSource, checkBundle, checkNodeExports, hasEsbuild, nodeBundles, writeBundle } from "./checks/bundle";

@@ -574,6 +574,13 @@ export interface StubGlobalsCheckConfig {
   sources: readonly string[];
 }
 
+/** What the declared-imports check walks, judged against the root `package.json` and its `tsconfig*.json` `paths`. @public */
+export interface DeclaredImportsCheckConfig {
+  root: string;
+  /** Directories or files walked for modules, relative to `root`; a `!` entry drops a subtree. */
+  sources: readonly string[];
+}
+
 /** How a line was classified; a `fence`, `frontmatter` or `indented-code` line is never rewritten. @public */
 export type MarkdownLineKind =
   | "blank"

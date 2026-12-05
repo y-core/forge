@@ -206,6 +206,12 @@ a deployment's config: the settings `forge cf deploy` refuses, listed in [Deploy
 `cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a `forge cf deploy` line
 that carries a development setting. [`BUILD_TOOLING.md`][bt-8b] §8b owns the rule.
 
+**`validate-declared-imports` follows it on the `static` tier, and has no opt-out.** It fails an import, in `sources` and in `config/`, of a
+package that `package.json` does not declare: such a package resolves only as a dependency of another, and can vanish in that package's next
+release. An `import type` counts as well, and a declared `@types/*` package satisfies one. The row skips Node built-ins, `bun` and `bun:*`,
+`cloudflare:*`, `#` imports, the aliases a root `tsconfig*.json` lists under `paths`, and the app's own package name.
+[`FORGE_CONSUMPTION.md`][fc-2b] §2b owns the rule.
+
 **`validate-dev-bundle` follows `validate-dev-boundary`, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild, from the
 project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,
 or a module from a directory that a `forge.devOnly` subpath is published from. A module that tree-shaking removed does not count. The row refuses
@@ -760,6 +766,7 @@ a reading of it as "select no steps" would refuse every unscoped run.
 [cf-deploying]: ../cf/README.md#deploying
 [cli-readme]: ../cli/README.md
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
+[fc-2b]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#2b-never-reach-into-node_modules
 [lint-readme]: ../lint/README.md
 [n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [relax-readme]: ../../relax/README.md

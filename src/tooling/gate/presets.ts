@@ -26,6 +26,7 @@ import {
   cssCoverageStep,
   cssTokensStep,
   dbSteps,
+  declaredImportsStep,
   deployUnarmedStep,
   devBoundaryStep,
   devBundleStep,
@@ -343,6 +344,7 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
   const devTrees = { root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }), packages: [PACKAGE] };
   steps.push(devBoundaryStep({ ...devTrees, relaxAlias: RELAX_ALIAS }));
   steps.push(deployUnarmedStep({ root, ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }) }));
+  steps.push(declaredImportsStep({ root, sources: [...sources, ...(options.configFiles === false ? [] : ["config/"])] }));
   if (options.configFiles !== false) steps.push(configFileStep({ root, baseline: true }));
 
   // A suite split by the question each set answers needs a label apiece, which is what `testSets`

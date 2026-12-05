@@ -20,6 +20,7 @@ import { checkCrossEngineTags } from "./checks/cross-engine-tags";
 import { checkCssCoverage } from "./checks/css-coverage";
 import { checkCssSources } from "./checks/css-sources";
 import { checkCssTokens } from "./checks/css-tokens";
+import { checkDeclaredImports } from "./checks/declared-imports";
 import { checkDeployUnarmed } from "./checks/deploy-unarmed";
 import { checkDesignScale } from "./checks/design-scale";
 import { hasTailwind } from "./checks/design-system";
@@ -60,6 +61,7 @@ import type { CssSourcesCheckConfig } from "./checks/types";
 import type { CssTokensCheckConfig } from "./checks/types";
 import type { FadedTextCheckConfig } from "./checks/types";
 import type { DesignScaleCheckConfig } from "./checks/types";
+import type { DeclaredImportsCheckConfig } from "./checks/types";
 import type { DeployUnarmedCheckConfig } from "./checks/types";
 import type { DevBoundaryCheckConfig } from "./checks/types";
 import type { DevBundleCheckConfig } from "./checks/types";
@@ -569,6 +571,13 @@ export function crossEngineTagsStep(config: CrossEngineTagsCheckConfig, options:
 export function stubGlobalsStep(config: StubGlobalsCheckConfig, options: StepOptions = {}): CheckStep {
   return checkStep("validate-stub-globals", () => checkStubGlobals(config), options, {
     watches: sourceWatches([...config.stubs, ...config.sources]),
+  });
+}
+
+/** Fails an import of a package the root `package.json` does not declare. @public */
+export function declaredImportsStep(config: DeclaredImportsCheckConfig, options: StepOptions = {}): CheckStep {
+  return checkStep("validate-declared-imports", () => checkDeclaredImports(config), options, {
+    watches: [...sourceWatches(config.sources), "package.json", "tsconfig*.json"],
   });
 }
 

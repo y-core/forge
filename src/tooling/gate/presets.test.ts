@@ -128,6 +128,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "lint:types",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -150,6 +151,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "validate-consumer-css-sources",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -237,6 +239,7 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
       "validate-compatibility",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -246,12 +249,13 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-8)).toEqual([
+    expect(labels.slice(-9)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -291,7 +295,7 @@ describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
   // Default-on: the forbidden specifiers come from forge's own installed manifest, so an app that
   // configures nothing still fails on `@y-core/forge/testing` in a deployed module.
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
-    expect(entriesOf(appSteps().static).at(-3)).toBe("validate-dev-boundary");
+    expect(entriesOf(appSteps().static).at(-4)).toBe("validate-dev-boundary");
   });
 
   it("emits validate-deploy-unarmed directly after it, with no option that removes it", () => {
@@ -599,6 +603,7 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
       "lint:types",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test:unit",
       "test:seam",
@@ -663,6 +668,7 @@ describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-contrast",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -927,6 +933,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-css-coverage",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -951,6 +958,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-css-tokens",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -975,6 +983,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-consumer-css-sources",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1332,6 +1341,7 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
       "lint:types",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1370,6 +1380,7 @@ describe("cloudflareWorkerSteps() — the warden step", () => {
       "warden",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
+      "validate-declared-imports",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1670,6 +1681,27 @@ describe("cloudflareWorkerSteps() — watches", () => {
       "validate-dev-bundle",
       "test:browser",
       "test:workerd",
+    ]);
+  });
+
+  it("watches the declared-imports row's sources and `config/`, and drops `config/` under configFiles: false", () => {
+    expect(watchesOf(workerRows())["validate-declared-imports"]).toEqual([
+      "src",
+      "src/**",
+      "tests",
+      "tests/**",
+      "config",
+      "config/**",
+      "package.json",
+      "tsconfig*.json",
+    ]);
+    expect(watchesOf(workerRows({ configFiles: false }))["validate-declared-imports"]).toEqual([
+      "src",
+      "src/**",
+      "tests",
+      "tests/**",
+      "package.json",
+      "tsconfig*.json",
     ]);
   });
 

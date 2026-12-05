@@ -20,6 +20,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`cloudflareWorkerSteps()` emits `validate-declared-imports` on the `static` tier, so an app's gate fails an import of a package its
+  `package.json` does not declare.** The row walks the preset's `sources` and `config/`, counts `import type` sites, accepts a declared `@types/*`
+  for a type-only import, and has no opt-out (`FORGE_CONSUMPTION.md` §2b). **Migration:** `bun add` each package the row names, or `bun add -d`
+  where only tests and tooling import it.
 - **Agents work on `main` in the repository's own checkout, one handoff at a time; the clone, the worktrees, the `dev` trunk and the scripts that
   ran them are removed.** A task is reviewed in place by `cc-reviewer` (scope `uncommitted`, or `HEAD~<n>..HEAD`), the full gate runs through
   `cc-tester`, and the session commits once the user approves; the user pushes from the host. Removed: the `push` skill, the `handoff` skill's

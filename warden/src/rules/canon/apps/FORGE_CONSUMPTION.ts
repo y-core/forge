@@ -18,7 +18,7 @@ export default defineRules([
   {
     id: "forge-consumption-transitive-dependency",
     statement: "An application shall not import a package that it reaches only as a transitive dependency of the library.",
-    detectors: [{ kind: "review" }],
+    detectors: [{ kind: "step", label: "validate-declared-imports" }],
   },
   {
     id: "forge-consumption-no-codeload",

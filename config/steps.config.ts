@@ -22,6 +22,7 @@ import {
   cssTokensStep,
   dbSteps,
   designScaleStep,
+  declaredImportsStep,
   devBoundaryStep,
   exportsStep,
   fadedTextStep,
@@ -251,6 +252,7 @@ const TIERS: StepTiers = {
       shared: ["Buffer", "ExecutionContext", "ImportMeta", "SubtleCrypto", "process"],
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
+    declaredImportsStep({ root: ROOT, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
     {
       label: "warden",
       tail: 20,

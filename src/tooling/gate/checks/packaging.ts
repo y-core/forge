@@ -186,8 +186,8 @@ function reachedTestSources(reachable: ReadonlySet<string>, importers: ReadonlyM
     );
 }
 
-/** The package a bare specifier names: its scope and name, without the subpath. */
-function packageOf(specifier: string): string {
+/** The package a bare specifier names: its scope and name, without the subpath. @internal */
+export function packageOf(specifier: string): string {
   const parts = specifier.split("/");
   return (specifier.startsWith("@") ? parts.slice(0, 2) : parts.slice(0, 1)).join("/");
 }

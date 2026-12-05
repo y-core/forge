@@ -81,6 +81,7 @@ declare module "node:path" {
 
 declare module "node:module" {
   export function createRequire(path: string | URL): { (id: string): unknown; resolve(id: string): string; cache: Record<string, unknown> };
+  export function isBuiltin(moduleName: string): boolean;
 }
 
 declare module "node:url" {
