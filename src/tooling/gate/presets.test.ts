@@ -121,6 +121,9 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -143,6 +146,9 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "validate-asset-manifest",
       "validate-service-worker",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -230,6 +236,9 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -596,6 +605,9 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -656,6 +668,9 @@ describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -922,6 +937,9 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -946,6 +964,9 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -975,6 +996,9 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-asset-manifest",
       "validate-service-worker",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -1333,6 +1357,9 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -1372,6 +1399,9 @@ describe("cloudflareWorkerSteps() — the warden step", () => {
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint",
@@ -1519,16 +1549,6 @@ describe("cloudflareWorkerSteps() — the env-schema row", () => {
     expect(fileAndCommand(await envSchemaRow({ root }).run("static"))).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
   });
 
-  it("fails a worker config that declares no `secrets`, on the wrangler file, pointing at `secrets.required`", async () => {
-    const root = envRoot({ "wrangler.jsonc": `{ "name": "app", "vars": { "BASE_URL": "https://example.com" } }`, ".dev.vars": "API_KEY=x\n" });
-    const row = envSchemaRow({ root });
-    await row.fix?.();
-    const result = await row.run("static");
-
-    expect([result.ok, result.findings.map((finding) => finding.file)]).toEqual([false, ["wrangler.jsonc"]]);
-    expect(result.findings[0]?.detail?.some((line) => line.includes("secrets.required"))).toBe(true);
-  });
-
   const unloadable = [
     { name: "a missing worker config", files: {} },
     // Names no Worker, so the config loader refuses it.
@@ -1606,12 +1626,12 @@ describe("cloudflareWorkerSteps() — the env-schema row", () => {
   });
 
   const placements = [
-    { name: "the generated-types check", options: {}, expected: ["validate-generated-types", "typecheck"] },
-    { name: "the asset rows", options: { assetConfig: "src/assets/config.ts" }, expected: ["validate-service-worker", "typecheck"] },
-    { name: "nothing", options: { wranglerTypes: false }, expected: [undefined, "typecheck"] },
+    { name: "the generated-types check", options: {}, expected: ["validate-generated-types", "validate-secrets-config"] },
+    { name: "the asset rows", options: { assetConfig: "src/assets/config.ts" }, expected: ["validate-service-worker", "validate-secrets-config"] },
+    { name: "nothing", options: { wranglerTypes: false }, expected: [undefined, "validate-secrets-config"] },
   ];
   for (const { name, options, expected } of placements) {
-    it(`sits after ${name} and immediately before typecheck`, () => {
+    it(`sits after ${name} and immediately before the secrets rows`, () => {
       const labels = labelsOf(workerRows(options));
       const at = labels.indexOf("validate-env-schema");
 
@@ -1665,6 +1685,8 @@ describe("cloudflareWorkerSteps() — watches", () => {
       "validate-asset-manifest",
       "validate-service-worker",
       "validate-env-schema",
+      "validate-secrets-config",
+      "validate-stray-secret-files",
       "typecheck",
       "typecheck:node",
       "lint:types",
@@ -1992,6 +2014,56 @@ describe("cloudflareWorkerSteps() — the declared-imports row and the Playwrigh
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => finding.message)).toEqual([
       "`sources` entry `playwright.config.ts` names no file or directory under the root",
+    ]);
+  });
+});
+
+describe("cloudflareWorkerSteps() — the secrets rows", () => {
+  const SECRETS_LABELS = ["validate-secrets-config", "validate-stray-secret-files", "validate-secrets-boundary"];
+  const DEFINE_SECRETS = join(import.meta.dir, "../../config/secrets.ts");
+  const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};
+export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+`;
+
+  function secretsRoot(files: Record<string, string>): string {
+    const root = gateFixtureRoot(files, "forge-secrets-rows-");
+    envRoots.push(root);
+    return root;
+  }
+
+  it("emits none of them under secrets: false", () => {
+    expect(labelsOf(workerRows({ secrets: false })).filter((label) => SECRETS_LABELS.includes(label))).toEqual([]);
+  });
+
+  it("holds the worker config it is pointed at to the declaration module it is pointed at", async () => {
+    const root = secretsRoot({
+      "config/secrets.ts": DECLARATION,
+      "deploy/wrangler.jsonc": '{ "name": "app", "secrets": { "required": ["APP_KEY_A", "APP_KEY_B"] } }',
+    });
+    const result = await runRow(
+      workerRows({ root, workerConfig: "deploy/wrangler.jsonc", secrets: { module: "config/secrets.ts" } }),
+      "validate-secrets-config",
+    );
+
+    expect(result.findings.map((finding) => [finding.file, finding.rule])).toEqual([["deploy/wrangler.jsonc", "forge-secrets-selector-var"]]);
+  });
+
+  it("seeks stray files beside the worker config it is pointed at", async () => {
+    const root = secretsRoot({ "deploy/wrangler.jsonc": '{ "name": "app" }', "deploy/.dev.vars": "K=v\n" });
+    const result = await runRow(workerRows({ root, workerConfig: "deploy/wrangler.jsonc" }), "validate-stray-secret-files");
+
+    expect(result.findings.map((finding) => [finding.file, finding.rule])).toEqual([["deploy/.dev.vars", "forge-secrets-no-stray-file"]]);
+  });
+
+  it("scans the app's own source for a fixtures import", async () => {
+    const root = secretsRoot({
+      "src/app/secrets.fixtures.ts": "export default {};\n",
+      "src/worker.ts": 'import f from "./app/secrets.fixtures";\n',
+    });
+    const result = await runRow(workerRows({ root }), "validate-secrets-boundary");
+
+    expect(result.findings.map((finding) => [finding.file, finding.line, finding.rule])).toEqual([
+      ["src/worker.ts", 1, "forge-secrets-dev-boundary"],
     ]);
   });
 });

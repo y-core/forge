@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { EsbuildBuildOptions, EsbuildModule } from "../../assets/types";
@@ -11,6 +11,7 @@ import { checkResult, fail } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { hasEsbuild, importEsbuild } from "./bundle";
 import { isForbidden, manifestPath } from "./dev-boundary";
+import { blankSourceComments, lineAt } from "./source-scan";
 import type { BundleMetafile, DevBundleCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
@@ -76,7 +77,16 @@ export async function bundleWorker(root: string, entry: string, conditions: read
   if (esbuild === null) throw new Error("esbuild is not installed, and wrangler's own copy could not be resolved");
   const { metafile } = await esbuild.build(workerBuildOptions(root, entry, conditions));
   if (metafile === undefined) throw new Error("esbuild returned no metafile, though the build asked for one");
-  return metafile;
+  const inputs = Object.fromEntries(Object.entries(metafile.inputs).map(([input, record]) => [input, { imports: importsOf(record) }]));
+  return { inputs, outputs: metafile.outputs };
+}
+
+function importsOf(record: unknown): { path: string }[] {
+  const imports = (record as { imports?: unknown } | null)?.imports;
+  if (!Array.isArray(imports)) return [];
+  return imports.flatMap((entry) =>
+    typeof (entry as { path?: unknown } | null)?.path === "string" ? [{ path: (entry as { path: string }).path }] : [],
+  );
 }
 
 interface DeclaringManifest {
@@ -163,7 +173,71 @@ function devInputs(inputs: readonly { reported: string; path: string }[], forbid
   });
 }
 
-/** Fails when the bundle of any deployment's `main` contains a `*.dev.ts` module, or one from a dev-only directory a dependency publishes. @public */
+const SECRETS_STORE = ".forge/secrets";
+const SECRETS_FIXTURES = /^secrets\.fixtures(?:\.[cm]?[jt]sx?)?$/;
+const SCRIPT_INPUT = /\.[cm]?[jt]sx?$/;
+
+/** Whether Worker code may never reach a module path: a `secrets.fixtures` module, or one under `src/tooling/`. @internal */
+export function isSecretsBoundaryTarget(path: string): boolean {
+  const normalized = `/${path.split(sep).join("/")}`;
+  return SECRETS_FIXTURES.test(posix.basename(normalized)) || normalized.includes("/src/tooling/");
+}
+
+/** The 1-indexed lines outside comments on which `source` names the dev secrets store `.forge/secrets`. @internal */
+export function secretsStoreLines(source: string): number[] {
+  const code = blankSourceComments(source);
+  const lines: number[] = [];
+  for (let at = code.indexOf(SECRETS_STORE); at !== -1; at = code.indexOf(SECRETS_STORE, at + SECRETS_STORE.length)) lines.push(lineAt(code, at));
+  return [...new Set(lines)];
+}
+
+function importersOf(metafile: BundleMetafile, reported: string): string[] {
+  return Object.entries(metafile.inputs)
+    .filter(([, { imports }]) => imports.some((entry) => entry.path === reported))
+    .map(([importer]) => importer);
+}
+
+function readScript(path: string): string | undefined {
+  if (!SCRIPT_INPUT.test(path)) return undefined;
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return undefined;
+  }
+}
+
+function boundaryImports(metafile: BundleMetafile, reported: string, main: string): Finding[] {
+  const importers = importersOf(metafile, reported);
+  return (importers.length > 0 ? importers : [main]).map((importer) =>
+    fail(`\`${importer}\` brings \`${reported}\` into the deployed bundle`, {
+      file: importer,
+      rule: "forge-secrets-dev-boundary",
+      detail: ["secret fixtures and tooling are for tests and the CLI; Worker code reads secrets only from its env bindings"],
+    }),
+  );
+}
+
+function storeMentions(reported: string, path: string): Finding[] {
+  const source = readScript(path);
+  return (source === undefined ? [] : secretsStoreLines(source)).map((line) =>
+    fail(`\`${reported}\` names \`${SECRETS_STORE}\` in the deployed bundle`, {
+      file: reported,
+      line,
+      rule: "forge-secrets-dev-boundary",
+      detail: ["the dev secrets store is read by forge's tooling only; Worker code reads secrets from its env bindings"],
+    }),
+  );
+}
+
+/** A finding for every bundled fixtures or tooling module, naming its importer, and for every bundled line naming `.forge/secrets`. */
+function secretsBoundary(inputs: readonly { reported: string; path: string }[], metafile: BundleMetafile, main: string): Finding[] {
+  return inputs.flatMap(({ reported, path }) => [
+    ...(isSecretsBoundaryTarget(reported) ? boundaryImports(metafile, reported, main) : []),
+    ...storeMentions(reported, path),
+  ]);
+}
+
+/** Fails when the bundle of any deployment's `main` contains a `*.dev.ts` module, one from a dev-only directory a dependency publishes, a secrets fixtures or tooling module, or a line naming `.forge/secrets`. @public */
 export async function checkDevBundle(config: DevBundleCheckConfig): Promise<CheckResult> {
   const workerConfig = config.workerConfig ?? "wrangler.jsonc";
   const read = readWorkerConfig(config.root, workerConfig, "dev-bundle");
@@ -208,7 +282,7 @@ export async function checkDevBundle(config: DevBundleCheckConfig): Promise<Chec
       continue;
     }
     const inputs = bundledInputs(config.root, metafile);
-    findings.push(...devInputs(inputs, forbidden, main));
+    findings.push(...devInputs(inputs, forbidden, main), ...secretsBoundary(inputs, metafile, main));
     bundled.push(`${main} bundles ${inputs.length} modules`);
   }
 

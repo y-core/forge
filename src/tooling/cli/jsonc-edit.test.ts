@@ -43,6 +43,46 @@ describe("applyJsoncEdits() — replacing an existing value", () => {
   });
 });
 
+describe("applyJsoncEdits() — writing a container whole", () => {
+  it("replaces an array with a longer one, keeping the comments around it", () => {
+    const src = `{\n  // the list\n  "required": ["A"] // drifted\n}`;
+    expect(apply(src, [{ path: ["required"], value: ["A", "B"] }])).toBe(`{\n  // the list\n  "required": ["A","B"] // drifted\n}`);
+  });
+
+  it("replaces an object with an object", () => {
+    expect(apply(`{"vars": {"A": 1}, "b": 2}`, [{ path: ["vars"], value: { A: 1, B: "x" } }])).toBe(`{"vars": {"A":1,"B":"x"}, "b": 2}`);
+  });
+
+  it("inserts an object member holding an array", () => {
+    expect(apply(`{"name": "w"}`, [{ path: ["secrets"], value: { required: ["K_A", "K_B"] } }])).toBe(
+      `{"name": "w", "secrets": {"required":["K_A","K_B"]}}`,
+    );
+  });
+
+  it("inserts an object member into a multi-line object, leaving the file parseable to the value written", () => {
+    const src = `{\n  // env\n  "staging": {\n    "vars": { "MODE": "s" }\n  }\n}`;
+    const out = apply(src, [{ path: ["staging", "secrets"], value: { required: ["K"] } }]);
+    expect(JSON.parse(stripJsonc(out))).toEqual({ staging: { vars: { MODE: "s" }, secrets: { required: ["K"] } } });
+  });
+
+  const kindRefusals = [
+    { name: "an array with an object", src: `{"a": [1]}`, value: { b: 1 }, expected: "refusing to overwrite an array at a with an object" },
+    { name: "an object with an array", src: `{"a": {"b": 1}}`, value: [1], expected: "refusing to overwrite an object at a with an array" },
+    { name: "a single value with an array", src: `{"a": 1}`, value: [1], expected: "refusing to overwrite a single value at a with an array" },
+    {
+      name: "a single value with an object",
+      src: `{"a": "x"}`,
+      value: { b: 1 },
+      expected: "refusing to overwrite a single value at a with an object",
+    },
+  ];
+  for (const { name, src, value, expected } of kindRefusals) {
+    it(`refuses to overwrite ${name}`, () => {
+      expect(refusal(src, [{ path: ["a"], value }])).toBe(expected);
+    });
+  }
+});
+
 describe("applyJsoncEdits() — inserting a new member", () => {
   it("inserts into a single-line object, keeping it on one line", () => {
     expect(apply(`{"binding": "A"}`, [{ path: ["id"], value: "ns-1" }])).toBe(`{"binding": "A", "id": "ns-1"}`);

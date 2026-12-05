@@ -11,7 +11,7 @@ validates it and caches it, so a malformed environment fails at the edge with a 
 inside a handler. Use it when a value comes from the environment and the rest of your code should see it typed.
 
 ```ts
-import { createConfig, env, optionalGroup, registerConfig, requiredGroup, resolveConfig, retrieveConfig } from "@y-core/forge/config";
+import { createConfig, defineSecrets, env, optionalGroup, registerConfig, requiredGroup, resolveConfig, retrieveConfig } from "@y-core/forge/config";
 ```
 
 ---
@@ -40,8 +40,9 @@ verbatim, so a literal default can sit beside a binding.
 
 ## Choosing where a value belongs
 
-Bindings, vars and secrets belong in `wrangler.jsonc`, and their schema is generated; site settings, feature flags and service groups belong in
-a config store you write ([`BUILD_TOOLING.md`][bt-9] §9). `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc`, and
+Bindings, vars and secret names belong in `wrangler.jsonc`, and their schema is generated; site settings, feature flags and service groups belong
+in a config store you write ([`BUILD_TOOLING.md`][bt-9] §9). A secret is also declared in code, and read through `secret()`
+([Declaring your secrets](#declaring-your-secrets)). `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc`, and
 `validateBindings(EnvSchema)` enforces it on the first request. Wire the generator as a script and re-run it when bindings change:
 
 ```ts
@@ -179,6 +180,111 @@ const turnstile = requiredGroup(
 
 ---
 
+## Declaring your secrets
+
+Declare every secret your app reads once, with `defineSecrets`, in `src/app/secrets.ts`. Export `secret` for your config stores, and the result
+as the module's default export, which forge's tooling and gate read:
+
+```ts
+// src/app/secrets.ts
+import { AUTH_OTP_TTL_MS } from "@y-core/forge/auth";
+import { defineSecrets } from "@y-core/forge/config";
+import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
+import { v } from "@y-core/forge/validation";
+
+const secrets = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }, { kind: "at-rest" }] },
+  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS] }, { kind: "at-rest" }] },
+  TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings in the Cloudflare dashboard", schema: v.string() },
+});
+
+export const { secret } = secrets;
+export default secrets;
+```
+
+A secret is one of two kinds:
+
+- **A `root`** is a key forge's signing and sealing derive from. It is held in two slots, `APP_KEY_A` and `APP_KEY_B`, with the var
+  `APP_KEY_ACTIVE` naming the active one. `domain`, `"app"` or `"auth"`, declares which ring the root is, for forge's rotation tooling to
+  read; nothing at runtime reads it. The `ring` function you hand forge picks the import, `importKeyRing` for an app root or
+  `importAuthKeyRing` for an auth root, and every app operation refuses an auth ring through `assertAppKeyRing`. `guards` lists what its next
+  rotation waits on, every one of which must pass ([`src/crypto/keyring/README.md`][keyring-rotate]). List a lifetime in a `ttl` guard by
+  importing the constant that sets it, never as a number you type. An `at-rest` guard's `swept` and a `pseudonym` guard's `reindexed` are each
+  a `GuardAssertions` map from a deployed Worker's script name to the ISO-8601 instant, with a zone, at which your sweep or re-index finished
+  there; leave it out until one has.
+- **A `provided`** secret is a value somebody else issues, such as a third-party API key. `source` says where a developer gets it, and `schema`
+  checks it. Where your app calls the provider while it runs locally, `host` names the provider's hostname, such as
+  `challenges.cloudflare.com` for Turnstile, and `forge cf secret status` then prints the egress step that lets your workspace reach it
+  ([`src/tooling/cf/README.md`][cf-first-run]).
+
+`defineSecrets` throws on a name that is not `UPPER_SNAKE_CASE`, a root whose `domain` is missing or not `"app"` or `"auth"`, a root with no
+guard, a guard kind listed twice or a `maxAgeMs` over one year, and a provided secret with no `source` or with a `host` that is not a
+hostname. It also throws on a `swept` or `reindexed` that is not an object, or whose key is not a Worker script name or whose value is not an
+ISO-8601 instant with a zone; the message names the key, never the instant.
+
+### Reading a secret in a config store
+
+Put `secret("NAME")` in the mapping, and its `schema` in the schema at the same key:
+
+```ts
+import { createConfig } from "@y-core/forge/config";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
+import { v } from "@y-core/forge/validation";
+import { secret } from "./secrets";
+
+const appKey = secret("APP_KEY");
+const turnstileKey = secret("TURNSTILE_SECRET_KEY");
+export const keys = createConfig({ appKey, turnstileKey }, v.object({ appKey: appKey.schema, turnstileKey: turnstileKey.schema }));
+
+const ring = await importKeyRing(keys.get(c.env).appKey);
+```
+
+A provided secret resolves to its schema's output. **A root resolves to its two keys, the active one first, not to a ring**: `get` is
+synchronous and a ring import is not, so pass the keys to `importKeyRing`, or to `importAuthKeyRing` for an `auth` root. `get` reads only the
+Worker's env bindings. If a binding is absent or invalid, or a root's two slots are equal, it throws `Invalid environment:` naming the binding and
+never its value, like any other schema failure.
+
+### Keeping `wrangler.jsonc` in step with the declaration
+
+Every environment in `wrangler.jsonc` lists the declared names under its own `secrets.required`, both slots of each root included, and sets each
+root's selector in `vars`. `forge cf sync --commit` writes both ([`src/tooling/cf/README.md`][cf-secrets]), and the forge gate fails a config that
+has drifted from the declaration ([`BUILD_TOOLING.md`][bt-2g] §2g).
+
+### Giving tests a value for each secret
+
+Keep test values in a committed `secrets.fixtures.ts` beside the declaration. `serveWorker`, `fixtureEnv` and `forge cf dev --fixtures` serve
+them, so a test never reads a local value. Type the file from the declaration, so a missing name fails the type check:
+
+```ts
+// src/app/secrets.fixtures.ts — imported by tests and tooling only
+import type { SecretFixtures } from "@y-core/forge/config";
+import type secrets from "./secrets";
+
+export default {
+  APP_KEY_A: "<64 hex characters>",
+  APP_KEY_B: "<64 other hex characters>",
+  AUTH_KEY_A: "<64 hex characters>",
+  AUTH_KEY_B: "<64 other hex characters>",
+  TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+} satisfies SecretFixtures<typeof secrets.definitions>;
+```
+
+Check each value against its validator in a test. `checkSecretFixtures` names each name that fails, never its value:
+
+```ts
+import { checkSecretFixtures } from "@y-core/forge/config";
+import secrets from "./secrets";
+import fixtures from "./secrets.fixtures";
+
+it("holds a valid fixture for every declared secret", () => {
+  expect(checkSecretFixtures(secrets, fixtures).ok).toBe(true);
+});
+```
+
+**Never import the fixtures from Worker code.** The gate fails a Worker module that does ([`BUILD_TOOLING.md`][bt-2g] §2g).
+
+---
+
 ## Changing config in development
 
 Put a dev-only change to config on your app's `#app/relax` pair ([`src/relax/README.md`][relax-readme]); `config` has no switch for it
@@ -267,13 +373,18 @@ reach the parsed config.
 
 - [`src/app/README.md`][app-readme] — `validateBindings` and `validateEnv`, which enforce the generated binding schema on the first request
 - [`src/validation/README.md`][validation-readme] — the schema facade every config is parsed through
+- [`src/crypto/keyring/README.md`][keyring-rotate] — building a ring from a root's keys, and rotating them
 - [`docs/BUILD_TOOLING.md`][bt-9] §9 — the two layers, how a store resolves, and when a group is required
 
 [app-readme]: ../app/README.md
+[bt-2g]: ../../docs/BUILD_TOOLING.md#2g-cloudflareworkersteps--the-fleet-preset
 [bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [bt-9]: ../../docs/BUILD_TOOLING.md#9-environment-configuration-in-two-layers
 [bt-9a]: ../../docs/BUILD_TOOLING.md#9a-a-guards-configuration-is-a-required-group
+[cf-first-run]: ../tooling/cf/README.md#first-run-after-cloning
+[cf-secrets]: ../tooling/cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
 [optional-group]: #turning-an-integration-off-until-configured
 [relax-readme]: ../relax/README.md
 [validation-readme]: ../validation/README.md

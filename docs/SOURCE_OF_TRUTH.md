@@ -75,6 +75,8 @@ A fact that is stable and short — a naming convention, a posture, a boundary �
 | Declared cross-namespace dependency graph | `config/namespaces.ts` |
 | CSRF and Turnstile field names | `src/form/constants.ts` |
 | Form parsing limits and defaults, including `FORM_MAX_BYTES_DEFAULT` | `src/form/config.ts` |
+| A secret declaration's kinds, root guards, slot and selector names and `maxAgeMs` ceiling, and what `secret()` refuses | `src/config/secrets.ts` + the secret types in `src/config/types.ts` |
+| The hex floor every key root slot is held to | `isHexKey` in `src/crypto/primitives/strength.ts` |
 | The database host config's fields and their defaults | `DbHostConfig` in `src/tooling/db/types.ts` |
 | The feature manifest's shape | `FeatureManifestSchema` in `src/tooling/curate/types.ts` |
 | The fleet's harness policy and its deny list | `warden/claude/settings.json`, synced to `.claude/settings.json` |
@@ -111,6 +113,7 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | Which substring assertions on markup fail, and what suppresses one, as _enforced_ | `src/tooling/lint/rules/exact-markup-assertion.ts` |
 | Which reads put a browser spec block in the cross-engine subset, and where its tag is spelled, as _enforced_ | `src/tooling/gate/checks/cross-engine-tags.ts` |
 | The SSR/browser import boundary as _enforced_ | `src/tooling/gate/checks/ssr-boundary.ts` |
+| The Worker secrets boundary as _enforced_ — fixtures, `src/tooling/` and `.forge/secrets`, in source and in the bundle | `src/tooling/gate/checks/secrets-boundary.ts` + `isSecretsBoundaryTarget` in `src/tooling/gate/checks/dev-bundle.ts` |
 | Changelog and package-version agreement as _enforced_ | `warden/src/checks/changelog.ts` |
 | Which documents warden reads as the governed corpus | `warden/src/corpus/source.ts` |
 | The `warden` command surface — every command, its flags, and what each writes | `warden/src/cli/commands.ts` |
@@ -132,7 +135,14 @@ restates a naming rule or a handler's plan.
 | The JSONC round-trip contract — what survives a write | `src/tooling/cf/config/write.ts` + `src/tooling/cli/jsonc-edit.ts` |
 | The shape every reader of a worker config is given, and the one error a malformed one raises | `validateWranglerConfig` in `src/tooling/cf/config/parse.ts` |
 | How an `env.<name>` block inherits each deployment key forge reads | `ENVIRONMENT_INHERITANCE` in `src/tooling/cf/config/environment.ts`, held against the installed wrangler by `environment.test.ts` |
-| The `.dev.vars` marker comments and what each licenses | `GENERATE_MARKER` and `PUSH_MARKER` in `src/tooling/cf/account/handlers/devvars.ts` |
+| Where `cf sync` and the gate read an app's secrets declaration | `SECRETS_MODULE_DEFAULT` in `src/tooling/cf/secrets/fixtures.ts` and `loadSecretDeclaration` in `src/tooling/cf/secrets/declaration.ts` |
+| Where an app's committed secret fixtures are read from, for `serveWorker`, `fixtureEnv` and `forge cf dev --fixtures` | `loadSecretFixtures` in `src/tooling/cf/secrets/fixtures.ts` |
+| Where local secret values live, which file forge writes and which it only reads, and the permissions it refuses | `src/tooling/cf/secrets/local.ts` |
+| What `forge cf secret status` reports for each declared secret and file, and the next step it names | `localSecretStatus` in `src/tooling/cf/secrets/status.ts` |
+| What `forge cf dev` refuses before wrangler starts, and how it passes secret values to wrangler | `createDevCommand` in `src/tooling/cf/dev/command.ts` |
+| What each deployment's `secrets.required` and root selectors shall hold, and what `--commit` writes | `judgeSecretsConfig` and `fixSecretsConfig` in `src/tooling/cf/secrets/config.ts` |
+| Which files beside a wrangler config are a stray source of secret values | `detectStraySecretFiles` in `src/tooling/cf/secrets/stray.ts` |
+| Which slot `forge cf secret rotate` writes, when the deployed selector last flipped, each guard's verdict, and what `--check` reports | `src/tooling/cf/secrets/rotate.ts` |
 | The `forge cf sync` command surface and its flags | `createSyncAccountCommand` in `src/tooling/cf/account/commands.ts` |
 | The `forge` command tree — which first-party commands attach, and where an app's own are loaded from | `src/tooling/root/root.ts` |
 
@@ -174,11 +184,11 @@ test separates the two, and a ruling has a single home for the same reason a tab
 | The `config` namespace's rulings — the two layers, how a store resolves, and when a group is required | [`BUILD_TOOLING.md`][bt-9] §9 |
 | The `session` namespace's rulings — cookie construction, signing, expiry, storage, and when the middleware writes | [`SECURITY_HARDENING.md`][sh-9] §9 |
 | The `site` namespace's rulings — the derived surface, the allow-list's deploy order, and the apex | [`ROUTING_AND_MIDDLEWARE.md`][ram-7] §7 |
-| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars-never-written, the `.dev.vars` markers | [`BUILD_TOOLING.md`][bt-4] §4 |
+| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars never pushed, the root selector, local secret values | [`BUILD_TOOLING.md`][bt-4] §4 |
 | The `tooling/term` rulings — the terminal-output surface and what may call it | [`BUILD_TOOLING.md`][bt-5] §5 |
 | The `tooling/curate` rulings — markers matched on a comment, the closure directions, refusal before any write, regeneration | [`BUILD_TOOLING.md`][bt-6] §6 |
 | The `render/pdf` rulings — the page ceiling as a runaway guard, the tagging default, word overflow, PDF/A-1 not admitted, what the engine is not | [`NAMESPACES.md`][n-5j] §5j |
-| The `crypto/keyring` namespace's rulings — the at-rest frame and its missing version byte, rotation by prepend, retirement, one ring per root secret | [`CRYPTOGRAPHY.md`][c-7] §7 |
+| The `crypto/keyring` namespace's rulings — the at-rest frame and its missing version byte, two slots per root, the guard before an old key is overwritten, retirement, `APP_KEY` apart from `AUTH_KEY` | [`CRYPTOGRAPHY.md`][c-7] §7 |
 | The AES-GCM seal budget — the random-nonce bound per `(kid, purpose)` subkey, what crossing it costs, the rotation cadence it sets | [`AUTH_MOUNTING.md`][am-7] §7 |
 | Which forge files the comment budget holds, and a stylesheet comment's form | [`FORGE_STRUCTURE.md`][fs-10] §10 |
 | The app's one CSRF policy — supplied by the chain, verified exactly once, no inline verifier | [`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f |

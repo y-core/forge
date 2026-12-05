@@ -105,18 +105,23 @@ The keys `list` returns are the keys you wrote, so they go straight back into `g
 
 ## Handing out a temporary download link
 
-A signed URL delegates GET access to one object for a fixed window without exposing the bucket. The ring's secret is a binding of its own,
-checked by `KeyRingSecretSchema` as a field of the env schema you hand to `validateBindings` or `validateEnv`
-([Validating bindings before anything reads them][app-bindings]).
+A signed URL delegates GET access to one object for a fixed window without exposing the bucket. The ring's keys are the `APP_KEY` root's,
+read through `secret("APP_KEY")` in a config store, which refuses a missing or malformed key when it resolves
+([`src/config/README.md`][config-secrets]).
 
 ```ts
-import { importKeyRing, KeyRingSecretSchema, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
-import { createSignedObjectUrl, r2Backend, serveObject, verifySignedObjectUrl } from "@y-core/forge/storage/r2";
+import { createConfig, defineSecrets } from "@y-core/forge/config";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
+import { createSignedObjectUrl, MAX_SIGNED_URL_LIFETIME, r2Backend, serveObject, verifySignedObjectUrl } from "@y-core/forge/storage/r2";
 import { v } from "@y-core/forge/validation";
 
-const EnvSchema = v.object({ SIGNED_URL_KEY_RING: KeyRingSecretSchema /* , …the rest of your bindings */ });
+const { secret } = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [MAX_SIGNED_URL_LIFETIME * 1000] }, { kind: "at-rest" }] },
+});
+const appKey = secret("APP_KEY");
+const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
 
-const ring = await importKeyRing(parseKeyRingSecrets(c.env.SIGNED_URL_KEY_RING)); // a secret binding — never a literal
+const ring = await importKeyRing(appKeys.get(c.env).appKey); // a secret binding — never a literal
 
 const url = await createSignedObjectUrl(ring, c.request.url, "avatars/42.png", { expiresInSeconds: 600 });
 
@@ -136,34 +141,31 @@ To guard a whole download route, mount `signedObjectLink` in front of it. It ver
 logs the reason, and hands the handler the verified key through `signedObjectKey`. Pass `onRefuse` to answer a refusal another way.
 
 ```ts
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { r2Backend, serveObject, signedObjectKey, signedObjectLink } from "@y-core/forge/storage/r2";
 
-app.use("/download/*", signedObjectLink<Bindings>({ ring: (env) => importKeyRing(parseKeyRingSecrets(env.SIGNED_URL_KEY_RING)) }));
+app.use("/download/*", signedObjectLink<Bindings>({ ring: (env) => importKeyRing(appKeys.get(env).appKey) }));
 // In the handler:
 const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
 ```
 
-**Signed URLs sign under a secret of their own** ([`STORAGE_BINDINGS.md`][sb-3c] §3c): reusing the CSRF secret would tie the two rotations together.
-The ring signs under a `signed-url` subkey, and both functions throw on the auth key ring.
+**Signed URLs sign under the `APP_KEY` ring** ([`STORAGE_BINDINGS.md`][sb-3c] §3c), which CSRF shares; the `signed-url` subkey keeps a CSRF
+signature from verifying as a URL, and both functions throw on the auth key ring.
 
 ---
 
 ## Rotating the signed-URL secret
 
-Prepend the new secret to the ring variable, comma-joined, and deploy:
+A rotation writes a fresh key into the root's inactive slot and flips `APP_KEY_ACTIVE`; the steps are
+[`src/crypto/keyring/README.md`][keyring-rotate]'s. Links minted after the deploy carry the new key's id, and links already handed out keep
+verifying against the old key in the other slot.
 
-```bash
-SIGNED_URL_KEY_RING=9c1e…,ab3f…
-```
+**Rotate again only once `MAX_SIGNED_URL_LIFETIME` has passed since the deploy.** No link outlives that, so nothing still valid depends on the old
+key, and the `ttl` guard in the declaration above lists it. Overwrite the old key sooner and every unexpired link it signed answers
+`"unknown-key"`.
 
-Links minted after the deploy carry the new secret's key id; links already handed out keep verifying against the old one.
-
-**Remove the old secret only once `MAX_SIGNED_URL_LIFETIME` has passed since the deploy.** No link outlives that, so nothing still
-valid depends on the old secret. Remove it earlier and every unexpired link it signed answers `"unknown-key"`.
-
-**A leaked secret is removed at once, not after the wait.** Every link it signed dies with it — that is the point, and the price. Re-issue the
-links you still need under the new secret. The retention rule is [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
+**A leaked key is retired at once: rotate twice without the wait**, so that it leaves both slots. Every link it signed dies with it — that is the
+point, and the price. Re-issue the links you still need under the new key. The retention rule is [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
 
 ---
 
@@ -189,8 +191,9 @@ Seed it with the full stored key: a store with `prefix: "uploads"` keeps `a.txt`
 - [`src/crypto/keyring/README.md`][keyring-readme] — the key ring a signed URL signs under
 - [`src/storage/README.md`][storage-readme] — the D1, KV and backup clients beside this one
 
-[app-bindings]: ../../app/README.md#validating-bindings-before-anything-reads-them
+[config-secrets]: ../../config/README.md#declaring-your-secrets
 [keyring-readme]: ../../crypto/keyring/README.md
+[keyring-rotate]: ../../crypto/keyring/README.md#rotating-the-roots-keys
 [kv-dev]: ../kv/README.md#running-without-a-binding-in-development
 [kv-start]: ../kv/README.md#getting-started
 [kv-test]: ../kv/README.md#testing-against-a-fake-namespace

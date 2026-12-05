@@ -46,18 +46,19 @@ The table prints the label; `--json` carries the action id.
 | label | `--json` action | meaning |
 | --- | --- | --- |
 | in sync | `in-sync` | verified present on both sides; nothing to do |
-| local only | `local-only` | by design never goes remote — an unmarked `.dev.vars` key |
 | deploy pushes | `deploy-pushes` | the next `wrangler deploy` puts it there; this tool never writes it |
 | drift | `drift` | present on both sides, and the two disagree |
 | create on --commit | `would-create` | `--commit` would create it here |
-| rotate on --commit | `would-rotate` | `--commit` would generate a new value remotely — the local one is never sent |
 | created | `created` | a write happened — it did not exist and now does |
 | updated | `updated` | a write happened — it existed and its value was changed |
-| rotated | `rotated` | a write happened — a freshly generated value replaced the remote one |
 | remote only | `remote-only` | present remotely and declared nowhere locally |
 | unavailable | `unavailable` | the remote target does not exist |
 | refused | `refused` | the run refused this entry on purpose and fails; the detail says why |
 | error | `error` | the operation failed; the detail carries the cause |
+| missing | `missing` | a provided secret the deployed Worker lacks; the detail names the `forge cf secret set` command that sets it |
+| unverified | `unverified` | a provided secret the deployed Worker holds; Cloudflare never returns its value, so forge cannot compare it |
+| stale — deleted on --commit | `stale` | a secret on the deployed Worker that no declaration holds |
+| deleted | `deleted` | a write happened — `--commit` deleted a stale secret |
 
 **`unavailable` means a missing remote _target_**, such as a Worker script that is not there. A binding that `--commit` would create reads
 create on --commit. What each row claims, and why `Remote: yes` means presence rather than success, is [`BUILD_TOOLING.md`][bt-4a] §4a.
@@ -108,89 +109,237 @@ A preview database is never created for you: create `<name>-preview` with `wrang
 
 ---
 
-## Pushing secrets
+## Keeping `secrets.required` in step with the declaration
 
-A `.dev.vars` key is a secret only when you mark it. Put `# forge:push` on the line above it, and `--commit` pushes it; a deploy does not carry
-it. An unmarked key stays local:
+**Wrangler gives an `env.<name>` block no `secrets` block it does not declare itself**, so every environment lists the secrets your app declares
+([`src/config/README.md`][config-secrets]) under its own `secrets.required`, both slots of each root included. Each environment also sets every
+root's selector in `vars`. `cf sync` reads the declaration from `src/app/secrets.ts` beside `wrangler.jsonc`, or from the module `--secrets` names,
+and
+reports each disagreement as a note. `--commit` writes the fix into `wrangler.jsonc`:
 
 ```bash
-# .dev.vars
-# forge:push
-STRIPE_API_KEY=sk_live_example
-LOCAL_DEBUG=1
+forge cf sync --commit                              # declaration at src/app/secrets.ts
+forge cf sync --commit --secrets src/secrets.ts     # declaration elsewhere
 ```
 
-`--commit` creates a secret that is missing remotely and never overwrites one that exists.
-A name that is also in `vars` is refused, and so is a development-only binding such as
-`FORGE_DEV_ORIGINS` marked `# forge:push`; the row's detail says why. Why, and why no value is ever printed, is [`BUILD_TOOLING.md`][bt-4d] §4d.
+For an app that declares `APP_KEY` and `TURNSTILE_SECRET_KEY`, each environment ends up holding:
 
-`.dev.vars` is read the way dotenv reads it, which is what wrangler pushes: an unquoted value ends at the first ` #`, so `API_KEY=abc # prod key`
-sends `abc` and not the comment. Double quotes suppress that cut and expand `\n` and `\r`; single quotes are literal.
+```jsonc
+{
+  "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY"] },
+  "vars": { "APP_KEY_ACTIVE": "A" },
+}
+```
+
+`--commit` sets `secrets.required` to the declared names in declaration order and adds a missing selector as `"A"`. It never changes a selector
+that is already set, and it never removes a var. **Remove a var that has a declared secret's name yourself**: Cloudflare deletes a secret when a
+var takes its name. With no declaration at `src/app/secrets.ts`, the run notes that it checked nothing.
+
+**The forge gate holds the config to the declaration on every run.** `cloudflareWorkerSteps` adds `validate-secrets-config`, which fails each
+disagreement above and names `forge cf sync --commit` as the fix. It also adds `validate-stray-secret-files` and `validate-secrets-boundary`
+([`src/tooling/gate/README.md`][gate-secrets]). What each row holds is [`BUILD_TOOLING.md`][bt-2g] §2g.
 
 ---
 
-## Rotating a secret
+## First run after cloning
 
-A secret this project generated, such as an `INTERNAL_API_TOKEN`, can be replaced with 32 fresh bytes of hex, the shape `openssl rand -hex 32`
-produces. Mark it `# forge:generate` in `.dev.vars`, and leave a third-party API key unmarked ([`BUILD_TOOLING.md`][bt-4e] §4e):
-
-```bash
-# .dev.vars
-
-# forge:generate
-INTERNAL_API_TOKEN=ab3f…
-
-STRIPE_API_KEY=sk_live_…   # unmarked — never rotated
-```
+A fresh clone holds no local secret values: they live in `.forge/secrets/`, which is gitignored. Ask forge what is left to set up:
 
 ```bash
-forge cf sync --commit --rotate INTERNAL_API_TOKEN           # new value on Cloudflare
-forge cf sync --commit --local --rotate INTERNAL_API_TOKEN   # new value in .dev.vars
+forge cf secret status
 ```
 
-A value that signs or seals something, such as `SESSION_SECRET`, `CSRF_SECRET` or a sealing key, is a key ring and rotates as the next section
-describes.
+It prints one row for each declared secret, with each root's two slots under the root, and the next step for each row that is not ready. It also
+prints a row for each local secrets file at fault and each stray secret file. It ends with a verdict: ready, or how many steps remain. It never
+prints a value.
 
-`--rotate` pushes a new value and neither prints it nor writes it to `.dev.vars`. `--local --rotate` replaces only the development value and
-needs no credentials. A rotation leaves the marker comment in place. Naming an unmarked or unknown key refuses the whole run, and both forms
-need `--commit`.
+| State | Meaning | Next step |
+| --- | --- | --- |
+| ok | set, and it passes its check | none |
+| generated on first run | a root's slot that `forge cf dev` has not generated yet | none: `forge cf dev` generates it |
+| missing | a provided value absent from `.forge/secrets/provided.json` | `forge cf secret set NAME`; the row names its `source` |
+| invalid | a slot that is not a hex key or equals its sibling, a provided value its schema refuses, or a file that is not one JSON object of strings | `forge cf dev` replaces a slot; replace a provided value or fix the file yourself |
+| loose permissions | the folder, or a file in it, that someone other than you can read | the `chmod` the row names |
+| undeclared | a key in `provided.json` that no provided secret declares | remove the key |
+| stray | a `.dev.vars*`, a `.secrets.local.json`, or a `.env*` line that holds a secret or a var | move the value to `provided.json`, then delete the file or line |
 
-### Rotating a key ring
+1. Run `forge cf secret status`.
+2. If a provided value is `missing`, get it from where the row's `source` says, then set it:
 
-A key ring is one variable of comma-joined hex secrets, newest first, and it rotates by prepending a key. Mark it `# forge:ring`, not
-`# forge:generate`:
+   ```bash
+   forge cf secret set TURNSTILE_SECRET_KEY
+   ```
+
+   Type the value at the prompt, which echoes nothing, or pipe it in. Forge never takes the value as an argument, so it stays out of your shell
+   history. It refuses a value that fails the secret's declared schema or equals its committed fixture, and then writes it to
+   `.forge/secrets/provided.json`, creating the folder and the file owner-only.
+
+   Use a sandbox or least-scope key, even where the provider calls a key a test key: any agent in your workspace can read the file
+   ([`BUILD_TOOLING.md`][bt-4i] §4i).
+3. If a row prints a `devctl egress allow` line, run it on the host, outside the workspace. It lets the workspace reach the provider's host, which
+   the declaration names as `host`.
+4. Run `bun run dev`. On the first run `forge cf dev` writes both slots of each root to `.forge/secrets/generated.json` and prints their names.
+
+Expected result: `forge cf secret status` prints `ready` and exits `0`. It exits `1` while any step remains, so a setup script can run it.
+`--json` prints the same rows as one JSON document, and `--secrets` names a declaration that is not at `src/app/secrets.ts`.
+
+**These values never leave your machine.** A deployed Worker gets its own values
+([Before deploying an environment](#before-deploying-an-environment)).
+
+---
+
+## Before deploying an environment
+
+Each deployed Worker holds its own secrets, and `forge cf deploy`, `forge cf upload` and `forge cf preview` each refuse while the Worker lacks
+one your app declares. Ask forge what is left for the Worker you are about to deploy:
 
 ```bash
-# .dev.vars
-
-# forge:ring
-SESSION_SECRET=9c1e…,ab3f…
-
-# forge:ring
-APP_SEAL_KEY_RING=7d20…,e48a…
+forge cf secret status --env staging   # the Worker of env.staging
+forge cf secret status --remote        # the top-level Worker
 ```
+
+It prints a row for each slot of each root, each provided secret, each secret on the Worker that no declaration holds, and each place that
+environment's wrangler config disagrees with the declaration. It then prints the steps that make the Worker ready, numbered in order, each the
+exact command. It reads secret names only and never a value, so its token needs Account → Workers Scripts → Read alone.
+
+| State | Meaning | Next step |
+| --- | --- | --- |
+| ok | a root's slot exists on the Worker | none |
+| missing | a root's slot, or a provided value, that the Worker lacks | a slot: `forge cf sync --commit`; a provided value: `forge cf secret set` |
+| unverified | a provided value the Worker holds; Cloudflare never returns a value, so forge cannot compare it | none |
+| stale | a secret on the Worker that no declaration holds, such as a renamed one | `forge cf sync --commit`, which deletes it |
+| drift | the environment's `secrets.required` or a selector disagrees with the declaration, or a var has a secret's name | `forge cf sync --commit`; remove a var yourself |
+
+1. Run `forge cf secret status --env staging`.
+2. For each provided value it lists, get the value from where the step's `source` says, then set it on the host or in the dashboard, never in an
+   agent workspace:
+
+   ```bash
+   forge cf secret set TURNSTILE_SECRET_KEY --env staging
+   ```
+
+   It reads the value as the local `forge cf secret set` does, checks it the same way, and writes it to that Worker alone, never to disk. Under
+   `IS_SANDBOX=1` it refuses any deployed Worker. If the Worker does not exist yet, it first drafts one that answers every request with a `404`,
+   with its `workers.dev` route and preview URLs off.
+3. Run `forge cf sync --env staging --commit`. It generates each missing slot in memory and writes it straight to Cloudflare, deletes each stale
+   secret, and fixes the drift in `wrangler.jsonc`. It never overwrites a secret and never sets a provided one
+   ([`BUILD_TOOLING.md`][bt-4d] §4d). Under `IS_SANDBOX=1` it writes no secret to any Worker, `--env dev` included: each row it would have
+   written reads `error`, saying to run it on the host or in the deploy pipeline, and the run exits `1`. The dry run still reports the plan there.
+4. Deploy with `forge cf deploy -- --env staging`.
+
+Expected result: `forge cf secret status --env staging` prints `ready` and exits `0`. It exits `1` while any row other than `ok` or `unverified`
+remains. `--json` prints the same report as one JSON document, never a value.
+
+**Without `--env`, `forge cf sync` reconciles every environment's Worker except `dev`**, which `forge cf dev` serves and nothing deploys. Each
+Worker's changes go to Cloudflare in one write, because every secret write deploys a new version of the Worker. If the Worker is part-way through a
+gradual deployment, the write is refused and the row names `wrangler versions deploy`, which finishes it.
+
+### Running the checks in the deploy pipeline
+
+Set your Workers Builds deploy command to the steps, joined so that each runs only when the one before it passed:
 
 ```bash
-forge cf sync --commit --local --rotate SESSION_SECRET   # prepend a new key in .dev.vars
+forge cf secret status --env staging --check && forge cf sync --env staging --commit && forge cf deploy -- --env staging
+forge cf secret status --remote --check && forge cf sync --commit && forge cf deploy   # the top-level Worker
 ```
 
-For sessions, prepending is what keeps everyone signed in: a cookie signed under an older key still verifies, and `sessionMiddleware` re-signs it
-under the new key on the next request that carries it. The two-deploy sequence that retires the old key is in
-[`src/session/README.md`][session-readme].
+**`--check` fails only on a missing or invalid provided value**, the one row `forge cf sync --commit` cannot settle, so the command passes on a
+first deploy, when no slot exists yet. Without `--check`, status fails on every row that remains, and so does the check `forge cf deploy` runs.
 
-`--local --rotate` on a ring with no value yet seeds it with one key, and `--local --rotate all` includes every ring. A plain `--commit` creates
-a ring that is missing remotely and leaves one that exists alone, and `--commit --rotate` on a ring is refused ([`BUILD_TOOLING.md`][bt-4e]
-§4e). When to rotate is [`AUTH_MOUNTING.md`][am-7] §7.
+Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as build secrets. `forge cf sync --commit` reconciles the whole account scope, so the token
+needs Account → Workers Scripts → Edit and the permission for each resource type your config declares
+([Setting up credentials](#setting-up-credentials)). An app with a D1 database puts the first two steps in front of the `deploy` row of
+[`src/tooling/db/README.md`][db-scripts].
 
-Rotate the deployed ring by hand. Take the current production ring from wherever you keep it, prepend a fresh key, and put the result:
+---
+
+## Rotating a key root
+
+The next rotation of a key root overwrites its old key, so forge generates the fresh value itself and checks the root's guards before it writes
+([`CRYPTOGRAPHY.md`][c-7c] §7c). Rotate a deployed Worker on the host or in its deploy pipeline, with a token that holds Account → Workers
+Scripts → Edit:
 
 ```bash
-openssl rand -hex 32                           # the fresh key
-wrangler secret put APP_SEAL_KEY_RING          # paste <fresh key>,<current production ring>
+forge cf secret rotate APP_KEY --env staging   # the Worker of env.staging
+forge cf secret rotate APP_KEY --remote        # the top-level Worker
 ```
 
-Keep every old key in the value you paste. Split the variable in the Worker with `parseKeyRingSecrets` from
-[`src/crypto/keyring/README.md`][keyring-readme].
+1. Run `forge cf secret rotate APP_KEY --env staging`.
+   Expected result: two lines, naming the slot it wrote to the Worker and the selector it flipped in `wrangler.jsonc`.
+2. Commit `wrangler.jsonc`.
+3. Run `forge cf deploy -- --env staging`.
+   Expected result: the fresh key seals and signs.
+
+**It reads the deployed Worker, never your commit.** It takes the selector from the version that serves traffic, and the time that selector went
+live from Cloudflare's deployment history, and judges each guard from that deployment. It writes the fresh value to the slot that selector does
+not name, in one write. That write deploys a new version at once, so the fresh key verifies and opens straight away and signs only once your flip
+deploys. It never reads a secret value and never prints one. If the write succeeds and `wrangler.jsonc` then cannot be written, it names the
+selector edit to make by hand.
+
+**Under `IS_SANDBOX=1` it refuses every deployed Worker**, `--env dev` included, before it reads your config or a credential
+([`BUILD_TOOLING.md`][bt-4d] §4d). The local rotation and `--check` still run there.
+
+### When a rotation is refused
+
+It checks in this order and writes nothing until every check passes:
+
+| Refusal | Cause | Action |
+| --- | --- | --- |
+| `never in a workspace (IS_SANDBOX=1)` | you ran it in an agent workspace | run it on the host or in the pipeline |
+| `is not a key root the declaration holds` | the name is not a declared root | use a root the message lists |
+| `is not an environment the wrangler config declares` | `--env` names no block under `env` | fix the name |
+| a `secrets.required` or selector problem, ending `run forge cf sync --commit` | the committed config disagrees with the declaration | run `forge cf sync --commit` |
+| a missing credential, naming Workers Scripts Edit | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is unset | [Setting up credentials](#setting-up-credentials) |
+| `it is not deployed` | the Worker does not exist or has no deployment | run the `forge cf sync` and `forge cf deploy` it names |
+| `a gradual deployment is in progress` | the serving traffic is split across versions | settle it with `wrangler versions deploy` |
+| `does not bind … to "A" or "B"` | the serving version has no selector | deploy the selector first |
+| `holds no secret …` | the serving version lacks a slot | run the `forge cf sync … --commit` it names |
+| `is waiting for a deploy` | the committed selector differs from the deployed one: an earlier rotation is not deployed | deploy the flip, or revert it in `wrangler.jsonc` |
+| `cannot be rotated yet` | a guard has not passed; each one is listed with what it waits for | meet it ([`src/crypto/keyring/README.md`][keyring-rotate]) |
+
+**`--force` overrides an unmet `ttl` guard and nothing else**, for recovery after a leak. Every token still in flight under the overwritten key
+dies, and the command prints that it does. It never overrides another guard or the wait for a deploy.
+
+### Rotating the local values
+
+```bash
+forge cf secret rotate APP_KEY
+```
+
+With no target, it regenerates the inactive slot in `.forge/secrets/generated.json` and flips the top-level `APP_KEY_ACTIVE` in `wrangler.jsonc`,
+and `env.dev`'s too when that block sets one. It checks no guard, because a local value is throwaway, and its last line says so. It sends no
+request to Cloudflare, needs no token and runs in a workspace. It refuses `--force` and `--check`, and a top-level selector that is not `"A"` or
+`"B"`.
+
+### Checking key age on a schedule
+
+```bash
+forge cf secret rotate --env staging --check            # every key root
+forge cf secret rotate APP_KEY --remote --check         # one root on the top-level Worker
+```
+
+It prints one row for each root: the deployed and committed selectors, whether a rotation is pending, the age since the deployed flip, the
+root's max age and a state, `ok`, `pending` or `overdue`. It exits `1` when any root has been live longer than its `maxAgeMs`, one year when
+the root sets none. A pending rotation alone does not fail it. It needs Account → Workers Scripts → Read and writes nothing. Run it from a daily
+scheduled job in your CI, so an overdue root fails the job.
+
+**An age marked `≥` is a lower bound.** Cloudflare deletes old versions from a Worker's history. When forge reaches a deleted version before it
+finds the flip, it counts the age from the oldest deployment it could read, and the row says the history before it is deleted. The guards of a
+rotation use the same bound. When the history shows no flip at all, the age counts from the oldest deployment it holds. That age is a lower
+bound too, since the history may stop short of the flip: the row marks it `≥` and names that oldest readable deployment, and the root still
+fails once even that bound passes its max age. A `ttl` guard uses the same bound. An `at-rest` or `pseudonym` guard still needs its `swept` or
+`reindexed` instant for the Worker, at or after that oldest deployment and not later than now, so an instant left from an earlier rotation
+does not pass.
+
+**The seal count is not checked.** The other leg of the rotation cadence is 2^32 seals under one purpose, and forge keeps no counter for it. If
+you want it enforced, count seals in a store of your own ([`AUTH_MOUNTING.md`][am-7] §7).
+
+### Rolling back past a rotation
+
+**This is an operator note, not a guarantee: forge has not measured it.** A Worker version keeps the secret values it was deployed with, so a
+rollback is expected to re-bind that version's slots and selector together, and Cloudflare asks you to force a rollback whose secrets changed
+(error `10220`). If that holds, a forced rollback to a version from before a rotation's write brings the key that rotation retired back into
+its slot.
 
 ---
 
@@ -235,9 +384,15 @@ says so beneath the section.
 
 ## Setting up credentials
 
-The account scope reads its credentials from `--account-id` and `--api-token` only. An exported `CLOUDFLARE_*` variable is not read. Pass the
-token as `--api-token "$VAR"` so it stays out of shell history. The token needs one account permission per resource type it touches: **Read**
-for a status run, **Edit** for `--commit`:
+Every verb that reaches Cloudflare, here and in `forge db`, reads its credentials from two environment variables, as wrangler does:
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID=…   # the account the Worker lives in
+export CLOUDFLARE_API_TOKEN=…    # a token holding the permissions below
+```
+
+No flag takes either one. A missing variable is refused before any request, naming the variable and the permission that verb needs, never a
+value. The account scope needs one account permission per resource type it touches: **Read** for a status run, **Edit** for `--commit`:
 
 | touching | permission |
 | --- | --- |
@@ -261,7 +416,8 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 
 A `success: false` there is the token; a `success: true` alongside a failing sync is a missing permission.
 
-**Keep the token out of `.dev.vars`.** It is a CLI credential, not a Worker secret ([`BUILD_TOOLING.md`][bt-4d] §4d).
+**Keep the token out of `.forge/secrets/provided.json`.** It is a CLI credential, not a Worker secret ([`BUILD_TOOLING.md`][bt-4d] §4d), and
+`provided.json` refuses a key that no provided secret declares.
 
 ---
 
@@ -295,7 +451,7 @@ dashboard, and later syncs keep it. Before the first `--commit` on a production 
 order runs one way is [`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b.
 
 Credentials are `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`, read from the environment; either missing is refused before any call is made.
-`--zone-id` / `--api-token` exist for a one-off, but a value on a command line lands in shell history.
+`--zone-id` names the zone for one run instead. A zone id is not a credential, so it may sit on a command line.
 
 **No single permission covers both phases:** the firewall phase needs Zone → _Zone WAF: Edit_, the redirect phase Zone → _Dynamic Redirect: Edit_,
 and both need Zone → _Zone: Read_.
@@ -325,7 +481,7 @@ Forge's rule has the id `forge-d1-backups` for the default prefix, and every oth
 
 ## Generating the env schema
 
-`forge cf gen env` reads `wrangler.jsonc` plus `.dev.vars` and emits one committed module holding a runtime valibot `EnvSchema` and a compile-time
+`forge cf gen env` reads `wrangler.jsonc` and emits one committed module holding a runtime valibot `EnvSchema` and a compile-time
 `type Env` — a schema-first replacement for the env half of `wrangler types`. It is one third of the standard three-part env setup, whose full guide
 is [`src/config/README.md`][config-readme]:
 
@@ -335,8 +491,9 @@ is [`src/config/README.md`][config-readme]:
 3. **`validateBindings(EnvSchema)`** ([`@y-core/forge/app`][app-readme]) — registered as middleware, so the contract is enforced on the first
    request.
 
-**Declare your secret names in `wrangler.jsonc` under `secrets.required`.** Without it, names are read from the gitignored `.dev.vars`, and the
-gate fails the config ([`BUILD_TOOLING.md`][bt-2g] §2g).
+**Secret names come from the top-level `secrets.required`**, which `forge cf sync --commit` writes from your declaration
+([Keeping `secrets.required` in step with the declaration](#keeping-secretsrequired-in-step-with-the-declaration)). A config with no `secrets`
+block types no secret.
 
 Run it as a script; `forge cf gen env --help` lists the flags that move each path above. Keep the flag in a script that moves a path:
 
@@ -434,6 +591,41 @@ Wrangler's own flags go after `--`:
 forge cf dev -- --port 8788
 ```
 
+**`forge cf dev` passes your app's declared secrets to wrangler in its environment.** Before wrangler starts, it:
+
+1. Checks the served environment's `secrets.required`, root selectors and `vars` against the declaration. On a mismatch it refuses, naming each
+   key, with `forge cf sync --commit` as the fix.
+2. Generates each root slot that is missing or invalid in `.forge/secrets/generated.json`, and prunes a key that no root declares. It prints the
+   names, never the values.
+3. Refuses while `forge cf secret status` has a step left, and prints that report ([First run after cloning](#first-run-after-cloning)).
+
+It then runs `wrangler dev` with every value in the child process's environment and `--env-file` naming an empty file, so a `.dev.vars` or a
+`.env` supplies nothing. A root's selector comes from `vars` in `wrangler.jsonc`. Why the paths are fixed and the delivery is one is
+[`BUILD_TOOLING.md`][bt-4i] §4i.
+
+**Pass a binding that is not a declared secret as a wrangler `--var`**, such as `FORGE_DEV_ORIGINS`
+([`src/security/README.md`][security-origins]):
+
+```json
+{ "scripts": { "dev": "forge assets build && forge cf dev -- --var FORGE_DEV_ORIGINS:https://localhost:8787" } }
+```
+
+`forge cf dev` refuses a `--var` that names a declared secret or a root's selector, and it refuses any `--env-file` after `--`.
+
+### Serving the committed fixtures
+
+**`forge cf dev --fixtures` serves the values in your committed `secrets.fixtures.ts`** ([`src/config/README.md`][config-fixtures]), and reads
+and writes nothing under `.forge/secrets/`. The build is armed the same way. Boot a Playwright `webServer` or an `observe` script this way, so a
+clean checkout runs it with no setup. Give it a script of its own, with `--fixtures` before any `--`, since everything after `--` goes to
+wrangler:
+
+```json
+{ "scripts": { "dev:fixtures": "forge assets build && forge cf dev --fixtures -- --var FORGE_DEV_ORIGINS:https://localhost:8787" } }
+```
+
+A missing fixture refuses the run, naming the key. A launcher that starts `wrangler dev` without `forge cf dev` takes the same values from
+`fixtureEnv` ([`src/tooling/playwright/README.md`][playwright-fixtures]).
+
 **These builds arm a Worker, and nothing a deploy runs does.** Each sets the `forge-dev` condition and defines `__FORGE_DEV__`:
 
 - `forge cf dev`, which serves it;
@@ -451,7 +643,7 @@ In an armed build, and in no other:
 
 - a route behind `rateLimit` runs without its limiter binding, and logs a warning instead of answering `503`;
 - `crossOriginProtection()` accepts a request carrying no Fetch Metadata headers;
-- `originProtection` and `originGuard` admit the origins `FORGE_DEV_ORIGINS` lists in `.dev.vars`
+- `originProtection` and `originGuard` admit the origins `FORGE_DEV_ORIGINS` lists, passed as a `--var` in the `dev` script
   ([`src/security/README.md`][security-origins]);
 - Turnstile accepts Cloudflare's published testing secrets ([`src/auth/README.md`][auth-turnstile]);
 - the 500 page shows the thrown message, escaped.
@@ -511,6 +703,14 @@ forge cf deploy --check -- -e production   # judges only, deploys nothing
 - then, in a `wrangler deploy --dry-run` of the same arguments: any `*.dev.ts` module, any file under `.forge/` or beneath a `.forge-armed`
   marker, and any module carrying the `//! forge:armed` banner.
 
+**Each also refuses while the deployed Worker lacks a declared secret**, `--check` included, when your app declares secrets. An uploaded version
+can be promoted by `wrangler versions deploy`, and a preview runs under the same secrets, so `forge cf upload` and `forge cf preview` check as
+`forge cf deploy` does. Each prints the report `forge cf secret status` would, for the environment `-e`/`--env` or `CLOUDFLARE_ENV` selects,
+else the top-level Worker, before it builds anything ([Before deploying an environment](#before-deploying-an-environment)). It reads
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for that check, and Account → Workers Scripts → Read is enough, so `wrangler login` alone does
+not let you deploy, upload or preview such an app. A Worker that does not exist yet reports its missing slots, and
+`forge cf sync --env X --commit` drafts it. With no secrets declaration, no check runs and no credential is read.
+
 **`forge cf preview` also refuses a config with no `previews` block**, before anything is spawned and under `--check` too. Without one,
 `wrangler preview` builds with the Workers Builds dashboard's Preview base config, which forge never sees. It reads the block of the environment
 `-e`/`--env` or `CLOUDFLARE_ENV` selects, else the top-level one that environment inherits, as wrangler does. `"previews": {}` is enough.
@@ -522,7 +722,8 @@ config. It refuses `wrangler.toml` and a `.wrangler/deploy/config.json` redirect
 **The dry run builds the Worker a second time**, so a custom `build.command` runs twice. Set the Workers Builds deploy command to the `deploy`
 script ([`src/tooling/db/README.md`][db-readme]) and the Preview command to `forge cf preview`, which keeps Cloudflare's default preview behavior.
 A team that switched its non-production branches to version uploads sets `forge cf upload` there instead. `forge cf sync --check` fails while
-either dashboard command runs wrangler directly.
+either dashboard command runs wrangler directly. When your app declares secrets, set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as build
+secrets for preview builds too, since `forge cf preview` and `forge cf upload` run the secrets check.
 
 **Whether to deny these commands in your `settings.local.json` turns on whether your agent workspace holds a Cloudflare credential**
 ([`BUILD_TOOLING.md`][bt-8b] §8b).
@@ -566,8 +767,6 @@ never sees.
 
 Write local data through Local Explorer, or through a `wrangler` command run with `--local`, which uses `.wrangler/state` too.
 
-This warning is about Cloudflare's `cf` binary. `forge cf sync --local` is forge's own flag, and it rotates values in `.dev.vars`.
-
 ---
 
 ## Reading `wrangler.jsonc` from a Playwright config
@@ -592,7 +791,13 @@ The subpath exports `parseWranglerConfig` and nothing else. Why it is published 
 ## Driving it without the CLI
 
 ```ts
-import { createDevCommand, createGenEnvCommand, createSyncAccountCommand, createSyncZoneCommand } from "@y-core/forge/tooling/cf";
+import {
+  createDevCommand,
+  createGenEnvCommand,
+  createSecretCommand,
+  createSyncAccountCommand,
+  createSyncZoneCommand,
+} from "@y-core/forge/tooling/cf";
 ```
 
 Each `create*Command` returns the `Command` the `forge` binary attaches, ready to hand to `execute`. The barrel also publishes the reconciliation
@@ -609,21 +814,29 @@ positive-integer string you pick to identify the namespace within the account, a
 exists but is the deprecated _zone_ WAF product, unrelated to the Workers `ratelimits` binding.) A rate limiter is observable on a **deployed
 Worker**, as a `ratelimit` entry in its settings.
 
-**A var that is absent remotely reads `deploy-pushes`, and one that has drifted reads `drift`.** `sync` never writes a var, `--commit` included;
-your next deploy pushes it ([`BUILD_TOOLING.md`][bt-4d] §4d).
-
-**A secret row matches by name only**, because Cloudflare never returns a secret's value.
+**A var that is absent remotely reads `deploy-pushes`, and one that has drifted reads `drift`.** `sync` never writes a var to Cloudflare,
+`--commit` included; your next deploy pushes it ([`BUILD_TOOLING.md`][bt-4d] §4d). The one var `--commit` writes is a missing root selector, and it
+writes it into `wrangler.jsonc`.
 
 **A config declaring `pages_build_output_dir` stops the run** before any request ([`BUILD_TOOLING.md`][bt-4g] §4g).
 
-**If a write-back to `wrangler.jsonc` cannot be made as a splice, the run refuses**, naming the paths and the comments at risk: an added array, a
-removed key or a changed type. `--force` rewrites the whole file and reports what it destroyed ([`BUILD_TOOLING.md`][bt-4g] §4g).
+**If a write-back to `wrangler.jsonc` cannot be made as a splice, the run refuses**, naming the paths and the comments at risk: an added or
+resized array of objects, a removed key or a changed type. `--force` rewrites the whole file and reports what it destroyed
+([`BUILD_TOOLING.md`][bt-4g] §4g).
+
+**`--force` means different things on `forge cf sync` and `forge cf secret rotate`.** On `sync --commit` it rewrites `wrangler.jsonc` and drops
+its comments. On `rotate` it overrides an unmet `ttl` guard and kills the tokens under the overwritten key. Neither one implies the other.
+
+**A local rotation flips the top-level selector, and the top-level deployed Worker reads that selector too.** If you deploy the top-level Worker,
+revert the local flip before you commit. Otherwise the next deploy makes that Worker's other slot active, which no rotation refreshed. Until
+that deploy, `forge cf secret rotate --remote --check` shows the root as pending, and `forge cf secret rotate --remote` refuses it.
 
 ---
 
 ## See also
 
 - [`docs/BUILD_TOOLING.md`][bt-4] §4 — the decisions behind every verb here
+- [`docs/CRYPTOGRAPHY.md`][c-7c] §7c — the key-root slots, and the guards a rotation checks
 - [`src/site/README.md`][site-readme] — the zone block this reconciles
 - [`src/config/README.md`][config-readme] — the three-part env setup `gen env` is one third of
 - [`src/app/README.md`][app-readme] — `validateBindings`, which enforces the generated schema
@@ -638,21 +851,26 @@ removed key or a changed type. `--force` rewrites the whole file and reports wha
 [bt-4b]: ../../../docs/BUILD_TOOLING.md#4b-the-verb-and-object-grammar
 [bt-4c]: ../../../docs/BUILD_TOOLING.md#4c-the-id-is-the-bindings-identity
 [bt-4d]: ../../../docs/BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
-[bt-4e]: ../../../docs/BUILD_TOOLING.md#4e-a-key-rotates-only-when-marked
 [bt-4f]: ../../../docs/BUILD_TOOLING.md#4f-forge-owns-only-its-marked-rules
 [bt-4g]: ../../../docs/BUILD_TOOLING.md#4g-config-edits-are-surgical-or-refused
 [bt-4h]: ../../../docs/BUILD_TOOLING.md#4h-the-env-schema-is-generated-never-assembled
+[bt-4i]: ../../../docs/BUILD_TOOLING.md#4i-local-secrets-have-fixed-paths-and-one-delivery
 [bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
+[c-7c]: ../../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
+[config-fixtures]: ../../config/README.md#giving-tests-a-value-for-each-secret
 [config-readme]: ../../config/README.md
+[config-secrets]: ../../config/README.md#declaring-your-secrets
 [db-readme]: ../db/README.md
+[db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-readme]: ../gate/README.md
-[keyring-readme]: ../../crypto/keyring/README.md#rotating-the-root-secret
+[gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration
+[keyring-rotate]: ../../crypto/keyring/README.md#rotating-the-roots-keys
 [n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
+[playwright-fixtures]: ../playwright/README.md#booting-the-dev-server-on-fixtures
 [ram-7b]: ../../../docs/ROUTING_AND_MIDDLEWARE.md#7b-the-edge-allow-list-and-its-deploy-order
 [relax-readme]: ../../relax/README.md
 [security-origins]: ../../security/README.md#deriving-allowed-origins-from-site_origin
-[session-readme]: ../../session/README.md#rotating-a-signing-secret
 [sh-4e]: ../../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [site-readme]: ../../site/README.md
 [testing-workerd]: ../../testing/README.md#running-a-suite-in-the-real-workers-runtime

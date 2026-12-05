@@ -191,11 +191,8 @@ function answerStatement(io: FakeDbIo, statement: string, home: Home): Record<st
 /** The credentials a deployed home carries, set to values a test can look for. */
 export const REMOTE_AUTH: CfAuth = { accountId: "acct", apiToken: "tok" };
 
-/** The flags that supply `REMOTE_AUTH` to a verb aimed at a deployed place. */
-export const REMOTE_FLAGS = { "account-id": "acct", "api-token": "tok" };
-
-/** `REMOTE_FLAGS` as the argv a command line passes them in. */
-export const REMOTE_ARGS = ["--account-id", "acct", "--api-token", "tok"];
+/** The environment that supplies `REMOTE_AUTH` to a verb aimed at a deployed place. */
+export const REMOTE_ENV = { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "tok" };
 
 /** A Cloudflare success envelope carrying `result`. */
 export function cfEnvelope(result: unknown, status = 200): Response {
@@ -264,7 +261,7 @@ export function r2RestRules(bucket: FakeBackupBucket): FakeRestRule[] {
   ];
 }
 
-/** Builds a fake `DbIo` with an optional seed filesystem. Unmatched Cloudflare requests fail loudly. */
+/** Builds a fake `DbIo` with an optional seed filesystem, its environment holding `REMOTE_ENV` unless `env` replaces it. Unmatched Cloudflare requests fail loudly. */
 export function fakeDbIo(
   seed: Record<string, string> = {},
   options: { now?: Date; env?: Record<string, string>; homes?: readonly Home[] } = {},
@@ -360,7 +357,7 @@ export function fakeDbIo(
       elapsedMs += ms;
       return Promise.resolve();
     },
-    env: options.env ?? {},
+    env: options.env ?? REMOTE_ENV,
     fetch: async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       const method = init?.method ?? "GET";

@@ -29,10 +29,11 @@ audience: consumer
 - §4a Every key identifies its algorithm: each stored public key carries its algorithm; a symmetric key id names its suite
 - §5 Passkey signatures — the one exposure: a forgery risk, ML-DSA as an opt-in, and the compatibility flag it needs
 - §6 What this ruling leaves unchanged: the symmetric primitives, and SHA-1 in TOTP
-- §7 The app key ring: what `crypto/keyring` decides about purposes, frames and rotation
-- §7a One subkey for each purpose: why every use names its own purpose, and why the ring has a secret of its own
+- §7 The app key ring: what `crypto/keyring` decides about purposes, frames, slots and rotation
+- §7a One subkey for each purpose: why every use names its own purpose, and why the ring never takes an auth key
 - §7b A frame carries no version byte: the row binding, the key id as the suite marker, and how a successor suite arrives
-- §7c Rotation prepends, and retirement waits for zero: replacing loses rows, the sweep, and the refusals
+- §7c Slotted key roots, retired behind a guard: the slots and selector, the rotation, the guards and the deployed flip they measure
+  from, one pending rotation, `--force`, the sweep, and the refusals
 
 ---
 
@@ -157,8 +158,8 @@ period, and its secret is sealed at rest under AES-256-GCM (§2).
 
 ## 7. The app key ring
 
-`crypto/keyring` holds an app's root secrets as one ring, and seals values at rest, derives pseudonyms and signs values under it. What belongs in
-it rather than in `auth` is [`NAMESPACES.md`][n-5k] §5k. [`src/crypto/keyring/README.md`][keyring-readme] teaches the calls.
+`crypto/keyring` holds the two keys of an app's `APP_KEY` root as one ring, and seals values at rest, derives pseudonyms and signs values under
+it. What belongs in it rather than in `auth` is [`NAMESPACES.md`][n-5k] §5k. [`src/crypto/keyring/README.md`][keyring-readme] teaches the calls.
 
 ### 7a. One subkey for each purpose
 
@@ -167,9 +168,9 @@ under one purpose share a key they have no reason to share, and two purposes giv
 joined against an analytics key. Sealing, pseudonyms and signatures derive under labels of their own, and no purpose an app chooses, `csrf`
 included, reaches a subkey that forge signs its CSRF tokens, cookies or signed URLs under.
 
-**The ring an app seals under is imported from a secret of its own, never from the auth secret.** `authKeysRetirable` counts only TOTP factors,
-so it answers true while the app's rows are still sealed under the auth secret, and retiring that secret on its word destroys them. Each keyring
-function refuses the auth key ring, but none can tell that the hex given to `importKeyRing` is the auth secret.
+**The ring an app seals under is imported from the `APP_KEY` root, never from `AUTH_KEY`.** `authKeysRetirable` counts only TOTP factors, so it
+answers true while the app's rows are still sealed under an auth key, and overwriting that key on its word destroys them. Each keyring function
+refuses the auth key ring, but none can tell that the hex given to `importKeyRing` is an auth key.
 
 ### 7b. A frame carries no version byte
 
@@ -197,20 +198,47 @@ secret, purpose and value", and `src/session/cookie.test.ts` "wire format — go
 - **A TOTP code and a webhook signature** follow RFC 6238 and Standard Webhooks, and the standard sets the algorithm.
 - **A passkey credential** stores its COSE algorithm in its own row (§4a).
 
-### 7c. Rotation prepends, and retirement waits for zero
+### 7c. Slotted key roots, retired behind a guard
 
-**A rotation prepends a secret, and never replaces one.** The first secret on the ring seals and every one opens, so a replaced secret leaves
-every row sealed under it unopenable. The deployed ring is rotated by hand, never pushed from `.dev.vars` ([`BUILD_TOOLING.md`][bt-4e] §4e).
-The seal budget that sets the cadence is [`AUTH_MOUNTING.md`][am-7] §7's, and it holds for this ring unchanged.
+**A key root is two fixed secrets and one selector, never a list that grows.** The root `APP_KEY` is the secrets `APP_KEY_A` and `APP_KEY_B`,
+both in `secrets.required`, and the plain var `APP_KEY_ACTIVE`, which names the active slot. `secret("APP_KEY")` answers the two keys as
+`[active, inactive]`, and the app's ring resolver hands them to `importKeyRing`, or to `importAuthKeyRing` for `AUTH_KEY`. The active key seals and
+signs, and both keys open and verify. Every name a root uses is fixed and required, so a deploy that lacks a slot fails, and no step reads back a
+value Cloudflare never returns.
 
-**An old secret leaves the ring only once no row is sealed under it.** Re-sealing on open moves only the rows somebody reads, so a row nobody
-opens keeps the old key id and the count never reaches zero. The sweep that finishes the job is the app's to write and schedule, as
-`purgeStaleTotpSecrets` is. **A sweep never clears a row**: it re-seals what opens, stops on `no-key` so the old secret can go back on the ring,
+**A rotation writes a fresh key into the inactive slot and flips the selector.** It never replaces the active key. The deploy that carries the
+flipped selector makes the fresh key the active one, and the previous active key stays in the other slot and keeps opening what it sealed. Flipping
+the selector back undoes one rotation. The seal budget that sets the cadence is [`AUTH_MOUNTING.md`][am-7] §7's; a root's `maxAgeMs` holds it, and
+`SECRET_ROOT_MAX_AGE_MS` in `src/config/secrets.ts` is both its default and its ceiling.
+
+**The next rotation overwrites the old key, so each root declares the guards that must all pass first.** A root lists one or more, each kind at most
+once, and `RootGuard` in `src/config/types.ts` holds the kinds. A `ttl` guard waits out the longest lifetime among the values the root signs, an
+`at-rest` guard waits until no row is sealed under the inactive key, and a `pseudonym` guard waits until the app has re-indexed what its pseudonyms
+name. Every guard the root lists must pass before the inactive slot is overwritten.
+
+**Every guard is measured from the deployed flip, never from a commit.** `forge cf secret rotate` reads the serving version's selector, and the
+deployment that made it live, from Cloudflare's deployment history, because a committed selector says nothing about when its key started signing.
+Tooling cannot count rows under a key, since a key id is derived from the key and Cloudflare never returns a secret. So an `at-rest` or
+`pseudonym` guard passes on an instant the app records for each Worker in the declaration, `swept` or `reindexed`, once its sweep or re-index has
+finished there. An instant earlier than the deployed flip, or later than now, does not pass, so each rotation needs a fresh one.
+
+<!-- rule:forge-cf-rotate-one-pending --> **A rotation is finished only when its flip deploys.** Until then the fresh key verifies and opens but
+signs nothing, and the deployment history that every guard reads does not show the flip. A second rotation in that window would overwrite the
+fresh key on evidence older than that key. Deploying the flip or reverting it settles the state, so no flag waives the refusal.
+
+<!-- rule:forge-cf-rotate-force-ttl-only --> **`--force` exists for leak recovery, and a leak voids only what a `ttl` wait protects.** A `ttl`
+guard waits for tokens still in flight under the old key, and once that key has leaked, those tokens may be forged, so ending them early is part
+of the recovery. An `at-rest` or `pseudonym` guard protects rows and indexes that the overwrite would make unreadable for good, and a leak does not
+make those worth losing.
+
+**An `at-rest` guard passes only once no row is sealed under the old key.** Re-sealing on open moves only the rows somebody reads, so a row
+nobody opens keeps the old key id and the count never reaches zero. The sweep that finishes the job is the app's to write and schedule, as
+`purgeStaleTotpSecrets` is. **A sweep never clears a row**: it re-seals what opens, stops on `no-key` so the old key can go back in its slot,
 and reports each row that answers `unopenable`. Clearing those is a separate decision, because a mistyped binding makes a sound row unopenable.
 
 **A signature answering `"no-key"` is refused exactly as a forged one.** `"no-key"` says nothing about the value, since a made-up key id answers
 it too, so bytes that came back with it are never re-signed. A signature crosses a retirement only when the app re-signs the value its own store
-holds, before the old secret leaves the ring.
+holds, before the next rotation overwrites the old key.
 
 **`atRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else, so it counts rows and never decides whether one is
 genuine.
@@ -218,7 +246,6 @@ genuine.
 [am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [auth-readme]: ../src/auth/README.md
 [bt-3a]: ./BUILD_TOOLING.md#3a-what-the-check-reads-and-its-trap
-[bt-4e]: ./BUILD_TOOLING.md#4e-a-key-rotates-only-when-marked
 [keyring-readme]: ../src/crypto/keyring/README.md
 [n-5k]: ./NAMESPACES.md#5k-cryptokeyring-signs-or-seals-under-the-apps-secret
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret

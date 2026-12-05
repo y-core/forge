@@ -19,9 +19,24 @@ export const workerPreviews = (accountId: string, tag: string) => `${workerBuild
 export const workerPreview = (accountId: string, tag: string, previewId: string) =>
   `${workerPreviews(accountId, tag)}/${encodeURIComponent(previewId)}`;
 
-/** Worker secrets — GET lists `{ name, type }`; PUT upserts one. Values are never returned. */
-export const workerSecrets = (accountId: string, scriptName: string) =>
-  `${acct(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/secrets`;
+/** One Worker script — PUT uploads it as a multipart body of `metadata` and its modules. */
+export const workerScript = (accountId: string, scriptName: string) => `${acct(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}`;
+
+/** A Worker's deployments, newest first — GET lists each with its `created_on` and the versions it splits traffic across. */
+export const workerDeployments = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/deployments`;
+
+/** One version of a Worker — GET returns its bindings, a plain-text var with its text and a secret by name only. */
+export const workerVersion = (accountId: string, scriptName: string, versionId: string) =>
+  `${workerScript(accountId, scriptName)}/versions/${encodeURIComponent(versionId)}`;
+
+/** Worker secrets — GET lists `{ name, type }`. Values are never returned. */
+export const workerSecrets = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/secrets`;
+
+/** A Worker's secrets in bulk — PATCH merges a `{ secrets }` map in one version, `null` deleting a name. */
+export const workerSecretsBulk = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/secrets-bulk`;
+
+/** A Worker's `workers.dev` route — POST turns it and its preview URLs on or off. */
+export const workerSubdomain = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/subdomain`;
 
 /** The account's D1 databases — GET lists them; POST creates one. */
 export const d1Path = (accountId: string) => `${acct(accountId)}/d1/database`;
@@ -62,6 +77,10 @@ export const CF_ERROR_CODES = {
   notFound: [7000, 7003, 10009] as const,
   /** Credentials are missing, malformed, or lack the scope for this call. */
   auth: [9106, 9107, 9109, 10000] as const,
+  /** The addressed Worker script does not exist yet. */
+  workerMissing: [10007] as const,
+  /** A secret write would deploy a version over a gradual deployment, which `wrangler versions deploy` settles first. */
+  versionNotDeployed: [10214, 10215] as const,
 } as const;
 
 /** The API-token permission a Worker's settings and secrets need. */
@@ -75,6 +94,15 @@ export const WORKERS_CI_PERMISSION: CfTokenPermission = {
 
 /** The API-token permission an R2 object read or write needs, as the dashboard names it. */
 export const R2_PERMISSION = "Account → Workers R2 Storage → Edit";
+
+/** The API-token permission a read of a Worker's secret names needs, as the dashboard names it. */
+export const WORKERS_SCRIPTS_READ_PERMISSION = "Account → Workers Scripts → Read";
+
+/** The API-token permission a write of a Worker's secrets needs, as the dashboard names it. */
+export const WORKERS_SCRIPTS_EDIT_PERMISSION = "Account → Workers Scripts → Edit";
+
+/** The API-token permissions the zone rules need, as the dashboard names them. */
+export const ZONE_RULES_PERMISSION = "Zone → Zone WAF:Edit and Dynamic Redirect:Edit, plus Zone:Read";
 
 /** The API-token permission a D1 write needs, as the dashboard names it. */
 export const D1_WRITE_PERMISSION = "Account → D1 → Edit";

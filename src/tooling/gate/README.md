@@ -183,6 +183,7 @@ Most rows are opt-in, and each option is a question about your repository, not a
 | An assets pipeline | `assetConfig` (and `assetOut`) | `types:assets`, `validate-asset-manifest`, `validate-service-worker` and `validate-consumer-css-sources`; with `workerConfig` too, `validate-asset-root` |
 | Runtime types you supply yourself | `wranglerTypes: false` | Drops `types:cf-runtime` and `validate-generated-types`, which fails a wrangler-generated `.types/` file no row writes |
 | An env schema `forge cf gen env` writes elsewhere, or none at all | `envSchema: { out, config }`, or `envSchema: false` | Moves or drops `validate-env-schema`, the default-on row that fails a committed schema a fresh `gen env` would write differently; `--fix` rewrites it |
+| A secrets declaration somewhere other than `src/app/secrets.ts`, or secrets this gate should not judge | `secrets: { module }`, or `secrets: false` | Moves or drops the default-on secrets rows ([Holding secrets to the declaration](#holding-secrets-to-the-declaration)) |
 | A suite split by the question each set answers | `testSets` | One labeled `bun test` row per set, replacing the single `test` row that `tests` feeds |
 | `ui/*` components and a Tailwind stylesheet | `design` | The platform-CSS and class rows; `design.cssDir` adds `validate-css-tokens` |
 | Contrast pairs this repository draws | `contrast` | `validate-contrast` — the audit fails a run that measured no pairs |
@@ -218,7 +219,8 @@ through a package one. [`FORGE_CONSUMPTION.md`][fc-2b] §2b owns the rule.
 project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,
 or a module from a directory that a `forge.devOnly` subpath is published from. A module that tree-shaking removed does not count. The row refuses
 `alias` at the top level, and `build`, `define`, `rules` or a `compatibility_flags` that carries `nodejs_compat` or `nodejs_compat_v2` in any
-deployment, because it models none of them.
+deployment, because it models none of them. It also fails a bundled `secrets.fixtures` module or module under `src/tooling/`, naming the
+module that imports it, and a bundled line that names `.forge/secrets`.
 
 **`validate-consumer-css-sources` fails a stylesheet entry that would render forge's markup unstyled.** When your non-test source imports a
 namespace's markup, the row requires `@import "@y-core/forge/<ns>/sources.css";` verbatim in a `css[].input` of your assets config. Your source
@@ -237,8 +239,7 @@ including `validate-config-files`, which holds your `config/*.config.ts` modules
 holds no config module, so a repository that keeps its step table elsewhere passes `configFiles: false` to either preset. Under
 `cloudflareWorkerSteps()`, the same row holds `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to the bases that forge exports as
 `@y-core/forge/tooling/tsconfig.app.json`, `oxlint.base.json` and `oxfmt.base.json`. The first two extend their bases by the `node_modules` path
-that `TSCONFIG_BASE` and `OXLINT_BASE` spell, the formatter's config copies its base, and each adds keys without restating one. Once a file under
-`src/` or `tests/` imports `@y-core/forge/testing/harness`, the row also fails a `.gitignore` that does not ignore `.wrangler-harness-*.json`.
+that `TSCONFIG_BASE` and `OXLINT_BASE` spell, the formatter's config copies its base, and each adds keys without restating one.
 
 **Build the `contrast` option with `appContrast()`** instead of resolving forge's stylesheet directory yourself. It cascades forge's token files
 before yours, and it measures forge's pairs and floors:
@@ -262,6 +263,25 @@ still cascade before `tokenFiles` either way.
 `package.json`, and `exports`, `jsx` and `classOrder` each merge over the config derived from it. Only checks whose config is derivable from `root`
 and the manifest live here; a check with project-specific policy is named alongside. It declares `static` and `unit`, and the higher tiers run as
 `unit`.
+
+### Holding secrets to the declaration
+
+**`cloudflareWorkerSteps` holds your app's secrets to its declaration with `static` rows** that follow `validate-env-schema`
+([`src/config/README.md`][config-secrets]). Pass `secrets: { module }` when the declaration is not at `src/app/secrets.ts`, or `secrets: false` to
+drop them:
+
+- **`validate-secrets-config`** fails each deployment in the wrangler config whose `secrets.required` lacks a declared name or a root's slot, or
+  lists an undeclared one. It also fails a root selector that is not `"A"` or `"B"`, and a var named like a declared secret. `forge cf sync
+  --commit` fixes all but the last ([`src/tooling/cf/README.md`][cf-secrets]). With no declaration module, the row passes and says so.
+- **`validate-stray-secret-files`** fails a `.dev.vars`, a `.dev.vars.<env>` or a `.secrets.local.json` beside the wrangler config, and each
+  `.env*` line that names a declared secret or a var. A finding names the file and the key, never the value, and says to move the value to
+  `.forge/secrets/provided.json`. A `.env*` link that resolves to nothing fails too, with the fix to remove or repoint it. The files are
+  gitignored, so the row fails on your machine, and on CI only for a committed file.
+- **`validate-secrets-boundary`** fails a module under `src/`, outside `src/tooling/` and tests, that imports a `secrets.fixtures` module or a
+  module under `src/tooling/`, or that names `.forge/secrets`. It names the importing module and the line.
+
+The first two declare no `watches`, so they run on every gate run: the declaration may be untracked, and the stray files are gitignored. The
+rules each row enforces are [`BUILD_TOOLING.md`][bt-2g] §2g's.
 
 ---
 
@@ -653,7 +673,7 @@ const labels = (tier: GateTier) => {
   const selection = selectSteps(resolved.data, { tier });
   return selection.ok ? selection.steps.map((s) => s.label) : [];
 };
-expect(labels("static").slice(0, 4)).toEqual(["types:cf-runtime", "validate-generated-types", "validate-env-schema", "typecheck"]);
+expect(labels("static").slice(0, 3)).toEqual(["types:cf-runtime", "validate-generated-types", "validate-env-schema"]);
 
 // A tier that leads with tier("static") runs every static row first, in the static tier's order.
 expect(labels("unit").slice(0, labels("static").length)).toEqual(labels("static"));
@@ -766,7 +786,9 @@ a reading of it as "select no steps" would refuse every unscoped run.
 [bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cf-deploying]: ../cf/README.md#deploying
+[cf-secrets]: ../cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [cli-readme]: ../cli/README.md
+[config-secrets]: ../../config/README.md#declaring-your-secrets
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [fc-2b]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#2b-never-reach-into-node_modules
 [lint-readme]: ../lint/README.md

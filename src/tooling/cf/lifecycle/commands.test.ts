@@ -1,7 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 
+import { execute } from "../../cli/execute";
+import type { CliIO } from "../../cli/types";
 import { createCfClient } from "../api/client";
-import { describeLifecycle, resolveLifecycleBucket, syncLifecycle } from "./commands";
+import { createSyncLifecycleCommand, describeLifecycle, resolveLifecycleBucket, syncLifecycle } from "./commands";
 import { desiredLifecycleRule } from "./plan";
 import type { R2LifecycleRule } from "./types";
 
@@ -66,4 +72,89 @@ describe("describeLifecycle()", () => {
       "  read-only; --commit writes the bucket's lifecycle rules, every other rule kept",
     ]);
   });
+});
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+class ExitSignal extends Error {}
+
+const CREDENTIAL_NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as const;
+
+/** Runs `forge cf sync lifecycle` through the real parser with `env` as the only credentials, recording each request and what it printed. */
+async function runLifecycle(
+  argv: readonly string[],
+  env: Partial<Record<(typeof CREDENTIAL_NAMES)[number], string>>,
+): Promise<{ exits: number[]; err: string[]; requests: { url: string; authorization: string | null }[] }> {
+  const dir = mkdtempSync(join(tmpdir(), "forge-lifecycle-"));
+  roots.push(dir);
+  const config = join(dir, "wrangler.jsonc");
+  writeFileSync(config, JSON.stringify({ name: "app", r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }] }), "utf-8");
+  const saved = { fetch: globalThis.fetch, env: CREDENTIAL_NAMES.map((name) => process.env[name]) };
+  const requests: { url: string; authorization: string | null }[] = [];
+  for (const name of CREDENTIAL_NAMES) delete process.env[name];
+  Object.assign(process.env, env);
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization") });
+    return Response.json({ success: true, errors: [], messages: [], result: { rules: [] } });
+  }) as typeof globalThis.fetch;
+  const exits: number[] = [];
+  const err: string[] = [];
+  let exited = false;
+  const io: CliIO = {
+    stdout: () => {},
+    stderr: (message) => {
+      if (!exited) err.push(message);
+    },
+    exit: (code) => {
+      if (!exited) exits.push(code);
+      exited = true;
+      throw new ExitSignal();
+    },
+  };
+  try {
+    await execute(createSyncLifecycleCommand(), ["-c", config, "--bucket", "BACKUPS", "--expire-days", "90", ...argv], io);
+  } catch (thrown) {
+    if (!(thrown instanceof ExitSignal)) throw thrown;
+  } finally {
+    globalThis.fetch = saved.fetch;
+    for (const [index, name] of CREDENTIAL_NAMES.entries()) {
+      const value = saved.env[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  return { exits, err, requests };
+}
+
+describe("forge cf sync lifecycle — credentials from the environment alone", () => {
+  const CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" };
+
+  it("authenticates from CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN", async () => {
+    const { exits, requests } = await runLifecycle([], CREDENTIALS);
+    expect([exits, requests]).toEqual([
+      [],
+      [{ url: "https://api.cloudflare.com/client/v4/accounts/env-acct/r2/buckets/app-backups/lifecycle", authorization: "Bearer env-tok" }],
+    ]);
+  });
+
+  it("refuses before any request when neither variable is set, naming the R2 scope", async () => {
+    const { exits, err, requests } = await runLifecycle([], {});
+    expect([exits, err, requests]).toEqual([
+      [1],
+      [
+        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers R2 Storage → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+      ],
+      [],
+    ]);
+  });
+
+  for (const flag of ["--account-id", "--api-token"]) {
+    it(`refuses ${flag} as an unknown flag before any request, quoting no value`, async () => {
+      const { exits, err, requests } = await runLifecycle([flag, "flag-value"], CREDENTIALS);
+      expect([exits, err, requests]).toEqual([[1], [`Error: Unknown flag: ${flag}.`], []]);
+    });
+  }
 });

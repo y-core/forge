@@ -218,7 +218,7 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | The email-change **confirm route** | Forge mounts no route that calls `AuthEmailChangeFlow.confirm`; see [`AUTH_FLOWS.md`][af-5] §5. |
 | A D1 binding and the applied auth schema | Every auth store — the durable ones, the signed-in sessions, and the ephemeral ceremony pair, challenges and one-shot nonces. The package publishes `src/auth/schema.sql` and no SQL that runs: the app names that file by path in its own `forge db` host config, composes it into a migration of its own with `forge db migrate compose`, then applies it with `forge db migrate`. How that database is migrated, backed up and seeded is [`DATABASE_MANAGEMENT.md`][dm]. |
 | A scheduled call to `purgeAuthEphemera` | SQLite keeps an expired row until something deletes it. Every read holds a row against the clock, so a dead one is already inert — a deployment that never purges is slower, not wrong, for those rows. Nothing else deletes an account that never verified its address or a security event past its retention. One run deletes a bounded amount, names any table an app key's constraint blocked, and answers whether it reached every lapsed row, so how often to schedule it is the app's call; [`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions" reads the report. |
-| A key ring | Hex root secrets, newest first, each held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, held as a Worker secret. Rotating it is an ongoing obligation, not a one-off (§7). |
+| The `AUTH_KEY` root | A hex key in each of the Worker secrets `AUTH_KEY_A` and `AUTH_KEY_B`, each held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, and the var `AUTH_KEY_ACTIVE` naming the one that signs. Rotating it is an ongoing obligation, not a one-off (§7). |
 | An `Approval` passed to `createAuthGuards` as `approval`, its `contribution` passed to `applyMiddlewareChain` and its prompt mapped with `registerApproval`, if this deployment claims its first admin through the page | The claim grants the administrator role, so it fails closed: with no approval passed, both routes under `adminRoutes`' `elevate` send an anonymous visitor to sign-in and answer a signed-in one with **404** rather than offering an open endpoint — as they do when the approval's `code` reads `undefined` or `""`. `code` is a function of the request's context and is read on each request, because a Worker has no secret until a request carries bindings. |
 | `EmailOtpOptions.address` | The address a code is sent to. It is a `UserStore` read, so build the factor per request alongside the stores. |
 | `PasskeyFactorOptions.subject` | How the account is shown in the authenticator's own picker. Also a `UserStore` read, and also per request. |
@@ -427,6 +427,11 @@ not hygiene.
 years of moderate volume away — distant, but reachable by a deployment that runs long enough. The calendar leg is the one that carries the
 obligation in practice, because nothing counts the other one.
 
+<!-- rule:forge-cf-rotate-check-max-age --> **The calendar leg is checked from outside the Worker**, by `forge cf secret rotate --check` in a
+scheduled pipeline, because the Worker keeps no record of when its selector last changed and Cloudflare's deployment history does. The
+check fails rather than warns because a scheduled job turns a failure into an alert, so an overdue root is noticed without anyone reading the
+report.
+
 **The 2^32 bound is documented and not enforced, and that is a decision rather than an omission.** Forge holds no durable counter to enforce it
 with: a Worker isolate is stateless and the ring is resolved per request, so any count forge kept would reset silently — and a counter that lies
 about how much budget is left is worse than none at all. A deployment that wants the bound enforced counts seals in a store of its own, where the
@@ -466,8 +471,18 @@ frame byte for byte.
 The mechanism of a rotation, and what `importAuthKeyRing` demands of each secret, is [`src/auth/README.md`][auth-readme] section “Rotating the
 signing secret”.
 
-**Pushing the ring with `forge cf sync` never replaces a deployed one**, so it cannot cause the early drop this section prices
-([`BUILD_TOOLING.md`][bt-4e] §4e).
+<!-- rule:forge-cf-sync-secrets-create-only --> **An overwritten slot is a key dropped early**: the retired key in it still opens every token
+in flight and every row sealed under it, which is the early drop this section prices. Cloudflare never returns a secret's value, so forge cannot
+tell whether a write keeps a key that something still needs. Sync therefore fills only an empty slot, and refreshing a slot that holds a key is
+`forge cf secret rotate`'s ([`BUILD_TOOLING.md`][bt-4d] §4d), behind the root's guards ([`CRYPTOGRAPHY.md`][c-7c] §7c).
+
+<!-- rule:forge-cf-rotate-writes-inactive-slot --> **The deployed Worker, not `wrangler.jsonc`, says which slot is safe to overwrite.** The slot
+its selector names holds the key that seals and signs now, and a committed file can name a flip that never deployed. The fresh value is made in
+memory and sent straight to Cloudflare, so no key passes through a file, a terminal or the disk of the machine that rotates. One write deploys
+one version, so the fresh key verifies and opens at once, and signs only once the flip deploys.
+
+<!-- rule:forge-cf-sync-deletes-only-undeclared --> **An emptied slot is a key dropped too**, so the one name `sync --commit` deletes is a deployed
+one that no declaration holds: a renamed or removed secret. A declared slot is never deleted.
 
 ---
 
@@ -534,8 +549,9 @@ swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 [auth-readme-embed]: ../src/auth/README.md#placing-one-auth-page-inside-a-page-of-your-own
 [auth-readme-mount]: ../src/auth/README.md#mounting-the-auth-pages
 [auth-readme-store]: ../src/auth/README.md#backing-a-store-contract-yourself
-[bt-4e]: ./BUILD_TOOLING.md#4e-a-key-rotates-only-when-marked
+[bt-4d]: ./BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
 [c-7b]: ./CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
+[c-7c]: ./CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [dm]: ./DATABASE_MANAGEMENT.md
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw

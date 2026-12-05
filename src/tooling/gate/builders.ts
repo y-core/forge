@@ -39,8 +39,11 @@ import { checkNamespaceGraph } from "./checks/namespace-graph";
 import { checkNoBuild } from "./checks/no-build";
 import { checkPackaging } from "./checks/packaging";
 import { playwrightServerStatus } from "./checks/playwright-server";
+import { checkSecretsBoundary } from "./checks/secrets-boundary";
+import { checkSecretsConfig } from "./checks/secrets-config";
 import { checkServiceWorker } from "./checks/service-worker";
 import { checkSsrBoundary } from "./checks/ssr-boundary";
+import { checkStraySecretFiles } from "./checks/stray-secret-files";
 import { checkStubGlobals } from "./checks/stub-globals";
 import type { AssetManifestCheckConfig } from "./checks/types";
 import type { AssetRootCheckConfig } from "./checks/types";
@@ -76,6 +79,7 @@ import type { ModernCssCheckConfig } from "./checks/types";
 import type { PackagingCheckConfig } from "./checks/types";
 import type { NamespaceGraphCheckConfig } from "./checks/types";
 import type { SsrBoundaryCheckConfig } from "./checks/types";
+import type { SecretsBoundaryCheckConfig, SecretsCheckConfig } from "./checks/types";
 import type { DeclaredGraph } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
@@ -524,6 +528,21 @@ export function deployUnarmedStep(config: DeployUnarmedCheckConfig, options: Ste
 /** Bundles the deployed `main` and checks that no module in it is development code. @public */
 export function devBundleStep(config: DevBundleCheckConfig, options: StepOptions = {}): CheckStep {
   return checkStep("validate-dev-bundle", () => checkDevBundle(config), options);
+}
+
+/** Holds each wrangler deployment's `secrets.required` and root selector vars to the app's secrets declaration. It declares no `watches`, so it runs on every change. @public */
+export function secretsConfigStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
+  return checkStep("validate-secrets-config", () => checkSecretsConfig(config), options);
+}
+
+/** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`. It declares no `watches`: the files it hunts are gitignored. @public */
+export function straySecretFilesStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
+  return checkStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options);
+}
+
+/** Refuses Worker-reachable source that imports secret fixtures or tooling, or names `.forge/secrets`. @public */
+export function secretsBoundaryStep(config: SecretsBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
+  return checkStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
 }
 
 /** Holds every `config/*.config.ts` to one default export that calls an imported `define*` helper. @public */

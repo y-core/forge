@@ -14,7 +14,6 @@ import {
   collectRateLimits,
   collectSecretNames,
   collectVars,
-  declaresSecrets,
   emit,
   refuseOptionalVars,
 } from "./cf-env-gen";
@@ -123,82 +122,40 @@ async function wranglerOptionalNames(cfg: Record<string, unknown>, devVarsText: 
 }
 
 describe("collectSecretNames", () => {
-  const DEV_VARS = "CSRF_SECRET=x\n";
-  const cases: { name: string; cfg: Record<string, unknown>; devVars: string; expected: string[] }[] = [
-    {
-      name: "every .dev.vars key when the config declares no secrets",
-      cfg: {},
-      devVars: "API_KEY=x\nCSRF_SECRET=y\n",
-      expected: ["API_KEY", "CSRF_SECRET"],
-    },
-    {
-      name: "the keys `parseDevVars` recognises — spaced `=` and a lowercase name",
-      cfg: {},
-      devVars: "STRIPE_KEY = x\nlower_key=1\n",
-      expected: ["STRIPE_KEY", "lower_key"],
-    },
-    {
-      name: ".dev.vars keys when environments exist but none declares secrets",
-      cfg: { env: { staging: { vars: { MODE: "staging" } } } },
-      devVars: DEV_VARS,
-      expected: ["CSRF_SECRET"],
-    },
-    { name: ".dev.vars keys when `env` is null", cfg: { env: null }, devVars: DEV_VARS, expected: ["CSRF_SECRET"] },
-    { name: ".dev.vars keys when an environment entry is null", cfg: { env: { staging: null } }, devVars: DEV_VARS, expected: ["CSRF_SECRET"] },
-    {
-      name: "only `secrets.required` once the top level declares secrets",
-      cfg: { secrets: { required: ["API_KEY"] } },
-      devVars: DEV_VARS,
-      expected: ["API_KEY"],
-    },
-    { name: "no names for an empty `secrets` block", cfg: { secrets: {} }, devVars: DEV_VARS, expected: [] },
-    { name: "no names when `secrets.required` is not an array", cfg: { secrets: { required: "API_KEY" } }, devVars: DEV_VARS, expected: [] },
+  const cases: { name: string; cfg: Record<string, unknown>; expected: string[] }[] = [
+    { name: "no names when the config declares no secrets", cfg: {}, expected: [] },
+    { name: "no names when environments exist but none declares secrets", cfg: { env: { staging: { vars: { MODE: "staging" } } } }, expected: [] },
+    { name: "only `secrets.required` once the top level declares secrets", cfg: { secrets: { required: ["API_KEY"] } }, expected: ["API_KEY"] },
+    { name: "no names for an empty `secrets` block", cfg: { secrets: {} }, expected: [] },
+    { name: "no names when `secrets.required` is not an array", cfg: { secrets: { required: "API_KEY" } }, expected: [] },
     {
       name: "no names when only env.staging declares secrets",
       cfg: { env: { staging: { secrets: { required: ["STAGING_KEY"] } } } },
-      devVars: DEV_VARS,
       expected: [],
     },
     {
       name: "the string entries of `secrets.required`, dropping non-string and empty ones",
       cfg: { secrets: { required: ["API_KEY", 7, "", null, "TOKEN"] } },
-      devVars: "",
       expected: ["API_KEY", "TOKEN"],
     },
   ];
 
-  for (const { name, cfg, devVars, expected } of cases) {
+  for (const { name, cfg, expected } of cases) {
     it(`returns ${name}`, () => {
-      expect(collectSecretNames(cfg, devVars)).toEqual(expected);
+      expect(collectSecretNames(cfg)).toEqual(expected);
     });
   }
 
-  it("names the secrets wrangler types as required strings on the top-level Env, for each way a config can declare them", async () => {
+  it("names the secrets wrangler types as required strings on the top-level Env, for each config that declares them", async () => {
     const shapes: Record<string, unknown>[] = [
-      {},
-      { env: { staging: { vars: { MODE: "staging" } } } },
       { secrets: { required: ["API_KEY"] } },
       { secrets: {} },
       { env: { staging: { secrets: { required: ["STAGING_KEY"] } } } },
     ];
-    const wrangler = await Promise.all(shapes.map((cfg) => wranglerRequiredStrings(cfg, DEV_VARS)));
+    const wrangler = await Promise.all(shapes.map((cfg) => wranglerRequiredStrings(cfg, "")));
 
-    expect(shapes.map((cfg) => collectSecretNames(cfg, DEV_VARS))).toEqual(wrangler);
+    expect(shapes.map((cfg) => collectSecretNames(cfg))).toEqual(wrangler);
   }, 30_000);
-});
-
-describe("declaresSecrets", () => {
-  const cases = [
-    { name: "a top-level `secrets`", cfg: { name: "app", secrets: { required: ["API_KEY"] } }, expected: true },
-    { name: "a named env's `secrets`", cfg: { name: "app", env: { staging: { secrets: { required: ["API_KEY"] } } } }, expected: true },
-    { name: "named envs without `secrets`", cfg: { name: "app", env: { staging: { vars: { LOG_LEVEL: "debug" } } } }, expected: false },
-    { name: "neither", cfg: { name: "app", vars: { BASE_URL: "https://example.com" } }, expected: false },
-  ];
-  for (const { name, cfg, expected } of cases) {
-    it(`is ${expected} for a config with ${name}`, () => {
-      expect(declaresSecrets(cfg)).toBe(expected);
-    });
-  }
 });
 
 describe("collectVars", () => {
@@ -298,7 +255,7 @@ describe("collectNamedEnvVars", () => {
     const wrangler = await Promise.all(shapes.map((cfg) => wranglerOptionalNames(cfg, DEV_VARS)));
 
     const ours = shapes.map((cfg) => {
-      const declared = collectVars(collectSecretNames(cfg, DEV_VARS), (cfg.vars ?? {}) as Record<string, unknown>, DEFAULT_OPTIONS);
+      const declared = collectVars(collectSecretNames(cfg), (cfg.vars ?? {}) as Record<string, unknown>, DEFAULT_OPTIONS);
       return collectNamedEnvVars(cfg, new Set(declared.map((entry) => entry.name)), DEFAULT_OPTIONS)
         .map((entry) => entry.name)
         .toSorted();
@@ -553,7 +510,7 @@ describe("createGenEnvCommand", () => {
     const cmd = createGenEnvCommand();
     expect(cmd.name).toBe("env");
     expect(cmd.flags.wrangler).toEqual({ type: "string", default: "wrangler.jsonc", description: "Path to wrangler.jsonc" });
-    expect(cmd.flags["dev-vars"]).toEqual({ type: "string", default: ".dev.vars", description: "Path to .dev.vars" });
+    expect(cmd.flags["dev-vars"]).toBeUndefined();
     expect(cmd.flags.out).toEqual({ type: "string", default: "src/app/env.schema.ts", description: "Output module path" });
     expect(cmd.flags.config).toEqual({
       type: "string",

@@ -1,4 +1,4 @@
-export { CSRF_MAX_AGE_MS_DEFAULT, CsrfConfigSchema, FORM_MAX_BYTES_DEFAULT, TurnstileConfigSchema } from "./config";
+export { CSRF_MAX_AGE_MS_DEFAULT, FORM_MAX_BYTES_DEFAULT, TurnstileConfigSchema } from "./config";
 export { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "./constants";
 export { createCsrfToken, csrfMintStage, csrfMinterCtx, mintCsrf, verifyCsrfToken } from "./csrf";
 export { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";

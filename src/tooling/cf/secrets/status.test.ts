@@ -1,0 +1,715 @@
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { SecretDefinitions } from "../../../config/types";
+import { v } from "../../../validation/validation";
+import type { WranglerConfig } from "../types";
+import { planSecrets } from "./remote";
+import { localSecretStatus, remoteSecretStatus, renderSecretStatus } from "./status";
+import type { SecretStatusReport, SecretStatusRow } from "./types";
+
+const DEFINITIONS: SecretDefinitions = { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } };
+
+const dir = mkdtempSync(join(tmpdir(), "forge-secret-status-"));
+const configPath = join(dir, "wrangler.jsonc");
+writeFileSync(configPath, "{}\n", "utf-8");
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("localSecretStatus", () => {
+  it("shows a fresh clone's root slots as generated on first run, with no step remaining", () => {
+    const report = localSecretStatus({ configPath, definitions: DEFINITIONS, config: { name: "app" } });
+    expect([report.rows.map((row) => [row.name, row.state]), report.remaining]).toEqual([
+      [
+        ["APP_KEY_A", "generated-on-first-run"],
+        ["APP_KEY_B", "generated-on-first-run"],
+      ],
+      0,
+    ]);
+  });
+});
+
+const KEY_A = "0123456789abcdef".repeat(4);
+const KEY_B = "fedcba9876543210".repeat(4);
+const TURNSTILE = "turnstile-dev-value-q7";
+const ACCOUNT = "4242";
+const DEV_VARS_VALUE = "dev-vars-value-zz9";
+const VALUES = [KEY_A, KEY_B, TURNSTILE, ACCOUNT, DEV_VARS_VALUE];
+
+const APP_NAME = "status-app";
+const SANDBOX = "use a sandbox or least-scope key: any agent in this workspace can read a dev value";
+const PROVIDED_FILE = ".forge/secrets/provided.json";
+
+const FULL: SecretDefinitions = {
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  TURNSTILE_SECRET_KEY: {
+    kind: "provided",
+    source: "the Turnstile widget's settings page",
+    schema: v.pipe(v.string(), v.minLength(1)),
+    host: "challenges.cloudflare.com",
+  },
+  ACCOUNT_ID: { kind: "provided", source: "the provider's account page", schema: v.pipe(v.string(), v.regex(/^\d+$/)) },
+};
+const CONFIG: WranglerConfig = { name: APP_NAME, vars: { APP_KEY_ACTIVE: "A", MODE: "dev" } };
+
+const parents: string[] = [];
+
+afterEach(() => {
+  for (const parent of parents.splice(0)) {
+    const secrets = join(parent, APP_NAME, ".forge", "secrets");
+    if (existsSync(secrets)) chmodSync(secrets, 0o700);
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+/** An app directory named `status-app`, so the egress step's `--for` is known, holding only a wrangler config. */
+function freshApp(): { app: string; config: string; secrets: string } {
+  const parent = mkdtempSync(join(tmpdir(), "forge-secret-status-app-"));
+  parents.push(parent);
+  const app = join(parent, APP_NAME);
+  mkdirSync(app);
+  writeFileSync(join(app, "wrangler.jsonc"), "{}\n", "utf-8");
+  return { app, config: join(app, "wrangler.jsonc"), secrets: join(app, ".forge", "secrets") };
+}
+
+function plant(path: string, content: string, mode = 0o600): void {
+  mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
+  writeFileSync(path, content, { encoding: "utf-8", mode });
+  chmodSync(path, mode);
+}
+
+function status(app: { config: string }, definitions: SecretDefinitions = FULL): SecretStatusReport {
+  return localSecretStatus({ configPath: app.config, definitions, config: CONFIG });
+}
+
+/** Every secret value this suite stores that appears anywhere in the report or its rendering. */
+function leaked(report: SecretStatusReport): string[] {
+  const printed = `${JSON.stringify(report)}\n${renderSecretStatus(report)}`;
+  return VALUES.filter((value) => printed.includes(value));
+}
+
+const ok = (name: string, kind: "root" | "provided", root: string | null = null): SecretStatusRow => ({ name, kind, root, state: "ok", next: [] });
+const firstRun = (slot: string): SecretStatusRow => ({
+  name: slot,
+  kind: "root",
+  root: "APP_KEY",
+  state: "generated-on-first-run",
+  next: ["run `forge cf dev`, which generates it"],
+});
+const MISSING_TURNSTILE: SecretStatusRow = {
+  name: "TURNSTILE_SECRET_KEY",
+  kind: "provided",
+  root: null,
+  state: "missing",
+  next: [
+    "source: the Turnstile widget's settings page",
+    "run `forge cf secret set TURNSTILE_SECRET_KEY`",
+    SANDBOX,
+    `devctl egress allow --for ${APP_NAME} --apply challenges.cloudflare.com`,
+  ],
+};
+const MISSING_ACCOUNT: SecretStatusRow = {
+  name: "ACCOUNT_ID",
+  kind: "provided",
+  root: null,
+  state: "missing",
+  next: ["source: the provider's account page", "run `forge cf secret set ACCOUNT_ID`", SANDBOX],
+};
+const ALL_SET = { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B };
+const ALL_PROVIDED = { TURNSTILE_SECRET_KEY: TURNSTILE, ACCOUNT_ID: ACCOUNT };
+
+describe("localSecretStatus — the rows of declared secrets", () => {
+  it("on a fresh clone lists each slot under its root and each provided value with its source, sandbox note and egress step", () => {
+    const report = status(freshApp());
+    expect([report, leaked(report)]).toEqual([
+      {
+        rows: [firstRun("APP_KEY_A"), firstRun("APP_KEY_B"), MISSING_TURNSTILE, MISSING_ACCOUNT],
+        target: { kind: "local" },
+        steps: [],
+        remaining: 2,
+        blocking: 2,
+      },
+      [],
+    ]);
+  });
+
+  it("names no egress step for a provided value that declares no host", () => {
+    const report = status(freshApp());
+    expect(report.rows.find((row) => row.name === "ACCOUNT_ID")?.next.some((step) => step.startsWith("devctl egress"))).toBe(false);
+  });
+
+  it("names the app directory's basename in the egress step, whatever the config is called", () => {
+    const app = freshApp();
+    const other = join(app.app, "wrangler.other.jsonc");
+    writeFileSync(other, "{}\n", "utf-8");
+    const report = localSecretStatus({ configPath: other, definitions: FULL, config: CONFIG });
+    expect(report.rows.find((row) => row.name === "TURNSTILE_SECRET_KEY")?.next.at(-1)).toBe(
+      `devctl egress allow --for ${APP_NAME} --apply challenges.cloudflare.com`,
+    );
+  });
+
+  it("is ready, with no step left, when every slot and provided value is set and valid", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    const report = status(app);
+    expect([report, leaked(report)]).toEqual([
+      {
+        rows: [
+          ok("APP_KEY_A", "root", "APP_KEY"),
+          ok("APP_KEY_B", "root", "APP_KEY"),
+          ok("TURNSTILE_SECRET_KEY", "provided"),
+          ok("ACCOUNT_ID", "provided"),
+        ],
+        target: { kind: "local" },
+        steps: [],
+        remaining: 0,
+        blocking: 0,
+      },
+      [],
+    ]);
+  });
+
+  it("shows a provided value its schema refuses as invalid, with the replace step, and counts it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, ACCOUNT_ID: "forty-two" }));
+    const report = status(app);
+    expect([report.rows.find((row) => row.name === "ACCOUNT_ID"), report.remaining, leaked(report)]).toEqual([
+      {
+        name: "ACCOUNT_ID",
+        kind: "provided",
+        root: null,
+        state: "invalid",
+        next: ["source: the provider's account page", `replace ACCOUNT_ID in ${PROVIDED_FILE}: its value fails the declared schema`, SANDBOX],
+      },
+      1,
+      [],
+    ]);
+  });
+
+  it("shows an empty provided value as missing", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, ACCOUNT_ID: "" }));
+    const report = status(app);
+    expect([report.rows.find((row) => row.name === "ACCOUNT_ID"), report.remaining]).toEqual([MISSING_ACCOUNT, 1]);
+  });
+
+  const slots: { name: string; stored: Record<string, string>; invalid: string }[] = [
+    { name: "a slot that is no hex key", stored: { APP_KEY_A: "not-a-key", APP_KEY_B: KEY_B }, invalid: "APP_KEY_A" },
+    { name: "a B slot equal to A", stored: { APP_KEY_A: KEY_A, APP_KEY_B: KEY_A }, invalid: "APP_KEY_B" },
+  ];
+
+  for (const { name, stored, invalid } of slots) {
+    it(`shows ${name} as invalid, replaced by \`forge cf dev\`, and counts it as a step`, () => {
+      const app = freshApp();
+      plant(join(app.secrets, "generated.json"), JSON.stringify(stored));
+      plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+      const report = status(app);
+      expect([report.rows.find((row) => row.name === invalid), report.remaining, leaked(report)]).toEqual([
+        { name: invalid, kind: "root", root: "APP_KEY", state: "invalid", next: ["run `forge cf dev`, which replaces it"] },
+        1,
+        [],
+      ]);
+    });
+  }
+
+  it("shows one missing slot as generated on first run, and does not count it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify({ APP_KEY_A: KEY_A }));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    const report = status(app);
+    expect([report.rows.slice(0, 2), report.remaining]).toEqual([[ok("APP_KEY_A", "root", "APP_KEY"), firstRun("APP_KEY_B")], 0]);
+  });
+});
+
+describe("localSecretStatus — the files", () => {
+  it("fails a group-readable provided.json, naming the file and its mode, and reads none of its values", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED), 0o640);
+    const report = status(app);
+    expect([report.rows.slice(2), report.remaining, leaked(report)]).toEqual([
+      [
+        MISSING_TURNSTILE,
+        MISSING_ACCOUNT,
+        {
+          name: PROVIDED_FILE,
+          kind: "file",
+          root: null,
+          state: "loose-permissions",
+          next: [`chmod 600 ${PROVIDED_FILE}: it is 640, readable beyond its owner`],
+        },
+      ],
+      3,
+      [],
+    ]);
+  });
+
+  it("fails a group-readable generated.json, naming it once", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET), 0o644);
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), report.remaining, leaked(report)]).toEqual([
+      [
+        {
+          name: ".forge/secrets/generated.json",
+          kind: "file",
+          root: null,
+          state: "loose-permissions",
+          next: ["chmod 600 .forge/secrets/generated.json: it is 644, readable beyond its owner"],
+        },
+      ],
+      1,
+      [],
+    ]);
+  });
+
+  it("fails a group-readable folder once, though both files sit in it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    chmodSync(app.secrets, 0o750);
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), leaked(report)]).toEqual([
+      [
+        {
+          name: ".forge/secrets",
+          kind: "file",
+          root: null,
+          state: "loose-permissions",
+          next: ["chmod 700 .forge/secrets: it is 750, readable beyond its owner"],
+        },
+      ],
+      [],
+    ]);
+  });
+
+  it("names an undeclared key in provided.json as a step, and no value", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, TURNSTYLE_KEY: TURNSTILE }));
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), leaked(report)]).toEqual([
+      [
+        {
+          name: PROVIDED_FILE,
+          kind: "file",
+          root: null,
+          state: "undeclared",
+          next: [`remove TURNSTYLE_KEY from ${PROVIDED_FILE}: no provided secret declares it`],
+        },
+      ],
+      [],
+    ]);
+  });
+
+  it("judges each declared provided value beside an undeclared key: ok with no step, the stray key one step", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify({ ...ALL_PROVIDED, TURNSTYLE_KEY: TURNSTILE }));
+    const report = status(app);
+    const providedRows = report.rows.filter((row) => row.kind === "provided");
+    expect([
+      providedRows.length > 0 && providedRows.every((row) => row.state === "ok" && row.next.length === 0),
+      report.rows.filter((row) => row.state === "undeclared").map((row) => row.next),
+      report.remaining,
+      leaked(report),
+    ]).toEqual([true, [[`remove TURNSTYLE_KEY from ${PROVIDED_FILE}: no provided secret declares it`]], 1, []]);
+  });
+
+  it("names a provided.json that is not JSON as a step, quoting none of it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "provided.json"), `TURNSTILE_SECRET_KEY=${TURNSTILE}\nACCOUNT_ID=${ACCOUNT}\n`);
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), leaked(report)]).toEqual([
+      [{ name: PROVIDED_FILE, kind: "file", root: null, state: "invalid", next: [`fix ${PROVIDED_FILE}: it is not one JSON object`] }],
+      [],
+    ]);
+  });
+
+  it("treats a malformed generated.json as generated on first run, no step of the developer's, and quotes none of it", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), `{"APP_KEY_A": "${KEY_A}", `);
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    const report = status(app);
+    expect([report.rows.slice(0, 2), report.rows.filter((row) => row.kind === "file"), report.remaining, leaked(report)]).toEqual([
+      [firstRun("APP_KEY_A"), firstRun("APP_KEY_B")],
+      [],
+      0,
+      [],
+    ]);
+  });
+});
+
+describe("localSecretStatus — stray secret files", () => {
+  it("shows a stray .dev.vars as a step naming the file, and reads none of its values", () => {
+    const app = freshApp();
+    writeFileSync(
+      join(app.app, ".dev.vars"),
+      `APP_KEY_A=${KEY_A}\nAPP_KEY_B=${KEY_B}\nTURNSTILE_SECRET_KEY=${TURNSTILE}\nACCOUNT_ID=${ACCOUNT}\nOTHER=${DEV_VARS_VALUE}\n`,
+    );
+    const report = status(app);
+    expect([report, leaked(report)]).toEqual([
+      {
+        rows: [
+          firstRun("APP_KEY_A"),
+          firstRun("APP_KEY_B"),
+          MISSING_TURNSTILE,
+          MISSING_ACCOUNT,
+          {
+            name: ".dev.vars",
+            kind: "file",
+            root: null,
+            state: "stray",
+            next: [`move each provided value it holds to ${PROVIDED_FILE}`, "delete .dev.vars: forge never reads it"],
+          },
+        ],
+        target: { kind: "local" },
+        steps: [],
+        remaining: 3,
+        blocking: 3,
+      },
+      [],
+    ]);
+  });
+
+  it("counts a stray file against an otherwise ready app", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    writeFileSync(join(app.app, ".dev.vars.staging"), `OTHER=${DEV_VARS_VALUE}\n`);
+    const report = status(app);
+    expect([report.rows.at(-1)?.name, report.rows.at(-1)?.state, report.remaining]).toEqual([".dev.vars.staging", "stray", 1]);
+  });
+
+  const strays: { name: string; file: string; content: string; next: string[] }[] = [
+    {
+      name: "a .secrets.local.json",
+      file: ".secrets.local.json",
+      content: JSON.stringify({ ACCOUNT_ID: ACCOUNT }),
+      next: [`move each provided value it holds to ${PROVIDED_FILE}`, "delete .secrets.local.json: forge never reads it"],
+    },
+    {
+      name: "a .env line holding a declared secret",
+      file: ".env",
+      content: `TURNSTILE_SECRET_KEY=${TURNSTILE}\n`,
+      next: [`move TURNSTILE_SECRET_KEY to ${PROVIDED_FILE}`, "delete the TURNSTILE_SECRET_KEY line from .env"],
+    },
+    {
+      name: "a .env.local line holding a var",
+      file: ".env.local",
+      content: `MODE=${DEV_VARS_VALUE}\n`,
+      next: ["delete the MODE line from .env.local: `vars` in the wrangler config supplies it"],
+    },
+  ];
+
+  for (const { name, file, content, next } of strays) {
+    it(`shows ${name} as a stray step naming the file, and no value`, () => {
+      const app = freshApp();
+      writeFileSync(join(app.app, file), content);
+      const report = status(app);
+      expect([report.rows.filter((row) => row.kind === "file"), leaked(report)]).toEqual([
+        [{ name: file, kind: "file", root: null, state: "stray", next }],
+        [],
+      ]);
+    });
+  }
+
+  it("shows a .env link that resolves to nothing as a stray step", () => {
+    const app = freshApp();
+    symlinkSync(join(app.app, "nowhere"), join(app.app, ".env"));
+    expect(status(app).rows.filter((row) => row.kind === "file")).toEqual([
+      { name: ".env", kind: "file", root: null, state: "stray", next: ["delete .env: it links to nothing"] },
+    ]);
+  });
+
+  it("lists strays with no secret declared at all", () => {
+    const app = freshApp();
+    writeFileSync(join(app.app, ".dev.vars"), `OTHER=${DEV_VARS_VALUE}\n`);
+    const report = status(app, {});
+    expect([report.rows.map((row) => row.name), report.remaining]).toEqual([[".dev.vars"], 1]);
+  });
+});
+
+describe("renderSecretStatus", () => {
+  const report: SecretStatusReport = {
+    target: { kind: "local" },
+    rows: [firstRun("APP_KEY_A"), ok("APP_KEY_B", "root", "APP_KEY"), MISSING_ACCOUNT],
+    steps: [],
+    remaining: 1,
+    blocking: 1,
+  };
+
+  it("renders one table of the rows, each row's steps joined by semicolons, and the verdict under it", () => {
+    const compact: SecretStatusReport = {
+      target: { kind: "local" },
+      steps: [],
+      blocking: 1,
+      rows: [
+        { name: "K_A", kind: "root", root: "K", state: "generated-on-first-run", next: ["run dev"] },
+        { name: "P", kind: "provided", root: null, state: "missing", next: ["a", "b"] },
+      ],
+      remaining: 1,
+    };
+    expect(renderSecretStatus(compact)).toBe(
+      [
+        "┌──────┬──────────┬────────────────────────┬─────────┐",
+        "│ Name │ Kind     │ State                  │ Next    │",
+        "├──────┼──────────┼────────────────────────┼─────────┤",
+        "│ K_A  │ root K   │ generated on first run │ run dev │",
+        "│ P    │ provided │ missing                │ a; b    │",
+        "└──────┴──────────┴────────────────────────┴─────────┘",
+        "1 step remains before `forge cf dev` will start",
+      ].join("\n"),
+    );
+  });
+
+  const verdicts: { remaining: number; expected: string }[] = [
+    { remaining: 0, expected: "ready: every declared secret is set locally" },
+    { remaining: 1, expected: "1 step remains before `forge cf dev` will start" },
+    { remaining: 3, expected: "3 steps remain before `forge cf dev` will start" },
+  ];
+
+  for (const { remaining, expected } of verdicts) {
+    it(`ends with "${expected}" when ${remaining} remain`, () => {
+      expect(
+        renderSecretStatus({ ...report, remaining })
+          .split("\n")
+          .at(-1),
+      ).toBe(expected);
+    });
+  }
+
+  it("says no secret is declared, and ready, when there are no rows", () => {
+    expect(renderSecretStatus({ target: { kind: "local" }, rows: [], steps: [], remaining: 0, blocking: 0 })).toBe(
+      "no secret is declared\nready: every declared secret is set locally",
+    );
+  });
+
+  it("wraps the steps to fit the width it is given", () => {
+    const lines = renderSecretStatus(report, { width: 100 }).split("\n");
+    expect(lines.every((line) => line.length <= 100)).toBe(true);
+  });
+});
+
+const REMOTE_DEFINITIONS: SecretDefinitions = {
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.pipe(v.string(), v.minLength(1)) },
+};
+const SETTLED_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
+// The top level carries no `secrets` block, so a staging report that showed top-level drift would read it in.
+const REMOTE_CONFIG: WranglerConfig = { name: "app", env: { staging: SETTLED_BLOCK } };
+const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: undefined };
+const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined };
+
+const SYNC_STAGING = "run `forge cf sync --env staging --commit`";
+const DEPLOY_STAGING = "deploy with `forge cf deploy -- --env staging`";
+const SET_STAGING = "run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace";
+const SOURCE = "source: the provider's dashboard";
+
+const slot = (name: string, missing: boolean): SecretStatusRow => ({
+  name,
+  kind: "root",
+  root: "APP_KEY",
+  state: missing ? "missing" : "ok",
+  next: missing ? [`${SYNC_STAGING}, which generates it`] : [],
+});
+const PROVIDED_MISSING: SecretStatusRow = { name: "API_KEY", kind: "provided", root: null, state: "missing", next: [SOURCE, SET_STAGING] };
+const PROVIDED_UNVERIFIED: SecretStatusRow = { name: "API_KEY", kind: "provided", root: null, state: "unverified", next: [] };
+
+describe("remoteSecretStatus — the rows and the ordered steps before a deploy", () => {
+  const cases: { case: string; remote: readonly string[] | null; config?: WranglerConfig; expected: Omit<SecretStatusReport, "target"> }[] = [
+    {
+      case: "a Worker that does not exist yet: the provided value first, drafting it; then sync; then deploy",
+      remote: null,
+      expected: {
+        rows: [slot("APP_KEY_A", true), slot("APP_KEY_B", true), PROVIDED_MISSING],
+        steps: [`API_KEY — ${SOURCE}; then ${SET_STAGING}; this drafts the Worker, which does not exist yet`, SYNC_STAGING, DEPLOY_STAGING],
+        remaining: 3,
+        blocking: 1,
+      },
+    },
+    {
+      case: "an existing Worker missing a slot and the provided value: the provided value, then sync, then deploy",
+      remote: ["APP_KEY_A"],
+      expected: {
+        rows: [slot("APP_KEY_A", false), slot("APP_KEY_B", true), PROVIDED_MISSING],
+        steps: [`API_KEY — ${SOURCE}; then ${SET_STAGING}`, SYNC_STAGING, DEPLOY_STAGING],
+        remaining: 2,
+        blocking: 1,
+      },
+    },
+    {
+      case: "an existing Worker missing only the provided value: no sync step",
+      remote: ["APP_KEY_A", "APP_KEY_B"],
+      expected: {
+        rows: [slot("APP_KEY_A", false), slot("APP_KEY_B", false), PROVIDED_MISSING],
+        steps: [`API_KEY — ${SOURCE}; then ${SET_STAGING}`, DEPLOY_STAGING],
+        remaining: 1,
+        blocking: 1,
+      },
+    },
+    {
+      case: "an existing Worker missing only slots: nothing blocking, sync then deploy",
+      remote: ["API_KEY"],
+      expected: {
+        rows: [slot("APP_KEY_A", true), slot("APP_KEY_B", true), PROVIDED_UNVERIFIED],
+        steps: [SYNC_STAGING, DEPLOY_STAGING],
+        remaining: 2,
+        blocking: 0,
+      },
+    },
+    {
+      case: "a fully set Worker: ready, its provided value unverified and not counted",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      expected: {
+        rows: [slot("APP_KEY_A", false), slot("APP_KEY_B", false), PROVIDED_UNVERIFIED],
+        steps: [DEPLOY_STAGING],
+        remaining: 0,
+        blocking: 0,
+      },
+    },
+    {
+      case: "a stale name: sync deletes it",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY", "OLD_KEY"],
+      expected: {
+        rows: [
+          slot("APP_KEY_A", false),
+          slot("APP_KEY_B", false),
+          PROVIDED_UNVERIFIED,
+          { name: "OLD_KEY", kind: "deployed", root: null, state: "stale", next: [`${SYNC_STAGING}, which deletes it: no declaration holds it`] },
+        ],
+        steps: [SYNC_STAGING, DEPLOY_STAGING],
+        remaining: 1,
+        blocking: 0,
+      },
+    },
+    {
+      case: "the environment's block lacking `secrets` and its selector: drift sync rewrites",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      config: { name: "app", secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" }, env: { staging: {} } },
+      expected: {
+        rows: [
+          slot("APP_KEY_A", false),
+          slot("APP_KEY_B", false),
+          PROVIDED_UNVERIFIED,
+          {
+            name: "secrets",
+            kind: "config",
+            root: null,
+            state: "drift",
+            next: [
+              "`env.staging` has no `secrets` block — wrangler does not inherit one into an environment",
+              `${SYNC_STAGING}, which rewrites it`,
+            ],
+          },
+          {
+            name: "APP_KEY_ACTIVE",
+            kind: "config",
+            root: null,
+            state: "drift",
+            next: ['`env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B"', `${SYNC_STAGING}, which rewrites it`],
+          },
+        ],
+        steps: [SYNC_STAGING, DEPLOY_STAGING],
+        remaining: 2,
+        blocking: 0,
+      },
+    },
+    {
+      case: "a var shadowing a secret: removed by hand, which sync does not do",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      config: { name: "app", env: { staging: { ...SETTLED_BLOCK, vars: { APP_KEY_ACTIVE: "A", API_KEY: "plain" } } } },
+      expected: {
+        rows: [
+          slot("APP_KEY_A", false),
+          slot("APP_KEY_B", false),
+          PROVIDED_UNVERIFIED,
+          {
+            name: "API_KEY",
+            kind: "config",
+            root: null,
+            state: "drift",
+            next: [
+              "`env.staging` declares `API_KEY` in `vars`, which Cloudflare would write over the secret of that name",
+              "remove API_KEY from `vars`",
+            ],
+          },
+        ],
+        steps: [DEPLOY_STAGING],
+        remaining: 1,
+        blocking: 0,
+      },
+    },
+  ];
+
+  for (const { case: name, remote, config, expected } of cases) {
+    it(`reports ${name}`, () => {
+      const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote });
+      expect(remoteSecretStatus({ plan, definitions: REMOTE_DEFINITIONS, config: config ?? REMOTE_CONFIG })).toEqual({
+        target: { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: remote !== null },
+        ...expected,
+      });
+    });
+  }
+
+  it("names the top-level Worker with --remote and the bare sync and deploy commands", () => {
+    const config: WranglerConfig = { name: "app", ...SETTLED_BLOCK };
+    const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: TOP, remote: ["APP_KEY_A"] });
+    const report = remoteSecretStatus({ plan, definitions: REMOTE_DEFINITIONS, config });
+    expect([report.steps, report.rows.map((row) => row.next)]).toEqual([
+      [
+        `API_KEY — ${SOURCE}; then run \`forge cf secret set API_KEY --remote\` on the host or in the dashboard, never in a workspace`,
+        "run `forge cf sync --commit`",
+        "deploy with `forge cf deploy`",
+      ],
+      [
+        [],
+        ["run `forge cf sync --commit`, which generates it"],
+        [SOURCE, "run `forge cf secret set API_KEY --remote` on the host or in the dashboard, never in a workspace"],
+      ],
+    ]);
+  });
+});
+
+describe("renderSecretStatus — a deployed Worker", () => {
+  const render = (remote: readonly string[] | null) =>
+    renderSecretStatus(
+      remoteSecretStatus({
+        plan: planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote }),
+        definitions: REMOTE_DEFINITIONS,
+        config: REMOTE_CONFIG,
+      }),
+      { width: 200 },
+    );
+
+  it("prints the table, the numbered steps and the verdict naming how many rows only a person can settle", () => {
+    expect(render(["APP_KEY_A"])).toBe(
+      [
+        "┌───────────┬──────────────┬─────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐",
+        "│ Name      │ Kind         │ State   │ Next                                                                                                                                    │",
+        "├───────────┼──────────────┼─────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤",
+        "│ APP_KEY_A │ root APP_KEY │ ok      │                                                                                                                                         │",
+        "│ APP_KEY_B │ root APP_KEY │ missing │ run `forge cf sync --env staging --commit`, which generates it                                                                          │",
+        "│ API_KEY   │ provided     │ missing │ source: the provider's dashboard; run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace │",
+        "└───────────┴──────────────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘",
+        "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
+        "2. run `forge cf sync --env staging --commit`",
+        "3. deploy with `forge cf deploy -- --env staging`",
+        "2 rows stand between app-staging and a deploy, 1 of them a provided value only a person can set",
+      ].join("\n"),
+    );
+  });
+
+  it("says ready, naming the Worker, under the one deploy step", () => {
+    expect(render(["APP_KEY_A", "APP_KEY_B", "API_KEY"]).split("\n").slice(-2)).toEqual([
+      "1. deploy with `forge cf deploy -- --env staging`",
+      "ready: every declared secret is set on app-staging",
+    ]);
+  });
+});

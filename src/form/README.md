@@ -26,9 +26,9 @@ The CSRF policy goes on the middleware chain once, and the action declares its s
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { createConfig, env } from "@y-core/forge/config";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
-import { CsrfConfigSchema } from "@y-core/forge/form";
+import { createConfig, defineSecrets } from "@y-core/forge/config";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
+import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
 import { fragmentResponse } from "@y-core/forge/http";
 import { renderSuccess } from "@y-core/forge/render/htmx";
 import { formMultilineText, formText, v } from "@y-core/forge/validation";
@@ -36,8 +36,12 @@ import { formMultilineText, formText, v } from "@y-core/forge/validation";
 import { defineAction } from "./handlers"; // createHandlerFactory<Bindings, AppConfig>()
 import { routes } from "./routes";
 
-const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
-const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
+const { secret } = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }, { kind: "at-rest" }] },
+});
+const appKey = secret("APP_KEY");
+const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
+const csrfRing = (bindings: object) => importKeyRing(appKeys.get(bindings).appKey);
 
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
@@ -64,8 +68,9 @@ const contactAction = defineAction(routes.contact, {
 ```
 
 Neither the CSRF field nor the Turnstile field appears in `ContactSchema`: a guard that consumed a field is what removes it before validation
-([`INPUT_VALIDATION.md`][iv-1d] §1d). The CSRF secret reaches the ring through `CsrfConfigSchema` in a config store
-([`INPUT_VALIDATION.md`][iv-5a] §5a). Validate the Turnstile keys with `TurnstileConfigSchema` ([`INPUT_VALIDATION.md`][iv-5] §5).
+([`INPUT_VALIDATION.md`][iv-1d] §1d). The CSRF ring's keys come from the `APP_KEY` root through `secret("APP_KEY")` in a config store, so a
+bad key fails where the config resolves ([`INPUT_VALIDATION.md`][iv-5a] §5a). Validate the Turnstile keys with `TurnstileConfigSchema`
+([`INPUT_VALIDATION.md`][iv-5] §5).
 
 ---
 
@@ -97,13 +102,13 @@ bind the token to the session id instead with `subject: "session"`. `csrfRing` i
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
   session: createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
   }),
   csrf: {
@@ -130,13 +135,13 @@ token, such as a webhook that proves itself with a signature instead. Which endp
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
   session: createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
   }),
   csrf: {
@@ -155,13 +160,13 @@ registration:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
   session: createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
   }),
   csrf: {
@@ -186,14 +191,14 @@ An app that registers its middleware with `app.use` itself mounts `csrfMintStage
 chain's to resolve, and `csrfMintStage` throws on it, so pass a resolver that reads the session:
 
 ```ts
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { csrfMintStage } from "@y-core/forge/form";
 import { createAnonymousSession, sessionCtx } from "@y-core/forge/session";
 
 app.use(
   "*",
   createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
   }),
 );
@@ -257,14 +262,14 @@ something the target can show:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { fragmentResponse } from "@y-core/forge/http";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
   session: createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
   }),
   csrf: {
@@ -326,15 +331,12 @@ sets `maxAgeMs` below 20 hours takes on under WCAG 2.2.1, are [`INPUT_VALIDATION
 
 ## Rotating the CSRF secret
 
-**The secret is a key ring: hex root secrets comma-joined, newest first.** The first signs, and every one still verifies, so a token minted before
-the rotation keeps working until it expires. The token carries the signing key's id, and `CsrfConfigSchema` accepts the comma-joined form.
+**The CSRF key is the `APP_KEY` root: two slots, of which the active one signs and both verify.** A token minted before a rotation keeps
+verifying, because the previous key stays in the other slot, and the token carries the id of the key that signed it.
 
-```bash
-CSRF_SECRET=9c1e…,ab3f…
-```
-
-Prepend the new secret, deploy, and remove the oldest once the token lifetime has elapsed — the procedure is [`INPUT_VALIDATION.md`][iv-3b] §3b's.
-Each secret is held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule; `openssl rand -hex 32` gives one that passes.
+The next rotation overwrites that key, so list the token lifetime in the root's `ttl` guard ([`INPUT_VALIDATION.md`][iv-3b] §3b), as the
+declaration in [Getting started](#getting-started) does with `CSRF_MAX_AGE_MS_DEFAULT`. How to rotate the root is
+[`src/crypto/keyring/README.md`][keyring-rotate]'s, and each key is held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule.
 
 **Tokens are signed under a subkey of their own.** The CSRF policy derives a `csrf` subkey from the ring, so a token signature never verifies as
 anything else signed under the same ring. It refuses the auth key ring, which `importKeyRing` did not build.
@@ -437,9 +439,9 @@ when a fresh isolate starts rather than mid-life.
 **Return no `CsrfResult.error` or `TurnstileResult.error` to a client.** Log it and branch on it; the policy and `defineAction` already answer
 without it ([`FORGE_ERRORS.md`][fe-1c] §1c, [`INPUT_VALIDATION.md`][iv-4b] §4b).
 
-**Pass the Turnstile secret as `secretKey`, never the site key**, and read both, like `CSRF_SECRET`, from bindings
-([`INPUT_VALIDATION.md`][iv-4a] §4a, [`SECURITY_HARDENING.md`][sh-8] §8). For tests, Cloudflare's always-pass keys are `TURNSTILE_TEST_KEYS` in
-`@y-core/forge/testing/form`.
+**Pass the Turnstile secret as `secretKey`, never the site key**, and read both from bindings, the secret key through
+`secret("TURNSTILE_SECRET_KEY")` ([`INPUT_VALIDATION.md`][iv-4a] §4a, [`SECURITY_HARDENING.md`][sh-8] §8). For tests, Cloudflare's always-pass
+keys are `TURNSTILE_TEST_KEYS` in `@y-core/forge/testing/form`.
 
 ---
 
@@ -466,7 +468,8 @@ without it ([`FORGE_ERRORS.md`][fe-1c] §1c, [`INPUT_VALIDATION.md`][iv-4b] §4b
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ../../docs/INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
 [iv-5]: ../../docs/INPUT_VALIDATION.md#5-config-schemas-for-csrf-and-turnstile
-[iv-5a]: ../../docs/INPUT_VALIDATION.md#5a-csrfconfigschema--csrf-secret-validation
+[iv-5a]: ../../docs/INPUT_VALIDATION.md#5a-the-csrf-key-is-checked-where-config-resolves
+[keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
 [mint-section]: #minting-a-token-for-another-path
 [ram-2b]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2b-action-only-routes-with-defineaction
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder

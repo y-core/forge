@@ -29,14 +29,14 @@ audience: consumer
 - §3 CSRF protection — the policy, keys, token minting
 - §3a The CSRF policy — guard mutating routes: the chain's one policy, what it refuses and with which status, the token's lifetime, and the
   required `subject`
-- §3b The CSRF key ring — import and rotation: the `csrf` subkey every token is signed under
+- §3b The CSRF key ring — import and rotation: the `APP_KEY` root, its `ttl` guard, and the `csrf` subkey every token is signed under
 - §3c `mintCsrf` — token minting for form injection: path scoping
 - §3d `createCsrfToken` and `verifyCsrfToken` — lower-level API: for a route the policy cannot cover
 - §4 Bot protection — Turnstile
 - §4a `verifyTurnstile` — Cloudflare Turnstile CAPTCHA: options, `expectedHostname`, and failing closed
 - §4b Guard refusal shape and its residual oracle: why a guard answers as a validation failure, and the residual that leaves
 - §5 Config schemas for CSRF and Turnstile: startup validation of credentials
-- §5a `CsrfConfigSchema` — CSRF secret validation: the key ring's length floor at parse
+- §5a The CSRF key is checked where config resolves: the `APP_KEY` root's length floor when the config resolves
 - §5b `TurnstileConfigSchema` — Turnstile credentials validation: the shape a keys override returns, and the per-request read
 
 ---
@@ -238,12 +238,12 @@ mutation with no token at all stays on `exclude` ([`ROUTING_AND_MIDDLEWARE.md`][
 
 ### 3b. The CSRF key ring — import and rotation
 
-CSRF tokens are signed under a `KeyRing` from `@y-core/forge/crypto/keyring`. Its secrets are hex-encoded strings held to
-[`SECURITY_HARDENING.md`][sh-8] §8's strength rule, comma-joined newest first in one variable. **Build the ring with
-`importKeyRing(parseKeyRingSecrets(value))` and hand it to the middleware or token functions; both refuse the auth key ring.**
+CSRF tokens are signed under a `KeyRing` from `@y-core/forge/crypto/keyring`, built from the two keys of the app's `APP_KEY` root (§5a). **Build
+the ring with `importKeyRing` over the keys `secret("APP_KEY")` resolves to, and hand it to the middleware or token functions; both refuse the auth
+key ring.**
 
-The first secret signs and every one verifies, and the token carries the signing key's id. **Rotate by prepending the new secret and removing the
-oldest once the token lifetime has elapsed.**
+The active key signs and both verify, and the token carries the signing key's id. **A rotation overwrites the old key only once the token lifetime
+has elapsed since the last one**, so the root's `ttl` guard lists that lifetime ([`CRYPTOGRAPHY.md`][c-7c] §7c).
 
 **Every token is signed under the ring's `csrf` subkey, never a root secret.** A ring shared with R2 signed URLs or at-rest sealing therefore
 shares no key with them.
@@ -334,12 +334,13 @@ is unchanged; only the server-side record is.
 
 ## 5. Config schemas for CSRF and Turnstile
 
-### 5a. `CsrfConfigSchema` — CSRF secret validation
+### 5a. The CSRF key is checked where config resolves
 
-It holds a key ring to the length half of [`SECURITY_HARDENING.md`][sh-8] §8 at parse.
-
-<!-- rule:forge-csrf-config-via-store --> `parseKeyRingSecrets` only splits the value, so a raw string reaches the length check only when
-`importKeyRing` runs: as a `500` on the first request that mints or verifies a token, rather than where the app validates its config.
+The CSRF key ring's keys come from the `APP_KEY` root through `secret("APP_KEY")` in a config store, and `Config.get` checks them when the app
+resolves that config: each slot shall hold one hex key of at least 64 characters, and the selector shall name a slot. A short or mistyped key
+therefore fails where the app resolves its config, with `Invalid environment:` naming the slot, rather than inside `importKeyRing` as a `500` on
+the first request that mints or verifies a token. The length half of [`SECURITY_HARDENING.md`][sh-8] §8 is checked there; the variety half runs
+when the ring is imported.
 
 ### 5b. `TurnstileConfigSchema` — Turnstile credentials validation
 
@@ -351,6 +352,7 @@ submission answers 500 — never an unguarded form.
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-3]: ../warden/canon/libs/BOUNDARIES.md#3-validate-at-the-boundary
 [b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
+[c-7c]: ./CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr-3b]: ../warden/canon/shared/CODE_RULES.md#3b-the-validation-facade
 [fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases

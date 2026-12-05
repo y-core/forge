@@ -480,7 +480,8 @@ expects a column no migration has applied, at the last cheap place to catch it.
 a remote migrate, then `&& forge cf deploy`.
 
 **`forge cf deploy --check` comes first, so an armed deploy is refused before anything is applied**, and `forge cf deploy` judges again before it
-uploads (`BUILD_TOOLING.md` §8b).
+uploads (`BUILD_TOOLING.md` §8b). In an app that declares secrets it also refuses while the deployed Worker lacks one, so the secrets steps run
+ahead of it (`BUILD_TOOLING.md` §4d).
 
 **`&&` is what stops the deploy, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having applied
 nothing, and a failed apply exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
@@ -488,8 +489,9 @@ nothing, and a failed apply exits non-zero too, so either way the build deploys 
 **The command carries `--yes`.** A deployed migrate asks before it applies (§9b) and a build has no terminal to ask at, so without `--yes` the
 migrate is refused and the build ships nothing. `--yes` confirms the apply; it passes no refusal.
 
-**The build authenticates from `--account-id` and `--api-token` alone**, never an exported variable, `wrangler login` or the config's
-`account_id`. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission and what was
+**The build authenticates from `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` alone**, set as build secrets, never from `wrangler login` or
+the config's `account_id` (`BUILD_TOOLING.md` §4d). The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names
+that permission and what was
 applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
 
 A team that keeps the apply a human step makes `forge db migrate status --check --target remote` the first half instead: it exits 1 while

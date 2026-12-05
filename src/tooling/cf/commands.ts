@@ -6,6 +6,7 @@ import { createDevCommand } from "./dev/command";
 import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./dev/deploy";
 import { createGenEnvCommand } from "./gen/cf-env-command";
 import { createSyncLifecycleCommand } from "./lifecycle/commands";
+import { createSecretCommand } from "./secrets/commands";
 import { createSyncZoneCommand } from "./zone/commands";
 
 type LooseFlags = Record<string, string | string[] | boolean | undefined>;
@@ -34,6 +35,7 @@ export function createCfCommands(): CommandBase {
   addCommand(gen, createGenEnvCommand());
   addCommand(cf, gen);
   addCommand(cf, createDevCommand());
+  addCommand(cf, createSecretCommand());
   addCommand(cf, createBuildCommand());
   addCommand(cf, createDeployCommand());
   addCommand(cf, createUploadCommand());

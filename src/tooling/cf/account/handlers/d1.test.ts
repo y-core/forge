@@ -12,7 +12,7 @@ import type { HandlerContext } from "./types";
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
 function makeCtx(overrides: Partial<HandlerContext> = {}): HandlerContext {
-  return { auth: AUTH, scriptName: "worker", prefix: "", dryRun: false, rotate: new Set<string>(), fetch: globalThis.fetch, ...overrides };
+  return { auth: AUTH, scriptName: "worker", prefix: "", dryRun: false, fetch: globalThis.fetch, ...overrides };
 }
 
 interface Call {

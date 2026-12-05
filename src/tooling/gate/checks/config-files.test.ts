@@ -466,37 +466,6 @@ describe("checkConfigFiles() — baseline", () => {
   it("reads comments and trailing commas, as oxlint and tsc do", () => {
     expect(baseline({ "tsconfig.json": `{\n  // the base\n  "extends": "${TSCONFIG_BASE}",\n  "include": ["src/**/*.ts"],\n}\n` })).toEqual([]);
   });
-
-  describe("the harness's config copy", () => {
-    const SPEC = { "tests/workerd/health.workerd.ts": 'import { serveWorker } from "@y-core/forge/testing/harness";\n' };
-    const UNIGNORED = [
-      ".gitignore",
-      "does not ignore `.wrangler-harness-*.json`, the config copy `serveWorker` leaves behind when a run is killed before `close()`",
-    ];
-
-    it("fails a repository whose spec imports the harness and whose `.gitignore` lacks the line", () => {
-      expect(baseline({ ...SPEC, ".gitignore": "node_modules/\n.wrangler/\n" })).toEqual([UNIGNORED]);
-    });
-
-    it("fails a repository with no `.gitignore` at all", () => {
-      expect(baseline(SPEC)).toEqual([UNIGNORED]);
-    });
-
-    it("passes the line as the README spells it, anchored at the root, or under any directory", () => {
-      for (const line of [".wrangler-harness-*.json", "/.wrangler-harness-*.json", "**/.wrangler-harness-*.json", ".wrangler-harness-*"])
-        expect(baseline({ ...SPEC, ".gitignore": `node_modules/\n${line}\n` })).toEqual([]);
-    });
-
-    it("does not count a negation, a comment or a directory-only line", () => {
-      expect(baseline({ ...SPEC, ".gitignore": "!.wrangler-harness-*.json\n# .wrangler-harness-*.json\n.wrangler-harness-*/\n" })).toEqual([
-        UNIGNORED,
-      ]);
-    });
-
-    it("asks nothing of a repository that never imports the harness", () => {
-      expect(baseline({ "tests/app.test.ts": 'import { fakeKV } from "@y-core/forge/testing";\n' })).toEqual([]);
-    });
-  });
 });
 
 describe("checkConfigFiles() — the node program", () => {

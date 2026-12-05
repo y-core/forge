@@ -1,58 +1,63 @@
 import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../cli/errors";
-import { readCfAuth } from "./auth";
+import { readCfApiToken, readCfAuth } from "./auth";
+import type { CfCredentialEnv } from "./types";
 
-const TOKEN_PAGE = "make the token at https://dash.cloudflare.com/profile/api-tokens";
+const SCOPE = "Account → Workers Scripts → Edit";
+const TOKEN_PAGE = "Make it at https://dash.cloudflare.com/profile/api-tokens";
 
-function refusal(flags: Record<string, unknown>): CliError {
+function refusal(read: () => unknown): CliError {
   try {
-    readCfAuth(flags);
+    read();
   } catch (error) {
     if (error instanceof CliError) return error;
     throw error;
   }
-  throw new Error("readCfAuth did not refuse");
+  throw new Error("the reader did not refuse");
 }
 
+const auth = (env: CfCredentialEnv) => refusal(() => readCfAuth(env, SCOPE));
+
 describe("readCfAuth", () => {
-  it("answers both flags when both are given", () => {
-    expect(readCfAuth({ "account-id": "acct", "api-token": "tok" })).toEqual({ accountId: "acct", apiToken: "tok" });
+  it("answers both variables when both are set", () => {
+    expect(readCfAuth({ CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "tok" }, SCOPE)).toEqual({ accountId: "acct", apiToken: "tok" });
   });
 
-  it("names the account id alone when only it is missing", () => {
-    const error = refusal({ "api-token": "tok" });
+  it("names the account id alone, and the scope, when only it is missing", () => {
+    const error = auth({ CLOUDFLARE_API_TOKEN: "tok" });
     expect(error.kind).toBe("invalid-args");
-    expect(error.message).toBe(`--account-id is not given. Pass it to a remote command; ${TOKEN_PAGE}`);
+    expect(error.message).toBe(`CLOUDFLARE_ACCOUNT_ID is not set. Export it; the token needs ${SCOPE}. ${TOKEN_PAGE}`);
   });
 
-  it("names the token alone when only it is missing", () => {
-    expect(refusal({ "account-id": "acct" }).message).toBe(`--api-token is not given. Pass it to a remote command; ${TOKEN_PAGE}`);
+  it("names the token alone when only it is missing, and never the account id's value", () => {
+    const error = auth({ CLOUDFLARE_ACCOUNT_ID: "acct-value" });
+    expect(error.message).toBe(`CLOUDFLARE_API_TOKEN is not set. Export it; the token needs ${SCOPE}. ${TOKEN_PAGE}`);
+    expect(error.message).not.toContain("acct-value");
   });
 
-  it("names both in one message when neither is given", () => {
-    expect(refusal({}).message).toBe(`--account-id and --api-token are not given. Pass both to a remote command; ${TOKEN_PAGE}`);
+  it("names both in one message when neither is set", () => {
+    expect(auth({}).message).toBe(
+      `CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs ${SCOPE}. ${TOKEN_PAGE}`,
+    );
   });
 
-  it("counts an empty string as missing", () => {
-    expect(refusal({ "account-id": "", "api-token": "tok" }).message).toStartWith("--account-id is not given.");
-    expect(refusal({ "account-id": "", "api-token": "" }).message).toStartWith("--account-id and --api-token are not given.");
+  it("counts an empty string as unset", () => {
+    expect(auth({ CLOUDFLARE_ACCOUNT_ID: "", CLOUDFLARE_API_TOKEN: "tok" }).message).toStartWith("CLOUDFLARE_ACCOUNT_ID is not set.");
+    expect(auth({ CLOUDFLARE_ACCOUNT_ID: "", CLOUDFLARE_API_TOKEN: "" }).message).toStartWith(
+      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.",
+    );
+  });
+});
+
+describe("readCfApiToken", () => {
+  it("answers the token alone", () => {
+    expect(readCfApiToken({ CLOUDFLARE_API_TOKEN: "tok" }, SCOPE)).toBe("tok");
   });
 
-  it("reads no environment variable, so an exported credential authenticates nothing", () => {
-    const saved = { id: process.env.CLOUDFLARE_ACCOUNT_ID, token: process.env.CLOUDFLARE_API_TOKEN };
-    process.env.CLOUDFLARE_ACCOUNT_ID = "env-acct";
-    process.env.CLOUDFLARE_API_TOKEN = "env-tok";
-    try {
-      expect(refusal({}).message).toStartWith("--account-id and --api-token are not given.");
-    } finally {
-      for (const [name, value] of [
-        ["CLOUDFLARE_ACCOUNT_ID", saved.id],
-        ["CLOUDFLARE_API_TOKEN", saved.token],
-      ] as const) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
+  it("refuses an unset or empty token naming the variable and the scope", () => {
+    expect(refusal(() => readCfApiToken({ CLOUDFLARE_API_TOKEN: "" }, SCOPE)).message).toBe(
+      `CLOUDFLARE_API_TOKEN is not set. Export it; the token needs ${SCOPE}. ${TOKEN_PAGE}`,
+    );
   });
 });

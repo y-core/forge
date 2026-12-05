@@ -98,6 +98,31 @@ describe("createCfClient()", () => {
     expect(sent).toEqual([{ method: "PATCH", contentType: "application/json", body: { a: { b: 1 } } }]);
   });
 
+  it("sends the media type an operation names in place of application/json", async () => {
+    const sent: (string | null)[] = [];
+    const fetchFn: typeof globalThis.fetch = async (_url, init) => {
+      sent.push(new Headers(init?.headers).get("Content-Type"));
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: null }), { status: 200 });
+    };
+    const merge: CfOperation<unknown> = { name: "PATCH /merge", result: v.unknown(), contentType: "application/merge-patch+json" };
+    await createCfClient(AUTH, fetchFn).patch("/path", { secrets: { A: null } }, merge);
+    expect(sent).toEqual(["application/merge-patch+json"]);
+  });
+
+  it("sends a FormData body with no Content-Type of its own, so fetch writes the multipart boundary", async () => {
+    const sent: { contentType: string | null; authorization: string | null; isForm: boolean }[] = [];
+    const fetchFn: typeof globalThis.fetch = async (_url, init) => {
+      const headers = new Headers(init?.headers);
+      sent.push({ contentType: headers.get("Content-Type"), authorization: headers.get("Authorization"), isForm: init?.body instanceof FormData });
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: null }), { status: 200 });
+    };
+    const form = new FormData();
+    form.set("metadata", "{}");
+    const merge: CfOperation<unknown> = { name: "PUT /form", result: v.unknown(), contentType: "application/merge-patch+json" };
+    await createCfClient(AUTH, fetchFn).put("/path", form, merge);
+    expect(sent).toEqual([{ contentType: null, authorization: "Bearer test-token", isForm: true }]);
+  });
+
   it("refuses a PATCH result the operation's schema rejects, naming the operation", async () => {
     const r = await createCfClient(AUTH, makeFetch(200, { success: true, result: { id: 7 } })).patch(
       "/path",

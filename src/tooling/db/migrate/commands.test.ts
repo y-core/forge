@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
 import { execute } from "../../cli/execute";
 import { createDbCommands } from "../commands";
-import { bufferedIO, cfEnvelope, composed, fakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH, REMOTE_ARGS } from "../db.fixture";
+import { bufferedIO, cfEnvelope, composed, fakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH } from "../db.fixture";
 import { formatComposeHeader } from "../schema/header";
 import type { DbHostConfig, FakeDbIo, Home } from "../types";
 import { RECORDED_CHECKSUM_SELECT } from "./checksum";
@@ -183,7 +183,7 @@ describe("forge db migrate", () => {
     [
       "--target remote while the database_id is a placeholder",
       [{ binding: "DB", database_name: "app-db", database_id: "app-db-local", migrations_dir: "config/db/migrations" }],
-      ["--target", "remote", ...REMOTE_ARGS],
+      ["--target", "remote"],
       "remote is refused while wrangler.jsonc's database_id is the placeholder app-db-local",
     ],
   ];
@@ -229,24 +229,25 @@ describe("forge db migrate against the deployed database", () => {
       const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
       wire(io);
 
-      const { sent, value: result } = await recordingGlobalFetch(() =>
-        drive(io, ["migrate", "--root", root, "--target", "remote", ...REMOTE_ARGS, flag]),
-      );
+      const { sent, value: result } = await recordingGlobalFetch(() => drive(io, ["migrate", "--root", root, "--target", "remote", flag]));
 
       expect([result.code, result.err, result.out.at(-1), sent]).toEqual([null, [], last, []]);
       expect(io.restCalls.length).toBeGreaterThan(0);
     });
   }
 
-  it("refuses before any request when --api-token is not given", async () => {
+  it("refuses before any request when CLOUDFLARE_API_TOKEN is not set", async () => {
     const root = appRoot();
-    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+    const io = fakeDbIo(
+      { [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT },
+      { now: NOW, homes: [REMOTE_HOME], env: { CLOUDFLARE_ACCOUNT_ID: "acct" } },
+    );
     wire(io);
 
-    const result = await drive(io, ["migrate", "--root", root, "--target", "remote", "--account-id", "acct", "--yes"]);
+    const result = await drive(io, ["migrate", "--root", root, "--target", "remote", "--yes"]);
 
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("--api-token is not given. Pass it to a remote command");
+    expect(result.err.join("\n")).toContain("CLOUDFLARE_API_TOKEN is not set.");
     expect(io.restCalls).toEqual([]);
   });
 });
@@ -621,7 +622,7 @@ describe("forge db lint", () => {
     const io = fakeDbIo({ [migration(root, "0001_init")]: INIT }, { now: NOW });
     wire(io);
 
-    const result = await drive(io, ["lint", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const result = await drive(io, ["lint", "--root", root, "--target", "remote"]);
 
     expect(result.code).toBe(1);
     expect(result.err.join("\n")).toContain("remote is refused while wrangler.jsonc's database_id is the placeholder app-db-local");
@@ -632,7 +633,7 @@ describe("forge db lint", () => {
     const io = fakeDbIo({ [migration(root, "0001_init")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
     wire(io);
 
-    const result = await drive(io, ["lint", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const result = await drive(io, ["lint", "--root", root, "--target", "remote"]);
 
     expect([result.code, result.out]).toEqual([null, ["1 pending migration(s) on app-db (remote) — no findings"]]);
     expect(sentBatches(io)).toContain(INVENTORY_SELECT);

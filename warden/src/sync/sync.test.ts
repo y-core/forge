@@ -710,6 +710,11 @@ describe("the shipped fleet settings", () => {
     }
   });
 
+  it("denies reading the developer's provided secret values, and leaves forge's throwaway generated keys readable", () => {
+    const reads = settings.permissions.deny.filter((rule: string) => rule.includes(".forge/secrets/"));
+    expect(reads).toEqual(["Read(**/.forge/secrets/provided.json)"]);
+  });
+
   // The workspace holds no GitHub CLI and no Cloudflare credential, so a deny on `gh`, wrangler or `forge cf` guards nothing and blocks `--check`.
   it("holds no gh, wrangler or forge cf deny rule", () => {
     expect(settings.permissions.deny.filter((rule: string) => /^Bash\((?:gh |(?:bun x |bunx )?(?:wrangler|forge cf) )/.test(rule))).toEqual([]);

@@ -1,183 +1,135 @@
-import { existsSync } from "node:fs";
+import process from "node:process";
 
+import type { SecretDefinitions } from "../../../../config/types";
 import { createCfClient } from "../../api/client";
-import { workerSecrets } from "../../api/endpoints";
 import { describeCfFailure } from "../../api/errors";
-import { CF_OPERATIONS } from "../../api/operations";
-import { DEV_ONLY_BINDINGS } from "../../dev/armed";
-import type { ResourceType, SyncResult } from "../../types";
-import { devVarsPath, readDevVars } from "./devvars";
-import { randomSecret } from "./rotate";
-import { failureRows } from "./rows";
-import type { DevVarKind } from "./types";
-import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
+import type { CfClient } from "../../api/types";
+import { applySecretsPlan, describeSecretsWriteFailure, planSecrets, readRemoteSecretNames, secretsTargets } from "../../secrets/remote";
+import { secretSetCommand } from "../../secrets/status";
+import type { SecretsHandlerOptions, SecretsPlan, SecretsPlanRow, SecretsTarget } from "../../secrets/types";
+import type { SyncResult } from "../../types";
+import type { HandlerContext, ResourceHandler } from "./types";
 
-interface SecretEntry {
-  name: string;
-  value: string;
-  conflictsWithVar: boolean;
+const DRAFT = "a deny-all stub, workers.dev and previews off";
+
+const IN_WORKSPACE =
+  "a deployed Worker's secrets are written on the host or in its deploy pipeline, never in a workspace (IS_SANDBOX=1); nothing was sent: run `forge cf sync --commit` there";
+
+/** What one target's reconcile reports: its rows, and a note on a Worker that is or would be drafted. */
+interface TargetOutcome {
+  results: SyncResult[];
+  notes: string[];
 }
 
-const identities = (entries: SecretEntry[]) => entries.map((e) => ({ binding: e.name, remoteName: e.name }));
-
-/** Every request these handlers make carries a secret, so no upstream text is ever quoted. */
-const REDACT = { redactMessage: true } as const;
-
-/** The detail an `in-sync` secret row carries, since the secrets listing returns no value to compare. */
-const NAME_ONLY_DETAIL = "name only (value not readable)";
-
-/** The detail a refused secret row carries. One name cannot be both a plain_text var and a secret_text secret. */
-const VAR_CONFLICT_DETAIL = "also declared in `vars`; remove it from one side — a name cannot be both plain_text and secret_text";
-
-/** The detail a refused development-only binding carries. */
-const DEV_ONLY_DETAIL =
-  "a development-only binding: only an armed build reads it, so it never goes to a deployed Worker — drop its `# forge:push` marker";
-
-/** What this run intends to send for one secret, decided before any request is made. */
-type Plan = { kind: "row"; result: SyncResult } | { kind: "write"; name: string; value: string; existed: boolean; rotated: boolean };
-
-/** Decides what this run will send for one secret, before any request is made. */
-function planSecret(entry: SecretEntry, kind: SecretsHandlerSpec["kind"], remoteNames: ReadonlySet<string>, ctx: HandlerContext): Plan {
-  const type: ResourceType = kind === "rotatable" ? "rotatable_secrets" : "secrets";
-  const existed = remoteNames.has(entry.name);
-  const row = { resourceType: type, binding: entry.name, remoteName: entry.name, local: true, remote: existed };
-
-  if (DEV_ONLY_BINDINGS.includes(entry.name)) return { kind: "row", result: { ...row, action: "refused", detail: DEV_ONLY_DETAIL } };
-
-  // Above the `rotatable` branch, so `--rotate` is covered by where this sits rather than by a
-  // second arm, and so no path below can mint a write for a name the config also declares plainly.
-  if (entry.conflictsWithVar) return { kind: "row", result: { ...row, action: "refused", detail: VAR_CONFLICT_DETAIL } };
-
-  if (kind === "rotatable") {
-    // A rotatable secret that is not there yet has no old value to destroy, so `--commit` alone
-    // generates it; `--rotate` is only what it takes to replace a value that already exists.
-    const generate = !existed || ctx.rotate.has(entry.name);
-    if (!generate) return { kind: "row", result: { ...row, action: "in-sync", detail: NAME_ONLY_DETAIL } };
-
-    if (ctx.dryRun) return { kind: "row", result: { ...row, action: "would-rotate" } };
-    // Never `entry.value`: a development secret must not become the production one.
-    return { kind: "write", name: entry.name, value: randomSecret(), existed, rotated: true };
-  }
-
-  if (existed) return { kind: "row", result: { ...row, action: "in-sync", detail: NAME_ONLY_DETAIL } };
-  if (ctx.dryRun) return { kind: "row", result: { ...row, action: "would-create" } };
-  return { kind: "write", name: entry.name, value: entry.value, existed, rotated: false };
+function rootRow(row: Extract<SecretsPlanRow, { kind: "root" }>, committed: boolean): Omit<SyncResult, "resourceType" | "remoteName"> {
+  if (row.missing.length === 0)
+    return { binding: row.name, action: "in-sync", detail: `${row.name}_A and ${row.name}_B set`, local: true, remote: true };
+  const slots = row.missing.join(" and ");
+  return committed
+    ? { binding: row.name, action: "created", detail: `generated ${slots} remotely; no value was written locally`, local: true, remote: false }
+    : {
+        binding: row.name,
+        action: "would-create",
+        detail: `missing ${slots}; --commit generates ${row.missing.length === 1 ? "it" : "them"} remotely, in memory`,
+        local: true,
+        remote: false,
+      };
 }
 
-/** The row for a completed write. A rotated value is stated as rotated, never shown. */
-function writeRow(write: Extract<Plan, { kind: "write" }>, type: ResourceType, ok: boolean, detail: string): SyncResult {
-  // A generated value replacing nothing is a create; replacing one is a rotation.
-  const action = !write.existed ? "created" : write.rotated ? "rotated" : "updated";
-  return {
-    resourceType: type,
-    binding: write.name,
-    remoteName: write.name,
-    action: ok ? action : "error",
-    local: true,
-    // `remote` is presence, not success: a failed write of a secret the listing just
-    // proved exists leaves the old value sitting on the remote.
-    remote: ok || write.existed,
-    detail: ok && write.rotated ? "a new value was generated and pushed; .dev.vars is unchanged" : detail,
-  };
-}
-
-/** A remote secret no `.dev.vars` key claims. Never written and never deleted — only named. */
-function orphanRows(remoteNames: Iterable<string>, declared: ReadonlySet<string>): SyncResult[] {
-  return [...remoteNames]
-    .filter((name) => !declared.has(name))
-    .map((name) => ({
-      resourceType: "secrets" as const,
-      binding: name,
-      remoteName: name,
-      action: "remote-only" as const,
-      local: false,
-      remote: true,
-      detail: "not declared in .dev.vars; --commit never removes it",
-    }));
-}
-
-/** The note for a `.dev.vars` that yielded no keys, distinguishing an absent file from an empty one. */
-function emptyNote(path: string): string {
-  return existsSync(path) ? `.dev.vars at ${path} defines no keys.` : `No .dev.vars at ${path}.`;
-}
-
-interface SecretsHandlerSpec {
-  kind: Extract<DevVarKind, "secret" | "rotatable">;
-  type: ResourceType;
-  displayName: string;
-  /** Only one handler may name the orphans, or a remote secret is reported twice. */
-  reportsOrphans: boolean;
-}
-
-/** Creates a secrets handler reading the `.dev.vars` beside the given config path. */
-function createHandler(configPath: string, spec: SecretsHandlerSpec): ResourceHandler<SecretEntry> {
-  const path = devVarsPath(configPath);
-
-  return {
-    type: spec.type,
-    displayName: spec.displayName,
-    // Only the handler that names the orphans has anything to say when the local side is bare.
-    reportsEmpty: spec.reportsOrphans,
-
-    extract(config) {
-      const vars = new Set(Object.keys(config.vars ?? {}));
-      return readDevVars(path)
-        .filter((v) => v.kind === spec.kind || (spec.kind === "secret" && v.kind === "ring"))
-        .map((v) => ({ name: v.name, value: v.value, conflictsWithVar: vars.has(v.name) }));
-    },
-
-    async reconcile(entries, ctx): Promise<ReconcileResult<SecretEntry>> {
-      // Concluded without a request, and therefore without needing credentials.
-      if (entries.length === 0 && !spec.reportsOrphans) return { entries, results: [] };
-      if (entries.length === 0 && !existsSync(path)) return { entries, results: [], notes: [emptyNote(path)] };
-
-      const declared = new Set(readDevVars(path).map((v) => v.name));
-      const { results } = await reconcileWorker({ entries, ctx, spec, declared });
-
-      if (results.length === 0) return { entries, results, notes: [emptyNote(path)] };
-      return { entries, results };
-    },
-  };
-}
-
-interface ReconcileArgs {
-  entries: SecretEntry[];
-  ctx: HandlerContext;
-  spec: SecretsHandlerSpec;
-  declared: ReadonlySet<string>;
-}
-
-async function reconcileWorker({ entries, ctx, spec, declared }: ReconcileArgs): Promise<ReconcileResult<SecretEntry>> {
-  const client = createCfClient(ctx.auth, ctx.fetch);
-  const path = workerSecrets(ctx.auth.accountId, ctx.scriptName);
-  const listResult = await client.get(path, CF_OPERATIONS.listWorkerSecrets);
-
-  if (!listResult.ok) return { entries, results: failureRows(spec.type, identities(entries), listResult.error, ctx, REDACT) };
-
-  const remoteNames = new Set(listResult.data.map((s) => s.name));
-  const results: SyncResult[] = [];
-
-  for (const entry of entries) {
-    const plan = planSecret(entry, spec.kind, remoteNames, ctx);
-    if (plan.kind === "row") {
-      results.push(plan.result);
-      continue;
+function planRow(row: SecretsPlanRow, target: SecretsTarget, committed: boolean): Omit<SyncResult, "resourceType" | "remoteName"> {
+  switch (row.kind) {
+    case "root":
+      return rootRow(row, committed);
+    case "provided": {
+      const set = `\`${secretSetCommand(row.name, target.env)}\``;
+      return row.present
+        ? {
+            binding: row.name,
+            action: "unverified",
+            detail: `Cloudflare never returns a value to compare; ${set} replaces it`,
+            local: true,
+            remote: true,
+          }
+        : {
+            binding: row.name,
+            action: "missing",
+            detail: `run ${set} on the host or in the dashboard; sync never pushes it`,
+            local: true,
+            remote: false,
+          };
     }
-
-    const putResult = await client.put(path, { name: plan.name, text: plan.value, type: "secret_text" }, CF_OPERATIONS.putWorkerSecret);
-    results.push(writeRow(plan, spec.type, putResult.ok, putResult.ok ? "" : describeCfFailure(putResult.error, ctx.scriptName, REDACT)));
+    case "stale":
+      return committed
+        ? { binding: row.name, action: "deleted", detail: "no declaration holds it", local: false, remote: false }
+        : { binding: row.name, action: "stale", detail: "no declaration holds it", local: false, remote: true };
   }
-
-  if (spec.reportsOrphans) results.push(...orphanRows(remoteNames, declared));
-  return { entries, results };
 }
 
-/** Fixed secrets and key rings: the local value is the one that goes remote, and only where the remote has none. */
-export function createSecretsHandler(configPath: string): ResourceHandler<SecretEntry> {
-  return createHandler(configPath, { kind: "secret", type: "secrets", displayName: "Secrets", reportsOrphans: true });
+function isPending(row: SecretsPlanRow): boolean {
+  return row.kind === "stale" || (row.kind === "root" && row.missing.length > 0);
 }
 
-/** Rotatable secrets: the local value never leaves, and `--rotate` makes the remote one. */
-export function createRotatableSecretsHandler(configPath: string): ResourceHandler<SecretEntry> {
-  return createHandler(configPath, { kind: "rotatable", type: "rotatable_secrets", displayName: "Rotatable Secrets", reportsOrphans: false });
+/** The plan's rows, each pending one marked failed with `failure` when its write did not land. */
+function planResults(plan: SecretsPlan, committed: boolean, failure?: string): SyncResult[] {
+  return plan.rows.map((row): SyncResult => {
+    const base = { resourceType: "secrets" as const, remoteName: plan.target.scriptName };
+    if (failure !== undefined && isPending(row)) return { ...base, binding: row.name, action: "error", detail: failure };
+    return { ...base, ...planRow(row, plan.target, committed) };
+  });
+}
+
+function errorRows(definitions: SecretDefinitions, target: SecretsTarget, detail: string): SyncResult[] {
+  return Object.keys(definitions).map((name) => ({
+    resourceType: "secrets",
+    binding: name,
+    remoteName: target.scriptName,
+    action: "error",
+    detail,
+  }));
+}
+
+async function reconcileTarget(
+  client: CfClient,
+  ctx: HandlerContext,
+  definitions: SecretDefinitions,
+  target: SecretsTarget,
+  sandboxed: boolean,
+): Promise<TargetOutcome> {
+  const remote = await readRemoteSecretNames(client, ctx.auth.accountId, target.scriptName);
+  if (!remote.ok)
+    return { results: errorRows(definitions, target, describeCfFailure(remote.error, target.scriptName, { redactMessage: true })), notes: [] };
+  const plan = planSecrets({ definitions, target, remote: remote.data });
+  if (ctx.dryRun) {
+    const drafts = !plan.workerExists && plan.generate.length > 0;
+    return { results: planResults(plan, false), notes: drafts ? [`${target.scriptName} does not exist yet: --commit drafts ${DRAFT}, first`] : [] };
+  }
+  if (sandboxed && plan.rows.some(isPending)) return { results: planResults(plan, true, IN_WORKSPACE), notes: [] };
+  const applied = await applySecretsPlan(client, ctx.auth.accountId, plan);
+  if (!applied.ok) return { results: planResults(plan, true, describeSecretsWriteFailure(applied.error, target.scriptName)), notes: [] };
+  return {
+    results: planResults(plan, true),
+    notes: applied.data.drafted ? [`drafted ${target.scriptName} as ${DRAFT}, then wrote its secrets`] : [],
+  };
+}
+
+/** The secrets section: per deployed Worker, generates each missing root slot remotely and deletes each stale name under `--commit`, outside a workspace alone; never pushes a provided value and reads no local file. */
+export function createSecretsHandler(options?: SecretsHandlerOptions): ResourceHandler<SecretsTarget> {
+  const definitions = options?.definitions;
+  const sandboxed = (options?.processEnv ?? process.env).IS_SANDBOX === "1";
+  return {
+    type: "secrets",
+    displayName: "Secrets",
+    extract(config) {
+      if (definitions === undefined) return [];
+      const targets = secretsTargets(config, options?.env);
+      return targets.ok ? [...targets.data] : [];
+    },
+    async reconcile(entries, ctx) {
+      if (definitions === undefined) return { entries, results: [] };
+      const client = createCfClient(ctx.auth, ctx.fetch);
+      const outcomes: TargetOutcome[] = [];
+      for (const target of entries) outcomes.push(await reconcileTarget(client, ctx, definitions, target, sandboxed));
+      return { entries, results: outcomes.flatMap((o) => o.results), notes: outcomes.flatMap((o) => o.notes) };
+    },
+  };
 }

@@ -1,6 +1,7 @@
 import { DEFAULT_BACKUP_PREFIX, latestD1Backup } from "../../../storage/backup/list";
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import type { BackupBucket, D1BackupSidecar } from "../../../storage/backup/types";
+import { D1_WRITE_PERMISSION } from "../../cf/api/endpoints";
 import { readCfAuth } from "../../cf/auth";
 import { readDeployment } from "../../cf/config/environment";
 import { resolveLifecycleBucket } from "../../cf/lifecycle/commands";
@@ -58,7 +59,7 @@ export function dumpHome(run: Pick<DbRunContext, "home" | "config">): Home {
 /** The bucket the dumps are in: the dev session's own R2 for a local target, else the deployed bucket over REST. @internal */
 export async function openDumpBucket(run: DbRunContext, source: DumpSource): Promise<BackupBucket> {
   if (run.home.persistTo !== null) return run.io.bucket(dumpHome(run), source.binding);
-  return restBackupBucket(run.io, run.home.auth ?? readCfAuth({}), source.bucketName);
+  return restBackupBucket(run.io, run.home.auth ?? readCfAuth(run.io.env, D1_WRITE_PERMISSION), source.bucketName);
 }
 
 /** A deployed home read for the census over D1's REST query, one request per statement. @internal */
@@ -74,7 +75,7 @@ export async function openBackupPorts(run: DbRunContext, source: DumpSource): Pr
     return {
       bucket,
       database: deployedCensusDatabase(run.io, run.home),
-      transfer: restTransfer(run.io, run.home.auth ?? readCfAuth({}), run.home.databaseId),
+      transfer: restTransfer(run.io, run.home.auth ?? readCfAuth(run.io.env, D1_WRITE_PERMISSION), run.home.databaseId),
       upload: "stream",
     };
   }

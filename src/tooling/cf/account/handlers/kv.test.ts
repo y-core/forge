@@ -7,7 +7,7 @@ import type { HandlerContext } from "./types";
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
 function makeCtx(overrides: Partial<HandlerContext> = {}): HandlerContext {
-  return { auth: AUTH, scriptName: "my-worker", prefix: "", dryRun: false, rotate: new Set<string>(), fetch: globalThis.fetch, ...overrides };
+  return { auth: AUTH, scriptName: "my-worker", prefix: "", dryRun: false, fetch: globalThis.fetch, ...overrides };
 }
 
 function makeFetch(namespaces: unknown[], createResult?: unknown): typeof globalThis.fetch {
@@ -95,7 +95,7 @@ describe("kvHandler.reconcile()", () => {
     const res = await kvHandler.reconcile([{ binding: "MY_KV" }], ctx);
     expect(res.results[0]?.action).toBe("error");
     expect(res.results[0]?.detail).toBe(
-      'worker script · auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 1',
+      'worker script · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 1',
     );
   });
 

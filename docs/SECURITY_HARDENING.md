@@ -360,11 +360,11 @@ how to clear a stored policy, are in [Shaping Strict-Transport-Security][securit
 **`SITE_ORIGIN` is the derivation source.** `deriveAllowedOrigins` (`src/security/url.ts`) builds the allowed-origin set from it, and
 `BaseUrlConfigSchema` validates it at boot. In dev that value is the canonical proxy origin — the same URL the browser is pointed at, https and all.
 
-**The `FORGE_DEV_ORIGINS` binding is the only escape hatch, and only an armed Worker ([armed builds][cf-armed]) reads it.** It
-exists for the proxy-less
-fallback — the dev server on a bare machine with the browser at `https://localhost:8787`. The binding is a comma-separated list in `.dev.vars`, and
-each entry shall be a normalized origin, https or loopback; a bad entry throws on the guarded request that reads it, with no partial list applied.
-`validate-deploy-unarmed` refuses it as a deployed var, and `forge cf sync` refuses to push it as a secret.
+**The `FORGE_DEV_ORIGINS` binding is the only escape hatch, and only an armed Worker ([armed builds][cf-armed]) reads it.** It exists for the
+proxy-less fallback — the dev server on a bare machine with the browser at `https://localhost:8787`. The binding is a comma-separated list that the
+app's `dev` script passes as a wrangler `--var` after `forge cf dev --`, and each entry shall be a normalized origin, https or loopback. A bad entry
+throws on the guarded request that reads it, with no partial list applied. `validate-deploy-unarmed` refuses it as a deployed var, and the deploy
+commands refuse it in a `--var`.
 
 **The origin guards apply them, per request:** `originProtection` and `originGuard` admit them beside their own allowlist. `deriveAllowedOrigins`
 does not — it runs at config parse, with no request whose bindings it could read. There is no `extraOrigins` option. The reader is the
@@ -541,18 +541,20 @@ passes it, so passing proves nothing about a secret chosen by hand.
 
 | Secret | Imported by | Measured as |
 | --- | --- | --- |
-| Key-ring root secret, the CSRF, signed-URL and session secrets included | `importKeyRing`, `importAuthKeyRing`, and a hand-built `KeyRing` when `resolveAuthServices` checks it | the hex-decoded bytes, so 64 hex characters is the floor |
+| Each slot of a key root, `APP_KEY` or `AUTH_KEY` | `importKeyRing`, `importAuthKeyRing`, and a hand-built `KeyRing` when `resolveAuthServices` checks it | the hex-decoded bytes, so 64 hex characters is the floor |
 | Webhook secret | `createWebhookSigning` | the base64-decoded bytes after `whsec_` |
 
-<!-- rule:forge-secret-from-binding --> A secret in a binding is one `forge cf sync --rotate` can replace; a literal ships in every bundle and every
-clone of the repository.
+<!-- rule:forge-secret-from-binding --> A secret in a binding is replaced without a code change; a literal ships in every bundle and every clone of
+the repository.
 
-**The rule assumes a secret generated from a CSPRNG**, which the variety check cannot confirm. Generating one is
-[Rotating a secret][cf-rotate]'s for a `.dev.vars` key or a key ring, and [Signing and verifying webhooks][security-webhooks]'s for a webhook
-secret.
+**The rule assumes a secret generated from a CSPRNG**, which the variety check cannot confirm. `forge cf dev` generates each local slot of a key
+root ([`BUILD_TOOLING.md`][bt-4i] §4i). `forge cf sync --commit` generates each missing slot of a deployed Worker in memory and writes it
+straight to Cloudflare ([`BUILD_TOOLING.md`][bt-4d] §4d). `forge cf secret rotate` generates the fresh value for a slot that holds a key in
+the same way ([Rotating the root's keys][keyring-rotate]), and generating a webhook secret is [Signing and verifying webhooks][security-webhooks]'s.
 
-**`CsrfConfigSchema` checks the length half earlier**, when the config is parsed at startup ([`INPUT_VALIDATION.md`][iv-5a] §5a); the variety check
-runs when the secret is imported.
+**`secret()` checks a key root's length half earlier**, when the app resolves its config ([`INPUT_VALIDATION.md`][iv-5a] §5a). It refuses a slot
+that is not one even-length hex key of at least 64 characters, as `isHexKey` in `src/crypto/primitives/strength.ts` decides; the variety check
+runs when the ring is imported.
 
 ---
 
@@ -656,15 +658,17 @@ a cookie name, a secure flag and a ring one slot and one KV namespace, so tenant
 [b-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
+[bt-4d]: ./BUILD_TOOLING.md#4d-secrets-are-never-read-back-or-echoed
+[bt-4i]: ./BUILD_TOOLING.md#4i-local-secrets-have-fixed-paths-and-one-delivery
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
-[cf-rotate]: ../src/tooling/cf/README.md#rotating-a-secret
 [fe-2d]: ./FORGE_ERRORS.md#2d-fragment-options-and-escaping
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [h-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
 [h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
 [h-7b]: ./HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [iv]: ./INPUT_VALIDATION.md
-[iv-5a]: ./INPUT_VALIDATION.md#5a-csrfconfigschema--csrf-secret-validation
+[iv-5a]: ./INPUT_VALIDATION.md#5a-the-csrf-key-is-checked-where-config-resolves
+[keyring-rotate]: ../src/crypto/keyring/README.md#rotating-the-roots-keys
 [n-5a]: ./NAMESPACES.md#5a-security--transport-layer-hardening-only
 [n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [ram]: ./ROUTING_AND_MIDDLEWARE.md

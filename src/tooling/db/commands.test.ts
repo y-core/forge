@@ -8,7 +8,7 @@ import { PassThrough } from "node:stream";
 import { execute } from "../cli/execute";
 import type { CommandBase } from "../cli/types";
 import { createDbCommands } from "./commands";
-import { bufferedIO, cfEnvelope, cfRefusal, fakeDbIo, minimalWranglerConfig, onStdin, REMOTE_ARGS } from "./db.fixture";
+import { bufferedIO, cfEnvelope, cfRefusal, fakeDbIo, minimalWranglerConfig, onStdin } from "./db.fixture";
 import type { FakeDbIo } from "./types";
 
 const roots: string[] = [];
@@ -156,7 +156,7 @@ describe("forge db bookmark info", () => {
   it("prints the bookmark and the restore command as one JSON line on stdout", async () => {
     const io = timeTravelIo();
     const root = appRoot();
-    const cli = await runDb(io, ["bookmark", "info", "--target", "remote", ...REMOTE_ARGS, "--root", root, "--json"]);
+    const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", root, "--json"]);
     expect(cli.out).toEqual([
       `{"target":"remote","database":"app-db","bookmark":"${BOOKMARK}","restoreCommand":"forge db bookmark restore --target remote --bookmark ${BOOKMARK} --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'"}`,
     ]);
@@ -165,7 +165,7 @@ describe("forge db bookmark info", () => {
 
   it("prints a two-line report when --json was not asked for", async () => {
     const root = appRoot();
-    const cli = await runDb(timeTravelIo(), ["bookmark", "info", "--target", "remote", ...REMOTE_ARGS, "--root", root]);
+    const cli = await runDb(timeTravelIo(), ["bookmark", "info", "--target", "remote", "--root", root]);
     expect(cli.out).toEqual([
       `bookmark ${BOOKMARK}\nrestore with: forge db bookmark restore --target remote --bookmark ${BOOKMARK} --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
     ]);
@@ -173,14 +173,14 @@ describe("forge db bookmark info", () => {
 
   it("sends --timestamp to D1 as an ISO 8601 instant", async () => {
     const io = timeTravelIo();
-    await runDb(io, ["bookmark", "info", "--target", "remote", ...REMOTE_ARGS, "--root", appRoot(), "--timestamp", "2026-09-01T00:00:00Z"]);
+    await runDb(io, ["bookmark", "info", "--target", "remote", "--root", appRoot(), "--timestamp", "2026-09-01T00:00:00Z"]);
     expect(io.restCalls[0]?.url).toBe(`${DB_PATH}/time_travel/bookmark?timestamp=2026-09-01T00%3A00%3A00.000Z`);
   });
 
-  it("refuses before any request when no credential flag is given", async () => {
-    const io = fakeDbIo();
+  it("refuses before any request when no credential is set", async () => {
+    const io = fakeDbIo({}, { env: {} });
     const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", appRoot()]);
-    expect(cli.err.join("\n")).toContain("--account-id and --api-token are not given.");
+    expect(cli.err.join("\n")).toContain("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
     expect(io.restCalls).toEqual([]);
   });
 
@@ -193,10 +193,24 @@ describe("forge db bookmark info", () => {
   });
 });
 
+describe("forge db — no credential flag", () => {
+  const cases = [
+    { flag: "--account-id", value: "flag-acct" },
+    { flag: "--api-token", value: "flag-token-value" },
+  ];
+  for (const { flag, value } of cases) {
+    it(`refuses ${flag} as an unknown flag before any request, quoting no value`, async () => {
+      const io = timeTravelIo();
+      const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", appRoot(), flag, value]);
+      expect([cli.code, cli.err, cli.out, io.restCalls]).toEqual([1, [`Error: Unknown flag: ${flag}.`], [], []]);
+    });
+  }
+});
+
 describe("forge db bookmark restore", () => {
   it("refuses when neither --bookmark nor --timestamp names the point", async () => {
     const io = timeTravelIo();
-    const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", appRoot(), "--yes"]);
+    const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", appRoot(), "--yes"]);
     expect(cli.err).toEqual(["Error: Name the point to return to with exactly one of --bookmark or --timestamp."]);
     expect([cli.code, io.restCalls]).toEqual([1, []]);
   });
@@ -208,7 +222,7 @@ describe("forge db bookmark restore", () => {
       "restore",
       "--target",
       "remote",
-      ...REMOTE_ARGS,
+
       "--root",
       appRoot(),
       "--yes",
@@ -229,7 +243,7 @@ describe("forge db bookmark restore", () => {
       "restore",
       "--target",
       "remote",
-      ...REMOTE_ARGS,
+
       "--root",
       root,
       "--bookmark",
@@ -259,7 +273,7 @@ describe("forge db bookmark restore", () => {
       "restore",
       "--target",
       "remote",
-      ...REMOTE_ARGS,
+
       "--root",
       appRoot(),
       "--timestamp",
@@ -278,7 +292,7 @@ describe("forge db bookmark restore", () => {
       "restore",
       "--target",
       "remote",
-      ...REMOTE_ARGS,
+
       "--root",
       root,
       "--bookmark",
@@ -294,7 +308,7 @@ describe("forge db bookmark restore", () => {
     const io = timeTravelIo();
     io.restRules.unshift({ match: (url) => url.includes("/time_travel/restore"), reply: () => new Response("<html>ok</html>") });
     const root = appRoot();
-    const argv = ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", root, "--bookmark", PREVIOUS, "--yes"];
+    const argv = ["bookmark", "restore", "--target", "remote", "--root", root, "--bookmark", PREVIOUS, "--yes"];
     const undo = `forge db bookmark restore --target remote --bookmark ${BOOKMARK} --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`;
     const cli = await runDb(io, argv);
     expect([cli.code, cli.err, cli.out]).toEqual([
@@ -322,7 +336,7 @@ describe("forge db bookmark restore", () => {
       "restore",
       "--target",
       "remote",
-      ...REMOTE_ARGS,
+
       "--root",
       appRoot(),
       "--bookmark",
@@ -338,7 +352,7 @@ describe("forge db bookmark restore", () => {
     const io = timeTravelIo();
     io.restRules.unshift({ match: (url) => url.includes("/time_travel/restore"), reply: () => cfEnvelope({}) });
     const root = appRoot();
-    const argv = ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", root, "--bookmark", PREVIOUS, "--yes"];
+    const argv = ["bookmark", "restore", "--target", "remote", "--root", root, "--bookmark", PREVIOUS, "--yes"];
     const undo = `forge db bookmark restore --target remote --bookmark ${BOOKMARK} --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`;
     const cli = await runDb(io, argv);
     expect([cli.code, cli.err, cli.out]).toEqual([
@@ -386,7 +400,7 @@ describe("forge db bookmark restore", () => {
       outcome: "a refused pre-read, sending no restore",
       before: () => cfRefusal(10000, "Authentication error"),
       err: () =>
-        "Error: time-travel restore not sent — the bookmark to undo it with could not be read first: time-travel info against remote (app-db) failed: Cloudflare refused the --api-token — it is invalid, or lacks Account → D1 → Edit · code 10000",
+        "Error: time-travel restore not sent — the bookmark to undo it with could not be read first: time-travel info against remote (app-db) failed: Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks Account → D1 → Edit · code 10000",
       sent: 0,
     },
     {
@@ -403,7 +417,7 @@ describe("forge db bookmark restore", () => {
       if (before !== undefined) io.restRules.unshift({ match: (url) => url.includes("/time_travel/bookmark"), reply: before });
       const root = appRoot();
       const undo = `forge db bookmark restore --target remote --bookmark ${BOOKMARK} --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`;
-      const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", root, "--bookmark", PREVIOUS, "--yes"]);
+      const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", root, "--bookmark", PREVIOUS, "--yes"]);
       expect([cli.code, cli.out, cli.err]).toEqual([1, [], [err(undo)]]);
       expect(io.restCalls.filter((call) => call.url.includes("/time_travel/restore"))).toHaveLength(sent);
     });
@@ -416,7 +430,7 @@ describe("forge db bookmark restore", () => {
     const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
     Object.defineProperty(process, "stdin", { value: input, configurable: true });
     try {
-      const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", appRoot(), "--bookmark", BOOKMARK]);
+      const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", appRoot(), "--bookmark", BOOKMARK]);
       expect([cli.code, cli.err.at(-1), io.restCalls]).toEqual([1, "Error: Restore cancelled; the database is unchanged.", []]);
     } finally {
       if (stdin !== undefined) Object.defineProperty(process, "stdin", stdin);
@@ -425,7 +439,7 @@ describe("forge db bookmark restore", () => {
 
   it("refuses to restore without --yes when there is no terminal to confirm at", async () => {
     const io = timeTravelIo();
-    const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", ...REMOTE_ARGS, "--root", appRoot(), "--bookmark", BOOKMARK]);
+    const cli = await runDb(io, ["bookmark", "restore", "--target", "remote", "--root", appRoot(), "--bookmark", BOOKMARK]);
     expect(cli.err).toEqual([
       `Error: Refusing to restore app-db (remote) to ${BOOKMARK} without a terminal to confirm at.\n` +
         "Every write since that point is discarded. Capture the current point first with `forge db bookmark info` if you may want it back. Pass --yes to say so deliberately.",

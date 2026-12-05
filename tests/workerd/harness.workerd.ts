@@ -130,58 +130,185 @@ test("applies the config's D1 migrations under an entry, reading migrations_dir 
   }
 });
 
-/** A throwaway app whose config declares required secrets and https, beside a `.dev.vars` naming the same keys. */
-function devVarsApp(): string {
-  const root = mkdtempSync(join(tmpdir(), "forge-harness-dev-vars-"));
+const FIXTURE_A = "0123456789abcdef".repeat(4);
+const FIXTURE_B = "fedcba9876543210".repeat(4);
+const DEV_VARS_A = "a1b2c3d4e5f60718".repeat(4);
+const SHELL_B = "5a5a5a5a0f0f0f0f".repeat(4);
+
+/** A throwaway app with one key root's committed fixtures, beside a `.dev.vars` setting a slot, a var and a name of its own. */
+function fixtureApp(): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-harness-fixtures-"));
   writeFileSync(
     join(root, "wrangler.jsonc"),
     JSON.stringify({
-      name: "harness-dev-vars",
+      name: "harness-fixtures",
       main: ENTRY,
       compatibility_date: "2026-01-01",
-      d1_databases: [{ binding: "DB", database_name: "harness-dev-vars", database_id: "harness-dev-vars-local" }],
-      secrets: { required: ["SITE_ORIGIN", "MODE"] },
+      d1_databases: [{ binding: "DB", database_name: "harness-fixtures", database_id: "harness-fixtures-local" }],
+      secrets: { required: ["APP_KEY_A", "APP_KEY_B"] },
+      vars: { APP_KEY_ACTIVE: "A", MODE: "config" },
       dev: { local_protocol: "https" },
     }),
   );
-  writeFileSync(join(root, ".dev.vars"), "SITE_ORIGIN=https://dev-vars.test\nMODE=dev-vars\n");
+  // An app is an ES module package, as every fleet app is; without it Node would load the fixtures module as CommonJS.
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "harness-fixtures", type: "module" }));
+  mkdirSync(join(root, "src", "app"), { recursive: true });
+  writeFileSync(
+    join(root, "src", "app", "secrets.fixtures.ts"),
+    `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
+  );
+  writeFileSync(join(root, ".dev.vars"), `APP_KEY_A=${DEV_VARS_A}\nMODE=dev-vars\nSITE_ORIGIN=https://dev-vars.test\nDEV_VARS_ONLY=dev-vars\n`);
   return root;
 }
 
-const derivedFiles = (root: string): string[] => readdirSync(root).filter((name) => name.startsWith(".wrangler-harness-"));
+const SHELL = { APP_KEY_B: SHELL_B, MODE: "shell", DEV_VARS_ONLY: "shell" };
+
+/** Runs `body` with `SHELL` set in this process's env, then puts each variable back as it was. */
+async function withShell<T>(body: () => Promise<T>): Promise<T> {
+  const saved = Object.fromEntries(Object.keys(SHELL).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, SHELL);
+  try {
+    return await body();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+interface FixtureEnv {
+  APP_KEY_A: string;
+  APP_KEY_B: string;
+  APP_KEY_ACTIVE: string;
+  MODE: string;
+  SITE_ORIGIN: string;
+  DEV_VARS_ONLY?: string;
+}
 
 for (const entry of [undefined, ENTRY]) {
   const mode = entry === undefined ? "the config's own main" : "an entry";
 
-  test(`serves ${mode} over http, its served origin and the caller's secret binding over .dev.vars`, async () => {
-    const root = devVarsApp();
+  test(`serves ${mode} each secret as its fixture and each var as the config's, though a .dev.vars and the shell set the same names`, async () => {
+    const root = fixtureApp();
     try {
-      const { harness, origin } = await serveWorker({
-        config: join(root, "wrangler.jsonc"),
-        ...(entry ? { entry } : {}),
-        secrets: { MODE: "secret" },
+      await withShell(async () => {
+        const { harness, origin } = await serveWorker({ config: join(root, "wrangler.jsonc"), ...(entry ? { entry } : {}) });
+        try {
+          const env = await harness.getWorker<FixtureEnv>().getEnv();
+          const answer = await fetch(origin);
+          expect([
+            new URL(origin).protocol,
+            answer.status,
+            await answer.json(),
+            {
+              APP_KEY_A: env.APP_KEY_A,
+              APP_KEY_B: env.APP_KEY_B,
+              APP_KEY_ACTIVE: env.APP_KEY_ACTIVE,
+              MODE: env.MODE,
+              SITE_ORIGIN: env.SITE_ORIGIN,
+              DEV_VARS_ONLY: env.DEV_VARS_ONLY ?? null,
+            },
+          ]).toEqual([
+            "http:",
+            200,
+            { answer: "from-entry", siteOrigin: origin, mode: "config" },
+            { APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B, APP_KEY_ACTIVE: "A", MODE: "config", SITE_ORIGIN: origin, DEV_VARS_ONLY: null },
+          ]);
+        } finally {
+          await harness.close();
+        }
       });
-      try {
-        const answer = await fetch(origin);
-        expect([new URL(origin).protocol, answer.status, await answer.json()]).toEqual([
-          "http:",
-          200,
-          { answer: "from-entry", siteOrigin: origin, mode: "secret" },
-        ]);
-      } finally {
-        await harness.close();
-      }
-      expect(derivedFiles(root)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 }
 
+test("binds a caller's secret over the fixture of the same name", async () => {
+  const root = fixtureApp();
+  try {
+    const { harness } = await serveWorker({ config: join(root, "wrangler.jsonc"), secrets: { APP_KEY_B: SHELL_B } });
+    try {
+      const env = await harness.getWorker<FixtureEnv>().getEnv();
+      expect([env.APP_KEY_A, env.APP_KEY_B]).toEqual([FIXTURE_A, SHELL_B]);
+    } finally {
+      await harness.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses, naming the key and no value, a required secret no fixture or caller supplies, before starting anything", async () => {
+  const root = fixtureApp();
+  try {
+    writeFileSync(join(root, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A })};\n`);
+    await expect(serveWorker({ config: join(root, "wrangler.jsonc") })).rejects.toThrow(
+      new Error("serveWorker: `APP_KEY_B` is in `secrets.required`, and neither `secrets.fixtures.ts` nor the `secrets` option supplies it"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Runs `body` with this process's temp directory set to a fresh one, and returns what `body` returned with the harness dirs left in it. */
+async function inOwnTmp<T>(body: (tmp: string) => Promise<T>): Promise<T> {
+  const saved = process.env.TMPDIR;
+  const tmp = mkdtempSync(join(tmpdir(), "forge-harness-own-tmp-"));
+  process.env.TMPDIR = tmp;
+  try {
+    return await body(tmp);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const harnessDirs = (tmp: string): string[] => readdirSync(tmp).filter((name) => name.startsWith("forge-harness-"));
+
+test("serves the derived config from a directory of its own with no .dev.vars, and removes that directory on close", async () => {
+  const root = fixtureApp();
+  try {
+    const [running, after] = await inOwnTmp(async (tmp) => {
+      const { harness } = await serveWorker({ config: join(root, "wrangler.jsonc") });
+      const held = harnessDirs(tmp).map((dir) => {
+        const names = readdirSync(join(tmp, dir));
+        return { config: names.includes("wrangler.json"), devVars: names.some((name) => name.startsWith(".dev.vars")) };
+      });
+      await harness.close();
+      return [held, harnessDirs(tmp)];
+    });
+    expect([running, after, readdirSync(root).filter((name) => name.startsWith(".wrangler-harness-"))]).toEqual([
+      [{ config: true, devVars: false }],
+      [],
+      [],
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("serves every relaxation armed under dev, as `forge cf dev` builds the Worker", async () => {
   const { harness, origin } = await serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true });
   try {
     expect(await (await fetch(origin)).json()).toEqual(ARMED);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("keeps every relaxation armed after an update rebuilds a dev Worker", async () => {
+  const { harness, origin } = await serveWorker({ config: CONFIG, entry: RELAX, vars: RELAX_VARS, dev: true });
+  try {
+    await harness.update((current) => ({
+      ...current,
+      workers: current.workers.map((worker, i) =>
+        i === 0 && !("config" in worker) ? { ...worker, vars: { ...worker.vars, FORGE_DEV_ORIGINS: "https://updated.example" } } : worker,
+      ),
+    }));
+    expect(await (await fetch(origin)).json()).toEqual({ ...ARMED, extraOrigins: ["https://updated.example"] });
   } finally {
     await harness.close();
   }
@@ -212,12 +339,16 @@ test("answers armed and strict from dev and plain harnesses started together, an
   }
 });
 
-test("removes the derived config when the Worker fails to start", async () => {
-  const root = devVarsApp();
+test("removes the derived config's directory when the Worker fails to start", async () => {
+  const root = fixtureApp();
   try {
-    const started = serveWorker({ config: join(root, "wrangler.jsonc"), entry: join(root, "missing.ts") });
-    await expect(started).rejects.toThrow();
-    expect(derivedFiles(root)).toEqual([]);
+    const left = await inOwnTmp(async (tmp) => {
+      const started = serveWorker({ config: join(root, "wrangler.jsonc"), entry: join(root, "missing.ts") });
+      // Wrangler's own refusal of the missing entry, so the start got past the derived config's directory being made.
+      await expect(started).rejects.toThrow(/missing\.ts/);
+      return harnessDirs(tmp);
+    });
+    expect(left).toEqual([]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

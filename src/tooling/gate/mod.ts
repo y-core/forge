@@ -43,8 +43,11 @@ export {
   namespaceGraphStep,
   noBuildStep,
   packagingStep,
+  secretsBoundaryStep,
+  secretsConfigStep,
   serviceWorkerStep,
   ssrBoundaryStep,
+  straySecretFilesStep,
   stubGlobalsStep,
   testStep,
   typeAwareLintStep,
@@ -134,6 +137,10 @@ export type { DevBoundaryCheckConfig } from "./checks/types";
 export { checkDevBoundary, devOnlySpecifiers } from "./checks/dev-boundary";
 export type { BundleMetafile, DevBundleCheckConfig, WorkerBundler } from "./checks/types";
 export { bundleWorker, checkDevBundle } from "./checks/dev-bundle";
+export type { SecretsBoundaryCheckConfig, SecretsCheckConfig } from "./checks/types";
+export { checkSecretsBoundary } from "./checks/secrets-boundary";
+export { checkSecretsConfig } from "./checks/secrets-config";
+export { checkStraySecretFiles } from "./checks/stray-secret-files";
 export type { DeployUnarmedCheckConfig } from "./checks/types";
 export { checkDeployUnarmed } from "./checks/deploy-unarmed";
 export type { ExportsCheckConfig, ExportsMap, PackageImports } from "./checks/types";

@@ -11,7 +11,7 @@ import type { WranglerConfig } from "../../cf/types";
 import { execute } from "../../cli/execute";
 import { PLAIN } from "../../term/color";
 import { createDbCommands } from "../commands";
-import { bufferedIO, fakeDbIo, onStdin, r2RestRules, REMOTE_ARGS } from "../db.fixture";
+import { bufferedIO, fakeDbIo, onStdin, r2RestRules } from "../db.fixture";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext, FakeDbIo } from "../types";
 import { executePromotion } from "./promote";
@@ -85,7 +85,7 @@ async function runCli(io: FakeDbIo, argv: string[]): Promise<{ out: string[]; er
   return buffer;
 }
 
-const REMOTE = ["--target", "remote", "--db", "DB", ...REMOTE_ARGS];
+const REMOTE = ["--target", "remote", "--db", "DB"];
 
 describe("forge db promote", () => {
   it("points the binding at the restored database the report in R2 names, changing nothing else in the file", async () => {

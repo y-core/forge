@@ -22,6 +22,8 @@ export const ENVIRONMENT_INHERITANCE = {
   d1_databases: "not-inherited",
   r2_buckets: "not-inherited",
   workflows: "not-inherited",
+  vars: "not-inherited",
+  secrets: "not-inherited",
 } as const satisfies Record<DeploymentKey, EnvironmentInheritance>;
 
 const DEPLOYMENT_KEYS = Object.keys(ENVIRONMENT_INHERITANCE) as DeploymentKey[];

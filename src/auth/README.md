@@ -33,14 +33,21 @@ Everything the auth pages run against is built **per request** — a passkey cer
 binding off `c.env`. `authRequestServices` builds all of it from one D1 client and the seams only you can supply:
 
 ```ts
-import { importAuthKeyRing } from "@y-core/forge/auth";
+import { AUTH_OTP_TTL_MS, importAuthKeyRing } from "@y-core/forge/auth";
 import { authRequestServices } from "@y-core/forge/auth/web";
-import { parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { createConfig, defineSecrets } from "@y-core/forge/config";
 import { createD1Client } from "@y-core/forge/storage/db";
+import { v } from "@y-core/forge/validation";
+
+const { secret } = defineSecrets({
+  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS] }, { kind: "at-rest" }] },
+});
+const authKey = secret("AUTH_KEY");
+const authKeys = createConfig({ authKey }, v.object({ authKey: authKey.schema }));
 
 // Module scope: each call holds its own per-request memo, so build it once per option set.
 const resolveServices = authRequestServices<Env>({
-  auth: { ring: (env) => importAuthKeyRing(parseKeyRingSecrets(env.AUTH_KEY_RING)) },
+  auth: { ring: (env) => importAuthKeyRing(authKeys.get(env).authKey) },
   db: (c) => createD1Client(c.env.DB),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
@@ -103,13 +110,10 @@ import {
   registerAuth,
   type AuthWebOptions,
 } from "@y-core/forge/auth/web";
-import { createConfig, env } from "@y-core/forge/config";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
-import { CsrfConfigSchema } from "@y-core/forge/form";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession } from "@y-core/forge/session";
 
-const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
-const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
+const csrfRing = (bindings: object) => importKeyRing(appKeys.get(bindings).appKey);
 
 const authMap = authRoutes("/auth");
 const accountMap = accountRoutes("/account");
@@ -120,7 +124,7 @@ const options: AuthWebOptions<Env> = { resolveServices, paths, icon };
 
 applyMiddlewareChain<Env>(app, {
   securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
-  session: createAnonymousSession<Env>({ ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)), storage: "cookie" }),
+  session: createAnonymousSession<Env>({ ring: (env) => importKeyRing(appKeys.get(env).appKey), storage: "cookie" }),
   csrf: { ring: csrfRing, subject: "session" },
   contributions: [
     createAuthGuards<Env>({
@@ -403,12 +407,9 @@ secret. Define one per deployment at module scope, then hand that same value to 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import { createAuthGuards, defineApproval, registerApproval, requireApproval } from "@y-core/forge/auth/web";
-import { createConfig, env } from "@y-core/forge/config";
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
-import { CsrfConfigSchema } from "@y-core/forge/form";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 
-const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
-const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
+const csrfRing = (bindings: object) => importKeyRing(appKeys.get(bindings).appKey);
 
 const approval = defineApproval<Env>({
   path: "/approve",
@@ -935,28 +936,29 @@ No table carries a TTL: every read holds a row against the clock.
 
 ## Rotating the signing secret
 
-A rotation is prepending a secret. `importAuthKeyRing` takes hex root secrets **newest first**, and derives each key id from the key material rather
-than taking one you type. Hold them in one variable, comma-joined, and split it with `parseKeyRingSecrets` from `@y-core/forge/crypto/keyring`:
+**The auth key is the `AUTH_KEY` root: the slots `AUTH_KEY_A` and `AUTH_KEY_B`, and the var `AUTH_KEY_ACTIVE` naming the active one.**
+`importAuthKeyRing` takes the two keys `secret("AUTH_KEY")` resolves to, active first, as [Getting started](#getting-started) declares them. It
+derives each key id from the key material rather than taking one you type:
 
 ```ts
 import { importAuthKeyRing } from "@y-core/forge/auth";
-import { parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
 
-const keys = await importAuthKeyRing(parseKeyRingSecrets(c.env.AUTH_KEY_RING));
+const keys = await importAuthKeyRing(authKeys.get(c.env).authKey);
 ```
 
-Mark the variable `# forge:ring` in `.dev.vars`, so `forge cf sync --commit --local --rotate AUTH_KEY_RING` prepends a new key and keeps the old
-ones rather than replacing the ring.
+A rotation writes a fresh key into the inactive slot and flips `AUTH_KEY_ACTIVE`. The steps are those of
+[`src/crypto/keyring/README.md`][keyring-rotate], with `AUTH_KEY` in place of `APP_KEY`.
 
 **Rotate on a schedule, not only on suspicion.** Every seal spends part of a bounded per-key budget, and crossing it costs the integrity of
 everything already sealed under that key — the bound, the failure mode and the cadence to hold to are [`AUTH_MOUNTING.md`][am-7] §7.
 
-Tokens minted under the old key keep opening for as long as it stays in the list, so leave the old secret in place for at least the longest TTL a
-token of yours carries. A secret that ever wrapped a TOTP secret stays until `authKeysRetirable` says otherwise; what dropping it early costs is
-[`AUTH_MOUNTING.md`][am-7] §7. A token consumed before a rotation stays consumed after one, because its nonce key is derived from the **token's
-own** key id.
+Tokens minted under the old key keep opening for as long as it stays in its slot, so rotate again no sooner than the longest TTL a token of yours
+carries. A key that ever wrapped a TOTP secret stays until `authKeysRetirable` says otherwise, which is why the root lists an `at-rest` guard beside
+its `ttl` one; what dropping it early costs is [`AUTH_MOUNTING.md`][am-7] §7. Once `authKeysRetirable` answers true in a deployed Worker, record
+that instant as the guard's `swept`, keyed by the Worker's script name; `purgeStaleTotpSecrets` bounds the wait. A token consumed before a rotation
+stays consumed after one, because its nonce key is derived from the **token's own** key id.
 
-**Each secret is held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule**, which `importAuthKeyRing` applies and `resolveAuthServices`
+**Each key is held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule**, which `importAuthKeyRing` applies and `resolveAuthServices`
 applies again to a ring built by hand. Generate each with `openssl rand -hex 32`, and source them from Worker secrets.
 
 ---
@@ -1258,18 +1260,23 @@ const options: AuthWebOptions<Env> = { ...rest, turnstile: { verify: () => ({ ex
 ```
 
 **Run the app with [`forge cf dev`][cf-dev] to submit against Cloudflare's testing keys.** Those keys answer a fixed hostname and no action, so
-under any other build every local submission is refused. Put a testing pair in `.dev.vars`; nothing changes in `turnstile`:
+under any other build every local submission is refused. Declare `TURNSTILE_SECRET_KEY` as a provided secret
+([`src/config/README.md`][config-secrets]) and put the always-passes testing secret in `.forge/secrets/provided.json`:
 
-```bash
-# .dev.vars — Cloudflare's always-passes testing pair
-TURNSTILE_SITE_KEY=1x00000000000000000000AA
-TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+```json
+{ "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA" }
+```
+
+The site key is not a secret, so pass the testing one as a wrangler `--var` in your `dev` script. Nothing changes in `turnstile`:
+
+```json
+{ "scripts": { "dev": "forge assets build && forge cf dev -- --var TURNSTILE_SITE_KEY:1x00000000000000000000AA" } }
 ```
 
 A test reads the same keys from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them.
 
 In an armed Worker ([armed builds][cf-dev]), the hostname, action and cdata checks are skipped for a testing secret and for
-nothing else, so a real secret in `.dev.vars` is still checked in full ([`INPUT_VALIDATION.md`][iv-4a] §4a).
+nothing else, so a real secret in `provided.json` is still checked in full ([`INPUT_VALIDATION.md`][iv-4a] §4a).
 
 **A view you replace through `views` renders the widget itself.** Its props carry `turnstile`, and on the verify page `resendTurnstile`, whenever
 that form is guarded. A replacement whose forms swap a refusal into the view the way the shipped ones do gives its root `AUTH_SIGNIN_ID`,
@@ -1345,6 +1352,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [c-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
 [c-7b]: ../../docs/CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
+[config-secrets]: ../config/README.md#declaring-your-secrets
 [crypto-readme]: ../crypto/README.md
 [db-readme]: ../storage/db/README.md
 [dm]: ../../docs/DATABASE_MANAGEMENT.md
@@ -1356,6 +1364,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [form-readme-refusal]: ../form/README.md#answering-a-refusal-yourself
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [keyring-readme]: ../crypto/keyring/README.md
+[keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
 [n-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder

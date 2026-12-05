@@ -632,7 +632,7 @@ import { validateEnv } from "@y-core/forge/app";
 const env = validateEnv(rawEnv, EnvSchema); // or throws `Invalid environment: <field>: <reason>; …`
 ```
 
-**Generate the schema rather than writing it.** `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc` plus `.dev.vars`, so it cannot drift
+**Generate the schema rather than writing it.** `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc` alone, so it cannot drift
 from the real binding surface. [`src/tooling/cf/README.md`][cf-readme] covers the command, and [`src/config/README.md`][config-readme] shows how
 the generated layer sits under your app config. Hand-writing one stays fine for a small surface.
 

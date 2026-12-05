@@ -944,9 +944,28 @@ export interface IccProfileCheckConfig {
   module: string;
 }
 
-/** The part of an esbuild metafile the dev-bundle check reads: each output's inputs and the bytes each contributed. @public */
+/** The part of an esbuild metafile the dev-bundle check reads: what each input imports, and each output's inputs with the bytes each contributed. @public */
 export interface BundleMetafile {
+  inputs: Record<string, { imports: readonly { path: string }[] }>;
   outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }>;
+}
+
+/** What the secrets-config and stray-secret-files rows read: the app root, its wrangler config and its secrets declaration. @public */
+export interface SecretsCheckConfig {
+  /** Application root; every reported path is relative to it. */
+  root: string;
+  /** Worker config judged, and beside which stray files are sought. Defaults to `wrangler.jsonc`. */
+  workerConfig?: string;
+  /** The secrets declaration module. Defaults to `src/app/secrets.ts`, whose absence skips the declaration's half. */
+  module?: string;
+}
+
+/** What the static secrets-boundary row scans: Worker-reachable source, with `!`-prefixed exclusions. @public */
+export interface SecretsBoundaryCheckConfig {
+  /** Repository root; every reported path is relative to it. */
+  root: string;
+  /** Directories walked, relative to `root`, a `!` entry excluding one. Defaults to `["src", "!src/tooling"]`. */
+  sources?: readonly string[];
 }
 
 /** Bundles a Worker entry, given relative to `root`, as wrangler would, and returns its metafile. @public */

@@ -281,8 +281,8 @@ request handler runs is the one way to get this wrong, and the step fails it. **
 
 **`TOOLING_CROSSINGS` in `config/exemptions.ts` lists the only sources outside `tooling` that import it at value**: `testing/d1/migrations.ts`
 and `testing/d1/bun.ts`, which load the host config through `tooling/db`'s loader so a test and `forge db` apply the same migrations, and
-`testing/harness.ts`, which arms a build as `forge cf dev` does. Each is off every Worker path and off the `testing` barrel. No other source outside
-`tooling` shall import it at value.
+`testing/harness.ts`, which arms a build as `forge cf dev` does and loads the app's secret fixtures through `tooling/cf`. Each is off every
+Worker path and off the `testing` barrel. No other source outside `tooling` shall import it at value.
 
 ### 5h. auth — identity, and only the domain of it
 

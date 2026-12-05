@@ -17,6 +17,7 @@ import {
 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { AUTH_STAND_IN_TTL_MS } from "../config";
 import { AUTH_KEY_DOMAIN } from "./ring";
 import type { AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./types";
 
@@ -81,7 +82,6 @@ export async function encodeAuthToken(
 }
 
 const STAND_IN_PAYLOAD_BYTES = 24;
-const STAND_IN_TTL_MS = 86_400_000;
 
 const standInCache = new WeakMap<KeyRing, Map<AuthTokenPurpose, Promise<string>>>();
 
@@ -97,7 +97,7 @@ export function authStandInToken(ring: KeyRing, purpose: AuthTokenPurpose): Prom
   return cachePendingUntilRejected(
     perRing,
     purpose,
-    encodeAuthToken(ring, purpose, base64urlEncode(randomBytes(STAND_IN_PAYLOAD_BYTES)), STAND_IN_TTL_MS),
+    encodeAuthToken(ring, purpose, base64urlEncode(randomBytes(STAND_IN_PAYLOAD_BYTES)), AUTH_STAND_IN_TTL_MS),
   );
 }
 

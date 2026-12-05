@@ -4,4 +4,6 @@
   "compatibility_date": "2026-01-01",
   "d1_databases": [{ "binding": "DB", "database_name": "auth-web-fixture", "database_id": "auth-web-fixture-local" }],
   "kv_namespaces": [{ "binding": "KV", "id": "auth-web-fixture-local" }],
+  "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B"] },
+  "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A" },
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import process from "node:process";
 
-import { derivedConfig, harnessInput, queueStart, withDevConditions, withSiteOrigin } from "./harness";
+import { derivedConfig, harnessInput, harnessSecrets, queueStart, relocatedConfig, withDevConditions, withSiteOrigin } from "./harness";
 
 const RAW = {
   name: "app",
@@ -186,4 +186,141 @@ describe("withSiteOrigin", () => {
 
     expect(input.workers[1]).toBe(second);
   });
+});
+
+describe("relocatedConfig", () => {
+  const FROM = "/apps/site";
+
+  const cases: { name: string; raw: Record<string, unknown>; expected: Record<string, unknown> }[] = [
+    { name: "main", raw: { main: "src/worker.ts" }, expected: { main: "/apps/site/src/worker.ts" } },
+    { name: "a main written with ./", raw: { main: "./src/worker.ts" }, expected: { main: "/apps/site/src/worker.ts" } },
+    { name: "a main above the config", raw: { main: "../shared/worker.ts" }, expected: { main: "/apps/shared/worker.ts" } },
+    { name: "base_dir", raw: { base_dir: "src" }, expected: { base_dir: "/apps/site/src" } },
+    { name: "tsconfig", raw: { tsconfig: "tsconfig.worker.json" }, expected: { tsconfig: "/apps/site/tsconfig.worker.json" } },
+    {
+      name: "assets.directory, keeping the block's other keys",
+      raw: { assets: { directory: "public", binding: "ASSETS" } },
+      expected: { assets: { directory: "/apps/site/public", binding: "ASSETS" } },
+    },
+    {
+      name: "site.bucket",
+      raw: { site: { bucket: "dist", include: ["*.html"] } },
+      expected: { site: { bucket: "/apps/site/dist", include: ["*.html"] } },
+    },
+    {
+      name: "build.cwd and build.watch_dir, keeping the command",
+      raw: { build: { command: "bun run build", cwd: "web", watch_dir: "web/src" } },
+      expected: { build: { command: "bun run build", cwd: "/apps/site/web", watch_dir: "/apps/site/web/src" } },
+    },
+    {
+      name: "a build.watch_dir list, item by item",
+      raw: { build: { watch_dir: ["src", "lib"] } },
+      expected: { build: { watch_dir: ["/apps/site/src", "/apps/site/lib"] } },
+    },
+    {
+      name: "relative alias values, leaving a package alias alone",
+      raw: { alias: { "#app": "./src/app", "#up": "../lib", fs: "node:fs", react: "preact/compat" } },
+      expected: { alias: { "#app": "/apps/site/src/app", "#up": "/apps/lib", fs: "node:fs", react: "preact/compat" } },
+    },
+    { name: "wasm_modules", raw: { wasm_modules: { MOD: "build/mod.wasm" } }, expected: { wasm_modules: { MOD: "/apps/site/build/mod.wasm" } } },
+    { name: "text_blobs", raw: { text_blobs: { TXT: "data/a.txt" } }, expected: { text_blobs: { TXT: "/apps/site/data/a.txt" } } },
+    { name: "data_blobs", raw: { data_blobs: { BIN: "data/a.bin" } }, expected: { data_blobs: { BIN: "/apps/site/data/a.bin" } } },
+    {
+      name: "each D1 database's migrations_dir",
+      raw: { d1_databases: [{ binding: "DB", migrations_dir: "db/migrations" }] },
+      expected: { d1_databases: [{ binding: "DB", migrations_dir: "/apps/site/db/migrations" }] },
+    },
+    {
+      name: "a D1 database's default migrations folder, which is relative too",
+      raw: { d1_databases: [{ binding: "DB" }, { binding: "LOGS", migrations_dir: "logs" }] },
+      expected: {
+        d1_databases: [
+          { binding: "DB", migrations_dir: "/apps/site/migrations" },
+          { binding: "LOGS", migrations_dir: "/apps/site/logs" },
+        ],
+      },
+    },
+    { name: "an absolute main, as it is", raw: { main: "/elsewhere/worker.ts" }, expected: { main: "/elsewhere/worker.ts" } },
+  ];
+
+  for (const { name, raw, expected } of cases) {
+    it(`resolves ${name} against the config's directory`, () => {
+      expect(relocatedConfig(raw, FROM)).toEqual(expected);
+    });
+  }
+
+  it("leaves every key that names no path as it was, and adds none", () => {
+    expect(relocatedConfig(RAW, FROM)).toEqual({ ...RAW, main: "/apps/site/src/worker.ts" });
+  });
+
+  it("returns a new config and leaves the one it was given alone", () => {
+    const raw = { main: "src/worker.ts", assets: { directory: "public" } };
+    relocatedConfig(raw, FROM);
+    expect(raw).toEqual({ main: "src/worker.ts", assets: { directory: "public" } });
+  });
+});
+
+describe("harnessSecrets", () => {
+  const SLOT_A = "0123456789abcdef".repeat(4);
+  const SLOT_B = "fedcba9876543210".repeat(4);
+  const GIVEN = "given-value-for-key";
+  const FIXTURE = "fixture-value-for-key";
+  const REQUIRED = { name: "app", secrets: { required: ["APP_KEY_A", "APP_KEY_B", "KEY"] } };
+
+  function thrownBy(run: () => unknown): string {
+    try {
+      run();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error("expected harnessSecrets to throw, and it returned");
+  }
+
+  it("binds every fixture", () => {
+    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE })).toEqual({
+      APP_KEY_A: SLOT_A,
+      APP_KEY_B: SLOT_B,
+      KEY: FIXTURE,
+    });
+  });
+
+  it("binds a given value over the fixture of the same name, key by key", () => {
+    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE }, { KEY: GIVEN })).toEqual({
+      APP_KEY_A: SLOT_A,
+      APP_KEY_B: SLOT_B,
+      KEY: GIVEN,
+    });
+  });
+
+  it("takes a required name the given secrets supply where no fixture does", () => {
+    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B }, { KEY: GIVEN })).toEqual({
+      APP_KEY_A: SLOT_A,
+      APP_KEY_B: SLOT_B,
+      KEY: GIVEN,
+    });
+  });
+
+  it("binds only the given secrets for an app with no fixtures module", () => {
+    expect(harnessSecrets({ name: "app" }, undefined, { TRICKY: GIVEN })).toEqual({ TRICKY: GIVEN });
+  });
+
+  it("binds nothing for an app requiring nothing and given nothing", () => {
+    expect(harnessSecrets({ name: "app" }, undefined)).toEqual({});
+  });
+
+  const unset: { name: string; fixtures: Record<string, string> | undefined; given?: Record<string, string>; key: string }[] = [
+    { name: "a required slot no fixture or given secret supplies", fixtures: { APP_KEY_A: SLOT_A, KEY: FIXTURE }, key: "APP_KEY_B" },
+    { name: "a required name with no fixtures module", fixtures: undefined, given: { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B }, key: "KEY" },
+    { name: "the first of several unset names", fixtures: undefined, key: "APP_KEY_A" },
+  ];
+
+  for (const { name, fixtures, given, key } of unset) {
+    it(`throws naming ${name}, and no value`, () => {
+      const message = thrownBy(() => harnessSecrets(REQUIRED, fixtures, given));
+      expect([message, [SLOT_A, SLOT_B, GIVEN, FIXTURE].filter((value) => message.includes(value))]).toEqual([
+        `serveWorker: \`${key}\` is in \`secrets.required\`, and neither \`secrets.fixtures.ts\` nor the \`secrets\` option supplies it`,
+        [],
+      ]);
+    });
+  }
 });

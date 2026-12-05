@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { CONTRAST_PAIRS, CRITERION } from "../../ui/contracts/theme/contrast-pairs";
 import { loadWranglerConfig } from "../cf/config/parse";
 import { defaultEnvFlags, regenerateCommand, renderEnvSchema } from "../cf/gen/cf-env-command";
-import { declaresSecrets } from "../cf/gen/cf-env-gen";
 import { resolveAppRoot } from "../cli/app-root";
 import { loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
@@ -38,9 +37,12 @@ import {
   lintStep,
   markdownStep,
   modernCssStep,
+  secretsBoundaryStep,
+  secretsConfigStep,
   serviceWorkerStep,
   sourceWatches,
   ssrBoundaryStep,
+  straySecretFilesStep,
   testStep,
   typeAwareLintStep,
   typecheckStep,
@@ -126,23 +128,11 @@ function firstDifference(committed: string, fresh: string): string {
 /** Fails a committed env schema that differs from what `forge cf gen env` would write now, or one no tracked input pins. @internal */
 export async function checkEnvSchema(root: string, flags: ReturnType<typeof defaultEnvFlags>, spawn?: SpawnSync): Promise<CheckResult> {
   const rerun = `run \`${regenerateCommand(flags)}\``;
-  let config: Record<string, unknown>;
   try {
-    config = loadWranglerConfig(resolve(root, flags.wrangler)).config;
+    loadWranglerConfig(resolve(root, flags.wrangler));
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     return checkResult([fail(error.message, { file: flags.wrangler, detail: [rerun] })], "");
-  }
-  if (!declaresSecrets(config)) {
-    return checkResult(
-      [
-        fail(
-          "the worker config declares no `secrets`, so the schema takes its secret names from the gitignored `.dev.vars` and differs per machine",
-          { file: flags.wrangler, detail: ["declare `secrets.required` in the wrangler config", rerun] },
-        ),
-      ],
-      "",
-    );
   }
 
   const path = resolve(root, flags.out);
@@ -216,6 +206,16 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
     const fix = async () => writeFileSync(resolve(root, flags.out), (await renderEnvSchema(root, flags)).text);
     // No `watches`: its inputs include optional, possibly untracked paths — the env config, the schema itself — that the dead-glob rule refuses.
     steps.push(checkStep("validate-env-schema", () => checkEnvSchema(root, flags), {}, { fix }));
+  }
+
+  if (options.secrets !== false) {
+    const secrets = {
+      root,
+      ...(options.workerConfig === undefined ? {} : { workerConfig: options.workerConfig }),
+      ...(options.secrets?.module === undefined ? {} : { module: options.secrets.module }),
+    };
+    // No `watches` on either: the declaration may be untracked, and the stray files are gitignored.
+    steps.push(secretsConfigStep(secrets), straySecretFilesStep(secrets), secretsBoundaryStep({ root }));
   }
 
   steps.push(typecheckStep(), NODE_PROGRAM_TYPECHECK, lintStep({ sources }), formatStep({ sources }));

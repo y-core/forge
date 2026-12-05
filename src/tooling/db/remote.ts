@@ -27,7 +27,7 @@ const EMPTY_BATCH_BYTES = JSON.stringify({ batch: [] }).length;
 
 function reachDeployed(io: DbIo, home: Home): { client: CfClient; base: string } {
   if (home.databaseId === null) throw new CliError("invalid-args", `${home.label} (${home.database}) has no D1 id to address`);
-  const auth = home.auth ?? readCfAuth({});
+  const auth = home.auth ?? readCfAuth(io.env, D1_WRITE_PERMISSION);
   return {
     client: createCfClient(auth, io.fetch, D1_REQUEST_TIMEOUT_MS, (ms) => io.sleep(ms)),
     base: d1DatabasePath(auth.accountId, home.databaseId),
@@ -51,9 +51,9 @@ export function describeD1Failure(e: CfApiClientError, home: Home): string {
   const code = e.cfErrors?.[0]?.code;
   switch (classifyCfError(e)) {
     case "auth":
-      return `Cloudflare refused the --api-token — it is invalid, or lacks ${D1_WRITE_PERMISSION}${code === undefined ? "" : ` · code ${code}`}`;
+      return `Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks ${D1_WRITE_PERMISSION}${code === undefined ? "" : ` · code ${code}`}`;
     case "not-found":
-      return `no D1 database ${home.databaseId} in the account --account-id names — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
+      return `no D1 database ${home.databaseId} in the account CLOUDFLARE_ACCOUNT_ID names — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
     case "network":
       return `network error — ${e.message}`;
     case "other":

@@ -51,6 +51,8 @@ const FIXTURES: Record<DeploymentKey, readonly [unknown, unknown]> = {
   d1_databases: [[{ binding: "DB", database_name: "top" }], [{ binding: "DB", database_name: "own" }]],
   r2_buckets: [[{ binding: "BACKUPS", bucket_name: "top" }], [{ binding: "BACKUPS", bucket_name: "own" }]],
   workflows: [[{ name: "wf-top", binding: "WF", class_name: "Wf" }], [{ name: "wf-own", binding: "WF", class_name: "Wf" }]],
+  vars: [{ MODE: "top" }, { MODE: "own" }],
+  secrets: [{ required: ["TOP_KEY"] }, { required: ["OWN_KEY"] }],
 };
 
 function project(key: DeploymentKey, value: unknown): unknown {
@@ -124,7 +126,7 @@ describe("readDeployment", () => {
     compatibility_date: "2026-01-01",
     alias: { a: "./top" },
     define: { X: "1" },
-    vars: { GREETING: "hi" },
+    kv_namespaces: [{ binding: "CACHE" }],
     env: { staging: { compatibility_date: "2026-02-01", alias: { a: "./staging" } }, named: { name: "app-named" } },
   };
 
@@ -151,8 +153,8 @@ describe("readDeployment", () => {
   });
 
   it("carries no key outside the table", () => {
-    expect("vars" in resolved(top, null).effective).toBe(false);
-    expect("vars" in resolved({ name: "app", vars: { GREETING: "hi" } }, "ghost").effective).toBe(false);
+    expect("kv_namespaces" in resolved(top, null).effective).toBe(false);
+    expect("kv_namespaces" in resolved({ name: "app", kv_namespaces: [{ binding: "CACHE" }] }, "ghost").effective).toBe(false);
   });
 
   it("marks nothing inherited at the top level", () => {

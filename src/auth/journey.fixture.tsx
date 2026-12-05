@@ -28,13 +28,16 @@ import type { AuthWebOptions } from "./web/types";
 // The real mount a deployment writes, every factor live, so `journey.browser.ts` drives what ships;
 // `web/mount.test.ts` is the same composition with the ceremonies stubbed.
 
-/** The bindings `tests/fixtures/auth-web/wrangler.jsonc` declares, and the secrets the spec writes per run. @internal */
+/** The bindings `tests/fixtures/auth-web/wrangler.jsonc` declares: the stores, and each key root's two slots and selector, served from its committed fixtures. @internal */
 export interface JourneyEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly KV: KVNamespace;
-  readonly AUTH_KEY_RING: string;
-  readonly SESSION_SECRET: string;
-  readonly CSRF_SECRET: string;
+  readonly APP_KEY_A: string;
+  readonly APP_KEY_B: string;
+  readonly APP_KEY_ACTIVE: "A" | "B";
+  readonly AUTH_KEY_A: string;
+  readonly AUTH_KEY_B: string;
+  readonly AUTH_KEY_ACTIVE: "A" | "B";
 }
 
 /** The path the shell loads the client bundle from, which the spec answers itself. @internal */
@@ -51,7 +54,14 @@ const accountMap = accountRoutes("/account");
 const adminMap = adminRoutes("/admin");
 const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
 
-const csrfKey: KeyRingResolver<JourneyEnv> = (env) => importKeyRing([env.CSRF_SECRET]);
+/** A root's two slots, the one its selector names first. */
+function activeFirst(a: string, b: string, active: "A" | "B"): readonly [string, string] {
+  return active === "A" ? [a, b] : [b, a];
+}
+
+const appKeys = (env: JourneyEnv) => activeFirst(env.APP_KEY_A, env.APP_KEY_B, env.APP_KEY_ACTIVE);
+
+const csrfKey: KeyRingResolver<JourneyEnv> = (env) => importKeyRing(appKeys(env));
 
 // wrangler prints a logged object across several lines, so the notice is one line of JSON instead.
 const notifier: AuthNotifier = {
@@ -64,7 +74,7 @@ const notifier: AuthNotifier = {
 };
 
 const resolveServices = authRequestServices<JourneyEnv>({
-  auth: { ring: (env) => importAuthKeyRing([env.AUTH_KEY_RING]) },
+  auth: { ring: (env) => importAuthKeyRing(activeFirst(env.AUTH_KEY_A, env.AUTH_KEY_B, env.AUTH_KEY_ACTIVE)) },
   db: (c) => createD1Client(c.env.DB as never),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
@@ -129,7 +139,7 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
 
   applyMiddlewareChain<JourneyEnv>(app, {
     securityHeaders: { scriptSrc: ["'self'"] },
-    session: createAnonymousSession<JourneyEnv>({ ring: (env) => importKeyRing([env.SESSION_SECRET]), kv: (env) => env.KV }),
+    session: createAnonymousSession<JourneyEnv>({ ring: (env) => importKeyRing(appKeys(env)), kv: (env) => env.KV }),
     csrf: { ring: csrfKey, subject: "session" },
     globals: [resolveAuth<JourneyEnv>({ services: resolveServices })],
     contributions: [

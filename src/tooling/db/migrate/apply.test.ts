@@ -937,7 +937,7 @@ describe("runMigrate() — a deployed write that fails", () => {
     wire(io);
 
     expect(await rejection(runMigrate(run, OPTIONS))).toBe(
-      "time-travel info against remote (app-db) failed: Cloudflare refused the --api-token — it is invalid, or lacks Account → D1 → Edit · code 10000\nNothing was applied.",
+      "time-travel info against remote (app-db) failed: Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks Account → D1 → Edit · code 10000\nNothing was applied.",
     );
     expect(trace(io)).toEqual(["read-recorded", "read-inventory", "write", "bookmark"]);
     expect(out).toEqual([]);

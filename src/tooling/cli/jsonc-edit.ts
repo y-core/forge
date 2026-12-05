@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { formatPath, parseJsoncTree, skipTrivia } from "./jsonc";
-import type { JsonPath, JsoncMember, JsoncNode, Primitive } from "./types";
+import type { JsonPath, JsoncMember, JsoncNode, JsonValue } from "./types";
 import type { JsoncEdit, JsoncEditError } from "./types";
 
 /** A byte-range replacement. Every change to the file is expressed as one of these. */
@@ -47,8 +47,8 @@ function existingCommaAt(src: string, afterValue: number): number | undefined {
   return src[j] === "," ? j : undefined;
 }
 
-function spliceInsertMembers(src: string, obj: JsoncNode & { kind: "object" }, members: { key: string; value: Primitive }[]): Splice[] {
-  const render = (m: { key: string; value: Primitive }) => `${JSON.stringify(m.key)}: ${JSON.stringify(m.value)}`;
+function spliceInsertMembers(src: string, obj: JsoncNode & { kind: "object" }, members: { key: string; value: JsonValue }[]): Splice[] {
+  const render = (m: { key: string; value: JsonValue }) => `${JSON.stringify(m.key)}: ${JSON.stringify(m.value)}`;
   const inline = members.map(render).join(", ");
 
   if (obj.members.length === 0) {
@@ -91,7 +91,7 @@ function spliceInsertMembers(src: string, obj: JsoncNode & { kind: "object" }, m
 
 type ObjectNode = JsoncNode & { kind: "object" };
 
-type Resolved = { kind: "splices"; splices: Splice[] } | { kind: "insert"; obj: ObjectNode; key: string; value: Primitive };
+type Resolved = { kind: "splices"; splices: Splice[] } | { kind: "insert"; obj: ObjectNode; key: string; value: JsonValue };
 
 function resolveEdit(root: JsoncNode, edit: JsoncEdit): Result<Resolved, JsoncEditError> {
   const { path, value } = edit;
@@ -131,9 +131,25 @@ function resolveEdit(root: JsoncNode, edit: JsoncEdit): Result<Resolved, JsoncEd
   return editError("unreachable path resolution", path);
 }
 
-function replaceValue(target: JsoncNode, value: Primitive, path: JsonPath): Result<Resolved, JsoncEditError> {
-  if (target.kind === "object" || target.kind === "array") {
-    return editError(`refusing to overwrite an ${target.kind} at ${formatPath(path)} with a single value`, path);
+function valueKind(value: JsonValue): "object" | "array" | undefined {
+  if (Array.isArray(value)) return "array";
+  return typeof value === "object" && value !== null ? "object" : undefined;
+}
+
+function nodeKind(node: JsoncNode): "object" | "array" | undefined {
+  return node.kind === "object" || node.kind === "array" ? node.kind : undefined;
+}
+
+function describeKind(kind: "object" | "array" | undefined): string {
+  return kind === undefined ? "a single value" : `an ${kind}`;
+}
+
+// A container is written whole, never merged: it replaces a container of its own kind only.
+function replaceValue(target: JsoncNode, value: JsonValue, path: JsonPath): Result<Resolved, JsoncEditError> {
+  const from = nodeKind(target);
+  const to = valueKind(value);
+  if (from !== to) {
+    return editError(`refusing to overwrite ${describeKind(from)} at ${formatPath(path)} with ${describeKind(to)}`, path);
   }
   return ok({ kind: "splices", splices: [{ start: target.start, end: target.end, text: JSON.stringify(value) }] });
 }
@@ -146,12 +162,9 @@ export function applyJsoncEdits(src: string, edits: JsoncEdit[]): Result<string,
   if (!tree.ok) return editError(`could not parse the config for editing: ${tree.error.message} at offset ${tree.error.offset}`);
 
   const splices: Splice[] = [];
-  const insertions = new Map<number, { obj: ObjectNode; members: { key: string; value: Primitive }[] }>();
+  const insertions = new Map<number, { obj: ObjectNode; members: { key: string; value: JsonValue }[] }>();
 
   for (const edit of edits) {
-    if (typeof edit.value === "object" && edit.value !== null) {
-      return editError(`only primitive values can be written; ${formatPath(edit.path)} is not one`, edit.path);
-    }
     const resolved = resolveEdit(tree.data, edit);
     if (!resolved.ok) return resolved;
 

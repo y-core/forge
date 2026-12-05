@@ -166,8 +166,10 @@ own, so under `entry` they reach the Worker as vars. Forge's specs reach it thro
 unpublished, because publishing it would make `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests
 share one Worker and files run side by side.
 
-<!-- rule:forge-harness-copy-ignored --> `serveWorker` writes its config copy beside the Worker config and deletes it in `harness.close()`, so a run
-killed before then leaves an untracked file for the next `git add`; `validate-config-files` holds an app's `.gitignore` to it under `baseline`.
+**`serveWorker` serves a copy of the config from a temp directory of its own**, its relative paths made absolute, so no `.dev.vars` beside the
+Worker config is read. `harness.close()` deletes the directory, and a run killed before then leaves it under the system temp directory, never in
+the app's tree. Every secret the Worker gets is a fixture from the app's committed `secrets.fixtures.ts`, so a spec never runs on a developer's
+local value.
 
 **The harness keeps no storage between runs**, so a spec starts on an empty database. `db-migrate.workerd.ts` needs the state `forge db migrate`
 wrote under `--persist-to`, which the harness cannot read, so it serves no Worker: it opens the same miniflare D1 engine through `getPlatformProxy`

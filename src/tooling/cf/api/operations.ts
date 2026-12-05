@@ -37,6 +37,12 @@ const binding = v.object({
   simple: v.exactOptional(jsonTable(v.object({ limit: v.exactOptional(v.number()), period: v.exactOptional(v.number()) }))),
 });
 
+const deployment = v.object({
+  id: v.string(),
+  created_on: v.string(),
+  versions: v.array(v.object({ version_id: v.string(), percentage: v.number() })),
+});
+
 // Loose so `--json` keeps the `id`, `version` and `ref` Cloudflare assigns to each rule.
 const zoneRule = v.looseObject({
   id: v.exactOptional(v.string()),
@@ -137,8 +143,28 @@ export const CF_OPERATIONS = {
     name: "GET /accounts/{account_id}/workers/scripts/{script_name}/settings",
     result: jsonTable(v.object({ bindings: v.optional(v.array(binding), []) })),
   },
+  listWorkerDeployments: {
+    name: "GET /accounts/{account_id}/workers/scripts/{script_name}/deployments",
+    paging: "page",
+    idempotent: true,
+    result: v.pipe(
+      jsonTable(v.object({ deployments: v.optional(v.array(deployment), []) })),
+      v.transform((r) => r.deployments),
+    ),
+  },
+  getWorkerVersion: {
+    name: "GET /accounts/{account_id}/workers/scripts/{script_name}/versions/{version_id}",
+    idempotent: true,
+    result: jsonTable(v.object({ id: v.string(), resources: jsonTable(v.object({ bindings: v.optional(v.array(binding), []) })) })),
+  },
   listWorkerSecrets: { name: "GET /accounts/{account_id}/workers/scripts/{script_name}/secrets", result: v.array(v.object({ name: v.string() })) },
-  putWorkerSecret: { name: "PUT /accounts/{account_id}/workers/scripts/{script_name}/secrets", result: v.unknown() },
+  patchWorkerSecretsBulk: {
+    name: "PATCH /accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk",
+    result: v.unknown(),
+    contentType: "application/merge-patch+json",
+  },
+  putWorkerScript: { name: "PUT /accounts/{account_id}/workers/scripts/{script_name}", result: v.unknown() },
+  postWorkerSubdomain: { name: "POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain", result: v.unknown() },
   listWorkerScripts: { name: "GET /accounts/{account_id}/workers/scripts", result: v.array(v.object({ id: v.string(), tag: v.string() })) },
   getWorkerBuildSettings: {
     name: `GET ${BUILD_SETTINGS}`,

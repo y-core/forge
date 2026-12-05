@@ -20,6 +20,42 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **Secrets are declared with `defineSecrets` and read with `secret()`; a key root is two fixed slots and a selector.** `APP_KEY` (CSRF,
+  flash, sessions, signed URLs, seals) and `AUTH_KEY` (auth tokens, `totpWrap`) are each `{ROOT}_A` and `{ROOT}_B` secrets plus a plain
+  `{ROOT}_ACTIVE: "A" | "B"` var; `secret("APP_KEY")` returns `[active, inactive]` for `importKeyRing` / `importAuthKeyRing`, and refuses a
+  missing slot, a slot under 64 hex characters, a bad selector or equal slots. A root lists its rotation `guards`: `ttl`, `at-rest` with an
+  optional `swept` map and `pseudonym` with an optional `reindexed` map, each map keyed by a deployed Worker's script name with the ISO-8601
+  instant, with a zone, at which the app finished its sweep or re-index there. A comma-joined `*_KEY_RING` is no longer read. **Removed:**
+  `KeyRingSecretSchema`, `parseKeyRingSecrets` (`crypto/keyring`), `CsrfConfigSchema` (`form`). `importKeyRing` and `importAuthKeyRing` take
+  `readonly [string, ...string[]]`. **Migration:** declare the app's secrets in `src/app/secrets.ts` (`export default defineSecrets(…)`), map
+  each through `secret()`, and run `forge cf sync --commit` to write `secrets.required` and the selectors (`src/config/README.md`).
+- **The gate holds `wrangler.jsonc` to the secrets declaration and refuses stray secret files.** New app rows `validate-secrets-config`
+  (every environment's `secrets.required` equals the declaration, each selector is `"A"`/`"B"`, no declared name in `vars`),
+  `validate-stray-secret-files` (`.dev.vars*`, `.secrets.local.json`, and a `.env*` line naming a declared secret or a var) and
+  `validate-secrets-boundary` (Worker code never imports `secrets.fixtures.ts` or `src/tooling/`, nor names `.forge/secrets`); opt out with
+  `secrets: false`. `validate-env-schema` no longer checks for a `secrets` block, and `forge cf gen env` drops `--dev-vars` and its
+  `.dev.vars` fallback (`BUILD_TOOLING.md` §2g, §4h). Rules `forge-csrf-config-via-store` and `forge-signed-url-own-secret` are retired.
+- **Local secret values live in `.forge/secrets/`, and `.dev.vars` is no longer a secret source.** `forge cf dev` writes both slots of each
+  root to `.forge/secrets/generated.json`, reads provided values from `.forge/secrets/provided.json` (folder 0700, files 0600, refused when
+  looser), and passes every value to `wrangler dev` in its environment with an empty `--env-file`, so a `.dev.vars` or `.env` supplies nothing.
+  It refuses to start, printing the status report, while the served environment's wrangler config disagrees with the declaration or a local
+  value is missing or invalid; it refuses a passthrough `--env-file` and a `--var` naming a declared secret or selector. `forge cf dev
+  --fixtures` serves the committed `secrets.fixtures.ts` instead. New `forge cf secret status` lists each declared secret's local state and next
+  step, never a value, with `--json`, and exits 1 while a step remains; a provided secret may declare `host`, which it names in an egress step.
+  The `# forge:generate`, `# forge:push` and `# forge:ring` markers and `cf sync --local`, `--rotate` and `--yes` are removed, and `cf sync`
+  pushes no value read from a local file, `--commit` included. `serveWorker` serves its config copy from a temp directory and binds every secret from the app's
+  `secrets.fixtures.ts`, with `secrets` over it and a new `secretsModule` option; a missing fixture throws, and neither `.dev.vars` nor the
+  shell reaches the Worker. **Removed from `@y-core/forge/tooling/cf`:** `resolveRotation`, `DevVar`, `DevVarKind`, `devVarsPath`,
+  `editDevVars`, `GENERATE_MARKER`, `PUSH_MARKER`, `parseDevVars`, `readDevVars`, `RING_MARKER`, `writeDevVars`, `createLocalVarsHandler`,
+  `RotationPlan`, `RotationRefusal`, `describeRefusal`, `planRotation`, `rotateSecrets`, `createRotatableSecretsHandler`; `createVarsHandler`
+  takes no argument, and the report actions `local-only`, `would-rotate` and `rotated` are gone. **Added:** `fixtureEnv`,
+  `loadSecretFixtures`, `localSecretStatus`, `renderSecretStatus`, `createSecretCommand` (`tooling/cf`) and `secretValueStates` (`config`).
+  Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored (`BUILD_TOOLING.md` §4d, §4i).
+  Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`.
+  **Migration:** set each provided value from `.dev.vars` with `forge cf secret set NAME`, which writes `.forge/secrets/provided.json`, and
+  delete `.dev.vars`; add a
+  `secrets.fixtures.ts` beside `src/app/secrets.ts` (`src/config/README.md`); move `FORGE_DEV_ORIGINS` into the `dev` script as
+  `forge cf dev -- --var FORGE_DEV_ORIGINS:<origins>`; run `forge cf secret status` until it prints `ready`.
 - **`forge cf sync zone --commit` owns only the rules it marked, and writes every other rule back unchanged and in place.** Forge's rules carry
   the `ref` `forge:firewall:allow` or `forge:redirect:apex` and are created, updated and deleted by it; a foreign rule (AI Crawl Control's, a
   dashboard rule) keeps its `id`, `ref` and position and never counts as drift for `--check`. A phase holding only foreign rules is not written,
@@ -29,6 +65,57 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref` and `adoptable`.** **Migration:** run
   `forge cf sync zone --check` in place of a positional `rulesInSync(desired, remote)` comparison; it fails only on forge's own rules. Before the
   first `--commit` on a production zone, run the dry run and check every foreign rule reads `kept`.
+- **Every `forge cf` and `forge db` verb reads Cloudflare credentials from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` alone, and
+  `--account-id` and `--api-token` are removed.** Both are now unknown flags on every verb, `forge cf sync zone`'s `--api-token` included. A
+  missing or empty variable is refused before any request, naming the variable and the token permission that verb needs, never a value.
+  `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`BUILD_TOOLING.md` §4d). **Migration:** a script or Workers Builds command that passes
+  `--account-id` or `--api-token` to `forge cf` or `forge db` fails until it drops both flags and exports the two variables instead; in Workers
+  Builds, set them as build secrets. cornellaw's `cf:*` scripts are such scripts.
+- **`forge cf sync` reconciles the secrets of each deployed Worker, one wrangler environment at a time.** It compares names only, for every
+  environment but `dev`, or for the one a new `--env`/`-e` names. Under `--commit` it generates each missing root slot in memory and writes it to
+  Cloudflare, and deletes each deployed secret that no declaration holds, in one bulk write per Worker. It never overwrites a secret and never
+  pushes a provided one. A provided secret reads `unverified` when the Worker holds it and `missing` when it does not, never `in-sync`. A Worker
+  that does not exist yet is first drafted as a stub that answers `404`, with its `workers.dev` route and preview URLs off. A write refused
+  under a gradual deployment names `wrangler versions deploy`. Under `IS_SANDBOX=1`, `--commit` writes no secret to any Worker, `--env dev`
+  included, and reports each pending write as an error, so the run fails. `--secrets` now resolves beside the wrangler config. The report gains the actions
+  `missing`, `unverified`, `stale` and `deleted`, and `createSecretsHandler` takes `SecretsHandlerOptions` in place of a config path. Rule
+  `forge-cf-sync-secrets-create-only` is added (`BUILD_TOOLING.md` §4d, `AUTH_MOUNTING.md` §7). **Migration:** run `forge cf sync` without
+  `--commit` first, and read every `stale` row: `--commit` deletes a secret set by hand that the declaration does not hold.
+- **`forge cf deploy` refuses while the deployed Worker lacks a declared secret**, `--check` included, whenever the app declares secrets. It
+  prints the `forge cf secret status` report for the environment it deploys, and reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to
+  build it, so `wrangler login` alone no longer deploys such an app. **Migration:** export both variables wherever `forge cf deploy` runs, and
+  make the Workers Builds deploy command
+  `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy -- --env X`, or put its first two steps in front
+  of the `deploy` row in `src/tooling/db/README.md` (`src/tooling/cf/README.md` "Before deploying an environment").
+- **`forge cf upload` and `forge cf preview` run the same deployed secrets check as `forge cf deploy`**, `--check` included, whenever the app
+  declares secrets, and refuse before wrangler builds or uploads anything. An uploaded version can be promoted by `wrangler versions deploy`, so
+  it passes the check deploy would. The target is the environment `-e`/`--env` or `CLOUDFLARE_ENV` selects, else the top-level Worker; with no
+  declaration, no check runs and no credential is read. `createUploadCommand` and `createPreviewCommand` take the optional `remote` argument
+  `createDeployCommand` takes. **Migration:** set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Workers Scripts Read) as build secrets
+  for the Workers Builds Preview command too (`src/tooling/cf/README.md` "Deploying").
+
+### Added
+
+- **`forge cf secret status --env X` and `--remote` report a deployed Worker's secrets**, a named environment's or the top level's, with the
+  ordered commands that make it ready to deploy. It needs a Workers Scripts Read token, never prints a value, and exits `1` while a row other than
+  `ok` or `unverified` remains; under `--check` it exits `1` only on a missing or invalid provided value.
+- **`forge cf secret set NAME` sets a provided secret from stdin**, typed with no echo or piped, after checking it against its declaration and
+  refusing its committed fixture. Without a target it writes `.forge/secrets/provided.json`; with `--env X` or `--remote` it writes that
+  deployed Worker alone, drafting it first when it does not exist, and is refused under `IS_SANDBOX=1`.
+- **Exports:** `planSecrets`, `secretsTargets`, `remoteSecretStatus` and the types `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
+  `SecretsHandlerOptions` and `SecretCommandDeps` (`tooling/cf`); `readSecretInput` and `SecretInputOptions` (`tooling/cli`).
+  `createSecretCommand` takes `SecretCommandDeps`, and `SecretStatusReport` carries `target`, `steps` and `blocking`.
+- **`forge cf secret rotate ROOT` rotates a key root without reading a value.** With `--env X` or `--remote` it writes a fresh value to the slot
+  the deployed `{ROOT}_ACTIVE` does not name, in one write, and flips the selector in `wrangler.jsonc` for the next deploy. It needs a Workers
+  Scripts Edit token and is refused under `IS_SANDBOX=1`. It first checks the root's guards from the deployed flip, read from Cloudflare's
+  deployment history, and refuses while an earlier flip is not deployed. `--force` overrides an unmet `ttl` guard only. With no target it
+  regenerates the inactive slot in `.forge/secrets/generated.json` and flips the top-level selector, and `env.dev`'s when declared, checking no
+  guard. `--check` reports each root's age since its deployed flip with a Workers Scripts Read token, and exits `1` past the root's `maxAgeMs`,
+  one year by default. An age read past deleted history, or from a history showing no flip, is a lower bound and is marked `≥`. Rules
+  `forge-cf-rotate-writes-inactive-slot`, `forge-cf-rotate-one-pending`, `forge-cf-rotate-force-ttl-only`, `forge-cf-rotate-check-max-age` and
+  `forge-cf-secret-writes-not-in-workspace` are added (`src/tooling/cf/README.md` "Rotating a key root", `CRYPTOGRAPHY.md` §7c).
+- **Exports:** `GuardAssertions` (`config`); `judgeRootGuards`, `rootAge`, `selectorFlip` and the types `GuardVerdict`, `RootAge` and
+  `SelectorFlip` (`tooling/cf`). `SecretCommandDeps` takes an optional `now`.
 
 ---
 

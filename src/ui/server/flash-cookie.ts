@@ -9,6 +9,9 @@ import type { SignedCookie } from "../../session/types";
 import type { FlashMessage, FlashType } from "./types";
 import type { FlashCookieOptions, Flasher } from "./types";
 
+/** How long a flash cookie lives by default, in seconds. @public */
+export const FLASH_MAX_AGE_SECONDS_DEFAULT = 60;
+
 const flashQueue = contextVar<Promise<unknown>>("__flashQueue");
 
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
@@ -23,7 +26,7 @@ function inTurn<T>(c: RequestContext<any, any>, step: () => Promise<T>): Promise
 
 /** Creates a `Flasher` on a signed cookie cleared on read, for apps with no session store mounted; with one, use `session.flash`. @public */
 export function createFlash<Bindings = Record<string, unknown>>(options: FlashCookieOptions<Bindings>): Flasher {
-  const { ring: ringResolver, name = "flash", maxAge = 60, ...attributes } = options;
+  const { ring: ringResolver, name = "flash", maxAge = FLASH_MAX_AGE_SECONDS_DEFAULT, ...attributes } = options;
 
   assertUnwrappedKeyRing("createFlash", ringResolver);
   if (!Number.isFinite(maxAge)) throw new Error(`createFlash: maxAge is ${maxAge}, which is not a finite number.`);

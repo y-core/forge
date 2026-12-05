@@ -37,6 +37,47 @@ describe("diffConfig()", () => {
     expect(diffs).toEqual([{ kind: "unsupported", path: ["kv"], reason: "added array value" }]);
   });
 
+  it("reports a primitive array that grew as one set of the whole array", () => {
+    expect(diffConfig({ secrets: { required: ["A"] } }, { secrets: { required: ["A", "B", "C"] } })).toEqual([
+      { kind: "set", path: ["secrets", "required"], value: ["A", "B", "C"] },
+    ]);
+  });
+
+  it("reports a primitive array that shrank as one set of the whole array", () => {
+    expect(diffConfig({ required: ["A", "B"] }, { required: [] })).toEqual([{ kind: "set", path: ["required"], value: [] }]);
+  });
+
+  it("reports a same-length primitive array per element, so an untouched element keeps its bytes", () => {
+    expect(diffConfig({ required: ["A", "B"] }, { required: ["A", "C"] })).toEqual([{ kind: "set", path: ["required", 1], value: "C" }]);
+  });
+
+  it("treats a length change into an array holding an object as unsupported", () => {
+    expect(diffConfig({ a: [1] }, { a: [1, { b: 2 }] })).toEqual([{ kind: "unsupported", path: ["a"], reason: "array length changed (1 → 2)" }]);
+  });
+
+  it("reports an added object of primitives and primitive arrays as one set", () => {
+    expect(diffConfig({ name: "w" }, { name: "w", secrets: { required: ["A_A", "A_B"] }, vars: { A_ACTIVE: "A" } })).toEqual([
+      { kind: "set", path: ["secrets"], value: { required: ["A_A", "A_B"] } },
+      { kind: "set", path: ["vars"], value: { A_ACTIVE: "A" } },
+    ]);
+  });
+
+  it("reports an added object nesting another such object as one set", () => {
+    expect(diffConfig({ env: {} }, { env: { staging: { secrets: { required: ["K"] } } } })).toEqual([
+      { kind: "set", path: ["env", "staging"], value: { secrets: { required: ["K"] } } },
+    ]);
+  });
+
+  it("reports an added primitive array as one set", () => {
+    expect(diffConfig({}, { flags: ["x", "y"] })).toEqual([{ kind: "set", path: ["flags"], value: ["x", "y"] }]);
+  });
+
+  it("treats an added object holding an array of objects as unsupported", () => {
+    expect(diffConfig({}, { staging: { kv: [{ binding: "A" }] } })).toEqual([
+      { kind: "unsupported", path: ["staging"], reason: "added object value" },
+    ]);
+  });
+
   it("treats a type change as unsupported", () => {
     const diffs = diffConfig({ a: 1 }, { a: { b: 2 } });
     expect(diffs[0]?.kind).toBe("unsupported");

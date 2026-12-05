@@ -37,7 +37,7 @@ export function describeCfFailure(e: CfApiClientError, scriptName: string, optio
 function describeAuthFailure(e: CfApiClientError, permission: CfTokenPermission): string {
   const code = e.cfErrors?.[0]?.code;
   return [
-    `auth failed — the --api-token is rejected or lacks "${permission.name}"`,
+    `auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "${permission.name}"`,
     ` (${permission.grants})`,
     code !== undefined ? ` · code ${code}` : "",
   ].join("");

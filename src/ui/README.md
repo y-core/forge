@@ -1265,10 +1265,10 @@ Import from `@y-core/forge/ui/server`.
 ### Show a message after a redirect
 
 ```tsx
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createFlash, FlashContainer, FlashOob } from "@y-core/forge/ui/server";
 
-const flash = createFlash<Env>({ ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)) });
+const flash = createFlash<Env>({ ring: (env) => importKeyRing(appKeys.get(env).appKey) });
 
 await flash.success(c, "Profile saved.");   // in a POST handler, then redirect
 const messages = await flash.get(c);         // in the next loader; clears as it reads

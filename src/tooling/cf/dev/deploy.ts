@@ -7,7 +7,11 @@ import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
+import { PLAIN } from "../../term/color";
 import { loadWranglerConfig } from "../config/parse";
+import { loadRemoteSecretStatus } from "../secrets/remote";
+import { renderSecretStatus } from "../secrets/status";
+import type { CfCredentialEnv } from "../types";
 import type { DeployHazard, WranglerConfig } from "../types";
 import { ARMED_MARKER, DEV_ONLY_BINDINGS, hasArmedBanner, isArmedDirectory, isArmedFile } from "./armed";
 import { FORGE_DEV_DEFINE, isDevModule } from "./conditions";
@@ -82,6 +86,7 @@ function flagValues(name: string, inline: string | undefined, rest: readonly str
 export function parseDeployArgs(args: readonly string[]): WranglerDeployArgs {
   const parsed: WranglerDeployArgs = {
     config: undefined,
+    configs: [],
     env: undefined,
     defines: [],
     aliases: [],
@@ -93,6 +98,7 @@ export function parseDeployArgs(args: readonly string[]): WranglerDeployArgs {
     owned: [],
   };
   const lists: Readonly<Record<string, string[]>> = {
+    config: parsed.configs,
     define: parsed.defines,
     alias: parsed.aliases,
     var: parsed.vars,
@@ -291,10 +297,17 @@ interface JudgedVerb {
   verbHazards?: (file: string, config: WranglerConfig, envName: string | undefined) => DeployHazard[];
 }
 
+/** How a judged verb reaches Cloudflare for its secrets pre-check, each defaulting to the process's own. */
+interface RemoteDeps {
+  fetch?: typeof globalThis.fetch;
+  env?: CfCredentialEnv;
+}
+
 interface Judged extends JudgedVerb {
   args: readonly string[];
   check: boolean;
   root: string;
+  remote: RemoteDeps;
 }
 
 function refuse(hazards: readonly DeployHazard[], word: string, stderr: (message: string) => void): never {
@@ -306,12 +319,37 @@ function refuse(hazards: readonly DeployHazard[], word: string, stderr: (message
   throw new CliError("invalid-args", `refused to ${word}: ${n} finding${n === 1 ? "" : "s"} above, so wrangler uploaded nothing`);
 }
 
+/** Refuses while the deployed Worker wrangler selects lacks a declared secret, printing what `forge cf secret status` would; nothing when no declaration exists. */
+async function refuseUnreadySecrets(
+  word: string,
+  root: string,
+  located: { file: string; config: WranglerConfig },
+  env: string | null,
+  remote: RemoteDeps,
+  stderr: (message: string) => void,
+): Promise<void> {
+  const report = await loadRemoteSecretStatus({
+    configPath: resolve(root, located.file),
+    config: located.config,
+    env,
+    ...(remote.fetch === undefined ? {} : { fetch: remote.fetch }),
+    credentials: remote.env ?? process.env,
+  });
+  if (report === undefined || report.remaining === 0) return;
+  stderr(renderSecretStatus(report, { style: PLAIN }));
+  const n = report.remaining;
+  throw new CliError(
+    "invalid-args",
+    `refused to ${word}: ${n} secret row${n === 1 ? "" : "s"} above not ready, so wrangler built and uploaded nothing`,
+  );
+}
+
 /** Judges the arguments, the environment and the config, then the bundle a dry run builds, and only then runs wrangler's own verb. */
-function runJudged(
-  { name: word, verb, forDryRun, verbHazards, args, check, root }: Judged,
+async function runJudged(
+  { name: word, verb, forDryRun, verbHazards, args, check, root, remote }: Judged,
   ctx: CliContext | undefined,
   spawn: SpawnSync | undefined,
-): void {
+): Promise<void> {
   const quit: (code: number) => never = ctx?.io.exit ?? exit;
   const stderr = ctx?.io.stderr ?? ((message: string) => process.stderr.write(`${message}\n`));
   const stdout = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));
@@ -331,6 +369,7 @@ function runJudged(
     ...(unconfigured ? [] : (verbHazards?.(located.file, located.config, parsed.env ?? process.env.CLOUDFLARE_ENV) ?? [])),
   ];
   if (judgedStatically.length > 0 || unconfigured) refuse(judgedStatically, word, stderr);
+  await refuseUnreadySecrets(word, root, located, parsed.env ?? (remote.env ?? process.env).CLOUDFLARE_ENV ?? null, remote, stderr);
 
   const tmp = mkdtempSync(join(tmpdir(), "forge-cf-deploy-"));
   let found: DeployHazard[] = [];
@@ -353,30 +392,36 @@ function runJudged(
 
 const JUDGE_FLAGS = { check: { type: "boolean" as const, description: "Judge the bundle wrangler would upload and exit, deploying nothing" } };
 
-function createJudgedCommand(judged: JudgedVerb, spawn: SpawnSync | undefined, cwd: string | undefined): CommandBase {
+function createJudgedCommand(judged: JudgedVerb, spawn: SpawnSync | undefined, cwd: string | undefined, remote: RemoteDeps = {}): CommandBase {
   return createCommand({
     name: judged.name,
     description: judged.description,
     flags: JUDGE_FLAGS,
     args: { kind: "min", min: 0 },
-    run(args, flags, ctx) {
-      runJudged({ ...judged, args, check: flags.check, root: cwd ?? process.cwd() }, ctx, spawn);
-    },
+    run: (args, flags, ctx) => runJudged({ ...judged, args, check: flags.check, root: cwd ?? process.cwd(), remote }, ctx, spawn),
   });
 }
 
-/** Builds `forge cf deploy`: `wrangler deploy`, run only after nothing armed is found in what it would upload. @public */
-export function createDeployCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
+/** Builds `forge cf deploy`: `wrangler deploy`, run only after nothing armed is found in what it would upload and, where the app declares secrets, the deployed Worker holds every one. @public */
+export function createDeployCommand(
+  spawn?: SpawnSync,
+  cwd?: string,
+  remote?: { fetch?: typeof globalThis.fetch; env?: CfCredentialEnv },
+): CommandBase {
   const description =
-    "Run `wrangler deploy` after refusing anything armed: a development setting in the shell, a .env file, an argument or the wrangler config, then any development module, armed file or marker in the bundle a dry run builds first. Nothing permits one. Pass wrangler's own flags after --, as in `forge cf deploy -- -e production`";
-  return createJudgedCommand({ name: "deploy", verb: ["deploy"], description, forDryRun: (args) => [...args] }, spawn, cwd);
+    "Run `wrangler deploy` after refusing anything armed: a development setting in the shell, a .env file, an argument or the wrangler config, then any development module, armed file or marker in the bundle a dry run builds first. Nothing permits one. When the app declares secrets, it first refuses while the deployed Worker lacks one, as `forge cf secret status --env X` reports, reading CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Pass wrangler's own flags after --, as in `forge cf deploy -- -e production`";
+  return createJudgedCommand({ name: "deploy", verb: ["deploy"], description, forDryRun: (args) => [...args] }, spawn, cwd, remote);
 }
 
-/** Builds `forge cf upload`: `wrangler versions upload`, under the same refusals as `forge cf deploy`. @public */
-export function createUploadCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
+/** Builds `forge cf upload`: `wrangler versions upload`, under the same refusals as `forge cf deploy`, its secrets pre-check included. @public */
+export function createUploadCommand(
+  spawn?: SpawnSync,
+  cwd?: string,
+  remote?: { fetch?: typeof globalThis.fetch; env?: CfCredentialEnv },
+): CommandBase {
   const description =
-    "Run `wrangler versions upload` after the same refusals as `forge cf deploy`. Nothing permits an armed upload. Pass wrangler's own flags after --, as in `forge cf upload -- --preview-alias pr-42`";
-  return createJudgedCommand({ name: "upload", verb: ["versions", "upload"], description, forDryRun: withoutPreviewAlias }, spawn, cwd);
+    "Run `wrangler versions upload` after the same refusals as `forge cf deploy`, its secrets pre-check included, so no version a later `wrangler versions deploy` promotes lacks a declared secret. Nothing permits an armed upload. Pass wrangler's own flags after --, as in `forge cf upload -- --preview-alias pr-42`";
+  return createJudgedCommand({ name: "upload", verb: ["versions", "upload"], description, forDryRun: withoutPreviewAlias }, spawn, cwd, remote);
 }
 
 /** A missing `previews` block for the environment wrangler selects, its own or the top level's it inherits, as `wrangler preview` resolves it. */
@@ -397,13 +442,18 @@ function previewsBlockHazards(file: string, config: WranglerConfig, envName: str
   ];
 }
 
-/** Builds `forge cf preview`: `wrangler preview`, under the same refusals as `forge cf deploy`. @public */
-export function createPreviewCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
+/** Builds `forge cf preview`: `wrangler preview`, under the same refusals as `forge cf deploy`, its secrets pre-check included. @public */
+export function createPreviewCommand(
+  spawn?: SpawnSync,
+  cwd?: string,
+  remote?: { fetch?: typeof globalThis.fetch; env?: CfCredentialEnv },
+): CommandBase {
   const description =
-    "Run `wrangler preview` after the same refusals as `forge cf deploy`, the `previews` block's `define` and `vars` included, and refuse a config with no `previews` block for the selected environment. Nothing permits an armed or unjudged preview. Pass wrangler's own flags after --, as in `forge cf preview -- --name pr-42`";
+    "Run `wrangler preview` after the same refusals as `forge cf deploy`, its secrets pre-check and the `previews` block's `define` and `vars` included, and refuse a config with no `previews` block for the selected environment. Nothing permits an armed or unjudged preview. Pass wrangler's own flags after --, as in `forge cf preview -- --name pr-42`";
   return createJudgedCommand(
     { name: "preview", verb: ["preview"], description, forDryRun: withoutPreviewFlags, verbHazards: previewsBlockHazards },
     spawn,
     cwd,
+    remote,
   );
 }

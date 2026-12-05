@@ -8,7 +8,6 @@ import { contextVar } from "../../context/accessor";
 import type { AppContext, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
-import { parseKeyRingSecrets } from "../../crypto/keyring/secrets";
 import { signKeyRingValue, verifyKeyRingValue } from "../../crypto/keyring/signature";
 import { mintCsrf } from "../../form/csrf";
 import { err, ok } from "../../result/result";
@@ -2315,8 +2314,10 @@ const ROTATED_IN_SECRETS: Record<RingName, string> = {
   app: "68851b07f2eed85cd75ace9f8e6e037361987729f2ada674d923d2c5405a6ef7",
 };
 
-const appRingOf = (secrets: string) => importKeyRing(parseKeyRingSecrets(secrets));
-const RING_AUTH: AuthOptions<RingEnv> = { ring: (bindings: RingEnv) => importAuthKeyRing(parseKeyRingSecrets(bindings.AUTH_SECRETS)) };
+const appRingOf = (secrets: string) => importKeyRing(secrets.split(",") as [string, ...string[]]);
+const RING_AUTH: AuthOptions<RingEnv> = {
+  ring: (bindings: RingEnv) => importAuthKeyRing(bindings.AUTH_SECRETS.split(",") as [string, ...string[]]),
+};
 const RECEIPT = { purpose: "receipt", value: "order-42" };
 
 function ringEnv(): RingEnv {

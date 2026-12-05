@@ -94,26 +94,26 @@ describe("describeCfFailure — not-found", () => {
 describe("describeCfFailure — auth", () => {
   it("names the worker permission and the code returned", () => {
     expect(describeCfFailure(fail("api", "Authentication error", { statusCode: 400, cfErrors: cf(10000) }), WORKER)).toBe(
-      'auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10000',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10000',
     );
   });
 
   it("drops the code clause when the envelope carried none", () => {
     expect(describeCfFailure(fail("api", "Forbidden", { statusCode: 403 }), WORKER)).toBe(
-      'auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
     );
   });
 
   it("quotes the first code when several were returned", () => {
     expect(describeCfFailure(fail("api", "x", { cfErrors: cf(9107, 9109) }), WORKER)).toBe(
-      'auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 9107',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 9107',
     );
   });
 
   it("never quotes upstream text, so redaction changes nothing", () => {
     const error = fail("api", "token secret=hunter2 is invalid", { statusCode: 401 });
     expect(describeCfFailure(error, WORKER, { redactMessage: true })).toBe(
-      'auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
     );
   });
 });
@@ -123,20 +123,20 @@ describe("describeCfFailure — auth, naming another permission", () => {
 
   it("names the permission it is given in place of Workers Scripts, keeping the code", () => {
     expect(describeCfFailure(fail("api", "Authentication error", { statusCode: 400, cfErrors: cf(10000) }), WORKER, { permission: BUILDS })).toBe(
-      'auth failed — the --api-token is rejected or lacks "Builds Things" (Read to look, Write to touch) · code 10000',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Builds Things" (Read to look, Write to touch) · code 10000',
     );
   });
 
   it("names Workers CI and the user-scoped token requirement for the Workers Builds permission", () => {
     expect(describeCfFailure(fail("api", "Forbidden", { statusCode: 403 }), WORKER, { permission: WORKERS_CI_PERMISSION })).toBe(
-      'auth failed — the --api-token is rejected or lacks "Workers CI" (Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid)',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers CI" (Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid)',
     );
   });
 
   it("never quotes upstream text with a permission and redaction together", () => {
     const error = fail("api", "token secret=hunter2 is invalid", { statusCode: 401, cfErrors: cf(9109) });
     expect(describeCfFailure(error, WORKER, { permission: BUILDS, redactMessage: true })).toBe(
-      'auth failed — the --api-token is rejected or lacks "Builds Things" (Read to look, Write to touch) · code 9109',
+      'auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Builds Things" (Read to look, Write to touch) · code 9109',
     );
   });
 

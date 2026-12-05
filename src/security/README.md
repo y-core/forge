@@ -639,13 +639,14 @@ deriveAllowedOrigins(parseUrl("https://example.com:8443"), { includeWww: true })
 ```
 
 **Only an armed build can admit more origins.** In one ([`src/tooling/cf/README.md`][cf-dev] lists the armed builds),
-`originProtection` and `originGuard` admit, beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated, in
-`.dev.vars`:
+`originProtection` and `originGuard` admit, beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated. Pass it
+as a wrangler `--var` in your `dev` script:
 
-```bash
-# .dev.vars — browser at https://localhost:8787, no proxy in front
-FORGE_DEV_ORIGINS=https://localhost:8787
+```json
+{ "scripts": { "dev": "forge assets build && forge cf dev -- --var FORGE_DEV_ORIGINS:https://localhost:8787" } }
 ```
+
+That script serves the browser at `https://localhost:8787` with no proxy in front.
 
 Write each entry as a normalized origin — exactly what a browser puts in an `Origin` header, so no path, no trailing slash, no credentials, no
 redundant default port — and `https:` or an `http://localhost` / `http://127.0.0.1` loopback, the same rule the schema applies. Anything else

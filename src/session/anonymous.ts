@@ -10,7 +10,8 @@ import { assertKVSessionTtl, createKVSessionStorage } from "./kv-storage";
 import { brandSessionMiddleware, sessionMiddleware } from "./session";
 import type { AnonymousSessionOptions, SessionMiddleware } from "./types";
 
-const DEFAULT_MAX_AGE = 60 * 60 * 24 * 365;
+/** How long an anonymous session cookie lives by default, in seconds: 365 days. @public */
+export const ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT = 60 * 60 * 24 * 365;
 
 function withoutDeleteId(session: Session): Session {
   return new Proxy(session, {
@@ -32,7 +33,7 @@ function createQuietCookieSessionStorage(): SessionStorage {
 export function createAnonymousSession<Bindings = Record<string, unknown>>(options: AnonymousSessionOptions<Bindings>): SessionMiddleware {
   assertUnwrappedKeyRing("createAnonymousSession", options.ring);
   const cookieName = options.cookieName ?? "__Host-session";
-  const maxAge = options.maxAge ?? DEFAULT_MAX_AGE;
+  const maxAge = options.maxAge ?? ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT;
   // An empty name is the one path to `SetCookie.toString()` returning `""`, i.e. an empty header.
   if (cookieName === "") {
     throw new Error("createAnonymousSession: cookieName must not be empty");

@@ -1,6 +1,7 @@
 import { parseEnv } from "../validation/parse-env";
 import { v } from "../validation/validation";
-import type { ConfigDescriptor, DeclaredEnvName, EnvMapping, EnvRef } from "./types";
+import { resolveSecret } from "./secrets";
+import type { ConfigDescriptor, DeclaredEnvName, EnvMapping, EnvRef, SecretRef } from "./types";
 
 function resolve<ConfigData>(bindings: object, descriptor: ConfigDescriptor<ConfigData>): ConfigData {
   const record = bindings as Record<string, unknown>;
@@ -17,6 +18,7 @@ export function env<K extends string>(name: K): EnvRef<K> {
 /** Recursively projects an env record through an {@link EnvMapping}. @internal */
 export function applyMapping(source: Record<string, unknown>, map: EnvMapping): unknown {
   if (typeof map === "string") return map;
+  if ("__secret" in map) return resolveSecret(source, map as SecretRef);
   if ("__env" in map) return source[(map as EnvRef).__env];
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(map)) {

@@ -36,8 +36,18 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
   listQueues: { good: [{ queue_id: "q-1", queue_name: "jobs" }], bad: [{ queue_name: "jobs" }] },
   createQueue: { good: { queue_id: "q-1", queue_name: "jobs" }, bad: { queue_id: 1, queue_name: "jobs" } },
   getWorkerSettings: { good: { bindings: [{ type: "plain_text", name: "A", text: "x" }] }, bad: { bindings: [{ type: "plain_text" }] } },
+  listWorkerDeployments: {
+    good: { deployments: [{ id: "d", created_on: "2027-01-01T00:00:00Z", versions: [{ version_id: "v", percentage: 100 }] }] },
+    bad: { deployments: [{ id: "d" }] },
+  },
+  getWorkerVersion: {
+    good: { id: "v", resources: { bindings: [{ type: "plain_text", name: "APP_KEY_ACTIVE", text: "A" }] } },
+    bad: { id: "v", resources: { bindings: [{ type: "plain_text" }] } },
+  },
   listWorkerSecrets: { good: [{ name: "S", type: "secret_text" }], bad: [{ type: "secret_text" }] },
-  putWorkerSecret: { good: null },
+  patchWorkerSecretsBulk: { good: null },
+  putWorkerScript: { good: null },
+  postWorkerSubdomain: { good: null },
   listWorkerScripts: { good: [{ id: "w", tag: "t1" }], bad: [{ id: "w" }] },
   getWorkerBuildSettings: {
     good: {
@@ -169,7 +179,7 @@ describe("CF_OPERATIONS", () => {
 });
 
 describe("CF_OPERATIONS idempotency", () => {
-  it("marks only the reads — of a query, a bookmark, a database, a lifecycle, an object, a listing or an export or import poll — as safe to resend", () => {
+  it("marks only the reads — of a query, a bookmark, a database, a lifecycle, an object, a listing, a Worker's deployments or version, or an export or import poll — as safe to resend", () => {
     const idempotent = (Object.keys(CF_OPERATIONS) as OperationKey[]).filter((key) => {
       const operation: CfOperation<unknown> | CfListOperation<unknown> = CF_OPERATIONS[key];
       return operation.idempotent === true;
@@ -179,11 +189,33 @@ describe("CF_OPERATIONS idempotency", () => {
       "getD1Database",
       "getR2Lifecycle",
       "getR2Object",
+      "getWorkerVersion",
       "listR2Objects",
+      "listWorkerDeployments",
       "pollD1Export",
       "pollD1Import",
       "readD1Database",
     ]);
+  });
+});
+
+describe("the Worker secrets operations", () => {
+  it("offers no single-secret PUT: every secret write goes through the bulk call", () => {
+    expect(Object.hasOwn(CF_OPERATIONS, "putWorkerSecret")).toBe(false);
+  });
+
+  it("sends the bulk secrets write as a JSON merge patch, and no other operation so", async () => {
+    const sent: (string | null)[] = [];
+    const fetchFn: typeof globalThis.fetch = async (_url, init) => {
+      sent.push(new Headers(init?.headers).get("Content-Type"));
+      return Response.json({ success: true, errors: [], messages: [], result: null });
+    };
+    await createCfClient(AUTH, fetchFn).patch("/p", { secrets: {} }, CF_OPERATIONS.patchWorkerSecretsBulk);
+    const merging = (Object.keys(CF_OPERATIONS) as OperationKey[]).filter((key) => {
+      const operation: CfOperation<unknown> | CfListOperation<unknown> = CF_OPERATIONS[key];
+      return "contentType" in operation;
+    });
+    expect([sent, merging]).toEqual([["application/merge-patch+json"], ["patchWorkerSecretsBulk"]]);
   });
 });
 

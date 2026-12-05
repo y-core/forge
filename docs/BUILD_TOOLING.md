@@ -45,13 +45,13 @@ audience: consumer
 - §3a What the check reads, and its trap: why every `env.*` block is judged on its own
 - §4 Reconciling a Worker with Cloudflare: what `tooling/cf` decides
 - §4a Reports by default, writes on commit: the one switch that permits change, and what a report row claims
-- §4b The verb and object grammar: why `account` and `zone` are the objects
+- §4b The verb and object grammar: why `account` and `zone` are the objects, and `secret` the one object group
 - §4c The id is the binding's identity: lookup order, naming, and what `--commit` leaves to the app
-- §4d Secrets are never read back or echoed: values, vars and the API token
-- §4e A key rotates only when marked: the markers, the local and remote split, and why a ring is never pushed
+- §4d Secrets are never read back or echoed: values, why `cf sync` pushes no secret, vars, the root selector and the API token
 - §4f Forge owns only its marked rules: zone rules merged by `ref`, and the lifecycle rule
 - §4g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
 - §4h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
+- §4i Local secrets have fixed paths and one delivery: `.forge/secrets`, its two files, the env delivery, `--fixtures` and the refusal
 - §5 Terminal output measured in one place: strings only, threaded color, and the sink
 - §6 Curating a demonstrator into a skeleton: what `tooling/curate` decides
 - §6a Markers are matched on the comment: why, and the markers refused
@@ -227,11 +227,28 @@ preset generates runtime types only (`--no-include-env`)**, because `Env` is the
 `workerConfig` is set. `validate-generated-types` fails any other wrangler-generated file under `.types/`; a hand-written stub there passes.
 
 **`validate-env-schema` renders the env module in-process, formatted under the app's `bun fmt` config, and compares bytes**; its `fix` writes the
-render, and it never regenerates ahead of `typecheck`. It fails a config that declares no `secrets`, because names read from the gitignored
-`.dev.vars` differ between machines, and it declares no `watches`, because its inputs may be untracked.
+render, and it never regenerates ahead of `typecheck`. It declares no `watches`, because its inputs may be untracked.
+
+**The `static` rows after it hold an app's secrets to its `defineSecrets` declaration**: `validate-secrets-config`,
+`validate-stray-secret-files` and `validate-secrets-boundary`. `validate-dev-bundle` carries the boundary into the `scheduled` tier, judged on the
+bundle rather than on the source. The rules below are what they enforce.
 
 <!-- rule:forge-env-optional-not-a-var --> An `optional` name is how an app types a var an operator sets in the dashboard, and a top-level `vars`
 entry of the same name is written over that value on every deploy, so `forge cf gen env` refuses the pair and names the var.
+
+<!-- rule:forge-secrets-required-match --> Wrangler inherits no `secrets` block into an environment, so `validate-secrets-config` holds each
+deployment's own `secrets.required` to the names `defineSecrets` declares, both slots of each root included, and `forge cf sync --commit` writes it.
+
+<!-- rule:forge-secrets-selector-var --> A root resolves only when `{ROOT}_ACTIVE` names a slot, so each deployment's `vars` sets it to `"A"` or
+`"B"`, and `forge cf sync --commit` adds a missing one as `"A"`.
+
+<!-- rule:forge-secrets-no-var-shadow --> Cloudflare deletes a secret when a var takes its name, so no deployment's `vars` names a declared secret.
+
+<!-- rule:forge-secrets-no-stray-file --> A plain `wrangler dev` reads `.dev.vars` in place of the environment, so `validate-stray-secret-files`
+refuses a `.dev.vars*` or `.secrets.local.json` beside the wrangler config, and a `.env*` line naming a declared secret or a var.
+
+<!-- rule:forge-secrets-dev-boundary --> Secret fixtures and the dev store are for tests and tooling, so `validate-secrets-boundary` refuses Worker
+source that imports `secrets.fixtures` or `src/tooling/`, or names `.forge/secrets`, and `validate-dev-bundle` refuses the same in the bundle.
 
 **Options exist only for real fleet disagreements**; omitting `assetConfig` drops the asset rows, and `.types/` is fixed. **`presets.test.ts` pins
 every emitted command verbatim**, and asserts the default table declares no `requires`, since one added there binds every app. A row's tier follows
@@ -395,6 +412,9 @@ own row only. `Remote` is presence, not success.
 **The grammar is `cf · verb · object`.** `verify`, `release` and `curate` stay top-level because their object is the repository. **`account` and
 `zone` are the objects because they are Cloudflare's scopes** for both API paths and token permissions. A bare `cf sync` means `cf sync account`.
 
+**`secret` is the one object group, named ahead of its verbs**, as in `forge cf secret status`. Its verbs act on the app's declared secrets, which
+belong to neither scope and which `cf sync` does not reconcile.
+
 ### 4c. The id is the binding's identity
 
 **A binding is looked up by its configured id first, by name only after.** A resource found by id is neither created nor written back. An R2 bucket
@@ -409,25 +429,48 @@ from `packageManager`, is the one remote value it overwrites.
 ### 4d. Secrets are never read back or echoed
 
 **A secret value never reaches a row, a log line or the terminal**, failure details included, because Cloudflare errors can echo the payload.
-Cloudflare never returns a secret's value, so a secret is compared by name only, and its row says so.
+Cloudflare never returns a secret's value, so forge can compare a deployed secret by name only.
 
-**A var is reported, never written**, `--commit` included, because `wrangler deploy` sets it. **A name in both `vars` and `.dev.vars` is never
-pushed**: one name cannot be a `plain_text` var and a `secret_text` secret on one Worker. **The Cloudflare API token is read only from
-`--api-token`, never from `.dev.vars`**, whose marked keys `forge cf sync` pushes.
+<!-- rule:forge-cf-sync-pushes-no-local-secret --> **A deployed secret's value never comes from a local file**, because a developer's local
+value is not a deployed environment's value, and any agent in the workspace can read it (§4i). A root's slots are generated where they are stored,
+and a provided value reaches a deployed Worker only through `forge cf secret set NAME --env X`, which reads it from stdin.
 
-### 4e. A key rotates only when marked
+**`forge cf sync` reconciles the secrets of each wrangler environment's Worker separately**, or of the one `--env` names. A bare run skips the
+environment named `dev`, which `forge cf dev` serves and nothing deploys. The comparison is by name, so a missing root slot is generated in memory,
+a present provided secret reads `unverified` because its value cannot be compared, and a deployed name no declaration holds reads `stale`.
+`--commit` writes the generated slots and deletes the stale names. `forge cf secret status --env X` renders the same comparison, so there is one
+remote check and two views of it.
 
-**Rotation is opt-in per key with `# forge:generate` in `.dev.vars`**, because an overwritten third-party key is gone. Naming an unmarked key
-refuses the whole run before any request. **A remote secret is never kept on the machine**: `--rotate` pushes a generated value without printing or
-storing it, and `--local --rotate` replaces only the development value.
+**One write per Worker**, because each secret write deploys a new version. Every change for a Worker goes in one bulk call. Under a gradual
+deployment that call is refused, and forge names `wrangler versions deploy` rather than deploy over the split.
 
-**A key ring, marked `# forge:ring`, rotates by prepending**, because replacement makes everything sealed under old keys unopenable
-([`CRYPTOGRAPHY.md`][c-7c] §7c). A key carrying both markers is refused.
+**A Worker that does not exist yet is drafted as a deny-all stub**, every request answered 404 with no body, with its `workers.dev` route and
+preview URLs off, before its first secret is written. Wrangler's own draft leaves the `workers.dev` route as it finds it, so the draft can be
+served there until the first real deploy.
 
-<!-- rule:forge-cf-ring-push-create-only --> A push over a ring that exists would replace the deployed secrets with this machine's, dropping every
-retired secret still opening a token in flight, which is the early drop [`AUTH_MOUNTING.md`][am-7] §7 prices. Cloudflare's copy cannot be read, so
-forge cannot prove that a push keeps the keys every sealed row still needs. For that reason `--commit --rotate` on a ring is refused, `--rotate all`
-without `--local` leaves rings out, and the deployed ring is rotated by hand.
+**A var is reported, never pushed to Cloudflare**, `--commit` included, because `wrangler deploy` sets it from `wrangler.jsonc`. A root's
+`{ROOT}_ACTIVE` selector is a var for that reason: `forge cf sync --commit` writes a missing one into `wrangler.jsonc`, and the next deploy carries
+it, so which slot is active is a committed change.
+
+**Cloudflare credentials come from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` alone**, for every `forge cf` and `forge db` verb, as
+wrangler reads them. No flag takes one, because a value on a command line lands in shell history, and no file holds one, because the token is a CLI
+credential and not a Worker secret. Each verb's refusal names the token permission it needs: Workers Scripts Read for `forge cf secret status
+--env` and `forge cf secret rotate --check`, Workers Scripts Edit for `forge cf sync`, `forge cf secret set --env` and `forge cf secret rotate
+--env`.
+
+<!-- rule:forge-cf-secret-writes-not-in-workspace --> **A deployed environment's secrets are written from its deploy pipeline or the host, never a
+workspace**, because a Workers Scripts Edit token in a workspace lets an agent deploy any code. A workspace is the shell where `IS_SANDBOX=1`,
+and `secret set` and `secret rotate` refuse there before they read the config or a credential, so the answer is the same with or without a
+token. `forge cf sync --commit` sends no secrets write there, no slot, deletion or draft: each target's pending row reads `error`, naming the host
+or the deploy pipeline, and the run exits non-zero, while its other resource types still reconcile. `--env dev` is no exception. The local form
+of each still runs there, because a local value is throwaway, and so do the read-only `secret status --env`, `secret rotate --check` and the
+`forge cf sync` dry run.
+
+**`forge cf deploy`, `forge cf upload` and `forge cf preview` check the deployed Worker's secrets before they build**, `--check` included, whenever
+the app declares secrets, and refuse while any row of `forge cf secret status` remains. An uploaded version can be promoted by
+`wrangler versions deploy` and a preview runs under the same secrets, so neither may skip the check deploy runs. `forge cf secret status --check`
+fails only on a missing or invalid provided value, the one row `forge cf sync --commit` cannot settle, so a pipeline runs status, then sync, then
+deploy, and a first deploy passes.
 
 ### 4f. Forge owns only its marked rules
 
@@ -448,9 +491,43 @@ its own verification writes nothing, `--force` included. **A Cloudflare Pages co
 ### 4h. The env schema is generated, never assembled
 
 **The env schema is one committed module that `forge cf gen env` writes from `wrangler.jsonc`.** Its header names the regenerating command with
-every non-default flag. §2g holds what the gate checks it against. **Secret names come from `wrangler.jsonc`'s `secrets`, else `.dev.vars`**, as
-`wrangler types` reads them, and a name only a named environment declares is optional. The generator core is `@internal`: `createGenEnvCommand` is
-the one supported entry point.
+every non-default flag. §2g holds what the gate checks it against. **Secret names come from the top-level `secrets.required` alone**, as
+`wrangler types` reads them once a config declares `secrets`, and a name only a named environment declares is optional. No local secrets file
+is read, because each is gitignored and differs between machines. The generator core is `@internal`: `createGenEnvCommand` is the one supported
+entry point.
+
+### 4i. Local secrets have fixed paths and one delivery
+
+<!-- rule:forge-local-secrets-owner-only --> **The paths are fixed so that every guard can name them.** The values sit in
+`.forge/secrets/generated.json` and `.forge/secrets/provided.json` beside the app's `wrangler.jsonc`. `.forge/` is gitignored in every app, the
+agent settings deny Read on `provided.json` by its path, and only `src/tooling/cf` names the folder. No environment variable, flag or config key
+moves it. An app has one root wrangler config, so the folder beside it already names the Worker. Forge creates the folder 0700 and each file
+0600, and it never changes the mode of a loose one: `forge cf secret status` names the `chmod` that fixes it.
+
+**The two files have two owners.** Forge owns `generated.json`: `forge cf dev` writes both slots of each declared root into it, replaces a slot that
+is missing or invalid, rewrites a malformed file, and prunes a key no root declares, printing names only. A pruned key is a renamed or removed root,
+so it is never a reason to refuse. `forge cf secret rotate ROOT` with no target regenerates the inactive slot there and flips the top-level
+selector, and `env.dev`'s where that block declares one, checking no guard. The developer owns `provided.json`, which holds the provided values.
+`forge cf secret set NAME` writes one there, from stdin and only after the value passes its declaration and differs from its fixture, and `forge cf
+dev` only reads the file, so a read-only file still lets it generate. A key there that no provided secret declares is refused by name, because forge
+cannot tell a typo from a stale entry. Any agent in the workspace can read a provided value, so it is a sandbox or least-scope key; the Read deny is
+advisory ([`warden/README.md`][warden-readme]).
+
+**Every value reaches `wrangler dev` through the child process's environment, and nowhere else.** `forge cf dev` passes `--env-file` naming an
+empty file, so neither a stray `.dev.vars`, which wrangler otherwise reads in place of the environment, nor a `.env` supplies a value. Forge adds
+no `--var`. A root's selector reaches the Worker from the config's `vars`, which the check below proves present, so `forge cf dev` leaves it out of
+the environment. A passthrough `--env-file` is refused, and so is a passthrough `--var` that names a declared secret or a selector. The Worker
+therefore receives a local value only as an env binding, as Cloudflare delivers a deployed one.
+
+**`--fixtures` serves the committed fixtures instead.** The values come from the `secrets.fixtures.ts` beside the declaration, through the same
+delivery, under the same build condition and define, and nothing under `.forge/secrets/` is read or written. An app's browser set and `observe`
+boot this way, so a clean checkout runs them with no setup. A launcher that does not go through `forge cf dev` takes the same values from
+`fixtureEnv`.
+
+<!-- rule:forge-cf-dev-refuses-unready-secrets --> **Wrangler only warns on a missing required secret and boots with it undefined**, so forge
+checks first. Drift in the served environment's `secrets.required`, selectors or `vars` is refused naming each key, with `forge cf sync --commit`
+as the fix. A missing or invalid local value, a file at fault or a stray secret file is refused with the report `forge cf secret status` prints,
+built by the same function, which names keys and never a value. A root slot not yet generated is no refusal, because `forge cf dev` generates it.
 
 ---
 
@@ -560,12 +637,10 @@ throws on every request and names the missing key. **A blank value (`""`) is an 
 ---
 
 [aa-1c]: ../warden/canon/apps/APP_ARCHITECTURE.md#1c-development-relaxations-are-modules-the-build-selects
-[am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [ap]: ./ASSET_PIPELINE.md
 [ap-4d]: ./ASSET_PIPELINE.md#4d-the-service-workers-input-record
 [aw-4b]: ../warden/canon/shared/AGENT_WORKFLOW.md#4b-commits-and-the-push
 [aw-5b]: ../warden/canon/shared/AGENT_WORKFLOW.md#5b-a-tasks-path-to-main
-[c-7c]: ./CRYPTOGRAPHY.md#7c-rotation-prepends-and-retirement-waits-for-zero
 [cb-1]: ../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cb-4]: ../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
 [cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
@@ -595,3 +670,4 @@ throws on every request and names the missing key. **A blank value (`""`) is an 
 [tr-1g]: ./TEST_RUNNERS.md#1g-the-cross-engine-subset
 [tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate
 [tr-7f]: ./TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
+[warden-readme]: ../warden/README.md

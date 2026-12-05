@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,8 +9,20 @@ import { resolveSiteConfig } from "../../../site/config";
 import type { SiteConfig } from "../../../site/types";
 import { ZonePatternError } from "../../../site/zone";
 import { CliError } from "../../cli/errors";
+import { execute } from "../../cli/execute";
+import type { CliIO } from "../../cli/types";
 import { createSyncZoneCommand, planZoneRules } from "./commands";
 import type { RemoteZoneRule } from "./types";
+
+// `sync zone` reads its token from the environment alone; each run here answers from a fake fetch.
+const savedToken = process.env.CLOUDFLARE_API_TOKEN;
+beforeAll(() => {
+  process.env.CLOUDFLARE_API_TOKEN = "token";
+});
+afterAll(() => {
+  if (savedToken === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+  else process.env.CLOUDFLARE_API_TOKEN = savedToken;
+});
 
 const roots: string[] = [];
 
@@ -131,7 +143,7 @@ describe("sync zone — the site config module", () => {
     writeFileSync(config, `export const site = ${JSON.stringify(base)};\n`, "utf-8");
 
     const cmd = createSyncZoneCommand();
-    const flags = { config, json: true, "zone-id": "zone", "api-token": "token" };
+    const flags = { config, json: true, "zone-id": "zone" };
     const run = cmd.run?.([], flags as Parameters<NonNullable<typeof cmd.run>>[1]);
 
     await expect(run).rejects.toBeInstanceOf(CliError);
@@ -184,7 +196,7 @@ async function runZone(
   try {
     process.exitCode = 0;
     const cmd = createSyncZoneCommand();
-    await cmd.run?.([], { config: configPath, "zone-id": "zone", "api-token": "token", ...flags } as Parameters<NonNullable<typeof cmd.run>>[1]);
+    await cmd.run?.([], { config: configPath, "zone-id": "zone", ...flags } as Parameters<NonNullable<typeof cmd.run>>[1]);
     return { puts, lines, exitCode: process.exitCode, configPath };
   } finally {
     globalThis.fetch = original;
@@ -394,7 +406,7 @@ describe("sync zone — the remote ruleset read", () => {
     const log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
     try {
       const cmd = createSyncZoneCommand();
-      const flags = { config, json: true, "zone-id": "zone", "api-token": "token" };
+      const flags = { config, json: true, "zone-id": "zone" };
       await cmd.run?.([], flags as Parameters<NonNullable<typeof cmd.run>>[1]);
       return { output: JSON.parse(lines.join("\n")), exitCode: process.exitCode };
     } finally {
@@ -420,5 +432,80 @@ describe("sync zone — the remote ruleset read", () => {
       Response.json({ success: false, errors: [{ code: 10009, message: "not found" }], messages: [], result: null }, { status: 404 }),
     );
     expect(output.phases.map((phase) => phase.remote)).toEqual([[], []]);
+  });
+});
+
+class ExitSignal extends Error {}
+
+/** Runs `forge cf sync zone` through the real parser with `token` as CLOUDFLARE_API_TOKEN, recording each request and what it printed. */
+async function runZoneCli(argv: readonly string[], token: string | undefined): Promise<{ exits: number[]; err: string[]; requests: string[] }> {
+  const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
+  roots.push(dir);
+  const configPath = join(dir, "site.ts");
+  writeFileSync(configPath, `export default ${JSON.stringify(base)};\n`, "utf-8");
+  const saved = { fetch: globalThis.fetch, token: process.env.CLOUDFLARE_API_TOKEN, log: console.log };
+  if (token === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+  else process.env.CLOUDFLARE_API_TOKEN = token;
+  const requests: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${String(url)} ${new Headers(init?.headers).get("Authorization")}`);
+    return Response.json({ success: false, errors: [{ code: 10009, message: "not found" }], messages: [], result: null }, { status: 404 });
+  }) as unknown as typeof globalThis.fetch;
+  console.log = () => {};
+  const exits: number[] = [];
+  const err: string[] = [];
+  let exited = false;
+  const io: CliIO = {
+    stdout: () => {},
+    stderr: (message) => {
+      if (!exited) err.push(message);
+    },
+    exit: (code) => {
+      if (!exited) exits.push(code);
+      exited = true;
+      throw new ExitSignal();
+    },
+  };
+  try {
+    await execute(createSyncZoneCommand(), ["--config", configPath, "--zone-id", "zone", "--json", ...argv], io);
+  } catch (thrown) {
+    if (!(thrown instanceof ExitSignal)) throw thrown;
+  } finally {
+    globalThis.fetch = saved.fetch;
+    console.log = saved.log;
+    if (saved.token === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+    else process.env.CLOUDFLARE_API_TOKEN = saved.token;
+  }
+  return { exits, err, requests };
+}
+
+describe("sync zone — the token from CLOUDFLARE_API_TOKEN alone", () => {
+  it("authenticates every ruleset read with the exported token", async () => {
+    const { requests } = await runZoneCli([], "env-zone-token");
+    expect(requests).toEqual([
+      "GET https://api.cloudflare.com/client/v4/zones/zone/rulesets/phases/http_request_firewall_custom/entrypoint Bearer env-zone-token",
+      "GET https://api.cloudflare.com/client/v4/zones/zone/rulesets/phases/http_request_dynamic_redirect/entrypoint Bearer env-zone-token",
+    ]);
+  });
+
+  it("refuses before any request when the variable is unset, naming the zone scope", async () => {
+    const { exits, err, requests } = await runZoneCli([], undefined);
+    expect([exits, err, requests]).toEqual([
+      [1],
+      [
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Zone → Zone WAF:Edit and Dynamic Redirect:Edit, plus Zone:Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+      ],
+      [],
+    ]);
+  });
+
+  it("refuses --api-token as an unknown flag before any request, quoting no value", async () => {
+    const { exits, err, requests } = await runZoneCli(["--api-token", "flag-zone-token"], "env-zone-token");
+    expect([exits, err, requests]).toEqual([[1], ["Error: Unknown flag: --api-token."], []]);
+  });
+
+  it("refuses --account-id as an unknown flag too", async () => {
+    const { exits, err, requests } = await runZoneCli(["--account-id", "flag-acct"], "env-zone-token");
+    expect([exits, err, requests]).toEqual([[1], ["Error: Unknown flag: --account-id."], []]);
   });
 });

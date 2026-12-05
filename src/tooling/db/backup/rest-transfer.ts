@@ -17,7 +17,7 @@ const D1_POLL_MS = 1_000;
 type D1ImportReply = v.InferOutput<typeof CF_OPERATIONS.importD1Database.result>;
 
 function failed(what: string, e: CfApiClientError): CliError {
-  const hint = classifyCfError(e) === "auth" ? ` — the --api-token needs ${D1_WRITE_PERMISSION}` : "";
+  const hint = classifyCfError(e) === "auth" ? ` — CLOUDFLARE_API_TOKEN needs ${D1_WRITE_PERMISSION}` : "";
   return new CliError("external", `the D1 ${what} request failed: ${detail(e)}${hint}`, { cause: e });
 }
 

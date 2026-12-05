@@ -25,7 +25,7 @@ export function authKeyId(key: Uint8Array<ArrayBuffer>): Promise<string> {
 }
 
 /** Builds a key ring from hex-encoded root secrets, the first becoming the active key. @public */
-export function importAuthKeyRing(secrets: [string, ...string[]]): Promise<KeyRing> {
+export function importAuthKeyRing(secrets: readonly [string, ...string[]]): Promise<KeyRing> {
   return importKeyRingUnder("importAuthKeyRing", AUTH_KEY_DOMAIN, secrets);
 }
 

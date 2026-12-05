@@ -485,14 +485,15 @@ const served = await serveWorker({ config: "./wrangler.jsonc", compatibilityFlag
 Within one process, harness starts run one at a time, because the build conditions are read from the shared process environment. A dev harness and a
 strict harness can therefore be started together.
 
-`vars` and `secrets` bind over the config's own vars and over `.dev.vars`, with or without `entry`. A test therefore never runs on a developer's
-local value for a name it passes. A name it does not pass still loads from `.dev.vars`, as under `wrangler dev`.
+**Every secret the Worker gets is a fixture from your committed `secrets.fixtures.ts`**, the one beside `src/app/secrets.ts` or beside the module
+`secretsModule` names ([`src/config/README.md`][config-fixtures]). `secrets` binds over the fixtures key by key, and `vars` over the config's own
+vars, with or without `entry`. A name in `secrets.required` that neither the fixtures nor `secrets` supplies throws, naming it. A `.dev.vars`,
+`.forge/secrets/` and your shell's environment reach neither the secrets nor the vars, so a test never runs on a developer's local value.
 
 The origin is always plain http: the config's `dev.local_protocol` is ignored, so a `fetch` needs no certificate handling.
 
-The harness serves a copy of the config, `.wrangler-harness-<uuid>.json`, written beside it, and `harness.close()` deletes it. If a run is killed
-before `close()`, the copy stays behind, so add `.wrangler-harness-*.json` to `.gitignore`. Under `cloudflareWorkerSteps()`, `validate-config-files`
-fails a repository whose code imports the harness and whose `.gitignore` lacks it.
+The harness serves a copy of the config from a temp directory of its own, its relative paths made absolute, and `harness.close()` deletes the
+directory. A run killed before `close()` leaves the copy in the system temp directory, never in your tree.
 
 The Worker reads its own origin as `SITE_ORIGIN`, which is set to `origin` over any var of that name, so an `Origin` check passes for the requests a
 test sends. Pass `siteHost: "localhost"` for a WebAuthn test, because WebAuthn refuses an IP address as an RP ID.
@@ -642,6 +643,7 @@ value to survive a round trip through an unmodelled table, hand the code a store
 
 [auth-readme]: ../auth/README.md
 [cb-1]: ../../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
+[config-fixtures]: ../config/README.md#giving-tests-a-value-for-each-secret
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [storage-readme]: ../storage/README.md

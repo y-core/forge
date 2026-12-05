@@ -46,6 +46,7 @@ function project(files: Record<string, string>, config: Partial<DevBundleCheckCo
 
 function metafile(inputs: Record<string, number>): BundleMetafile {
   return {
+    inputs: {},
     outputs: { "out.js": { inputs: Object.fromEntries(Object.entries(inputs).map(([path, bytesInOutput]) => [path, { bytesInOutput }])) } },
   };
 }
@@ -119,6 +120,87 @@ describe("checkDevBundle — the judgement, over a fixed metafile", () => {
     const result = await checkDevBundle({ root, packages: ["@y-core/forge"], bundler: async () => metafile({ [reported]: 12 }) });
 
     expect(messages(result)).toEqual([`development code in the deployed bundle — \`${reported}\``]);
+  });
+});
+
+/** A metafile whose outputs hold `inputs` with the bytes each contributed, and whose `imports` say who imported what. */
+function importingMetafile(inputs: Record<string, number>, imports: Record<string, readonly string[]>): BundleMetafile {
+  return {
+    ...metafile(inputs),
+    inputs: Object.fromEntries(Object.entries(imports).map(([importer, paths]) => [importer, { imports: paths.map((path) => ({ path })) }])),
+  };
+}
+
+type BoundaryRow = [file: string | undefined, line: number | undefined, rule: string | undefined, message: string];
+
+const boundaryRows = (result: { findings: readonly { file?: string; line?: number; rule?: string; message: string }[] }): BoundaryRow[] =>
+  result.findings.map((finding) => [finding.file, finding.line, finding.rule, finding.message]);
+
+describe("checkDevBundle — the secrets boundary, over a fixed metafile", () => {
+  const RULE = "forge-secrets-dev-boundary";
+
+  it("fails a bundled secrets fixtures module, naming the module that imports it", async () => {
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const result = await checkDevBundle({
+      ...config,
+      bundler: async () =>
+        importingMetafile({ "src/worker.ts": 40, "src/app/secrets.fixtures.ts": 12 }, { "src/worker.ts": ["src/app/secrets.fixtures.ts"] }),
+    });
+
+    expect(boundaryRows(result)).toEqual([
+      ["src/worker.ts", undefined, RULE, "`src/worker.ts` brings `src/app/secrets.fixtures.ts` into the deployed bundle"],
+    ]);
+  });
+
+  it("fails a bundled module under src/tooling/, naming each module that imports it", async () => {
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/a.ts": "export {};\n", "src/tooling/x.ts": "export {};\n" });
+    const result = await checkDevBundle({
+      ...config,
+      bundler: async () =>
+        importingMetafile(
+          { "src/worker.ts": 40, "src/app/a.ts": 10, "src/tooling/x.ts": 12 },
+          { "src/worker.ts": ["src/app/a.ts", "src/tooling/x.ts"], "src/app/a.ts": ["src/tooling/x.ts"] },
+        ),
+    });
+
+    expect(boundaryRows(result)).toEqual([
+      ["src/worker.ts", undefined, RULE, "`src/worker.ts` brings `src/tooling/x.ts` into the deployed bundle"],
+      ["src/app/a.ts", undefined, RULE, "`src/app/a.ts` brings `src/tooling/x.ts` into the deployed bundle"],
+    ]);
+  });
+
+  it("names the entry when the metafile records no importer", async () => {
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "src/app/secrets.fixtures.ts": 12 }) });
+
+    expect(boundaryRows(result)).toEqual([
+      ["src/worker.ts", undefined, RULE, "`src/worker.ts` brings `src/app/secrets.fixtures.ts` into the deployed bundle"],
+    ]);
+  });
+
+  it("fails a bundled module naming .forge/secrets, at its line", async () => {
+    const config = project({ "src/worker.ts": 'export default {};\nexport const store = ".forge/secrets/provided.json";\n' });
+    const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "src/worker.ts": 40 }) });
+
+    expect(boundaryRows(result)).toEqual([["src/worker.ts", 2, RULE, "`src/worker.ts` names `.forge/secrets` in the deployed bundle"]]);
+  });
+
+  it("passes a bundled module naming .forge/secrets only in a comment", async () => {
+    const config = project({ "src/worker.ts": "// never reads .forge/secrets\nexport default {};\n" });
+    const result = await checkDevBundle({ ...config, bundler: async () => metafile({ "src/worker.ts": 40 }) });
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
+  it("passes a fixtures module tree-shaking removed from the output", async () => {
+    const config = project({ "src/worker.ts": "export default {};\n", "src/app/secrets.fixtures.ts": "export default {};\n" });
+    const result = await checkDevBundle({
+      ...config,
+      bundler: async () =>
+        importingMetafile({ "src/worker.ts": 40, "src/app/secrets.fixtures.ts": 0 }, { "src/worker.ts": ["src/app/secrets.fixtures.ts"] }),
+    });
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
   });
 });
 

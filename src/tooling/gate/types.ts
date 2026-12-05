@@ -144,6 +144,8 @@ export interface CloudflareWorkerStepOptions {
   wranglerTypes?: boolean;
   /** `false` to emit no env-schema drift row; otherwise where `forge cf gen env` writes and which host-policy module it reads. */
   envSchema?: false | { out?: string; config?: string };
+  /** `false` to emit no secrets rows; otherwise which module declares the app's secrets, `src/app/secrets.ts` by default. */
+  secrets?: false | { module?: string };
   /** The wrangler config every row that reads one is pointed at, `--config` on `types:cf-runtime` included. */
   workerConfig?: string;
   /** How the exposure row judges each deployment; omit to take `require: "stated"`. Read only when `workerConfig` is set. */

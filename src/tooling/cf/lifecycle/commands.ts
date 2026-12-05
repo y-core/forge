@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
+import process from "node:process";
 
 import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext } from "../../cli/types";
 import { createCfClient } from "../api/client";
-import { r2LifecyclePath } from "../api/endpoints";
+import { R2_PERMISSION, r2LifecyclePath } from "../api/endpoints";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfClient } from "../api/types";
 import { readCfAuth } from "../auth";
@@ -70,12 +71,10 @@ export function createSyncLifecycleCommand() {
       "ia-days": { type: "string" as const, description: "Move an object to Infrequent Access this many days after it was written" },
       commit: { type: "boolean" as const, description: "Write the rule. Without this flag nothing is written" },
       json: { type: "boolean" as const, description: "Print the plan as JSON" },
-      "account-id": { type: "string" as const, description: "The Cloudflare account" },
-      "api-token": { type: "string" as const, description: "A token holding Account → Workers R2 Storage → Edit" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
       const retention = readLifecycleRetention(flags);
-      const auth = readCfAuth(flags);
+      const auth = readCfAuth(process.env, R2_PERMISSION);
       const config = loadWranglerConfig(resolve(flags.config ?? "wrangler.jsonc")).config;
       const bucket = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
       const { plan, written } = await syncLifecycle(createCfClient(auth), auth.accountId, bucket, retention, flags.commit === true);

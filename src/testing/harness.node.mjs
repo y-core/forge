@@ -1,8 +1,9 @@
 // Generated from src/testing/harness.ts by `bun run gen:bundles` — do not edit.
 
 // src/testing/harness.ts
-import { rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname as dirname2, join as join2, resolve as resolve3 } from "node:path";
 import process from "node:process";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 
@@ -17,27 +18,133 @@ function appendForgeDev(current) {
 var FORGE_DEV_DEFINE = { name: "__FORGE_DEV__", value: "true" };
 var FORGE_DEV_DEFINE_ARG = `${FORGE_DEV_DEFINE.name}:${FORGE_DEV_DEFINE.value}`;
 
+// src/tooling/cf/secrets/fixtures.ts
+import { dirname, join, resolve as resolve2 } from "node:path";
+
+// src/tooling/cli/config-module.ts
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+async function loadConfigModule(request) {
+  const { root, path, explicit, what, option = "--config" } = request;
+  const resolved = resolve(root, path);
+  if (!existsSync(resolved)) {
+    if (explicit) throw new Error(`No ${what} at \`${path}\` \u2014 ${option} names a module that does not exist.`);
+    return void 0;
+  }
+  delete createRequire(import.meta.url).cache[resolved];
+  const module = await import(pathToFileURL(resolved).href);
+  if (module.default === void 0) {
+    throw new Error(`\`${path}\` has no default export \u2014 a ${what} module must \`export default\` the value it holds.`);
+  }
+  return { value: module.default };
+}
+
+// src/tooling/cf/secrets/fixtures.ts
+var SECRETS_MODULE_DEFAULT = "src/app/secrets.ts";
+var FIXTURES_FILE = "secrets.fixtures.ts";
+function asFixtures(value, path) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`\`${path}\` does not default-export an object of fixture values.`);
+  }
+  const notString = Object.entries(value).find(([, fixture]) => typeof fixture !== "string");
+  if (notString !== void 0) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
+  return value;
+}
+async function loadSecretFixtures(configPath, module) {
+  const path = join(dirname(module ?? SECRETS_MODULE_DEFAULT), FIXTURES_FILE);
+  const loaded = await loadConfigModule({
+    root: dirname(resolve2(configPath)),
+    path,
+    explicit: false,
+    what: "secrets fixtures",
+    option: "--secrets"
+  });
+  return loaded === void 0 ? void 0 : asFixtures(loaded.value, path);
+}
+
 // src/testing/harness.ts
 function derivedConfig(raw, options = {}) {
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
   return {
     ...rest,
-    ...options.entry === void 0 ? {} : { main: resolve(options.entry) },
+    ...options.entry === void 0 ? {} : { main: resolve3(options.entry) },
     ...options.compatibilityFlags === void 0 ? {} : { compatibility_flags: [...options.compatibilityFlags] },
     ...options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
     ...Object.keys(dev).length > 0 ? { dev } : {}
   };
 }
-async function withDevConditions(start) {
-  const previous = process.env.WRANGLER_BUILD_CONDITIONS;
-  process.env.WRANGLER_BUILD_CONDITIONS = appendForgeDev(previous);
+function relocatePath(value, fromDir) {
+  return typeof value === "string" ? resolve3(fromDir, value) : value;
+}
+function relocateMap(map, fromDir, relocates = () => true) {
+  if (map === null || typeof map !== "object") return map;
+  return Object.fromEntries(
+    Object.entries(map).map(([key, value]) => [key, typeof value === "string" && relocates(value) ? resolve3(fromDir, value) : value])
+  );
+}
+function relocateBlock(block, fromDir, keys) {
+  if (block === null || typeof block !== "object") return block;
+  const relocated = { ...block };
+  for (const key of keys) {
+    const value = relocated[key];
+    if (value !== void 0)
+      relocated[key] = Array.isArray(value) ? value.map((item) => relocatePath(item, fromDir)) : relocatePath(value, fromDir);
+  }
+  return relocated;
+}
+function relocateD1(databases, fromDir) {
+  if (!Array.isArray(databases)) return databases;
+  return databases.map((database) => {
+    if (database === null || typeof database !== "object") return database;
+    const { migrations_dir: dir = "migrations" } = database;
+    return { ...database, migrations_dir: relocatePath(dir, fromDir) };
+  });
+}
+var isRelative = (value) => value.startsWith("./") || value.startsWith("../");
+function relocatedConfig(raw, fromDir) {
+  const relocated = { ...raw };
+  for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== void 0) relocated[key] = relocatePath(relocated[key], fromDir);
+  for (const key of ["wasm_modules", "text_blobs", "data_blobs"])
+    if (relocated[key] !== void 0) relocated[key] = relocateMap(relocated[key], fromDir);
+  if (relocated["alias"] !== void 0) relocated["alias"] = relocateMap(relocated["alias"], fromDir, isRelative);
+  if (relocated["assets"] !== void 0) relocated["assets"] = relocateBlock(relocated["assets"], fromDir, ["directory"]);
+  if (relocated["site"] !== void 0) relocated["site"] = relocateBlock(relocated["site"], fromDir, ["bucket"]);
+  if (relocated["build"] !== void 0) relocated["build"] = relocateBlock(relocated["build"], fromDir, ["cwd", "watch_dir"]);
+  if (relocated["d1_databases"] !== void 0) relocated["d1_databases"] = relocateD1(relocated["d1_databases"], fromDir);
+  return relocated;
+}
+function requiredSecrets(raw) {
+  const required = raw["secrets"]?.required;
+  return Array.isArray(required) ? required.filter((name) => typeof name === "string") : [];
+}
+function harnessSecrets(raw, fixtures, given) {
+  const secrets = { ...fixtures, ...given };
+  const unset = requiredSecrets(raw).find((name) => !Object.hasOwn(secrets, name));
+  if (unset !== void 0) {
+    throw new Error(
+      `serveWorker: \`${unset}\` is in \`secrets.required\`, and neither \`secrets.fixtures.ts\` nor the \`secrets\` option supplies it`
+    );
+  }
+  return secrets;
+}
+async function withEnvVariable(name, value, start) {
+  const previous = process.env[name];
+  process.env[name] = value;
   try {
     return await start();
   } finally {
-    if (previous === void 0) delete process.env.WRANGLER_BUILD_CONDITIONS;
-    else process.env.WRANGLER_BUILD_CONDITIONS = previous;
+    if (previous === void 0) delete process.env[name];
+    else process.env[name] = previous;
   }
+}
+function withDevConditions(start) {
+  return withEnvVariable("WRANGLER_BUILD_CONDITIONS", appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS), start);
+}
+function withoutShellBindings(start) {
+  return withEnvVariable("CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV", "false", start);
 }
 var startQueue = Promise.resolve();
 function queueStart(start) {
@@ -55,27 +162,32 @@ function withSiteOrigin(input, origin) {
   return { ...input, workers: [{ ...primary, vars: { ...primary.vars, SITE_ORIGIN: origin } }, ...rest] };
 }
 async function serveWorker(options) {
-  const derived = join(dirname(resolve(options.config)), `.wrangler-harness-${crypto.randomUUID()}.json`);
   const raw = experimental_readRawConfig({ config: options.config }).rawConfig;
-  writeFileSync(derived, JSON.stringify(derivedConfig(raw, options)));
-  const input = harnessInput(options, derived);
+  const secrets = harnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
+  const dir = mkdtempSync(join2(tmpdir(), "forge-harness-"));
+  const derived = join2(dir, "wrangler.json");
+  writeFileSync(derived, JSON.stringify(relocatedConfig(derivedConfig(raw, options), dirname2(resolve3(options.config)))));
+  const input = harnessInput({ ...options, secrets }, derived);
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);
   harness.close = async () => {
     try {
       await close();
     } finally {
-      rmSync(derived, { force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   };
+  const build = (run) => queueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
+  const update = harness.update.bind(harness);
+  harness.update = (next) => build(() => update(next));
   const start = async () => {
     const { url } = await harness.listen();
     url.hostname = options.siteHost ?? "127.0.0.1";
-    await harness.update(withSiteOrigin(input, url.origin));
+    await update(withSiteOrigin(input, url.origin));
     return url.origin;
   };
   try {
-    return { harness, origin: await queueStart(options.dev === true ? () => withDevConditions(start) : start) };
+    return { harness, origin: await build(start) };
   } catch (error) {
     await harness.close();
     throw error;
@@ -84,7 +196,9 @@ async function serveWorker(options) {
 export {
   derivedConfig,
   harnessInput,
+  harnessSecrets,
   queueStart,
+  relocatedConfig,
   serveWorker,
   withDevConditions,
   withSiteOrigin

@@ -22,7 +22,6 @@ const ctx = (overrides: Partial<HandlerContext> = {}): HandlerContext => ({
   scriptName: "my-worker",
   prefix: "",
   dryRun: false,
-  rotate: new Set<string>(),
   fetch: () => Promise.reject(new Error("the spec owns every request; the ladder must make none of its own")),
   ...overrides,
 });

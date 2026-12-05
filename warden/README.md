@@ -36,7 +36,7 @@ definitions and skills are its own to maintain.
 | `canon/apps/` | The application corpus |
 | `claude/agents/` | Agent definitions — whole agents and shared bodies in `shared/`, and each kind's overlays filling those bodies |
 | `claude/skills/` | Skills, in `shared/`; a kind tree, where one exists, layers over it |
-| `claude/settings.json` | The fleet's harness policy, synced to `.claude/settings.json` and overwritten |
+| `claude/settings.json` | The fleet's harness policy, synced to `.claude/settings.json` and overwritten. Its Read deny on `.forge/secrets/provided.json` is advisory: an agent can still read the file through Bash, so a value there is a sandbox or least-scope key |
 | `claude/codex/` | The Codex example, synced to `.codex/config.toml.example` and overwritten |
 | `claude/seed/` | `CLAUDE.md` and `AGENTS.md`, written only when absent |
 | `share/` | Example editor configuration `warden show` writes to stdout |

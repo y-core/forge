@@ -145,7 +145,12 @@ export function createCfClient(
   timeoutMs = 30_000,
   sleep: (ms: number) => Promise<void> = waitOnRealClock,
 ): CfClient {
-  async function attemptEnvelope(method: string, path: string, operation: string, body?: unknown): Promise<Result<CfReply, CfApiClientError>> {
+  async function attemptEnvelope(
+    method: string,
+    path: string,
+    operation: Pick<CfOperation<unknown>, "name" | "contentType">,
+    body?: unknown,
+  ): Promise<Result<CfReply, CfApiClientError>> {
     const deadline = AbortSignal.timeout(timeoutMs);
     const timedOut = (): Result<never, CfApiClientError> => err(new CfApiClientError("network", `timed out after ${timeoutMs}ms`));
     let res: Response;
@@ -155,7 +160,7 @@ export function createCfClient(
         method,
         headers: isFormData
           ? { Authorization: `Bearer ${auth.apiToken}` }
-          : { Authorization: `Bearer ${auth.apiToken}`, "Content-Type": "application/json" },
+          : { Authorization: `Bearer ${auth.apiToken}`, "Content-Type": operation.contentType ?? "application/json" },
         ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
         signal: deadline,
       });
@@ -163,17 +168,17 @@ export function createCfClient(
       if (deadline.aborted) return timedOut();
       return err(new CfApiClientError("network", `Network error: ${(thrown as Error).message}`));
     }
-    return readEnvelope(res, operation, deadline, timedOut);
+    return readEnvelope(res, operation.name, deadline, timedOut);
   }
 
   async function requestEnvelope(
     method: string,
     path: string,
-    operation: Pick<CfOperation<unknown>, "name" | "idempotent">,
+    operation: Pick<CfOperation<unknown>, "name" | "idempotent" | "contentType">,
     body?: unknown,
   ): Promise<Result<CfReply, CfApiClientError>> {
     for (let tried = 1; ; tried += 1) {
-      const reply = await attemptEnvelope(method, path, operation.name, body);
+      const reply = await attemptEnvelope(method, path, operation, body);
       if (reply.ok || operation.idempotent !== true || !isTransientFailure(reply.error)) return reply;
       if (tried >= RETRY_ATTEMPTS) return err(refuseAfterRetries(operation.name, reply.error));
       await sleep(retryDelayMs(tried, readRetryAfterMs(reply.error.retryAfter ?? null, Date.now())));

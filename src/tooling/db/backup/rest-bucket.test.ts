@@ -59,7 +59,7 @@ describe("restBackupBucket() — list", () => {
     const io = fakeDbIo();
     io.restRules.push({ match: () => true, reply: cfRefusal(10000, "Authentication error", 403) });
     await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow(
-      "listing b failed: Authentication error (Cloudflare error 10000, HTTP 403) — the --api-token needs Account → Workers R2 Storage → Edit",
+      "listing b failed: Authentication error (Cloudflare error 10000, HTTP 403) — CLOUDFLARE_API_TOKEN needs Account → Workers R2 Storage → Edit",
     );
     io.restRules.splice(0, 1, { match: () => true, reply: cfEnvelope({ objects: [] }) });
     await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow("answered an unexpected shape");

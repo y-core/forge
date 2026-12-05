@@ -12,14 +12,8 @@ import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT } from "./journey.fixture
 
 const CONFIG = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import.meta.url).pathname;
 
-const secret = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 // `localhost` rather than the loopback address the harness binds: WebAuthn refuses an IP address as an RP ID.
-const test = harnessTest({
-  config: CONFIG,
-  siteHost: "localhost",
-  secrets: { AUTH_KEY_RING: secret(), SESSION_SECRET: secret(), CSRF_SECRET: secret() },
-}).extend<object, { schema: undefined }>({
+const test = harnessTest({ config: CONFIG, siteHost: "localhost" }).extend<object, { schema: undefined }>({
   schema: [
     async ({ served }, use) => {
       const reset = await fetch(`${served.origin}${JOURNEY_RESET}`, { method: "POST" });

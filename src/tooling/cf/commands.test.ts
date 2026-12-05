@@ -19,8 +19,8 @@ describe("createCfCommands", () => {
     ]);
   });
 
-  it("groups everything under sync, gen, dev, build, deploy, upload and preview, in that order", () => {
-    expect(createCfCommands().commands.map((c) => c.name)).toEqual(["sync", "gen", "dev", "build", "deploy", "upload", "preview"]);
+  it("groups everything under sync, gen, dev, secret, build, deploy, upload and preview, in that order", () => {
+    expect(createCfCommands().commands.map((c) => c.name)).toEqual(["sync", "gen", "dev", "secret", "build", "deploy", "upload", "preview"]);
   });
 
   it("takes no arguments of its own and declares no flags", () => {

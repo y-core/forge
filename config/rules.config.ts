@@ -420,27 +420,6 @@ export default defineRules([
     ],
   },
   {
-    id: "forge-csrf-config-via-store",
-    statement:
-      "Code shall parse an environment-sourced CSRF secret through `CsrfConfigSchema` in the config store, not by handing a raw `env` string to `parseKeyRingSecrets`.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`parseKeyRingSecrets\(\s*(c\.)?env\b`,
-        paths: ["src/"],
-        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
-        level: "fail",
-        examples: {
-          hits: [
-            ["src/app/csrf.ts", "const secrets = parseKeyRingSecrets(c.env.CSRF_SECRET);"],
-            ["src/app/csrf.ts", "const secrets = parseKeyRingSecrets(env.CSRF_SECRET);"],
-          ],
-          passes: [["src/app/csrf.ts", "const secrets = parseKeyRingSecrets(config.csrf.secret);"]],
-        },
-      },
-    ],
-  },
-  {
     id: "forge-router-matcher-error-import",
     statement: "Outside `router` and `app`, code shall import `MatcherResourceError` and its details from `router`, not from route-pattern.",
     detectors: [
@@ -647,7 +626,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseKeyRingSecrets|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|secretKey:\s*["'\x60]|[Ss]ecret\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|["'\x60]whsec_[A-Za-z0-9+/=]{16,}`,
+        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|secretKey:\s*["'\x60]|[Ss]ecret\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|["'\x60]whsec_[A-Za-z0-9+/=]{16,}`,
         paths: ["src/"],
         exclude: ["src/testing/**", "*.fixture.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
@@ -659,7 +638,7 @@ export default defineRules([
             ["src/app/keys.ts", 'const secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"];'],
           ],
           passes: [
-            ["src/app/keys.ts", "const ring = await importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET));"],
+            ["src/app/keys.ts", "const ring = await importKeyRing(config.get(env).appKey);"],
             [
               "src/auth/web/web.fixture.ts",
               'export const fakeWebRing = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370"]);',
@@ -851,9 +830,47 @@ export default defineRules([
     detectors: [{ kind: "test", path: "src/tooling/cf/gen/cf-env-command.test.ts" }],
   },
   {
-    id: "forge-harness-copy-ignored",
-    statement: "A repository whose code imports `@y-core/forge/testing/harness` shall gitignore the config copies `serveWorker` writes.",
-    detectors: [{ kind: "step", label: "validate-config-files" }],
+    id: "forge-secrets-required-match",
+    statement:
+      "Every wrangler deployment shall carry its own `secrets` block whose `required` list names exactly the declared secrets, with both slots of each key root.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/config.test.ts" }],
+  },
+  {
+    id: "forge-secrets-selector-var",
+    statement: 'Every wrangler deployment shall set each key root\'s `{ROOT}_ACTIVE` var to `"A"` or `"B"`.',
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/config.test.ts" }],
+  },
+  {
+    id: "forge-secrets-no-var-shadow",
+    statement: "No wrangler deployment shall declare a declared secret's name in `vars`.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/config.test.ts" }],
+  },
+  {
+    id: "forge-secrets-no-stray-file",
+    statement:
+      "No `.dev.vars` file, `.dev.vars.<env>` file or `.secrets.local.json` shall sit beside a wrangler config, nor a `.env` file holding a declared secret's name or a `vars` name.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/stray.test.ts" }],
+  },
+  {
+    id: "forge-secrets-dev-boundary",
+    statement:
+      "Worker-reachable code shall not import a `secrets.fixtures` module or a module under `src/tooling/`, and shall not name `.forge/secrets`.",
+    detectors: [
+      { kind: "test", path: "src/tooling/gate/checks/secrets-boundary.test.ts" },
+      { kind: "test", path: "src/tooling/gate/checks/dev-bundle.test.ts" },
+    ],
+  },
+  {
+    id: "forge-local-secrets-owner-only",
+    statement:
+      "Forge shall read and write local secret values only under `.forge/secrets/` beside the wrangler config, and shall refuse that folder or a file in it that anyone but its owner can read.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/local.test.ts" }],
+  },
+  {
+    id: "forge-cf-dev-refuses-unready-secrets",
+    statement:
+      "`forge cf dev` shall not start wrangler while the served environment's wrangler config disagrees with the secrets declaration or a declared local secret value is missing or invalid.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/dev/command.test.ts" }],
   },
   {
     id: "forge-child-namespace-edge",
@@ -2603,26 +2620,6 @@ export default defineRules([
     detectors: [{ kind: "test", path: "src/session/anonymous.test.ts" }, { kind: "runtime" }],
   },
   {
-    id: "forge-signed-url-own-secret",
-    statement: "Signed object URLs shall be signed under a key ring of their own, never under the CSRF secret.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`\b(?:createSignedObjectUrl|verifySignedObjectUrl|signedObjectLink)\b.*CSRF|CSRF_SECRET.*SIGNED|SIGNED\w*.*CSRF_SECRET`,
-        paths: ["src"],
-        include: ["*.ts", "*.tsx"],
-        exclude: ["*.md"],
-        level: "warn",
-        triage:
-          "A CSRF name that is a coincidence passes when the ring comes from a binding of its own; a ring built from the CSRF secret is the defect.",
-        examples: {
-          hits: [["src/app/files.ts", "  const url = await createSignedObjectUrl(ringOf(c.env.CSRF_SECRET), base, key);"]],
-          passes: [["src/app/files.ts", "  const url = await createSignedObjectUrl(ringOf(c.env.SIGNED_URL_KEYS), base, key);"]],
-        },
-      },
-    ],
-  },
-  {
     id: "forge-cf-no-ambient-dev-condition",
     statement: "A shell that builds or deploys shall not export `forge-dev` in `WRANGLER_BUILD_CONDITIONS`.",
     detectors: [{ kind: "test", path: "src/tooling/cf/dev/unarmed.test.ts" }],
@@ -2648,12 +2645,53 @@ export default defineRules([
     detectors: [{ kind: "test", path: "src/tooling/cf/gen/cf-env-command.test.ts" }],
   },
   {
-    id: "forge-cf-ring-push-create-only",
-    statement: "A plain `forge cf sync --commit` shall create a key ring missing remotely and shall never overwrite one that exists.",
+    id: "forge-cf-sync-pushes-no-local-secret",
+    statement: "`forge cf sync`, `--commit` included, shall push no secret value read from a local file.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/account/handlers/secrets.test.ts" }],
+  },
+  {
+    id: "forge-cf-sync-secrets-create-only",
+    statement: "`forge cf sync --commit` shall write a secret only to a root slot that does not exist, with a value generated in memory.",
     detectors: [
+      { kind: "test", path: "src/tooling/cf/secrets/remote.test.ts" },
       { kind: "test", path: "src/tooling/cf/account/handlers/secrets.test.ts" },
-      { kind: "test", path: "src/tooling/cf/account/commands.test.ts" },
     ],
+  },
+  {
+    id: "forge-cf-rotate-writes-inactive-slot",
+    statement:
+      "`forge cf secret rotate` shall write one value, generated in memory, to the slot the deployed `{ROOT}_ACTIVE` does not name, in one bulk call, and shall read no secret value.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" }],
+  },
+  {
+    id: "forge-cf-rotate-one-pending",
+    statement: "`forge cf secret rotate` shall refuse while the committed `{ROOT}_ACTIVE` differs from the deployed one, `--force` included.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" }],
+  },
+  {
+    id: "forge-cf-rotate-force-ttl-only",
+    statement: "`forge cf secret rotate --force` shall waive an unmet `ttl` guard and no other guard.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" }],
+  },
+  {
+    id: "forge-cf-rotate-check-max-age",
+    statement: "`forge cf secret rotate --check` shall exit non-zero when a root has been live longer than its `maxAgeMs`, one year by default.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" }],
+  },
+  {
+    id: "forge-cf-secret-writes-not-in-workspace",
+    statement:
+      "Under `IS_SANDBOX=1`, `forge cf secret set` and `forge cf secret rotate` shall refuse every deployed target, and `forge cf sync --commit` shall send no secrets write to any target and report each pending one as an error.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/secrets/set.test.ts" },
+      { kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/handlers/secrets.test.ts" },
+    ],
+  },
+  {
+    id: "forge-cf-sync-deletes-only-undeclared",
+    statement: "`forge cf sync --commit` shall delete only a deployed secret name that no declaration holds.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/remote.test.ts" }],
   },
   {
     id: "forge-lint-plugin-ts-extensions",

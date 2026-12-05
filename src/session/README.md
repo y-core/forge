@@ -25,20 +25,32 @@ Register `createAnonymousSession` once at app level. It builds the hardened cook
 serves a visitor who never signs in and one who does.
 
 ```ts
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
-import { createAnonymousSession } from "@y-core/forge/session";
+import { createConfig, defineSecrets } from "@y-core/forge/config";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
+import { ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT, createAnonymousSession } from "@y-core/forge/session";
+import { v } from "@y-core/forge/validation";
+
+const { secret } = defineSecrets({
+  APP_KEY: {
+    kind: "root",
+    domain: "app",
+    guards: [{ kind: "ttl", ttlMs: [ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT * 1000] }, { kind: "at-rest" }],
+  },
+});
+const appKey = secret("APP_KEY");
+const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
 
 app.use(
   "*",
   createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)), // a weak secret throws
+    ring: (env) => importKeyRing(appKeys.get(env).appKey), // a weak secret throws
     storage: "cookie",
   }),
 );
 ```
 
-Generate `SESSION_SECRET` with `openssl rand -hex 32` and keep it in a binding; `importKeyRing` throws on a secret that fails
-[`SECURITY_HARDENING.md`][sh-8] §8.
+The session signs under the `APP_KEY` root, whose slots `APP_KEY_A` and `APP_KEY_B` each hold a key that `openssl rand -hex 32` generates
+([`src/crypto/keyring/README.md`][keyring-readme]). `importKeyRing` throws on a key that fails [`SECURITY_HARDENING.md`][sh-8] §8.
 
 **Mount `createAnonymousSession`, not `sessionMiddleware`, on a Worker** ([`AUTH_MOUNTING.md`][am-1] §1 gives the reason).
 
@@ -77,13 +89,13 @@ data lives server-side in KV under that id with a sliding TTL. A visit that sets
 expiry, not the KV TTL, limits how long such an id lives.
 
 ```ts
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession, sessionCtx } from "@y-core/forge/session";
 
 app.use(
   "*",
   createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     kv: (env) => env.SESSIONS_KV,
   }),
 );
@@ -134,15 +146,15 @@ seconds after `destroy()` or `regenerateId(true)`. Record the revocation somewhe
 
 ## Rotating a signing secret
 
-**The secret is a key ring: hex root secrets comma-joined, newest first.** The first is the active key and signs; every key on the ring verifies,
-so existing cookies keep working. A cookie value names the key that signed it, as `expiry.value.kid.signature`, and the cookie reports
-`rotating` whenever the ring holds more than one key.
+**The ring holds the `APP_KEY` root's two keys.** The active key signs and both verify, so existing cookies keep working across a rotation. A
+cookie value names the key that signed it, as `expiry.value.kid.signature`, and the cookie reports `rotating` whenever the ring holds more than one
+key.
 
 ```ts
-import { createKeyRingResolver, importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { createKeyRingResolver, importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createSignedCookie } from "@y-core/forge/session";
 
-const sessionRing = createKeyRingResolver<Env>((env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)));
+const sessionRing = createKeyRingResolver<Env>((env) => importKeyRing(appKeys.get(env).appKey));
 
 // inside a handler
 const cookie = createSignedCookie("__Host-session", { ring: await sessionRing(c), maxAge: 60 * 60 * 24 * 30 });
@@ -154,29 +166,16 @@ signed.
 
 Build the resolver at module scope, so the ring and the keys derived from it are imported once per `env`, not on every request.
 
-A rotation is two deploys, and the upgrade in between happens on its own.
+**A rotation writes a fresh key into the inactive slot and flips `APP_KEY_ACTIVE`**; the steps are
+[`src/crypto/keyring/README.md`][keyring-rotate]'s. From the deploy that carries the flip, the session middleware re-signs each cookie still naming
+the old key on the next request that carries it. A session never used again is never upgraded.
 
-**1. Prepend the new secret.** Nothing else is set — the ring is the whole configuration.
-
-```bash
-SESSION_SECRET=9c1e…,ab3f…
-```
-
-From here the session middleware re-signs each cookie still naming the old key on the next request that carries it. A session never used again
-is never upgraded, so leave this deploy in place for at least the cookie's `maxAge`.
-
-**2. Drop the old secret.** Any cookie still naming the old key now fails to verify and its holder starts fresh — after a full `maxAge`, only a
-client inactive for the whole window.
-
-```bash
-SESSION_SECRET=9c1e…
-```
-
-`createAnonymousSession` takes its ring from the `ring` resolver, so the same variable rotates it. Generate each new secret with
-`openssl rand -hex 32`.
+**Rotate again no sooner than the cookie's `maxAge`**, which the root's `ttl` guard lists, as
+`ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT` does in [Getting started](#getting-started). The next rotation overwrites the old key, and any cookie
+still naming it fails to verify and its holder starts fresh: after a full `maxAge`, only a client inactive for the whole window.
 
 **Pass `{ rotating: false }` only to stop re-issuing for a retired key you keep on the ring long-term.** With it, old cookies keep verifying and
-are never upgraded, so step 2 signs every remaining holder out ([`SECURITY_HARDENING.md`][sh-9d] §9d).
+are never upgraded, so the next rotation signs every remaining holder out ([`SECURITY_HARDENING.md`][sh-9d] §9d).
 
 ---
 
@@ -186,13 +185,13 @@ A browser echoes only `name=value`; it never says which attributes the cookie it
 changing `Path`/`maxAge` therefore reaches only clients whose session changes. This is not detectable, only declarable:
 
 ```ts
-import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 app.use(
   "*",
   createAnonymousSession<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)),
+    ring: (env) => importKeyRing(appKeys.get(env).appKey),
     storage: "cookie",
     reissue: true,
   }),
@@ -304,6 +303,8 @@ object there is nothing to cache on, and the resolver runs on every request.
 [am-1]: ../../docs/AUTH_MOUNTING.md#1-the-mount-in-order
 [form-readme]: ../form/README.md
 [http-readme]: ../http/README.md
+[keyring-readme]: ../crypto/keyring/README.md
+[keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
 [n-5a]: ../../docs/NAMESPACES.md#5a-security--transport-layer-hardening-only
 [ram-3h]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
 [sb-5a]: ../../docs/STORAGE_BINDINGS.md#5a-absent-bindings-in-local-dev

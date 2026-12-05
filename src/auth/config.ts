@@ -55,6 +55,9 @@ export const AUTH_RECOVERY_CODE_BYTES = 15;
 /** How long a signed-in session stays valid from the moment it was established, in milliseconds. @public */
 export const AUTH_SESSION_MAX_MS = 604_800_000;
 
+/** How long a stand-in auth token lives, in milliseconds — a TTL a key root's rotation guard lists. @public */
+export const AUTH_STAND_IN_TTL_MS = 86_400_000;
+
 /** How long a signed-in session may go unused before it stops resolving, in milliseconds, unless its store says otherwise. @public */
 export const AUTH_SESSION_IDLE_MS = 86_400_000;
 

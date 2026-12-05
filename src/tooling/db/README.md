@@ -46,7 +46,7 @@ did not pass `--yes`.
 [`DATABASE_MANAGEMENT.md`][dm-2] §2; `standby` in particular is generated rather than checked in ([§2a][dm-2a]).
 
 ```bash
-forge db migrate --target remote --account-id "$ACCOUNT_ID" --api-token "$API_TOKEN"
+forge db migrate --target remote            # CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN exported
 forge db migrate --target local:analytics   # the d1_databases entry named analytics
 forge db migrate --db ANALYTICS             # the same entry, by binding
 ```
@@ -285,8 +285,9 @@ forge db backup pull <key> --out backups/         # copy one dump and its sideca
 forge db backup push backups/<file>.sql           # upload it and its sidecar back under the dump's own key
 ```
 
-Each verb runs in the CLI itself, against the deployed database over the Cloudflare API with `--account-id` and `--api-token`, or against the
-local one through the same `getPlatformProxy` bindings, with no dev session running. Why it works this way is [`DATABASE_BACKUPS.md`][db-3] §3.
+Each verb runs in the CLI itself, against the deployed database over the Cloudflare API with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+from the environment, or against the local one through the same `getPlatformProxy` bindings, with no dev session running. Why it works this way is
+[`DATABASE_BACKUPS.md`][db-3] §3.
 A Worker lists and reads the same dumps through [`@y-core/forge/storage/backup`][backup-readme].
 
 ### Choosing where the dumps go
@@ -423,7 +424,7 @@ Every app runs the same lifecycle, so the scripts are the same in each. Copy the
 | `db:schema:check` | `forge db schema check` | Confirms the schema files, the snapshot and the migrations agree |
 | `db:migrate` | `forge db migrate` | Applies pending migrations to the local database |
 | `db:migrate:remote` | `forge db migrate --target remote` | Applies pending migrations to the deployed database, under a bookmark |
-| `deploy` | `forge cf deploy --check && forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && forge cf deploy` | Refuses an armed deploy, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
+| `deploy` | `forge cf deploy --check && forge db migrate --target remote --yes && forge cf deploy` | Refuses an armed deploy, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
 | `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behavior |
 | `upload` | `forge cf upload` | Uploads a preview version after the same refusals — the non-production branch deploy command for a team that switched to version uploads |
 | `db:standby` | `forge db standby reset` | Rebuilds the standby database from the migrations and the seeds |
@@ -444,14 +445,17 @@ To run the first line in the gate, take its rows from `dbSteps()` in `@y-core/fo
 `cloudflareWorkerSteps({ db: true })` on the shared Worker table. `dbSteps` in `src/tooling/gate/builders.ts` sets which row runs in which tier.
 
 A Workers Builds build has no terminal, so `--yes` confirms the apply in the `deploy` row; `&&` deploys only when the migrate exits 0, so a
-refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a.
+refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a. Set `CLOUDFLARE_ACCOUNT_ID`
+and `CLOUDFLARE_API_TOKEN` as build secrets. If your app declares secrets, put the secrets steps of
+[Before deploying an environment][cf-before-deploy] in front of the row, because `forge cf deploy --check` refuses while the deployed Worker lacks
+one.
 
 **When the `deploy` command fails, the half that failed decides the repair:**
 
-- **`forge cf deploy --check` refused:** nothing was applied or deployed. Remove what it names and run the command again.
+- **`forge cf deploy --check` refused:** nothing was applied or deployed. Fix what it names and run the command again.
 - **The migrate refused:** it applied nothing and nothing was deployed. Fix the cause and run the command again.
-- **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the run printed, adding `--account-id` and `--api-token`,
-  then fix the cause and run the command again.
+- **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the run printed, with both variables exported, then
+  fix the cause and run the command again.
 - **`forge cf deploy` failed or refused after the migrate succeeded:** fix the deploy and run the same command as it is. The migrate finds
   nothing pending and exits 0, so only the deploy runs.
 
@@ -508,10 +512,10 @@ The engine beneath them is `@internal` and reached by file, not from the barrel.
 **If `wrangler d1 migrations apply` ran against the database, `migrate` refuses.** Forge keeps the migration history
 ([`DATABASE_MANAGEMENT.md`][dm-4] §4).
 
-**A `--target remote` run needs a real `database_id`, and both `--account-id` and `--api-token`.** A missing id, or the placeholder, refuses the
-run and points at [`forge cf sync --commit`][cf-readme] rather than guessing. Nothing else authenticates it — not `wrangler login`, not an exported
-`CLOUDFLARE_*` variable; either flag missing refuses before any request. Pass the token as `--api-token "$VAR"` so it stays out of shell history.
-The undo command a remote verb prints names neither flag, so add both when you run it.
+**A `--target remote` run needs a real `database_id`, and both `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` exported.** A missing id, or
+the placeholder, refuses the run and points at [`forge cf sync --commit`][cf-readme] rather than guessing. Nothing else authenticates it, not
+`wrangler login` and not a flag: either variable missing refuses before any request, naming it and the `Account → D1 → Edit` permission the token
+needs.
 
 **`--env` reads the environment as wrangler builds it.** An `env.<name>` block with no `d1_databases` gets none from the top level, so `--env`
 refuses and names the key to restate. An undeclared name is always refused, even when the config has no `env` table and wrangler would fall back to
@@ -540,6 +544,7 @@ unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 - [`STORAGE_BINDINGS.md`][sb-1] §1 — the typed D1 client a Worker reads the same database through at runtime
 
 [backup-readme]: ../../storage/backup/README.md#listing-backups-from-an-admin-page
+[cf-before-deploy]: ../cf/README.md#before-deploying-an-environment
 [cf-readme]: ../cf/README.md
 [cli-readme]: ../cli/README.md
 [db]: ../../../docs/DATABASE_BACKUPS.md

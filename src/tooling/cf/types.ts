@@ -6,16 +6,17 @@ export interface CfAuth {
   readonly accountId: string;
 }
 
+/** The environment a remote command reads its Cloudflare credentials from, passed in so a test sets it. @internal */
+export type CfCredentialEnv = Readonly<Record<string, string | undefined>>;
+
 /** Every resource type the tool knows how to report on, and the source `ResourceType` is derived from. */
 export const RESOURCE_TYPES = [
   "kv_namespaces",
   "d1_databases",
   "r2_buckets",
   "queues",
-  "local_vars",
   "vars",
   "secrets",
-  "rotatable_secrets",
   "build_vars",
   "build_commands",
   "ratelimits",
@@ -59,34 +60,36 @@ export type ResolvedPrefix = string; // empty string = no prefix
 /** What a handler is saying about one binding, in a vocabulary uniform across every handler. */
 export type SyncAction =
   | "in-sync"
-  | "local-only"
   | "deploy-pushes"
   | "drift"
   | "would-create"
-  | "would-rotate"
   | "created"
   | "updated"
-  | "rotated"
   | "remote-only"
   | "unavailable"
   | "refused"
-  | "error";
+  | "error"
+  | "missing"
+  | "unverified"
+  | "stale"
+  | "deleted";
 
 /** How each action is spelled in a table cell. */
 export const ACTION_LABELS: Record<SyncAction, string> = {
   "in-sync": "in sync",
-  "local-only": "local only",
   "deploy-pushes": "deploy pushes",
   drift: "drift",
   "would-create": "create on --commit",
-  "would-rotate": "rotate on --commit",
   created: "created",
   updated: "updated",
-  rotated: "rotated",
   "remote-only": "remote only",
   unavailable: "unavailable",
   refused: "refused",
   error: "error",
+  missing: "missing",
+  unverified: "unverified",
+  stale: "stale — deleted on --commit",
+  deleted: "deleted",
 };
 
 export interface SyncResult {
@@ -125,8 +128,6 @@ export interface SyncConfig {
   resources?: ResourceType[] | undefined;
   prefix?: PrefixStrategy | undefined;
   dryRun?: boolean | undefined;
-  /** Secret names to regenerate rather than push from `.dev.vars`. */
-  rotate?: readonly string[] | undefined;
 }
 
 export interface KvNamespaceConfig {
@@ -249,6 +250,7 @@ export interface WranglerEnvironmentConfig {
   routes?: unknown[];
   route?: unknown;
   d1_databases?: D1DatabaseConfig[];
+  secrets?: { required?: string[] };
   [key: string]: unknown;
 }
 

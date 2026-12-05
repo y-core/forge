@@ -12,6 +12,9 @@ export type CfD1Database = v.InferOutput<typeof CF_OPERATIONS.createD1Database.r
 /** The Workers Builds settings of one Worker. @internal */
 export type CfWorkerBuildSettings = v.InferOutput<typeof CF_OPERATIONS.getWorkerBuildSettings.result>;
 
+/** One deployment of a Worker, with the versions it splits traffic across. @internal */
+export type CfWorkerDeployment = v.InferOutput<typeof CF_OPERATIONS.listWorkerDeployments.result>[number];
+
 export type CfWorkerBinding = v.InferOutput<typeof CF_OPERATIONS.getWorkerSettings.result>["bindings"][number];
 
 export type CfApiClientErrorKind = "network" | "api" | "parse" | "paging" | "schema";
@@ -40,6 +43,8 @@ export interface CfOperation<T> {
   result: v.GenericSchema<unknown, T>;
   /** Safe to resend after an unknown outcome, so the client retries it on a 429, a 5xx or a transport failure. */
   idempotent?: boolean;
+  /** The JSON body's media type, `application/json` when absent; a `FormData` body sends none of its own. */
+  contentType?: "application/merge-patch+json";
 }
 
 export interface CfListOperation<T> extends CfOperation<T[]> {

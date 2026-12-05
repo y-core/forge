@@ -1,6 +1,7 @@
 import type { Result } from "../../../../result/types";
 import type { CfApiClientError, CfD1Database, CfWorkerBuildSettings } from "../../api/types";
 import type { CfClient } from "../../api/types";
+import type { SecretsHandlerOptions } from "../../secrets/types";
 import type { CfAuth, ResolvedPrefix, ResourceType, SyncResult, WranglerConfig } from "../../types";
 
 export interface HandlerContext {
@@ -9,8 +10,6 @@ export interface HandlerContext {
   scriptName: string;
   prefix: ResolvedPrefix;
   dryRun: boolean;
-  /** Secret names this run may regenerate; empty unless `--rotate` named them. */
-  readonly rotate: ReadonlySet<string>;
   fetch: typeof globalThis.fetch;
 }
 
@@ -36,17 +35,6 @@ export interface ResourceHandler<TLocal = unknown> {
 
 /** What a handler that performs no API call knows about its bindings. */
 export type Verification = { kind: "no-remote-object"; reason: string } | { kind: "unverified"; reason: string };
-
-/** What a `.dev.vars` key is, decided by the mutually exclusive markers above it. */
-export type DevVarKind = "local" | "secret" | "rotatable" | "ring";
-
-/** One key read from `.dev.vars`, with the line it came from and what its markers make it. */
-export interface DevVar {
-  name: string;
-  value: string;
-  kind: DevVarKind;
-  line: number;
-}
 
 /** One remote resource, reduced to the id and name reconciliation compares it by. */
 export interface RemoteResource {
@@ -79,17 +67,11 @@ export interface D1Inventory {
 }
 
 export interface HandlerBuildOptions {
-  /** Path to the wrangler config, as given on the command line. Secrets look for `.dev.vars` beside it. */
+  /** Path to the wrangler config, as given on the command line. The Workers Builds handlers read the package beside it. */
   configPath: string;
+  /** What the secrets handler reconciles against; absent, it reconciles nothing. */
+  secrets?: SecretsHandlerOptions;
 }
-
-/** Why a rotation was refused: names absent from `.dev.vars`, and names not marked rotatable. */
-export interface RotationRefusal {
-  unknown: string[];
-  unmarked: string[];
-}
-
-export type RotationPlan = Result<string[], RotationRefusal>;
 
 /** How a row identifies the binding it is about. */
 export interface RowIdentity {

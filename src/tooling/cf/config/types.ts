@@ -1,14 +1,20 @@
-import type { JsonPath } from "../../cli/types";
-import type { Primitive } from "../../cli/types";
+import type { JsonPath, JsonValue } from "../../cli/types";
 import type { D1DatabaseConfig, R2BucketConfig, WorkflowConfig, WranglerAssetsConfig, WranglerConfig, WranglerEnvironmentConfig } from "../types";
 
-export type ConfigDiff = { kind: "set"; path: JsonPath; value: Primitive } | { kind: "unsupported"; path: JsonPath; reason: string };
+export type ConfigDiff = { kind: "set"; path: JsonPath; value: JsonValue } | { kind: "unsupported"; path: JsonPath; reason: string };
 
 /** A config together with the exact bytes it was parsed from, which write-back splices its offsets against. */
 export interface LoadedWranglerConfig {
   path: string;
   source: string;
   config: WranglerConfig;
+}
+
+/** A wrangler config edit spliced and verified but not yet written. @internal */
+export interface PreparedConfigWrite {
+  readonly path: string;
+  readonly text: string;
+  readonly edits: number;
 }
 
 export interface WriteOutcome {
@@ -40,6 +46,8 @@ export interface WranglerDeployment {
   d1_databases?: D1DatabaseConfig[];
   r2_buckets?: R2BucketConfig[];
   workflows?: WorkflowConfig[];
+  vars?: Record<string, string>;
+  secrets?: { required?: string[] };
 }
 
 export type DeploymentKey = keyof WranglerDeployment;

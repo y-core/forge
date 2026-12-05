@@ -85,7 +85,7 @@ function answerPreview(account: FakeAccount, id: string): Response {
 }
 
 function ctx(fetch: typeof globalThis.fetch): HandlerContext {
-  return { auth: { apiToken: "tok", accountId: "acc" }, scriptName: "worker", prefix: "", dryRun: true, rotate: new Set<string>(), fetch };
+  return { auth: { apiToken: "tok", accountId: "acc" }, scriptName: "worker", prefix: "", dryRun: true, fetch };
 }
 
 async function reconcile(configPath: string, account: FakeAccount) {

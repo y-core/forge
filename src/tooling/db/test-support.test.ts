@@ -3,7 +3,7 @@ import process from "node:process";
 import { createInterface } from "node:readline/promises";
 
 import { cutSqlStatements } from "./backup/split";
-import { cfEnvelope, cfRefusal, fakeDbIo, keysetPageReply, minimalWranglerConfig, onStdin, REMOTE_AUTH } from "./db.fixture";
+import { cfEnvelope, cfRefusal, fakeDbIo, keysetPageReply, minimalWranglerConfig, onStdin, REMOTE_AUTH, REMOTE_ENV } from "./db.fixture";
 import { SqlReal } from "./literal";
 import type { Home } from "./types";
 
@@ -73,7 +73,7 @@ describe("fakeDbIo()", () => {
     io.log("copying 0001_init.sql");
     expect(io.logs).toEqual(["copying 0001_init.sql"]);
     expect(io.now().toISOString()).toBe("2026-09-11T10:00:00.000Z");
-    expect(io.env).toEqual({});
+    expect(io.env).toEqual(REMOTE_ENV);
   });
 
   it("records each sleep and advances its clock by as much, without waiting", async () => {
@@ -176,9 +176,9 @@ describe("fakeDbIo() — the Cloudflare REST API", () => {
     ]);
   });
 
-  it("names the installed wrangler 4.151.2, and carries an empty environment", () => {
+  it("names the installed wrangler 4.151.2, and carries the test credentials alone", () => {
     expect(fakeDbIo().wranglerVersion()).toBe("4.151.2");
-    expect(fakeDbIo().env).toEqual({});
+    expect(fakeDbIo().env).toEqual(REMOTE_ENV);
   });
 });
 

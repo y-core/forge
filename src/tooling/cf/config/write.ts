@@ -11,7 +11,7 @@ import type { JsoncEdit } from "../../cli/types";
 import type { WranglerConfig } from "../types";
 import { diffConfig } from "./diff";
 import { decodeWranglerSource } from "./parse";
-import type { ConfigDiff, LoadedWranglerConfig, WriteOutcome } from "./types";
+import type { ConfigDiff, LoadedWranglerConfig, PreparedConfigWrite, WriteOutcome } from "./types";
 
 function describeUnsupported(diffs: ConfigDiff[]): string[] {
   return diffs
@@ -39,50 +39,61 @@ function writeAtomic(path: string, text: string): void {
   }
 }
 
+function planSplice(loaded: LoadedWranglerConfig, updated: WranglerConfig): Result<PreparedConfigWrite, string[]> {
+  const diffs = diffConfig(loaded.config, updated);
+  if (diffs.length === 0) return ok({ path: loaded.path, text: loaded.source, edits: 0 });
+
+  const unsupported = describeUnsupported(diffs);
+  if (unsupported.length > 0) return err(unsupported);
+  const edits: JsoncEdit[] = diffs
+    .filter((d): d is Extract<ConfigDiff, { kind: "set" }> => d.kind === "set")
+    .map((d) => ({ path: d.path, value: d.value }));
+
+  const spliced = applyJsoncEdits(loaded.source, edits);
+  if (!spliced.ok) return err([spliced.error.message]);
+  return ok({ path: loaded.path, text: spliced.data, edits: edits.length });
+}
+
+function verified(loaded: LoadedWranglerConfig, updated: WranglerConfig, planned: PreparedConfigWrite): Result<PreparedConfigWrite, CliError> {
+  const verification = planned.edits === 0 ? null : verify(planned.text, updated);
+  if (verification === null) return ok(planned);
+  return err(
+    new CliError(
+      "invalid-args",
+      `Refusing to write ${loaded.path}: the edited config did not reproduce the expected result (${verification}). ` +
+        "This is a bug in forge's config writer, not something --force can fix. The file is unchanged.",
+    ),
+  );
+}
+
+/** Splices and verifies a config change without writing it, refusing one that would need the whole file rewritten. @internal */
+export function prepareWranglerConfigWrite(loaded: LoadedWranglerConfig, updated: WranglerConfig): Result<PreparedConfigWrite, CliError> {
+  const planned = planSplice(loaded, updated);
+  if (!planned.ok) return err(refusal(loaded, planned.error, countComments(loaded.source)));
+  return verified(loaded, updated, planned.data);
+}
+
+/** Writes a prepared config change atomically, or nothing when it holds no edit. @internal */
+export function commitWranglerConfigWrite(prepared: PreparedConfigWrite): WriteOutcome {
+  if (prepared.edits === 0) return { path: prepared.path, written: false, edits: 0 };
+  writeAtomic(prepared.path, prepared.text);
+  return { path: prepared.path, written: true, edits: prepared.edits };
+}
+
 /** Writes resolved IDs back into the config, preserving every byte the change does not touch. */
 export function writeWranglerConfig(
   loaded: LoadedWranglerConfig,
   updated: WranglerConfig,
   options: { force?: boolean } = {},
 ): Result<WriteOutcome, CliError> {
-  const diffs = diffConfig(loaded.config, updated);
-
-  if (diffs.length === 0) {
-    return ok({ path: loaded.path, written: false, edits: 0 });
+  if (!options.force) {
+    const prepared = prepareWranglerConfigWrite(loaded, updated);
+    return prepared.ok ? ok(commitWranglerConfigWrite(prepared.data)) : prepared;
   }
-
-  const unsupported = describeUnsupported(diffs);
-  const edits: JsoncEdit[] = diffs
-    .filter((d): d is Extract<ConfigDiff, { kind: "set" }> => d.kind === "set")
-    .map((d) => ({ path: d.path, value: d.value }));
-
-  const comments = countComments(loaded.source);
-
-  if (unsupported.length > 0) {
-    if (!options.force) return err(refusal(loaded, unsupported, comments));
-    return forceRewrite(loaded, updated, comments, unsupported);
-  }
-
-  const spliced = applyJsoncEdits(loaded.source, edits);
-  if (!spliced.ok) {
-    const reason = [`${spliced.error.message}`];
-    if (!options.force) return err(refusal(loaded, reason, comments));
-    return forceRewrite(loaded, updated, comments, reason);
-  }
-
-  const verification = verify(spliced.data, updated);
-  if (verification !== null) {
-    return err(
-      new CliError(
-        "invalid-args",
-        `Refusing to write ${loaded.path}: the edited config did not reproduce the expected result (${verification}). ` +
-          "This is a bug in forge's config writer, not something --force can fix. The file is unchanged.",
-      ),
-    );
-  }
-
-  writeAtomic(loaded.path, spliced.data);
-  return ok({ path: loaded.path, written: true, edits: edits.length });
+  const planned = planSplice(loaded, updated);
+  if (!planned.ok) return forceRewrite(loaded, updated, countComments(loaded.source), planned.error);
+  const prepared = verified(loaded, updated, planned.data);
+  return prepared.ok ? ok(commitWranglerConfigWrite(prepared.data)) : prepared;
 }
 
 function verify(text: string, expected: WranglerConfig): string | null {

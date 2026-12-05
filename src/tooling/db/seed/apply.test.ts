@@ -15,7 +15,7 @@ import {
   onStdin,
   schemaModelRows,
   REMOTE_AUTH,
-  REMOTE_ARGS,
+  REMOTE_ENV,
 } from "../db.fixture";
 import { sha256 } from "../digest";
 import { RECORDED_CHECKSUM_SELECT } from "../migrate/checksum";
@@ -264,7 +264,7 @@ describe("db seed apply --target remote", () => {
   it("refuses without --yes and no terminal, before touching the database", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS }));
-    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS]));
+    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
@@ -277,7 +277,7 @@ describe("db seed apply --target remote", () => {
   it("captures a Time Travel bookmark before the first seed under --yes, and prints the undo", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(null);
     expect(timeTravelCalls(io).length).toBe(1);
@@ -294,7 +294,7 @@ describe("db seed apply --target remote", () => {
   it("lists a seed with no places line as excluded, with the line that includes it", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS, "002_dev.sql": POSTS }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes", "--json"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes", "--json"]);
 
     expect(io.logs).toEqual([
       "excluded from remote: seeds:002_dev — add `-- forge:places remote` on line 1 to include it",
@@ -318,7 +318,7 @@ describe("db seed apply --target remote", () => {
   it("prints the excluded seed in the human report", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS, "002_dev.sql": POSTS }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.out).toEqual([
       `undo: forge db bookmark restore --target remote --bookmark bm-1 --root '${root}' --config '${join(root, "wrangler.jsonc")}' --db 'DB'`,
@@ -334,7 +334,7 @@ describe("db seed apply --target remote", () => {
   it("refuses a non-idempotent INSERT on a deployed database, before the bookmark", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_bare.sql": REMOTE_BARE }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(BARE_FINDING(root));
@@ -346,7 +346,7 @@ describe("db seed apply --target remote", () => {
     it(`rejects ${flag} as an unknown flag, seeding nothing`, async () => {
       const root = appRoot();
       const io = withTimeTravel(seedIo(root, [], { "001_bare.sql": REMOTE_BARE }));
-      const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes", flag]);
+      const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes", flag]);
 
       expect(cli.code).toBe(1);
       expect(cli.err[0]?.startsWith(`Error: Unknown flag: ${flag}.`)).toBe(true);
@@ -357,7 +357,7 @@ describe("db seed apply --target remote", () => {
   it("refuses an unbounded DELETE on a deployed database", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_wipe.sql": "-- forge:places remote\nDELETE FROM users;" }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
@@ -370,8 +370,8 @@ describe("db seed apply --target remote", () => {
     const root = appRoot();
     const scoped = "-- forge:places remote\nUPDATE users SET active = 1 ${SCOPE:-WHERE id = 1};";
     const io = withTimeTravel(seedIo(root, [], { "001_scope.sql": scoped }));
-    (io as { env: Record<string, string | undefined> }).env = { SCOPE: "" };
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    (io as { env: Record<string, string | undefined> }).env = { ...REMOTE_ENV, SCOPE: "" };
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
@@ -384,7 +384,7 @@ describe("db seed apply --target remote", () => {
   it("skips the bookmark under --no-bookmark", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes", "--no-bookmark"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes", "--no-bookmark"]);
 
     expect(cli.code).toBe(null);
     expect(timeTravelCalls(io)).toEqual([]);
@@ -394,7 +394,7 @@ describe("db seed apply --target remote", () => {
   it("asks nothing and captures nothing when every seed is already in", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [record("001_ops", sha256(REMOTE_USERS))], { "001_ops.sql": REMOTE_USERS }));
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote"]);
 
     expect(cli.code).toBe(null);
     expect(timeTravelCalls(io)).toEqual([]);
@@ -405,7 +405,7 @@ describe("db seed apply --target remote", () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS }));
     io.restRules.unshift({ match: (_url, init) => String(init?.body ?? "").includes("ops@example.com"), reply: () => cfRefusal(7500, "boom") });
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(1);
     expect(cli.out).toEqual([
@@ -494,7 +494,7 @@ describe("db seed apply — a seed that changes the schema", () => {
     const io = seedIo(root, [], { "001_index.sql": INDEX_SEED });
     io.restRules.unshift({ match: (url) => url.includes("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: "bm-1" }) });
     indexOnCopy(io);
-    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS]));
+    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain("seeds:001_index changes the schema of app-db (remote)");
@@ -617,7 +617,7 @@ describe("db seed apply locking", () => {
     const root = appRoot();
     const io = seedIo(root, [], { "001_ops.sql": "-- forge:places remote\nINSERT OR IGNORE INTO users (email) VALUES ('ops@example.com');" });
     io.files.set(lockPath(root), heldLock);
-    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--yes"]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--target", "remote", "--yes"]);
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(heldMessage(root));

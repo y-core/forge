@@ -23,7 +23,7 @@ function account(databases: Record<string, unknown>[] = ACCOUNT): typeof globalT
 }
 
 function ctx(dryRun: boolean, fetch = account()): HandlerContext {
-  return { auth: AUTH, scriptName: "app", prefix: "", dryRun, rotate: new Set<string>(), fetch };
+  return { auth: AUTH, scriptName: "app", prefix: "", dryRun, fetch };
 }
 
 const TOP = { binding: "DB", database_name: "app-db", database_id: "db-prod" };

@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import process from "node:process";
 
-import { CF_AUTH_FLAGS, readCfAuth } from "../cf/auth";
+import { D1_WRITE_PERMISSION } from "../cf/api/endpoints";
+import { readCfAuth } from "../cf/auth";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
 import { PLAIN } from "../term/color";
@@ -26,7 +27,6 @@ export const SHARED_DB_FLAGS = {
   root: { type: "string" as const, description: "Application root. Defaults to the current directory" },
   json: { type: "boolean" as const, description: "Print the result as a JSON document instead of a report. The only thing written to stdout" },
   yes: { type: "boolean" as const, description: "Skip the confirmation a destructive verb asks. Required in a non-interactive run" },
-  ...CF_AUTH_FLAGS,
 };
 
 /** Resolves the shared flags into a run context. @public */
@@ -36,8 +36,7 @@ export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, o
   const print = (line: string) => (ctx?.io.stdout ?? console.log)(line);
   const io = overrides.io ?? realDbIo((line) => (ctx?.io.stderr ?? console.error)(line));
   const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target });
-  const given = flags["account-id"] !== undefined || flags["api-token"] !== undefined;
-  const home = resolveHome(config, io, isRemotePlace(config.target.place) && given ? readCfAuth(flags) : null);
+  const home = resolveHome(config, io, isRemotePlace(config.target.place) ? readCfAuth(io.env, D1_WRITE_PERMISSION) : null);
   const host = overrides.host ?? (await loadHostConfig(root, DEFAULT_DB_CONFIG, false));
   const run: DbRunContext = { config, home, io, host, json, yes: Boolean(flags.yes), style: json ? PLAIN : (ctx?.out ?? PLAIN), print };
   const entry = d1Entries(config.config, config.env).find((candidate) => candidate.binding === config.entry.binding);

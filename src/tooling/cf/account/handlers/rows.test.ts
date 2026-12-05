@@ -12,7 +12,6 @@ const WORKER_CTX: HandlerContext = {
   scriptName: "my-worker",
   prefix: "",
   dryRun: false,
-  rotate: new Set<string>(),
   fetch: () => Promise.reject(new Error("failureRows must not make a request")),
 };
 
@@ -55,7 +54,7 @@ describe("failureRows", () => {
         remoteName: undefined,
         action: "error",
         detail:
-          'worker script · auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10000',
+          'worker script · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10000',
       },
     ]);
   });

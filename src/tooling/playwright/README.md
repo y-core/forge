@@ -18,6 +18,8 @@ import { chromiumProject, playwrightServers } from "@y-core/forge/tooling/playwr
 ## Getting started
 
 ```ts
+import process from "node:process";
+
 import { defineConfig } from "@playwright/test";
 import {
   chromiumProject,
@@ -39,7 +41,7 @@ export default defineConfig({
     ...crossEngineProjects(compat, SITE_USE, BROWSER_SET),
     workerdProject(),
   ],
-  ...(runsOnlyWorkerd(process.argv) ? {} : { webServer: { command: "bun run dev", port: 8788 } }),
+  ...(runsOnlyWorkerd(process.argv) ? {} : { webServer: { command: "bun run dev:fixtures", port: 8788 } }),
 });
 ```
 
@@ -77,11 +79,37 @@ its Worker, and files run side by side.
 
 ---
 
+## Booting the dev server on fixtures
+
+**Start the `webServer` with `bun run dev:fixtures`**, as in [Getting started](#getting-started): a script that runs `forge cf dev --fixtures`
+with the flag before any `--` ([`src/tooling/cf/README.md`][cf-fixtures]). It serves the values in your committed `secrets.fixtures.ts` and reads
+nothing under `.forge/secrets/`, so a clean checkout runs the browser set with no setup, and no spec runs on a developer's own value.
+
+**A launch script that starts `wrangler dev` itself takes the same values from `fixtureEnv`**, exported by `@y-core/forge/tooling/cf`. It
+returns `env`, holding every fixture and each root's selector from the config's top-level `vars`, and `args`, an `--env-file` pair naming an empty
+file, so no `.dev.vars` or `.env` supplies a value:
+
+```ts
+// scripts/observe.ts, run by Bun
+import { fixtureEnv } from "@y-core/forge/tooling/cf";
+
+const { env, args } = await fixtureEnv("wrangler.jsonc");
+Bun.spawnSync(["bunx", "wrangler", "dev", ...args], { env: { ...process.env, ...env }, stdio: ["inherit", "inherit", "inherit"] });
+```
+
+`fixtureEnv` throws on a missing fixture or a selector the config does not set, naming the key and never a value. Unlike `forge cf dev`, the
+launch script does not arm the build.
+
+---
+
 ## Gotchas
 
 **The subpath resolves to a prebuilt `config.node.mjs`.** Playwright transpiles TypeScript only outside `node_modules`, so the `import` condition
 names the bundle that `bun run gen:bundles` writes. The `types` condition names the source. `@playwright/test` stays external — the app's own
 install is the one the projects are built from.
+
+**Your `playwright.config.ts` cannot import `fixtureEnv`.** Node loads the config, and `@y-core/forge/tooling/cf` is TypeScript that Node does not
+load from `node_modules`. Call it from a script Bun runs.
 
 ---
 
@@ -91,6 +119,7 @@ install is the one the projects are built from.
 - [`docs/NAMESPACES.md`][n-3c] §3c — why a Playwright config loads forge through a committed bundle
 - [`src/tooling/gate/README.md`][gate-readme] — `browserStep`, `crossEngineStep` and `workerdStep`, the gate rows that select these projects
 
+[cf-fixtures]: ../cf/README.md#serving-the-committed-fixtures
 [gate-readme]: ../gate/README.md
 [n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [tr-1c]: ../../../docs/TEST_RUNNERS.md#1c-the-browser-set

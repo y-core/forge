@@ -13,9 +13,22 @@ interface NodeStdioStream {
   write(data: string): boolean;
 }
 
+// stdin, read a chunk at a time or to its end; `setRawMode` exists only on a terminal.
+interface NodeReadStream extends NodeStdioStream, AsyncIterable<Buffer | string> {
+  setRawMode?(mode: boolean): unknown;
+  on(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  on(event: "end", listener: () => void): unknown;
+  off(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  off(event: "end", listener: () => void): unknown;
+  pause(): unknown;
+  resume(): unknown;
+}
+
 declare module "node:process" {
   export const argv: string[];
   export const env: Record<string, string | undefined>;
+  export const stdin: NodeReadStream;
+  export const stderr: NodeStdioStream;
   export function exit(code?: number): never;
 
   // The object form, needed for `process.exitCode = n` — a settable property a named import
@@ -36,7 +49,7 @@ declare const process: {
   exitCode?: number;
   readonly pid: number;
   readonly execPath: string;
-  readonly stdin: NodeStdioStream;
+  readonly stdin: NodeReadStream;
   readonly stdout: NodeStdioStream;
   readonly stderr: NodeStdioStream;
   kill(pid: number, signal: string | number): void;
@@ -218,10 +231,18 @@ declare module "node:child_process" {
 }
 
 declare module "node:stream" {
-  export class PassThrough implements NodeStdioStream {
+  export class PassThrough implements NodeReadStream {
     isTTY?: boolean;
-    write(data: string): boolean;
+    readonly readableLength: number;
+    write(data: string | Uint8Array): boolean;
     end(data?: string): void;
+    on(event: "data", listener: (chunk: Buffer | string) => void): this;
+    on(event: "end", listener: () => void): this;
+    off(event: "data", listener: (chunk: Buffer | string) => void): this;
+    off(event: "end", listener: () => void): this;
+    pause(): this;
+    resume(): this;
+    [Symbol.asyncIterator](): AsyncIterator<Buffer | string>;
   }
 }
 

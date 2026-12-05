@@ -1,4 +1,3 @@
-import { parseDevVars } from "../account/handlers/devvars";
 import { REGISTRY } from "./cf-env-registry";
 import type { BindingDef, Entry, GenOptions, RateLimitWindow } from "./types";
 
@@ -39,24 +38,11 @@ function refine(name: string, base: string, opts: GenOptions): string {
   return base;
 }
 
-/** Whether the worker config declares `secrets`, at the top level or in any named env. @internal */
-export function declaresSecrets(cfg: Record<string, unknown>): boolean {
-  if (cfg.secrets !== undefined) return true;
-  const envs = cfg.env;
-  if (envs == null || typeof envs !== "object") return false;
-  return Object.values(envs).some((env) => (env as Record<string, unknown> | null)?.secrets !== undefined);
-}
-
-/** Secret names for the Env: `secrets.required` once the config declares `secrets`, else every `.dev.vars` key. @internal */
-export function collectSecretNames(cfg: Record<string, unknown>, devVarsText: string): string[] {
-  if (declaresSecrets(cfg)) {
-    const required = getPath(cfg, "secrets.required");
-    if (!Array.isArray(required)) return [];
-    return required.filter((name): name is string => typeof name === "string" && name !== "");
-  }
-  // One recogniser for `.dev.vars` in the namespace: a key this misses is a key the
-  // app boots with and no schema knows about.
-  return parseDevVars(devVarsText).map((entry) => entry.name);
+/** Secret names for the Env: the top-level `secrets.required`, the names wrangler types as required strings. @internal */
+export function collectSecretNames(cfg: Record<string, unknown>): string[] {
+  const required = getPath(cfg, "secrets.required");
+  if (!Array.isArray(required)) return [];
+  return required.filter((name): name is string => typeof name === "string" && name !== "");
 }
 
 /** Collects var entries: typed `wrangler.jsonc` vars first, then the secret names, which win on name collisions. @internal */

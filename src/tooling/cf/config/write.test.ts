@@ -8,7 +8,7 @@ import { syncBindings } from "../account/engine";
 import { kvHandler } from "../account/handlers/kv";
 import type { WranglerConfig } from "../types";
 import { loadWranglerConfig } from "./parse";
-import { writeWranglerConfig } from "./write";
+import { commitWranglerConfigWrite, prepareWranglerConfigWrite, writeWranglerConfig } from "./write";
 
 const roots: string[] = [];
 
@@ -157,7 +157,7 @@ describe("write-back refusals", () => {
 
   it("counts the comments at risk in the refusal", () => {
     const loaded = loadedFrom(`{\n  // one\n  // two\n  "name": "w"\n}\n`);
-    const write = writeWranglerConfig(loaded, { ...loaded.config, extra: { nested: 1 } });
+    const write = writeWranglerConfig(loaded, { ...loaded.config, extra: [{ nested: 1 }] });
     if (write.ok) throw new Error("expected refusal");
     expect(write.error.message).toMatch(/2 comments in that file would be lost/);
     expect(write.error.message).toMatch(/--commit --force/);
@@ -232,5 +232,38 @@ describe("write-back refusals", () => {
     const write = writeWranglerConfig(loaded, updated);
     if (!write.ok) throw write.error;
     expect(readFileSync(path, "utf-8")).toContain(`      "binding": "A",\n      "id": "x"\n`);
+  });
+});
+
+describe("prepareWranglerConfigWrite and commitWranglerConfigWrite", () => {
+  const SOURCE = `{\n  // the selector\n  "name": "w",\n  "vars": { "APP_KEY_ACTIVE": "A" } // trailing\n}\n`;
+
+  it("prepares a splice without writing it, then writes exactly the prepared text", () => {
+    const path = project(SOURCE);
+    const loaded = loadWranglerConfig(path);
+    const prepared = prepareWranglerConfigWrite(loaded, { ...loaded.config, vars: { APP_KEY_ACTIVE: "B" } });
+    if (!prepared.ok) throw prepared.error;
+    const untouched = readFileSync(path, "utf-8");
+    const outcome = commitWranglerConfigWrite(prepared.data);
+    expect([untouched, outcome, readFileSync(path, "utf-8")]).toEqual([SOURCE, { path, written: true, edits: 1 }, SOURCE.replace('"A"', '"B"')]);
+  });
+
+  it("commits nothing when the change holds no edit", () => {
+    const path = project(SOURCE);
+    const loaded = loadWranglerConfig(path);
+    const prepared = prepareWranglerConfigWrite(loaded, loaded.config);
+    if (!prepared.ok) throw prepared.error;
+    expect([commitWranglerConfigWrite(prepared.data), readFileSync(path, "utf-8")]).toEqual([{ path, written: false, edits: 0 }, SOURCE]);
+  });
+
+  it("refuses to prepare a change it cannot splice, with no --force path, writing nothing", () => {
+    const path = project(SOURCE);
+    const loaded = loadWranglerConfig(path);
+    const prepared = prepareWranglerConfigWrite(loaded, { ...loaded.config, kv_namespaces: [{ binding: "A" }] });
+    expect([prepared.ok, prepared.ok ? "" : prepared.error.message.startsWith(`Refusing to write ${path}`), readFileSync(path, "utf-8")]).toEqual([
+      false,
+      true,
+      SOURCE,
+    ]);
   });
 });

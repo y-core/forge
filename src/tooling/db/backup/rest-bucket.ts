@@ -82,7 +82,7 @@ async function refusal(what: string, res: Response): Promise<CliError> {
     first === undefined
       ? `HTTP ${res.status}`
       : `${first.message} (${first.code === undefined ? "" : `Cloudflare error ${first.code}, `}HTTP ${res.status})`;
-  const hint = res.status === 401 || res.status === 403 ? ` — the --api-token needs ${R2_PERMISSION}` : "";
+  const hint = res.status === 401 || res.status === 403 ? ` — CLOUDFLARE_API_TOKEN needs ${R2_PERMISSION}` : "";
   return new CliError("external", `${what} failed: ${detail}${hint}`);
 }
 

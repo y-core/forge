@@ -21,10 +21,8 @@ describe("defaultHandlers", () => {
       "d1_databases",
       "r2_buckets",
       "queues",
-      "local_vars",
       "vars",
       "secrets",
-      "rotatable_secrets",
       "build_vars",
       "build_commands",
     ];
@@ -82,33 +80,10 @@ describe("buildHandlers()", () => {
       scriptName: "worker",
       prefix: "",
       dryRun: false,
-      rotate: new Set<string>(),
       fetch,
     });
 
     expect(sent).toEqual(["GET /client/v4/accounts/acc/d1/database"]);
-  });
-
-  it("threads configPath into the secrets handler's .dev.vars lookup", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-registry-"));
-    roots.push(dir);
-    writeFileSync(join(dir, ".dev.vars"), "# forge:push\nFROM_THAT_DIR=1\n", "utf-8");
-
-    const handlers = buildHandlers({ configPath: join(dir, "wrangler.jsonc") });
-    const secrets = handlers.find((h) => h.type === "secrets");
-    expect(secrets?.extract({ name: "t" })).toEqual([{ name: "FROM_THAT_DIR", value: "1", conflictsWithVar: false }]);
-  });
-
-  it("threads configPath into the vars handler too, so it can see the override", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-registry-vars-"));
-    roots.push(dir);
-    writeFileSync(join(dir, ".dev.vars"), "BASE_URL=http://localhost:8787\n", "utf-8");
-
-    const handlers = buildHandlers({ configPath: join(dir, "wrangler.jsonc") });
-    const vars = handlers.find((h) => h.type === "vars");
-    expect(vars?.extract({ name: "t", vars: { BASE_URL: "https://prod.test" } })).toEqual([
-      { name: "BASE_URL", value: "https://prod.test", overridden: true },
-    ]);
   });
 
   it("threads configPath into the build variables handler's package.json lookup", () => {
@@ -118,16 +93,6 @@ describe("buildHandlers()", () => {
 
     const build = buildHandlers({ configPath: join(dir, "wrangler.jsonc") }).find((h) => h.type === "build_vars");
     expect(build?.extract({ name: "t" })).toEqual([{ kind: "exact", version: "0.0.1" }]);
-  });
-
-  it("defaultHandlers resolves .dev.vars against the cwd, not its parent", () => {
-    // `dirname(resolve("wrangler.jsonc"))` is the cwd — which is why this default
-    // is correct rather than merely conventional.
-    const secrets = defaultHandlers.find((h) => h.type === "secrets");
-    expect(secrets).toBeDefined();
-    // No .dev.vars in the repo root, so this is empty rather than reaching upward
-    // into /src and finding somebody else's.
-    expect(secrets?.extract({ name: "t" })).toEqual([]);
   });
 });
 
@@ -187,7 +152,6 @@ describe("registry-wide invariant: no `in-sync` without a query", () => {
         scriptName: "proj",
         prefix: "",
         dryRun: true,
-        rotate: new Set<string>(),
         fetch: countingFetch,
       });
 
@@ -210,7 +174,6 @@ describe("registry-wide invariant: no `in-sync` without a query", () => {
         scriptName: "proj",
         prefix: "",
         dryRun: true,
-        rotate: new Set<string>(),
         fetch: async () => new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [] })),
       });
       for (const row of results) {

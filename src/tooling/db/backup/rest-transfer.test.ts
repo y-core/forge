@@ -338,7 +338,7 @@ describe("restTransfer() — the import", () => {
   it("names the token's permission when D1 refuses the import's credentials", async () => {
     const { transfer } = wire(() => new Response("{}", { status: 403 }));
     const error = await failure(transfer.pollImport(TARGET, "B-import"));
-    expect(error.message.endsWith(` — the --api-token needs ${D1_WRITE_PERMISSION}`)).toBe(true);
+    expect(error.message.endsWith(` — CLOUDFLARE_API_TOKEN needs ${D1_WRITE_PERMISSION}`)).toBe(true);
   });
 });
 

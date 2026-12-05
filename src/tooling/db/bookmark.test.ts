@@ -138,7 +138,7 @@ describe("timeTravelInfo()", () => {
   it("restates an auth refusal as the token and the permission it lacks", async () => {
     const { message } = await capture(() => timeTravelInfo(ioAnswering(cfRefusal(10000, "Authentication error")), home()));
     expect(message).toBe(
-      "time-travel info against remote (app-db) failed: Cloudflare refused the --api-token — it is invalid, or lacks Account → D1 → Edit · code 10000",
+      "time-travel info against remote (app-db) failed: Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks Account → D1 → Edit · code 10000",
     );
   });
 
@@ -344,12 +344,12 @@ describe("timeTravelRestore()", () => {
   });
 
   it("refuses before any request when the home carries no credentials", async () => {
-    const io = fakeDbIo({});
+    const io = fakeDbIo({}, { env: {} });
     const bare = home({ auth: null });
     expect((await capture(() => timeTravelRestore(io, bare, { bookmark: BOOKMARK }))).message).toContain(
-      "--account-id and --api-token are not given.",
+      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.",
     );
-    expect((await capture(() => timeTravelInfo(io, bare))).message).toStartWith("--account-id and --api-token are not given.");
+    expect((await capture(() => timeTravelInfo(io, bare))).message).toStartWith("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
     expect(io.restCalls).toEqual([]);
   });
 

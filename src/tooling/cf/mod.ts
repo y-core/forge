@@ -1,39 +1,16 @@
-export {
-  createSyncAccountCommand,
-  failsRun,
-  parseResources,
-  pendingRows,
-  printResults,
-  resolveRotation,
-  styleAction,
-  summariseCommit,
-} from "./account/commands";
+export { createSyncAccountCommand, failsRun, parseResources, pendingRows, printResults, styleAction, summariseCommit } from "./account/commands";
 export { syncBindings } from "./account/engine";
 export type { Verification } from "./account/handlers/types";
 export { createDeclarativeHandler, UNVERIFIED_DETAIL } from "./account/handlers/declarative";
-export type { DevVar, DevVarKind } from "./account/handlers/types";
-export {
-  devVarsPath,
-  editDevVars,
-  GENERATE_MARKER,
-  PUSH_MARKER,
-  parseDevVars,
-  readDevVars,
-  RING_MARKER,
-  writeDevVars,
-} from "./account/handlers/devvars";
 export { createBuildCommandsHandler } from "./account/handlers/build-commands";
 export { createBuildVarsHandler } from "./account/handlers/build-vars";
-export { createLocalVarsHandler } from "./account/handlers/localvars";
 export { dnsName, prefixedName, sanitizeName } from "./account/handlers/naming";
 export { rateLimitsHandler } from "./account/handlers/ratelimits";
 export type { HandlerBuildOptions } from "./account/handlers/types";
 export { buildHandlers, defaultHandlers, findHandler } from "./account/handlers/registry";
-export type { RotationPlan, RotationRefusal } from "./account/handlers/types";
-export { describeRefusal, planRotation, randomSecret, rotateSecrets } from "./account/handlers/rotate";
 export type { FailureRowOptions, RowIdentity } from "./account/handlers/types";
 export { failureRows, staleIdDetail } from "./account/handlers/rows";
-export { createRotatableSecretsHandler, createSecretsHandler } from "./account/handlers/secrets";
+export { createSecretsHandler } from "./account/handlers/secrets";
 export type { ConfigPass, HandlerContext, ReconcileResult, ResourceHandler } from "./account/handlers/types";
 export { createVarsHandler } from "./account/handlers/vars";
 export { createCfClient } from "./api/client";
@@ -54,6 +31,32 @@ export type { LoadedWranglerConfig, WriteOutcome } from "./config/types";
 export { loadWranglerConfig, parseWranglerConfig } from "./config/parse";
 export { writeWranglerConfig } from "./config/write";
 export { createGenEnvCommand, defineEnvConfig, loadOptions } from "./gen/cf-env-command";
+export type {
+  FixtureEnv,
+  GuardVerdict,
+  RootAge,
+  SecretCommandDeps,
+  SecretsConfigProblem,
+  SecretsHandlerOptions,
+  SecretsPlan,
+  SecretsPlanRow,
+  SecretStatusReport,
+  SecretStatusRow,
+  SecretStatusState,
+  SecretsTarget,
+  SelectorFlip,
+  StraySecretFile,
+} from "./secrets/types";
+export { createSecretCommand } from "./secrets/commands";
+export { fixSecretsConfig, judgeSecretsConfig } from "./secrets/config";
+export { loadSecretDeclaration } from "./secrets/declaration";
+export { fixtureEnv } from "./secrets/fixture-env";
+export { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./secrets/fixtures";
+export { randomSecret } from "./secrets/random";
+export { planSecrets, secretsTargets } from "./secrets/remote";
+export { judgeRootGuards, rootAge, selectorFlip } from "./secrets/rotate";
+export { localSecretStatus, remoteSecretStatus, renderSecretStatus } from "./secrets/status";
+export { detectStraySecretFiles } from "./secrets/stray";
 export type { GenOptions } from "./gen/types";
 export type { TableSection } from "./types";
 export { renderSections, renderTable } from "./table";

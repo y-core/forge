@@ -107,7 +107,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     "tooling/cli": "value",
     "ui/assets/build": "value",
   },
-  "tooling/cf": { "tooling/cli": "value", "tooling/term": "value", site: "value" },
+  "tooling/cf": { config: "value", "tooling/cli": "value", "tooling/term": "value", site: "value" },
   "tooling/cli": { "tooling/term": "value" },
   "tooling/curate": { "tooling/cli": "value", "tooling/term": "value" },
   "tooling/db": { "storage/backup": "value", "storage/db": "value", "tooling/cf": "value", "tooling/cli": "value", "tooling/term": "value" },

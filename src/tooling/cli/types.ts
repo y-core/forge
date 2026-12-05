@@ -139,7 +139,7 @@ export interface HelpOptions {
 
 export interface JsoncEdit {
   path: JsonPath;
-  value: Primitive;
+  value: JsonValue;
 }
 
 export interface JsoncEditError {
@@ -151,6 +151,9 @@ export interface JsoncEditError {
 export type JsonPath = (string | number)[];
 
 export type Primitive = string | number | boolean | null;
+
+/** Any JSON value: a primitive, or an array or object of JSON values. @public */
+export type JsonValue = Primitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 export type JsoncNode =
   | { kind: "object"; start: number; end: number; members: JsoncMember[] }
@@ -213,6 +216,29 @@ export interface ConfirmOptions {
   print?: (line: string) => void;
   /** The error a `n` answer raises. */
   cancelMessage?: string;
+}
+
+/** The part of `process.stdin` a secret is read through: chunk by chunk in raw mode at a terminal, else to its end. @internal */
+export interface SecretInputStream extends AsyncIterable<Uint8Array | string> {
+  readonly isTTY?: boolean;
+  /** Present only on a terminal. */
+  setRawMode?(mode: boolean): unknown;
+  on(event: "data", listener: (chunk: Uint8Array | string) => void): unknown;
+  on(event: "end", listener: () => void): unknown;
+  off(event: "data", listener: (chunk: Uint8Array | string) => void): unknown;
+  off(event: "end", listener: () => void): unknown;
+  pause(): unknown;
+  resume(): unknown;
+}
+
+/** Where `readSecretInput` asks for a value and reads it. @public */
+export interface SecretInputOptions {
+  /** Written before a terminal read; a piped read prints nothing. */
+  readonly prompt: string;
+  /** Stream the value is read from. Defaults to `process.stdin`. */
+  readonly input?: SecretInputStream;
+  /** Stream the prompt is written to. Defaults to `process.stderr`. */
+  readonly output?: { write(data: string): unknown };
 }
 
 /** The options this namespace's spawning helpers hand a spawner. */

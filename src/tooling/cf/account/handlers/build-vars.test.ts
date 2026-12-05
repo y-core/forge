@@ -91,15 +91,7 @@ function fakeCloudflare(account: FakeAccount) {
 }
 
 function ctx(fetch: typeof globalThis.fetch, overrides: Partial<HandlerContext> = {}): HandlerContext {
-  return {
-    auth: { apiToken: "tok", accountId: "acc" },
-    scriptName: "worker",
-    prefix: "",
-    dryRun: true,
-    rotate: new Set<string>(),
-    fetch,
-    ...overrides,
-  };
+  return { auth: { apiToken: "tok", accountId: "acc" }, scriptName: "worker", prefix: "", dryRun: true, fetch, ...overrides };
 }
 
 async function reconcile(configPath: string, account: FakeAccount, overrides: Partial<HandlerContext> = {}) {
@@ -131,7 +123,7 @@ const row = (action: SyncResult["action"], fields: Partial<SyncResult>): SyncRes
 const SETTINGS_PATH = "/client/v4/accounts/acc/builds/workers/t1";
 
 const WORKERS_CI_AUTH_FAILURE =
-  'worker script · auth failed — the --api-token is rejected or lacks "Workers CI" (Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid)';
+  'worker script · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers CI" (Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid)';
 
 describe("createBuildVarsHandler — reading the pin from package.json", () => {
   it("reports nothing when the config's directory holds no package.json", () => {
@@ -455,7 +447,7 @@ describe("createBuildVarsHandler — failures", () => {
         binding: "BUN_VERSION",
         remoteName: undefined,
         action: "error",
-        detail: 'worker script · auth failed — the --api-token is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
+        detail: 'worker script · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change)',
       },
     ]);
     expect(sent).toHaveLength(1);

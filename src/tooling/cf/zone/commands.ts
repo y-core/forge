@@ -11,10 +11,11 @@ import type { CliContext, LoadedConfigModule } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import type { Colorize } from "../../term/types";
 import { createCfClient } from "../api/client";
-import { ZONE_PHASES, zoneRulesetEntrypoint } from "../api/endpoints";
+import { ZONE_PHASES, ZONE_RULES_PERMISSION, zoneRulesetEntrypoint } from "../api/endpoints";
 import { classifyCfError } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError } from "../api/types";
+import { readCfApiToken } from "../auth";
 import { renderSections } from "../table";
 import type { TableRow, TableSection } from "../types";
 import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
@@ -56,7 +57,6 @@ const ZONE_FLAGS = {
   check: { type: "boolean" as const, description: "Exit non-zero when forge's rules in the zone are out of step with the config. For CI" },
   json: { type: "boolean" as const, description: "Print the run as a JSON document instead of a table. The only thing written to stdout" },
   "zone-id": { type: "string" as const, description: "Cloudflare zone ID. Prefer the CLOUDFLARE_ZONE_ID environment variable" },
-  "api-token": { type: "string" as const, description: "Cloudflare API token. Prefer the CLOUDFLARE_API_TOKEN environment variable" },
 };
 
 type LooseFlags = Record<string, string | string[] | boolean | undefined>;
@@ -175,16 +175,11 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   const style = ctx?.out ?? PLAIN;
   const configPath = (flags.config as string | undefined) ?? "config/site.config.ts";
   const zoneId = (flags["zone-id"] as string | undefined) ?? env.CLOUDFLARE_ZONE_ID;
-  const apiToken = (flags["api-token"] as string | undefined) ?? env.CLOUDFLARE_API_TOKEN;
 
   // Refused up front rather than carried as an empty string into a call that would fail as an auth
   // error, which reads as "your token is wrong" rather than "you did not set one".
   if (!zoneId) throw new CliError("invalid-args", "CLOUDFLARE_ZONE_ID is not set. Export it, or pass --zone-id");
-  if (!apiToken)
-    throw new CliError(
-      "invalid-args",
-      "CLOUDFLARE_API_TOKEN is not set. Export it, or pass --api-token. It needs Zone → Zone WAF:Edit and Dynamic Redirect:Edit, plus Zone:Read",
-    );
+  const apiToken = readCfApiToken(env, ZONE_RULES_PERMISSION);
 
   const config = await loadSiteConfigModule(process.cwd(), configPath);
   const client = createCfClient({ apiToken });

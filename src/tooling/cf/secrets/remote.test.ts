@@ -1,0 +1,522 @@
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { defineSecrets } from "../../../config/secrets";
+import { v } from "../../../validation/validation";
+import { CliError } from "../../cli/errors";
+import { createCfClient } from "../api/client";
+import { CfApiClientError } from "../api/types";
+import {
+  applySecretsPlan,
+  describeSecretsWriteFailure,
+  loadRemoteSecretStatus,
+  planSecrets,
+  readRemoteSecretNames,
+  secretsTargets,
+  writeSecrets,
+} from "./remote";
+import type { SecretsPlan, SecretsTarget } from "./types";
+
+const { definitions } = defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+
+const BASE = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
+const STAGING: SecretsTarget = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: "2026-01-01" };
+const TOP: SecretsTarget = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined };
+
+/** One request as the fake Cloudflare saw it: the JSON body parsed, a multipart body as its parts. */
+interface Sent {
+  method: string;
+  url: string;
+  contentType: string | null;
+  body: unknown;
+}
+
+type Answer = (method: string, url: string) => Response;
+
+const success = (result: unknown = null) => Response.json({ success: true, errors: [], messages: [], result });
+const failure = (code: number, status = 400, message = `cloudflare error ${code}`) =>
+  Response.json({ success: false, errors: [{ code, message }], messages: [], result: null }, { status });
+
+async function readBody(body: RequestInit["body"]): Promise<unknown> {
+  if (body instanceof FormData) {
+    const parts: Record<string, { type: string; filename: string | null; text: string }> = {};
+    for (const [key, value] of body.entries()) {
+      if (typeof value === "string") continue;
+      // The media type without the charset parameter the runtime appends to a text blob.
+      parts[key] = { type: value.type.split(";")[0] ?? "", filename: (value as Partial<File>).name ?? null, text: await value.text() };
+    }
+    return parts;
+  }
+  return typeof body === "string" ? JSON.parse(body) : body;
+}
+
+/** A Cloudflare stand-in recording each request, answering through `answer`. */
+function fakeCloudflare(answer: Answer = (method) => (method === "GET" ? success([]) : success())): {
+  fetch: typeof globalThis.fetch;
+  sent: Sent[];
+} {
+  const sent: Sent[] = [];
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const url = String(input);
+    sent.push({ method, url, contentType: new Headers(init?.headers).get("Content-Type"), body: await readBody(init?.body) });
+    return answer(method, url);
+  }) as typeof globalThis.fetch;
+  return { fetch, sent };
+}
+
+const clientFor = (fetch: typeof globalThis.fetch) => createCfClient({ apiToken: "tok" }, fetch);
+
+/** Answers each request in turn from `replies`, so a test pins the order Cloudflare is asked in. */
+function inTurn(...replies: Response[]): Answer {
+  let next = 0;
+  return () => replies[next++] ?? failure(0, 500, "no reply scripted");
+}
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(dir);
+  return dir;
+}
+
+describe("secretsTargets", () => {
+  const config = { name: "app", compatibility_date: "2026-01-01", env: { dev: {}, staging: {}, production: { name: "app-live" } } };
+
+  it("addresses every environment but dev when none is named", () => {
+    const targets = secretsTargets({ name: "app", env: { dev: {}, staging: {}, production: {} } }, undefined);
+    expect(targets.ok && targets.data.map((target) => [target.env, target.scriptName])).toEqual([
+      [null, "app"],
+      ["staging", "app-staging"],
+      ["production", "app-production"],
+    ]);
+  });
+
+  it.each([
+    { env: "staging", expected: { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: "2026-01-01" } },
+    { env: "production", expected: { env: "production", prefix: "env.production.", scriptName: "app-live", compatibilityDate: "2026-01-01" } },
+    { env: "dev", expected: { env: "dev", prefix: "env.dev.", scriptName: "app-dev", compatibilityDate: "2026-01-01" } },
+    { env: null, expected: { env: null, prefix: "", scriptName: "app", compatibilityDate: "2026-01-01" } },
+  ])("addresses the one Worker `$env` names, dev included when named", ({ env, expected }) => {
+    expect(secretsTargets(config, env)).toEqual({ ok: true, data: [expected] });
+  });
+
+  it("reads an environment the config states no block for under the top level's keys, with no prefix", () => {
+    expect(secretsTargets({ name: "app" }, "staging")).toEqual({
+      ok: true,
+      data: [{ env: "staging", prefix: "", scriptName: "app-staging", compatibilityDate: undefined }],
+    });
+  });
+
+  it("refuses an environment the config does not declare", () => {
+    expect(secretsTargets({ name: "app", env: { staging: {} } }, "nope")).toEqual({ ok: false, error: "undeclared-environment" });
+  });
+});
+
+describe("readRemoteSecretNames", () => {
+  it("answers the deployed names from one GET of the Worker's secrets", async () => {
+    const { fetch, sent } = fakeCloudflare(() =>
+      success([
+        { name: "APP_KEY_A", type: "secret_text" },
+        { name: "API_KEY", type: "secret_text" },
+      ]),
+    );
+    expect([await readRemoteSecretNames(clientFor(fetch), "acc", "app-staging"), sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+      { ok: true, data: ["APP_KEY_A", "API_KEY"] },
+      [`GET ${BASE}/app-staging/secrets`],
+    ]);
+  });
+
+  it("answers null when the Worker does not exist yet (10007)", async () => {
+    const { fetch } = fakeCloudflare(() => failure(10007, 404));
+    expect(await readRemoteSecretNames(clientFor(fetch), "acc", "app")).toEqual({ ok: true, data: null });
+  });
+
+  it("passes any other failure through", async () => {
+    const { fetch } = fakeCloudflare(() => failure(10000, 403));
+    const read = await readRemoteSecretNames(clientFor(fetch), "acc", "app");
+    expect([read.ok, !read.ok && read.error.cfErrors?.map((e) => e.code)]).toEqual([false, [10000]]);
+  });
+});
+
+describe("planSecrets", () => {
+  it.each([
+    {
+      case: "a Worker that does not exist yet: both slots missing, the provided secret absent, nothing stale",
+      remote: null,
+      expected: {
+        workerExists: false,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
+          { kind: "provided", name: "API_KEY", present: false },
+        ],
+        generate: ["APP_KEY_A", "APP_KEY_B"],
+        remove: [],
+      },
+    },
+    {
+      case: "a Worker holding one slot and an undeclared name",
+      remote: ["APP_KEY_A", "OLD_KEY"],
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: ["APP_KEY_B"] },
+          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "stale", name: "OLD_KEY" },
+        ],
+        generate: ["APP_KEY_B"],
+        remove: ["OLD_KEY"],
+      },
+    },
+    {
+      case: "a Worker holding every declared name: nothing to generate and no declared slot removed",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: [] },
+          { kind: "provided", name: "API_KEY", present: true },
+        ],
+        generate: [],
+        remove: [],
+      },
+    },
+    {
+      case: "a renamed root: the old root's slots are stale, the new root's missing",
+      remote: ["OLD_ROOT_A", "OLD_ROOT_B", "API_KEY"],
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
+          { kind: "provided", name: "API_KEY", present: true },
+          { kind: "stale", name: "OLD_ROOT_A" },
+          { kind: "stale", name: "OLD_ROOT_B" },
+        ],
+        generate: ["APP_KEY_A", "APP_KEY_B"],
+        remove: ["OLD_ROOT_A", "OLD_ROOT_B"],
+      },
+    },
+  ])("plans $case", ({ remote, expected }) => {
+    expect(planSecrets({ definitions, target: STAGING, remote })).toEqual({ target: STAGING, ...expected } as SecretsPlan);
+  });
+});
+
+describe("writeSecrets", () => {
+  it("sends one merge-patch PATCH holding every entry, a null deleting a name", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b", OLD_KEY: null });
+    expect([written, sent]).toEqual([
+      { ok: true, data: { drafted: false } },
+      [
+        {
+          method: "PATCH",
+          url: `${BASE}/app-staging/secrets-bulk`,
+          contentType: "application/merge-patch+json",
+          body: { secrets: { APP_KEY_B: { name: "APP_KEY_B", text: "generated-b", type: "secret_text" }, OLD_KEY: null } },
+        },
+      ],
+    ]);
+  });
+
+  it("sends 100 entries, the most one bulk write takes, in one request", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const secrets = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`S${index}`, null]));
+    expect([await writeSecrets(clientFor(fetch), "acc", TOP, secrets), sent.length]).toEqual([{ ok: true, data: { drafted: false } }, 1]);
+  });
+
+  it("refuses more than 100 entries before any request", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const secrets = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`S${index}`, null]));
+    expect([await writeSecrets(clientFor(fetch), "acc", TOP, secrets), sent]).toEqual([
+      { ok: false, error: { kind: "over-limit", count: 101 } },
+      [],
+    ]);
+  });
+
+  it("drafts a missing Worker as a deny-all stub with workers.dev and previews off, then writes once more (10007)", async () => {
+    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_A: "generated-a" });
+    const patch = {
+      method: "PATCH",
+      url: `${BASE}/app-staging/secrets-bulk`,
+      contentType: "application/merge-patch+json",
+      body: { secrets: { APP_KEY_A: { name: "APP_KEY_A", text: "generated-a", type: "secret_text" } } },
+    };
+    expect([written, sent]).toEqual([
+      { ok: true, data: { drafted: true } },
+      [
+        patch,
+        {
+          method: "PUT",
+          url: `${BASE}/app-staging`,
+          contentType: null,
+          body: {
+            metadata: {
+              type: "application/json",
+              filename: null,
+              text: JSON.stringify({ main_module: "stub.js", compatibility_date: "2026-01-01" }),
+            },
+            "stub.js": {
+              type: "application/javascript+module",
+              filename: "stub.js",
+              text: "export default { fetch() { return new Response(null, { status: 404 }); } };",
+            },
+          },
+        },
+        {
+          method: "POST",
+          url: `${BASE}/app-staging/subdomain`,
+          contentType: "application/json",
+          body: { enabled: false, previews_enabled: false },
+        },
+        patch,
+      ],
+    ]);
+  });
+
+  it("drafts a stub that answers every request 404 with no body", async () => {
+    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    await writeSecrets(clientFor(fetch), "acc", TOP, { APP_KEY_A: "generated-a" });
+    const parts = sent[1]?.body as Record<string, { text: string }>;
+    const module = join(tempDir("forge-stub-"), "stub.js");
+    writeFileSync(module, parts["stub.js"]?.text ?? "");
+    const stub = ((await import(module)) as { default: { fetch(request: Request): Response } }).default;
+    const answers = await Promise.all(
+      [new Request("https://app.example/"), new Request("https://app.example/admin", { method: "POST" })].map(async (request) => {
+        const response = stub.fetch(request);
+        return [response.status, response.body, await response.text()];
+      }),
+    );
+    expect(answers).toEqual([
+      [404, null, ""],
+      [404, null, ""],
+    ]);
+  });
+
+  it.each([
+    { step: "draft", replies: [failure(10007, 404), failure(10000, 403)], sentMethods: ["PATCH", "PUT"] },
+    { step: "subdomain", replies: [failure(10007, 404), success(), failure(10000, 403)], sentMethods: ["PATCH", "PUT", "POST"] },
+  ])("stops at a failed $step step without writing the secrets", async ({ step, replies, sentMethods }) => {
+    const { fetch, sent } = fakeCloudflare(inTurn(...replies));
+    const written = await writeSecrets(clientFor(fetch), "acc", TOP, { APP_KEY_A: "generated-a" });
+    expect([
+      written.ok,
+      !written.ok && written.error.kind,
+      !written.ok && "step" in written.error && written.error.step,
+      sent.map((s) => s.method),
+    ]).toEqual([false, "api", step, sentMethods]);
+  });
+
+  it.each([{ code: 10214 }, { code: 10215 }])("reports a version not fully deployed ($code)", async ({ code }) => {
+    const { fetch, sent } = fakeCloudflare(() => failure(code));
+    expect([await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null }), sent.length]).toEqual([
+      { ok: false, error: { kind: "version-not-deployed", code } },
+      1,
+    ]);
+  });
+
+  it("reports a version not fully deployed found on the retry after a draft", async () => {
+    const { fetch } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), failure(10215)));
+    expect(await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null })).toEqual({
+      ok: false,
+      error: { kind: "version-not-deployed", code: 10215 },
+    });
+  });
+
+  it("reports any other write failure as an api failure of the write step, without drafting", async () => {
+    const { fetch, sent } = fakeCloudflare(() => failure(10000, 403));
+    const written = await writeSecrets(clientFor(fetch), "acc", TOP, { OLD_KEY: null });
+    expect([!written.ok && written.error.kind, !written.ok && "step" in written.error && written.error.step, sent.length]).toEqual([
+      "api",
+      "write",
+      1,
+    ]);
+  });
+});
+
+describe("writeSecrets without drafting", () => {
+  it("answers a missing Worker (10007) as a failed write, sending no upload and no route", async () => {
+    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404)));
+    const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b" }, { draft: false });
+    expect([
+      written.ok ? null : { kind: written.error.kind, step: "step" in written.error ? written.error.step : null },
+      sent.map((s) => `${s.method} ${s.url}`),
+    ]).toEqual([{ kind: "api", step: "write" }, [`PATCH ${BASE}/app-staging/secrets-bulk`]]);
+  });
+
+  it("writes in one call to a Worker that exists", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const written = await writeSecrets(clientFor(fetch), "acc", STAGING, { APP_KEY_B: "generated-b" }, { draft: false });
+    expect([written, sent.length]).toEqual([{ ok: true, data: { drafted: false } }, 1]);
+  });
+});
+
+describe("applySecretsPlan", () => {
+  const plan = (remote: readonly string[] | null) => planSecrets({ definitions, target: STAGING, remote });
+
+  it("sends nothing when no slot is missing and nothing is stale", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    expect([await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "APP_KEY_B", "API_KEY"])), sent]).toEqual([
+      { ok: true, data: { drafted: false, generated: [], removed: [] } },
+      [],
+    ]);
+  });
+
+  it("generates each missing slot and deletes each stale name in one write, leaving declared slots and the provided secret out", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const values = ["generated-one", "generated-two"];
+    const applied = await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "API_KEY", "OLD_KEY"]), () => values.shift() ?? "");
+    expect([applied, sent.map((s) => [s.method, s.body])]).toEqual([
+      { ok: true, data: { drafted: false, generated: ["APP_KEY_B"], removed: ["OLD_KEY"] } },
+      [["PATCH", { secrets: { APP_KEY_B: { name: "APP_KEY_B", text: "generated-one", type: "secret_text" }, OLD_KEY: null } }]],
+    ]);
+  });
+
+  it("generates each slot as 32 CSPRNG bytes in hex by default, a fresh value per slot", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    await applySecretsPlan(clientFor(fetch), "acc", plan([]));
+    const secrets = (sent[0]?.body as { secrets: Record<string, { text: string }> } | undefined)?.secrets ?? {};
+    const texts = Object.values(secrets).map((secret) => secret.text);
+    expect([Object.keys(secrets), texts.every((text) => /^[0-9a-f]{64}$/.test(text)), new Set(texts).size]).toEqual([
+      ["APP_KEY_A", "APP_KEY_B"],
+      true,
+      2,
+    ]);
+  });
+
+  it("drafts a Worker that does not exist yet before generating its slots", async () => {
+    const { fetch, sent } = fakeCloudflare(inTurn(failure(10007, 404), success(), success(), success()));
+    const applied = await applySecretsPlan(clientFor(fetch), "acc", plan(null), () => "generated");
+    expect([applied, sent.map((s) => s.method)]).toEqual([
+      { ok: true, data: { drafted: true, generated: ["APP_KEY_A", "APP_KEY_B"], removed: [] } },
+      ["PATCH", "PUT", "POST", "PATCH"],
+    ]);
+  });
+});
+
+describe("describeSecretsWriteFailure", () => {
+  const LEAKED = "value-the-upstream-echoed";
+
+  it.each([
+    {
+      failure: { kind: "over-limit", count: 101 } as const,
+      expected: "101 secrets in one write is over the 100 Cloudflare takes at once; nothing was sent",
+    },
+    {
+      failure: { kind: "version-not-deployed", code: 10214 } as const,
+      expected:
+        "app has a version not fully deployed (Cloudflare error 10214), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+    },
+    {
+      failure: { kind: "version-not-deployed", code: 10215 } as const,
+      expected:
+        "app has a version not fully deployed (Cloudflare error 10215), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+    },
+    {
+      failure: {
+        kind: "api",
+        step: "write",
+        error: new CfApiClientError("api", `rejected ${LEAKED}`, { statusCode: 400, cfErrors: [{ code: 10021, message: `rejected ${LEAKED}` }] }),
+      } as const,
+      expected: "writing the secrets failed: request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)",
+    },
+    {
+      failure: { kind: "api", step: "draft", error: new CfApiClientError("network", `socket closed ${LEAKED}`) } as const,
+      expected: "drafting the deny-all stub Worker failed: network error",
+    },
+    {
+      failure: {
+        kind: "api",
+        step: "subdomain",
+        error: new CfApiClientError("api", `denied ${LEAKED}`, { statusCode: 500, cfErrors: [{ code: 10013, message: `denied ${LEAKED}` }] }),
+      } as const,
+      expected:
+        "turning off the stub's workers.dev route and preview URLs failed: request failed — Cloudflare error 10013 — HTTP 500 (message withheld: it can echo the request body)",
+    },
+  ])("describes $failure.kind without the upstream message", ({ failure: writeFailure, expected }) => {
+    expect(describeSecretsWriteFailure(writeFailure, "app")).toBe(expected);
+  });
+});
+
+const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
+const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+
+export default defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+`;
+
+describe("loadRemoteSecretStatus", () => {
+  const CONFIG = { name: "app", env: { staging: {} } };
+  const READ_CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-only-token" };
+
+  function app(declared: boolean): string {
+    const dir = tempDir("forge-remote-status-");
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(CONFIG));
+    if (declared) {
+      mkdirSync(join(dir, "src", "app"), { recursive: true });
+      writeFileSync(join(dir, "src", "app", "secrets.ts"), DECLARATION);
+    }
+    return join(dir, "wrangler.jsonc");
+  }
+
+  it("answers undefined, asking Cloudflare nothing, when no declaration sits beside the config", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const report = await loadRemoteSecretStatus({ configPath: app(false), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    expect([report, sent]).toEqual([undefined, []]);
+  });
+
+  it("reads the Worker's names with one GET and nothing else, so a Workers Scripts Read token suffices", async () => {
+    const { fetch, sent } = fakeCloudflare(() => success([{ name: "APP_KEY_A", type: "secret_text" }]));
+    const report = await loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    expect([report?.target, report?.rows.map((row) => [row.name, row.state]), sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+      { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: true },
+      [
+        ["APP_KEY_A", "ok"],
+        ["APP_KEY_B", "missing"],
+        ["API_KEY", "missing"],
+        ["secrets", "drift"],
+        ["APP_KEY_ACTIVE", "drift"],
+      ],
+      [`GET ${BASE}/app-staging/secrets`],
+    ]);
+  });
+
+  it("refuses unset credentials naming the Workers Scripts Read scope, before any request", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: {} });
+    await expect(load).rejects.toThrow(
+      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read.",
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses an environment the config does not declare, before any request", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "nope", fetch, credentials: READ_CREDENTIALS });
+    await expect(load).rejects.toThrow("`nope` is not an environment the wrangler config declares");
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses a failed read as external, withholding the upstream message", async () => {
+    const { fetch } = fakeCloudflare(() => failure(10021, 400, "upstream-text-that-could-echo"));
+    const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    const error = await load.catch((caught: unknown) => caught);
+    expect([error instanceof CliError && error.kind, (error as Error).message]).toEqual([
+      "external",
+      "reading the secret names of app-staging failed: request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)",
+    ]);
+  });
+});

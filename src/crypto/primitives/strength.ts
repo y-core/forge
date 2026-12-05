@@ -3,6 +3,14 @@ export const SECRET_MIN_BYTES = 32;
 
 const SECRET_MIN_DISTINCT_BYTES = 8;
 
+/** Fewest hex characters a key root slot holds — {@link SECRET_MIN_BYTES} spelled in hex. @internal */
+export const HEX_KEY_MIN_CHARS = 64;
+
+/** Whether `value` is one even-length hex key of at least {@link HEX_KEY_MIN_CHARS} characters. @internal */
+export function isHexKey(value: string): boolean {
+  return value.length >= HEX_KEY_MIN_CHARS && value.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(value);
+}
+
 /** Refuses a secret too short or too uniform to have come from a CSPRNG, naming `operation` in the refusal. @internal */
 export function assertSecretStrength(operation: string, secret: Uint8Array): void {
   if (secret.byteLength < SECRET_MIN_BYTES) {

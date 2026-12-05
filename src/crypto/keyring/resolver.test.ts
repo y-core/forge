@@ -7,7 +7,6 @@ import { EnvKey } from "../../context/types";
 import { mapHandler } from "../../testing/route";
 import { createKeyRingResolver } from "./resolver";
 import { importKeyRing, KEY_RING_DOMAIN } from "./ring";
-import { parseKeyRingSecrets } from "./secrets";
 import { resolveKeyRingKey } from "./subkey";
 import type { KeyRing, KeyRingResolver } from "./types";
 
@@ -122,7 +121,7 @@ describe("createKeyRingResolver() — the README's in-handler use", () => {
   }
 
   it("type-checks against a handler's context and answers the env's ring", async () => {
-    const appRing = createKeyRingResolver<AppEnv>((env) => importKeyRing(parseKeyRingSecrets(env.APP_SEAL_KEY_RING)));
+    const appRing = createKeyRingResolver<AppEnv>((env) => importKeyRing(env.APP_SEAL_KEY_RING.split(",") as [string, ...string[]]));
     const app = new Forge<AppEnv>();
     mapHandler(app, "GET", "/", async (c) => {
       const ring = await appRing(c);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { addCommand, createCommand } from "../../cli/command";
 import { execute } from "../../cli/execute";
 import type { CommandBase } from "../../cli/types";
-import { bufferedIO, fakeDbIo, minimalWranglerConfig, REMOTE_AUTH, REMOTE_ARGS } from "../db.fixture";
+import { bufferedIO, fakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
 import { sha256 } from "../digest";
 import type { FakeDbIo, Home, SeedRecord } from "../types";
 import { createSeedCommands } from "./commands";
@@ -89,8 +89,6 @@ describe("createSeedCommands", () => {
       "root",
       "json",
       "yes",
-      "account-id",
-      "api-token",
       "dir",
       "only",
       "rerun",
@@ -209,7 +207,7 @@ describe("db seed status --check", () => {
 
   it("prints excluded rows on a deployed target and exits 0 on them", async () => {
     const root = appRoot();
-    const cli = await run(seedIo(root), ["seed", "status", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--check"]);
+    const cli = await run(seedIo(root), ["seed", "status", "--root", root, "--target", "remote", "--check"]);
 
     expect(cli.out).toEqual(["excluded seeds:001_users", "excluded seeds:002_posts"]);
     expect(cli.err).toEqual([]);
@@ -218,7 +216,7 @@ describe("db seed status --check", () => {
 
   it("lists excluded seeds in the JSON document", async () => {
     const root = appRoot();
-    const cli = await run(seedIo(root), ["seed", "status", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--check", "--json"]);
+    const cli = await run(seedIo(root), ["seed", "status", "--root", root, "--target", "remote", "--check", "--json"]);
 
     expect(JSON.parse(cli.out[0] ?? "")).toEqual({
       target: "remote",

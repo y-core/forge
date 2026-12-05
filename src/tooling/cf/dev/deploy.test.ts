@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { execute } from "../../cli/execute";
-import type { CliIO, SpawnOptions, SpawnOutcome } from "../../cli/types";
+import type { CliIO, SpawnOptions, SpawnOutcome, SpawnSync } from "../../cli/types";
 import { ARMED_BANNER, ARMED_MARKER } from "./armed";
 import {
   createDeployCommand,
@@ -521,6 +521,204 @@ describe("forge cf deploy — exit and error paths", () => {
     const { exits, err } = await run([]);
     expect([exits, err]).toEqual([[1], ["Error: wrangler could not be started: spawnSync wrangler ENOENT"]]);
   });
+});
+
+const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
+const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const SECRETS_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
+const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-token" };
+const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
+
+describe("forge cf deploy — the deployed secrets pre-check", () => {
+  /** Declares one root and one provided secret beside a config whose top level and `staging` blocks are settled. */
+  function declare(): void {
+    write({
+      "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
+      "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+export default defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+`,
+    });
+  }
+
+  /** A Cloudflare holding `names` on every Worker, recording each request. */
+  function cloudflare(names: readonly string[]): { fetch: typeof globalThis.fetch; sent: string[] } {
+    const sent: string[] = [];
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push(`${(init?.method ?? "GET").toUpperCase()} ${String(input)}`);
+      return Response.json({ success: true, errors: [], messages: [], result: names.map((name) => ({ name, type: "secret_text" })) });
+    }) as typeof globalThis.fetch;
+    return { fetch, sent };
+  }
+
+  const deployWith = (remote: { fetch: typeof globalThis.fetch; env: Record<string, string> }) => (spawnFn?: SpawnSync, cwd?: string) =>
+    createDeployCommand(spawnFn, cwd, remote);
+
+  it("refuses before the dry run spawns while the Worker lacks a declared secret, printing the steps", async () => {
+    declare();
+    const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
+    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, calls(), sent, err.at(-1), err[0]?.split("\n").slice(-3)]).toEqual([
+      [1],
+      [],
+      [`GET ${SCRIPTS}/t-staging/secrets`],
+      "Error: refused to deploy: 1 secret row above not ready, so wrangler built and uploaded nothing",
+      [
+        "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
+        "2. deploy with `forge cf deploy -- --env staging`",
+        "1 row stands between t-staging and a deploy, 1 of them a provided value only a person can set",
+      ],
+    ]);
+  });
+
+  it("refuses on a missing slot too, which the chain's --check lets through to sync", async () => {
+    declare();
+    const { fetch } = cloudflare(["APP_KEY_A", "API_KEY"]);
+    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, calls(), err.at(-1)]).toEqual([
+      [1],
+      [],
+      "Error: refused to deploy: 1 secret row above not ready, so wrangler built and uploaded nothing",
+    ]);
+  });
+
+  it("deploys once every declared secret is set, a provided one counting though unverified", async () => {
+    declare();
+    const { fetch } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, err, calls().map((args) => args[0] === "deploy" && !args.includes("--dry-run"))]).toEqual([[], [], [false, true]]);
+  });
+
+  it("checks the Worker CLOUDFLARE_ENV selects when no --env is passed", async () => {
+    declare();
+    const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    await run([], deployWith({ fetch, env: { ...READ_ENV, CLOUDFLARE_ENV: "staging" } }));
+    expect(sent).toEqual([`GET ${SCRIPTS}/t-staging/secrets`]);
+  });
+
+  it("checks the top-level Worker when no environment is selected", async () => {
+    declare();
+    const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    await run([], deployWith({ fetch, env: READ_ENV }));
+    expect(sent).toEqual([`GET ${SCRIPTS}/t/secrets`]);
+  });
+
+  it("refuses unset credentials naming the Workers Scripts Read scope, before the dry run", async () => {
+    declare();
+    const { fetch, sent } = cloudflare([]);
+    const { exits, err } = await run([], deployWith({ fetch, env: {} }));
+    expect([exits, calls(), sent, err]).toEqual([
+      [1],
+      [],
+      [],
+      [
+        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+      ],
+    ]);
+  });
+
+  it("runs no pre-check, and needs no credential, when no declaration sits beside the config", async () => {
+    const { fetch, sent } = cloudflare([]);
+    const { exits } = await run([], deployWith({ fetch, env: {} }));
+    expect([exits, sent, calls().length]).toEqual([[], [], 2]);
+  });
+});
+
+describe("forge cf upload and forge cf preview — the same secrets pre-check", () => {
+  type Remote = { fetch: typeof globalThis.fetch; env: Record<string, string> };
+  const verbs = [
+    { word: "upload", create: createUploadCommand, published: ["versions", "upload"] },
+    { word: "preview", create: createPreviewCommand, published: ["preview"] },
+  ];
+  const TOKEN = "read-token-never-printed";
+  const PROVIDED_VALUE = "sk-live-never-printed";
+
+  /** Declares one root and one provided secret, with a local value for the provided one, beside a config every verb accepts. */
+  function declare(): void {
+    write({
+      "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
+      "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+export default defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+`,
+      ".dev.vars": `API_KEY=${PROVIDED_VALUE}\n`,
+    });
+  }
+
+  function cloudflare(names: readonly string[]): { fetch: typeof globalThis.fetch; sent: string[] } {
+    const sent: string[] = [];
+    const fetch = (async (input: string | URL | Request) => {
+      sent.push(String(input));
+      return Response.json({ success: true, errors: [], messages: [], result: names.map((name) => ({ name, type: "secret_text" })) });
+    }) as typeof globalThis.fetch;
+    return { fetch, sent };
+  }
+
+  const ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
+  const READY = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
+
+  for (const { word, create, published } of verbs) {
+    const using = (remote: Remote) => (spawnFn?: SpawnSync, cwd?: string) => create(spawnFn, cwd, remote);
+
+    it(`forge cf ${word} refuses before wrangler spawns while the Worker lacks a declared secret, printing no value`, async () => {
+      declare();
+      const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
+      const { exits, out, err } = await run(["--", "--env", "staging"], using({ fetch, env: ENV }));
+      const printed = [...out, ...err].join("\n");
+      expect([exits, calls(), sent, err.at(-1), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
+        [1],
+        [],
+        [`${SCRIPTS}/t-staging/secrets`],
+        `Error: refused to ${word}: 1 secret row above not ready, so wrangler built and uploaded nothing`,
+        false,
+        false,
+      ]);
+    });
+
+    it(`forge cf ${word} spawns wrangler once every declared secret is set, printing no value`, async () => {
+      declare();
+      const { fetch, sent } = cloudflare(READY);
+      const { exits, out, err } = await run(["--", "--env", "staging"], using({ fetch, env: ENV }));
+      const printed = [...out, ...err].join("\n");
+      expect([exits, err, sent, calls()[1]?.slice(0, published.length), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
+        [],
+        [],
+        [`${SCRIPTS}/t-staging/secrets`],
+        published,
+        false,
+        false,
+      ]);
+    });
+
+    it(`forge cf ${word} checks the Worker CLOUDFLARE_ENV selects when no --env is passed, and the top level when none is`, async () => {
+      declare();
+      const selected = cloudflare(READY);
+      await run([], using({ fetch: selected.fetch, env: { ...ENV, CLOUDFLARE_ENV: "staging" } }));
+      const top = cloudflare(READY);
+      await run([], using({ fetch: top.fetch, env: ENV }));
+      expect([selected.sent, top.sent]).toEqual([[`${SCRIPTS}/t-staging/secrets`], [`${SCRIPTS}/t/secrets`]]);
+    });
+
+    it(`forge cf ${word} prefers -e over CLOUDFLARE_ENV`, async () => {
+      declare();
+      const { fetch, sent } = cloudflare(READY);
+      await run(["--", "-e", "staging"], using({ fetch, env: { ...ENV, CLOUDFLARE_ENV: "production" } }));
+      expect(sent).toEqual([`${SCRIPTS}/t-staging/secrets`]);
+    });
+
+    it(`forge cf ${word} runs no pre-check, and needs no credential, when no declaration sits beside the config`, async () => {
+      write(config({ previews: {} }));
+      const { fetch, sent } = cloudflare([]);
+      const { exits } = await run([], using({ fetch, env: {} }));
+      expect([exits, sent, calls().length]).toEqual([[], [], 2]);
+    });
+  }
 });
 
 describe("parseDeployArgs", () => {

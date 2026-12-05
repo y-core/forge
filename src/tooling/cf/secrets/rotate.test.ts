@@ -1,0 +1,1363 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { RootSecretDefinition } from "../../../config/types";
+import { execute } from "../../cli/execute";
+import type { CliContext, CliIO } from "../../cli/types";
+import { PLAIN } from "../../term/color";
+import { createSecretCommand } from "./commands";
+import { judgeRootGuards, rootAge, runSecretRotate, selectorFlip } from "./rotate";
+import type { SecretCommandDeps, SelectorFlip } from "./types";
+
+const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
+const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+
+const TOKEN = "edit-token-v4";
+const EDIT_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
+const SCRIPTS = "/client/v4/accounts/acc/workers/scripts";
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const YEAR_MS = 365 * DAY_MS;
+
+const FIRST_AT = "2027-02-01T00:00:00Z";
+const FLIP_AT = "2027-03-01T00:00:00Z";
+const LATEST_AT = "2027-03-10T00:00:00Z";
+const FLIP_MS = Date.parse(FLIP_AT);
+const SETTLED = FLIP_MS + 30 * DAY_MS;
+
+// Each is 32 bytes over eight distinct byte values, so the local store takes it as a valid generated slot.
+const LOCAL_A = "0123456789abcdef".repeat(4);
+const LOCAL_B = "fedcba9876543210".repeat(4);
+
+const HEX_SECRET = /^[0-9a-f]{64}$/;
+
+const SANDBOX_REFUSAL =
+  "Error: a deployed Worker's key is rotated on the host or in its pipeline, never in a workspace (IS_SANDBOX=1); here only the local `forge cf secret rotate ROOT` runs";
+
+const TTL_ROOT = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000, 3_600_000] }] },`;
+
+function declarationSource(roots: string): string {
+  return `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+
+export default defineSecrets({
+  ${roots}
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+`;
+}
+
+type Vars = Readonly<Record<string, string>>;
+
+interface Blocks {
+  readonly top: Vars;
+  readonly dev: Vars;
+  readonly staging: Vars;
+}
+
+const APP_SLOTS = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
+
+/** A wrangler.jsonc with comments around and inside each block, so a byte-equal comparison also proves they survived. */
+function wranglerSource(blocks: Blocks, required: readonly string[] = APP_SLOTS): string {
+  const secrets = JSON.stringify({ required });
+  return `// the app's Worker; every comment here survives a rotation
+{
+  "name": "app",
+  "compatibility_date": "2026-01-01",
+  "vars": ${JSON.stringify(blocks.top)}, // the top level's selector
+  "secrets": ${secrets},
+  "env": {
+    "dev": { "vars": ${JSON.stringify(blocks.dev)}, "secrets": ${secrets} },
+    /* staging serves the team */
+    "staging": { "vars": ${JSON.stringify(blocks.staging)}, "secrets": ${secrets} }
+  }
+}
+`;
+}
+
+/** `APP_KEY_ACTIVE` per block, `null` leaving that block's `vars` empty. */
+function selectors(top: string | null, dev: string | null, staging: string | null): Blocks {
+  const vars = (slot: string | null): Vars => (slot === null ? {} : { APP_KEY_ACTIVE: slot });
+  return { top: vars(top), dev: vars(dev), staging: vars(staging) };
+}
+
+const apps: string[] = [];
+afterEach(() => {
+  for (const app of apps.splice(0)) {
+    chmodSync(app, 0o755);
+    const secrets = join(app, ".forge", "secrets");
+    if (existsSync(secrets)) chmodSync(secrets, 0o700);
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+function freshApp(options: { roots?: string; wrangler?: string; declared?: boolean } = {}): string {
+  const app = mkdtempSync(join(tmpdir(), "forge-secret-rotate-"));
+  apps.push(app);
+  writeFileSync(join(app, "wrangler.jsonc"), options.wrangler ?? wranglerSource(selectors("A", "A", "A")));
+  if (options.declared ?? true) {
+    mkdirSync(join(app, "src", "app"), { recursive: true });
+    writeFileSync(join(app, "src", "app", "secrets.ts"), declarationSource(options.roots ?? TTL_ROOT));
+  }
+  return app;
+}
+
+const wranglerOf = (app: string) => readFileSync(join(app, "wrangler.jsonc"), "utf-8");
+
+/** Every path under `dir`, so a test can pin that a run wrote nothing. */
+function tree(dir: string): string[] {
+  return readdirSync(dir, { recursive: true }).map(String).sort();
+}
+
+const envelope = (result: unknown) => Response.json({ success: true, errors: [], messages: [], result });
+const failure = (code: number, status = 400, message = `cloudflare error ${code}`) =>
+  Response.json({ success: false, errors: [{ code, message }], messages: [], result: null }, { status });
+
+type Binding = { type: "plain_text"; name: string; text: string } | { type: "secret_text"; name: string };
+
+/** A version's bindings: each var as plain text, each secret by name only, as Cloudflare answers. */
+function version(vars: Vars, secrets: readonly string[] = ["APP_KEY_A", "APP_KEY_B", "API_KEY"]): Binding[] {
+  return [
+    ...Object.entries(vars).map(([name, text]): Binding => ({ type: "plain_text", name, text })),
+    ...secrets.map((name): Binding => ({ type: "secret_text", name })),
+  ];
+}
+
+const bound = (slot: string) => version({ APP_KEY_ACTIVE: slot, LOG_LEVEL: "info" });
+
+interface Deployment {
+  readonly at: string;
+  readonly versions: readonly (readonly [string, number])[];
+}
+
+interface FakeWorker {
+  readonly deployments: readonly Deployment[] | (() => Response);
+  readonly versions: Readonly<Record<string, readonly Binding[] | (() => Response)>>;
+  readonly patch?: (body: string) => Response;
+}
+
+const deployment = (at: string, ...versions: (readonly [string, number])[]): Deployment => ({ at, versions });
+
+const HISTORY: readonly Deployment[] = [deployment(LATEST_AT, ["v3", 100]), deployment(FLIP_AT, ["v2", 100]), deployment(FIRST_AT, ["v1", 100])];
+
+/** Deployed "A" since FLIP_AT: a later ordinary deploy, the deploy that flipped to "A", and the first deploy on "B". */
+const DEPLOYED_A: FakeWorker = { deployments: HISTORY, versions: { v3: bound("A"), v2: bound("A"), v1: bound("B") } };
+
+const DEPLOYED_B: FakeWorker = { deployments: HISTORY, versions: { v3: bound("B"), v2: bound("B"), v1: bound("A") } };
+
+interface Sent {
+  method: string;
+  path: string;
+  body: string;
+}
+
+/** A Cloudflare API answering the deployments listing, each version and the bulk PATCH, recording each request; anything else is refused. */
+function cloudflare(worker: FakeWorker): { fetch: typeof globalThis.fetch; sent: Sent[] } {
+  const sent: Sent[] = [];
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = (init?.method ?? "GET").toUpperCase();
+    const body = typeof init?.body === "string" ? init.body : "";
+    sent.push({ method, path: `${url.pathname}${url.search}`, body });
+    if (method === "GET" && url.pathname.endsWith("/deployments")) {
+      const { deployments } = worker;
+      if (typeof deployments === "function") return deployments();
+      return envelope({
+        deployments: deployments.map((d, index) => ({
+          id: `d${index}`,
+          created_on: d.at,
+          source: "wrangler",
+          strategy: "percentage",
+          versions: d.versions.map(([version_id, percentage]) => ({ version_id, percentage })),
+        })),
+      });
+    }
+    const versionId = /\/versions\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (method === "GET" && versionId !== undefined) {
+      const answer = worker.versions[decodeURIComponent(versionId)];
+      if (answer === undefined) return failure(9999);
+      if (typeof answer === "function") return answer();
+      return envelope({ id: versionId, number: 1, metadata: { created_on: FIRST_AT }, resources: { bindings: answer } });
+    }
+    if (method === "PATCH" && url.pathname.endsWith("/secrets-bulk")) return worker.patch?.(body) ?? envelope(null);
+    return failure(9999);
+  }) as typeof globalThis.fetch;
+  return { fetch, sent };
+}
+
+const requests = (sent: readonly Sent[]) => sent.map((s) => `${s.method} ${s.path}`);
+const patches = (sent: readonly Sent[]) => sent.filter((s) => s.method === "PATCH");
+
+/** The one value the PATCH bodies carry, and every slot name they name. */
+function written(sent: readonly Sent[]): { slots: string[]; value: string | undefined } {
+  const bodies = patches(sent).map((s) => JSON.parse(s.body) as { secrets: Record<string, { name: string; text: string; type: string }> });
+  const entries = bodies.flatMap((b) => Object.entries(b.secrets));
+  return { slots: entries.map(([slot]) => slot), value: entries[0]?.[1].text };
+}
+
+class ExitSignal extends Error {}
+
+interface Run {
+  exits: number[];
+  out: string[];
+  err: string[];
+}
+
+/** Runs `forge cf secret rotate` through the real parser, keeping what precedes the first exit. */
+async function runRotate(app: string, argv: string[], deps: Omit<SecretCommandDeps, "cwd">): Promise<Run> {
+  const run: Run = { exits: [], out: [], err: [] };
+  let exited = false;
+  const io: CliIO = {
+    stdout: (message) => {
+      if (!exited) run.out.push(message);
+    },
+    stderr: (message) => {
+      if (!exited) run.err.push(message);
+    },
+    exit: (code) => {
+      if (!exited) run.exits.push(code);
+      exited = true;
+      throw new ExitSignal();
+    },
+  };
+  try {
+    await execute(createSecretCommand({ cwd: app, ...deps }), ["rotate", ...argv], io);
+  } catch (thrown) {
+    if (!(thrown instanceof ExitSignal)) throw thrown;
+  }
+  return run;
+}
+
+/** Rotates APP_KEY on staging against `worker` at `now`, with an Edit token and no workspace. */
+async function rotateStaging(app: string, worker: FakeWorker, now: number, extra: string[] = []) {
+  const { fetch, sent } = cloudflare(worker);
+  const run = await runRotate(app, ["APP_KEY", "--env", "staging", ...extra], { fetch, env: EDIT_ENV, now: () => now });
+  return { ...run, sent };
+}
+
+const ROTATED_STAGING_OUT = [
+  "wrote a fresh APP_KEY_B to app-staging in one write; it verifies and opens now, and signs once the flip deploys",
+  'flipped APP_KEY_ACTIVE to "B" for env.staging in wrangler.jsonc: commit it; `forge cf deploy -- --env staging` activates it',
+];
+
+const STAGING_READS = [
+  `GET ${SCRIPTS}/app-staging/deployments?per_page=100&page=1`,
+  `GET ${SCRIPTS}/app-staging/versions/v3`,
+  `GET ${SCRIPTS}/app-staging/versions/v2`,
+  `GET ${SCRIPTS}/app-staging/versions/v1`,
+];
+
+describe("forge cf secret rotate --env — the slot it writes", () => {
+  it("writes a fresh value to the slot the deployed selector does not name, in one bulk call, and flips only that environment's selector", async () => {
+    const app = freshApp();
+    const run = await rotateStaging(app, DEPLOYED_A, SETTLED);
+    const patch = patches(run.sent)[0];
+    const body = JSON.parse(patch?.body ?? "{}") as { secrets: Record<string, { name: string; text: string; type: string }> };
+    const value = body.secrets.APP_KEY_B?.text ?? "";
+    expect([
+      run.exits,
+      run.out,
+      run.err,
+      requests(run.sent),
+      Object.keys(body.secrets),
+      body.secrets.APP_KEY_B?.name,
+      body.secrets.APP_KEY_B?.type,
+      HEX_SECRET.test(value),
+      wranglerOf(app),
+    ]).toEqual([
+      [],
+      ROTATED_STAGING_OUT,
+      [],
+      [...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
+      ["APP_KEY_B"],
+      "APP_KEY_B",
+      "secret_text",
+      true,
+      wranglerSource(selectors("A", "A", "B")),
+    ]);
+  });
+
+  it("shows the value it wrote nowhere but the PATCH body: not in any output, other request or the config", async () => {
+    const app = freshApp();
+    const run = await rotateStaging(app, DEPLOYED_A, SETTLED);
+    const { value } = written(run.sent);
+    const elsewhere = [...run.out, ...run.err, ...run.sent.filter((s) => s.method !== "PATCH").flatMap((s) => [s.path, s.body]), wranglerOf(app)];
+    expect([HEX_SECRET.test(value ?? ""), elsewhere.filter((text) => value !== undefined && text.includes(value))]).toEqual([true, []]);
+  });
+
+  it("writes a fresh value each run, never one it read", async () => {
+    const first = written((await rotateStaging(freshApp(), DEPLOYED_A, SETTLED)).sent).value;
+    const second = written((await rotateStaging(freshApp(), DEPLOYED_A, SETTLED)).sent).value;
+    expect([HEX_SECRET.test(first ?? ""), HEX_SECRET.test(second ?? ""), first === second]).toEqual([true, true, false]);
+  });
+
+  it('writes APP_KEY_A and flips to "A" when the deployed selector is "B"', async () => {
+    const app = freshApp({ wrangler: wranglerSource(selectors("A", "A", "B")) });
+    const run = await rotateStaging(app, DEPLOYED_B, SETTLED);
+    expect([run.exits, written(run.sent).slots, run.out, wranglerOf(app)]).toEqual([
+      [],
+      ["APP_KEY_A"],
+      [
+        "wrote a fresh APP_KEY_A to app-staging in one write; it verifies and opens now, and signs once the flip deploys",
+        'flipped APP_KEY_ACTIVE to "A" for env.staging in wrangler.jsonc: commit it; `forge cf deploy -- --env staging` activates it',
+      ],
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  it("rotates the top-level Worker under --remote, flipping only the top-level selector", async () => {
+    const app = freshApp();
+    const { fetch, sent } = cloudflare(DEPLOYED_A);
+    const run = await runRotate(app, ["APP_KEY", "--remote"], { fetch, env: EDIT_ENV, now: () => SETTLED });
+    expect([run.exits, run.out, requests(sent), written(sent).slots, wranglerOf(app)]).toEqual([
+      [],
+      [
+        "wrote a fresh APP_KEY_B to app in one write; it verifies and opens now, and signs once the flip deploys",
+        'flipped APP_KEY_ACTIVE to "B" for the top level in wrangler.jsonc: commit it; `forge cf deploy` activates it',
+      ],
+      [
+        `GET ${SCRIPTS}/app/deployments?per_page=100&page=1`,
+        `GET ${SCRIPTS}/app/versions/v3`,
+        `GET ${SCRIPTS}/app/versions/v2`,
+        `GET ${SCRIPTS}/app/versions/v1`,
+        `PATCH ${SCRIPTS}/app/secrets-bulk`,
+      ],
+      ["APP_KEY_B"],
+      wranglerSource(selectors("B", "A", "A")),
+    ]);
+  });
+
+  it("reads the serving deployment by its creation time, whatever order the listing gives", async () => {
+    const shuffled: FakeWorker = {
+      ...DEPLOYED_A,
+      deployments: [deployment(FIRST_AT, ["v1", 100]), deployment(LATEST_AT, ["v3", 100]), deployment(FLIP_AT, ["v2", 100])],
+    };
+    const run = await rotateStaging(freshApp(), shuffled, SETTLED);
+    expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
+  });
+
+  it("reads each version once, even where the serving version is also the newest in the history", async () => {
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, SETTLED);
+    expect(run.sent.filter((s) => s.path.endsWith("/versions/v3")).length).toBe(1);
+  });
+
+  it("stops reading the history once the flip is found", async () => {
+    const longer: FakeWorker = {
+      deployments: [...HISTORY, deployment("2027-01-01T00:00:00Z", ["v0", 100])],
+      versions: { ...DEPLOYED_A.versions, v0: bound("A") },
+    };
+    const run = await rotateStaging(freshApp(), longer, SETTLED);
+    expect(requests(run.sent)).toEqual([...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`]);
+  });
+});
+
+describe("forge cf secret rotate --env — the secret is written before the config", () => {
+  it("leaves wrangler.jsonc unchanged when the write is refused, without the upstream message, which can echo the value", async () => {
+    const app = freshApp();
+    const before = wranglerOf(app);
+    const echoing: FakeWorker = { ...DEPLOYED_A, patch: (body) => failure(10021, 400, `rejected ${body}`) };
+    const run = await rotateStaging(app, echoing, SETTLED);
+    const { value } = written(run.sent);
+    expect([run.exits, run.out, run.err, wranglerOf(app), [...run.out, ...run.err].filter((line) => line.includes(value ?? "-"))]).toEqual([
+      [1],
+      [],
+      [
+        "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)",
+      ],
+      before,
+      [],
+    ]);
+  });
+
+  it("never drafts a Worker that vanished before the write: one PATCH, no upload, the config unchanged", async () => {
+    const app = freshApp();
+    const before = wranglerOf(app);
+    const run = await rotateStaging(app, { ...DEPLOYED_A, patch: () => failure(10007, 404) }, SETTLED);
+    expect([run.exits, requests(run.sent), wranglerOf(app)]).toEqual([
+      [1],
+      [...STAGING_READS, `PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
+      before,
+    ]);
+  });
+
+  it("refuses over a version not fully deployed, naming how to settle it, the config unchanged", async () => {
+    const app = freshApp();
+    const before = wranglerOf(app);
+    const run = await rotateStaging(app, { ...DEPLOYED_A, patch: () => failure(10215) }, SETTLED);
+    expect([run.exits, run.err, wranglerOf(app)]).toEqual([
+      [1],
+      [
+        "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: app-staging has a version not fully deployed (Cloudflare error 10215), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+      ],
+      before,
+    ]);
+  });
+
+  it("names the selector edit to make by hand when the key was written but the config could not be", async () => {
+    const app = freshApp();
+    const before = wranglerOf(app);
+    chmodSync(app, 0o555);
+    const run = await rotateStaging(app, DEPLOYED_A, SETTLED);
+    chmodSync(app, 0o755);
+    expect([run.exits, run.out, run.err, patches(run.sent).length, wranglerOf(app)]).toEqual([
+      [1],
+      [],
+      ['Error: the key was written, but wrangler.jsonc was not: set `env.staging.vars.APP_KEY_ACTIVE` to "B" in wrangler.jsonc by hand'],
+      1,
+      before,
+    ]);
+  });
+});
+
+describe("forge cf secret rotate --env — one pending rotation at most", () => {
+  const PENDING =
+    'Error: a rotation of APP_KEY is waiting for a deploy: wrangler.jsonc names "B", the deployed Worker "A". Deploy it, or revert the selector';
+
+  for (const extra of [[], ["--force"]]) {
+    it(`refuses while the committed selector differs from the deployed one${extra.length > 0 ? ", --force included" : ""}`, async () => {
+      const app = freshApp({ wrangler: wranglerSource(selectors("A", "A", "B")) });
+      const before = tree(app);
+      const run = await rotateStaging(app, DEPLOYED_A, SETTLED, extra);
+      expect([run.exits, run.out, run.err, patches(run.sent), tree(app), wranglerOf(app)]).toEqual([
+        [1],
+        [],
+        [PENDING],
+        [],
+        before,
+        wranglerSource(selectors("A", "A", "B")),
+      ]);
+    });
+  }
+
+  it("refuses a second rotation before the first is deployed, having written once", async () => {
+    const app = freshApp();
+    const { fetch, sent } = cloudflare(DEPLOYED_A);
+    const deps = { fetch, env: EDIT_ENV, now: () => SETTLED };
+    const first = await runRotate(app, ["APP_KEY", "--env", "staging"], deps);
+    const second = await runRotate(app, ["APP_KEY", "--env", "staging", "--force"], deps);
+    expect([first.exits, second.exits, second.err, written(sent).slots, wranglerOf(app)]).toEqual([
+      [],
+      [1],
+      [PENDING],
+      ["APP_KEY_B"],
+      wranglerSource(selectors("A", "A", "B")),
+    ]);
+  });
+});
+
+describe("forge cf secret rotate --env — the ttl guard", () => {
+  const ttlRefusal = (left: string) =>
+    [
+      "Error: APP_KEY cannot be rotated yet; nothing was written:",
+      `  ttl: ${left} left of 0d 1h 0m since the flip deployed at ${FLIP_AT}`,
+      "`--force` overrides the ttl guard only, for leak recovery",
+    ].join("\n");
+
+  it("refuses before the longest TTL has passed since the deployed flip, naming what is left and --force", async () => {
+    const app = freshApp();
+    const run = await rotateStaging(app, DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS);
+    expect([run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+      [1],
+      [ttlRefusal("0d 0h 30m")],
+      [],
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  it("waits for the longest TTL, not the shortest", async () => {
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, FLIP_MS + 2 * MINUTE_MS);
+    expect([run.exits, run.err]).toEqual([[1], [ttlRefusal("0d 0h 58m")]]);
+  });
+
+  it("rotates once exactly the longest TTL has passed", async () => {
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, FLIP_MS + HOUR_MS);
+    expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
+  });
+
+  it("measures from the deployment that flipped the selector, not the latest deployment", async () => {
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, Date.parse(LATEST_AT) + 30 * MINUTE_MS);
+    expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
+  });
+
+  it("waives an unmet ttl guard under --force, saying tokens under the overwritten key die", async () => {
+    const app = freshApp();
+    const run = await rotateStaging(app, DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS, ["--force"]);
+    expect([run.exits, run.out, run.err, written(run.sent).slots, wranglerOf(app)]).toEqual([
+      [],
+      ROTATED_STAGING_OUT,
+      ["--force waived the ttl guard: every token still in flight under the key APP_KEY_B held dies now"],
+      ["APP_KEY_B"],
+      wranglerSource(selectors("A", "A", "B")),
+    ]);
+  });
+
+  it("says nothing about waiving when --force had no unmet ttl guard to waive", async () => {
+    const run = await rotateStaging(freshApp(), DEPLOYED_A, SETTLED, ["--force"]);
+    expect([run.exits, run.err]).toEqual([[], []]);
+  });
+});
+
+describe("forge cf secret rotate --env — the at-rest and pseudonym guards", () => {
+  const SWEPT_AFTER = "2027-03-05T12:00:00Z";
+  const BEFORE_FLIP = "2027-02-20T00:00:00Z";
+  const FUTURE = "2027-04-01T00:00:00Z";
+
+  const cases: { case: string; guard: string; domain?: string; force: boolean; detail: string | null }[] = [];
+  for (const force of [false, true]) {
+    cases.push(
+      {
+        case: "an at-rest guard with no sweep recorded for this Worker",
+        guard: `{ kind: "at-rest", swept: { "app": ${JSON.stringify(SWEPT_AFTER)} } }`,
+        force,
+        detail:
+          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker',
+      },
+      {
+        case: "an auth root's at-rest guard with nothing swept, naming authKeysRetirable and purgeStaleTotpSecrets",
+        guard: `{ kind: "at-rest" }`,
+        domain: "auth",
+        force,
+        detail:
+          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once `authKeysRetirable` answers true in that Worker; `purgeStaleTotpSecrets` bounds the wait',
+      },
+      {
+        case: "an at-rest guard swept before the deployed flip",
+        guard: `{ kind: "at-rest", swept: { "app-staging": ${JSON.stringify(BEFORE_FLIP)} } }`,
+        force,
+        detail: `at-rest: swept at ${BEFORE_FLIP}, before the flip deployed at ${FLIP_AT}`,
+      },
+      {
+        case: "an at-rest guard swept in the future",
+        guard: `{ kind: "at-rest", swept: { "app-staging": ${JSON.stringify(FUTURE)} } }`,
+        force,
+        detail: `at-rest: swept for app-staging is dated in the future, ${FUTURE}`,
+      },
+      {
+        case: "a pseudonym guard with no re-index recorded",
+        guard: `{ kind: "pseudonym" }`,
+        force,
+        detail:
+          'pseudonym: no reindexed instant recorded for app-staging; set `reindexed: { "app-staging": "<ISO instant>" }` once every pseudonym in that Worker\'s store is under the active key',
+      },
+      {
+        case: "a pseudonym guard re-indexed before the deployed flip",
+        guard: `{ kind: "pseudonym", reindexed: { "app-staging": ${JSON.stringify(BEFORE_FLIP)} } }`,
+        force,
+        detail: `pseudonym: re-indexed at ${BEFORE_FLIP}, before the flip deployed at ${FLIP_AT}`,
+      },
+      {
+        case: "a pseudonym guard re-indexed in the future",
+        guard: `{ kind: "pseudonym", reindexed: { "app-staging": ${JSON.stringify(FUTURE)} } }`,
+        force,
+        detail: `pseudonym: reindexed for app-staging is dated in the future, ${FUTURE}`,
+      },
+      {
+        case: "an at-rest guard swept after the deployed flip",
+        guard: `{ kind: "at-rest", swept: { "app-staging": ${JSON.stringify(SWEPT_AFTER)} } }`,
+        force,
+        detail: null,
+      },
+      {
+        case: "an at-rest guard swept at the very instant of the deployed flip",
+        guard: `{ kind: "at-rest", swept: { "app-staging": ${JSON.stringify(FLIP_AT)} } }`,
+        force,
+        detail: null,
+      },
+      {
+        case: "a pseudonym guard re-indexed after the deployed flip, in a zone offset",
+        guard: `{ kind: "pseudonym", reindexed: { "app-staging": "2027-03-05T14:00:00.250+02:00" } }`,
+        force,
+        detail: null,
+      },
+    );
+  }
+
+  for (const { case: name, guard, domain, force, detail } of cases) {
+    const verb = detail === null ? "rotates past" : "refuses";
+    it(`${verb} ${name}${force ? " under --force" : ""}`, async () => {
+      const app = freshApp({ roots: `APP_KEY: { kind: "root", domain: "${domain ?? "app"}", guards: [${guard}] },` });
+      const run = await rotateStaging(app, DEPLOYED_A, SETTLED, force ? ["--force"] : []);
+      if (detail === null) {
+        expect([run.exits, run.err, written(run.sent).slots]).toEqual([[], [], ["APP_KEY_B"]]);
+        return;
+      }
+      expect([run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+        [1],
+        [`Error: APP_KEY cannot be rotated yet; nothing was written:\n  ${detail}`],
+        [],
+        wranglerSource(selectors("A", "A", "A")),
+      ]);
+    });
+  }
+
+  it("lists every unmet guard in one refusal, and under --force still refuses on all but the ttl guard", async () => {
+    const roots = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [3_600_000] }, { kind: "at-rest" }, { kind: "pseudonym" }] },`;
+    const plain = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS);
+    const forced = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS, ["--force"]);
+    const atRest =
+      '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker';
+    const pseudonym =
+      '  pseudonym: no reindexed instant recorded for app-staging; set `reindexed: { "app-staging": "<ISO instant>" }` once every pseudonym in that Worker\'s store is under the active key';
+    expect([plain.err, forced.err, patches([...plain.sent, ...forced.sent])]).toEqual([
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          `  ttl: 0d 0h 30m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}`,
+          atRest,
+          pseudonym,
+          "`--force` overrides the ttl guard only, for leak recovery",
+        ].join("\n"),
+      ],
+      [["Error: APP_KEY cannot be rotated yet; nothing was written:", atRest, pseudonym].join("\n")],
+      [],
+    ]);
+  });
+});
+
+describe("forge cf secret rotate --env — reading the deployed flip from the history", () => {
+  const ALL_GUARDS = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [3_600_000] }, { kind: "at-rest" }, { kind: "pseudonym" }] },`;
+
+  const NEVER: FakeWorker = { deployments: HISTORY, versions: { v3: bound("A"), v2: bound("A"), v1: bound("A") } };
+  const assertedRoots = (instant: string) =>
+    `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest", swept: { "app-staging": ${JSON.stringify(instant)} } }, { kind: "pseudonym", reindexed: { "app-staging": ${JSON.stringify(instant)} } }] },`;
+
+  it("still needs both recorded instants when the readable history never changed the selector, since older history may be gone", async () => {
+    const app = freshApp({ roots: ALL_GUARDS });
+    const run = await rotateStaging(app, NEVER, SETTLED);
+    expect([run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+      [1],
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker',
+          '  pseudonym: no reindexed instant recorded for app-staging; set `reindexed: { "app-staging": "<ISO instant>" }` once every pseudonym in that Worker\'s store is under the active key',
+        ].join("\n"),
+      ],
+      [],
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  for (const [name, instant] of [
+    ["at its oldest deployment", FIRST_AT],
+    ["at now", new Date(SETTLED).toISOString()],
+  ] as const) {
+    it(`rotates a history that never changed the selector once both instants are recorded ${name}`, async () => {
+      const run = await rotateStaging(freshApp({ roots: assertedRoots(instant) }), NEVER, SETTLED);
+      expect([run.exits, run.err, written(run.sent).slots]).toEqual([[], [], ["APP_KEY_B"]]);
+    });
+  }
+
+  it("refuses instants dated before the oldest readable deployment when the history never changed the selector, since they may predate the flip (bug-261206-08)", async () => {
+    const stale = "2027-01-31T23:59:59Z";
+    const run = await rotateStaging(freshApp({ roots: assertedRoots(stale) }), NEVER, SETTLED);
+    expect([run.exits, run.err, patches(run.sent)]).toEqual([
+      [1],
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          `  at-rest: swept at ${stale}, before the flip deployed at or before ${FIRST_AT}`,
+          `  pseudonym: re-indexed at ${stale}, before the flip deployed at or before ${FIRST_AT}`,
+        ].join("\n"),
+      ],
+      [],
+    ]);
+  });
+
+  it("refuses an instant dated in the future when the history never changed the selector", async () => {
+    const future = new Date(SETTLED + MINUTE_MS).toISOString();
+    const run = await rotateStaging(freshApp({ roots: assertedRoots(future) }), NEVER, SETTLED);
+    expect([run.exits, run.err, patches(run.sent)]).toEqual([
+      [1],
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          `  at-rest: swept for app-staging is dated in the future, ${future}`,
+          `  pseudonym: reindexed for app-staging is dated in the future, ${future}`,
+        ].join("\n"),
+      ],
+      [],
+    ]);
+  });
+
+  it("judges the ttl of a history that never changed the selector as a lower bound from its oldest deployment", async () => {
+    const run = await rotateStaging(freshApp(), NEVER, Date.parse(FIRST_AT) + 30 * MINUTE_MS);
+    expect([run.exits, run.err, patches(run.sent)]).toEqual([
+      [1],
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          `  ttl: at most 0d 0h 30m left of 0d 1h 0m since the flip deployed at or before ${FIRST_AT}`,
+          "`--force` overrides the ttl guard only, for leak recovery",
+        ].join("\n"),
+      ],
+      [],
+    ]);
+  });
+
+  const deleted: { case: string; reply: () => Response }[] = [
+    { case: "a 404", reply: () => failure(1234, 404) },
+    { case: "a not-found code", reply: () => failure(10009, 400) },
+  ];
+  for (const { case: name, reply } of deleted) {
+    it(`reads a deleted older version (${name}) as a lower bound: "at most" what is left, flipped "at or before" the oldest readable deploy`, async () => {
+      const truncated: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: reply } };
+      const run = await rotateStaging(freshApp(), truncated, FLIP_MS + 30 * MINUTE_MS);
+      expect([run.exits, run.err, patches(run.sent)]).toEqual([
+        [1],
+        [
+          [
+            "Error: APP_KEY cannot be rotated yet; nothing was written:",
+            `  ttl: at most 0d 0h 30m left of 0d 1h 0m since the flip deployed at or before ${FLIP_AT}`,
+            "`--force` overrides the ttl guard only, for leak recovery",
+          ].join("\n"),
+        ],
+        [],
+      ]);
+    });
+  }
+
+  it("refuses an assertion dated before the oldest readable deploy when older history is deleted", async () => {
+    const truncated: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: () => failure(10009, 404) } };
+    const roots = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest", swept: { "app-staging": "2027-02-28T23:59:59Z" } }] },`;
+    const run = await rotateStaging(freshApp({ roots }), truncated, SETTLED);
+    expect([run.exits, run.err]).toEqual([
+      [1],
+      [
+        `Error: APP_KEY cannot be rotated yet; nothing was written:\n  at-rest: swept at 2027-02-28T23:59:59Z, before the flip deployed at or before ${FLIP_AT}`,
+      ],
+    ]);
+  });
+
+  it("dates the flip at the later deployment when a gradual split across both slots sits in the history", async () => {
+    const mixed: FakeWorker = {
+      deployments: [deployment(LATEST_AT, ["v3", 100]), deployment(FLIP_AT, ["v2a", 50], ["v2b", 50]), deployment(FIRST_AT, ["v1", 100])],
+      versions: { v3: bound("A"), v2a: bound("A"), v2b: bound("B"), v1: bound("B") },
+    };
+    const run = await rotateStaging(freshApp(), mixed, Date.parse(LATEST_AT) + 30 * MINUTE_MS);
+    expect([run.exits, run.err]).toEqual([
+      [1],
+      [
+        [
+          "Error: APP_KEY cannot be rotated yet; nothing was written:",
+          `  ttl: 0d 0h 30m left of 0d 1h 0m since the flip deployed at ${LATEST_AT}`,
+          "`--force` overrides the ttl guard only, for leak recovery",
+        ].join("\n"),
+      ],
+    ]);
+  });
+
+  it("dates the flip at the first deployment binding the selector when older versions bind none", async () => {
+    const introduced: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: version({ LOG_LEVEL: "info" }) } };
+    const run = await rotateStaging(freshApp(), introduced, FLIP_MS + 30 * MINUTE_MS);
+    expect(run.err).toEqual([
+      [
+        "Error: APP_KEY cannot be rotated yet; nothing was written:",
+        `  ttl: 0d 0h 30m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}`,
+        "`--force` overrides the ttl guard only, for leak recovery",
+      ].join("\n"),
+    ]);
+  });
+});
+
+describe("forge cf secret rotate --env — refused before any write, in order", () => {
+  const sandboxed: { case: string; argv: string[]; env: Record<string, string> }[] = [
+    { case: "--env staging", argv: ["APP_KEY", "--env", "staging"], env: { ...EDIT_ENV, IS_SANDBOX: "1" } },
+    { case: "--env dev", argv: ["APP_KEY", "--env", "dev"], env: { ...EDIT_ENV, IS_SANDBOX: "1" } },
+    { case: "--remote", argv: ["APP_KEY", "--remote"], env: { ...EDIT_ENV, IS_SANDBOX: "1" } },
+    { case: "--env staging --force", argv: ["APP_KEY", "--env", "staging", "--force"], env: { ...EDIT_ENV, IS_SANDBOX: "1" } },
+    { case: "--env staging with no credential set", argv: ["APP_KEY", "--env", "staging"], env: { IS_SANDBOX: "1" } },
+    { case: "an undeclared root on an undeclared environment", argv: ["NOPE", "--env", "nope"], env: { IS_SANDBOX: "1" } },
+  ];
+  for (const { case: name, argv, env } of sandboxed) {
+    it(`refuses ${name} inside a workspace before reading config, credentials or Cloudflare`, async () => {
+      const app = freshApp();
+      const before = tree(app);
+      const { fetch, sent } = cloudflare(DEPLOYED_A);
+      const run = await runRotate(app, argv, { fetch, env, now: () => SETTLED });
+      expect([run.exits, run.out, run.err, sent, tree(app), wranglerOf(app)]).toEqual([
+        [1],
+        [],
+        [SANDBOX_REFUSAL],
+        [],
+        before,
+        wranglerSource(selectors("A", "A", "A")),
+      ]);
+    });
+  }
+
+  const refusals: { case: string; argv: string[]; env?: Record<string, string>; app?: () => string; message: string }[] = [
+    {
+      case: "--env with --remote",
+      argv: ["APP_KEY", "--env", "staging", "--remote"],
+      message: "Error: --env names an environment's Worker and --remote the top level's; pass one",
+    },
+    { case: "no key root named", argv: ["--env", "staging"], message: "Error: name the key root to rotate" },
+    {
+      case: "two key roots named",
+      argv: ["APP_KEY", "AUTH_KEY", "--env", "staging"],
+      message: 'Error: Command "rotate" requires at most 1 argument(s), got 2',
+    },
+    {
+      case: "an undeclared root",
+      argv: ["NOPE", "--env", "staging"],
+      message: "Error: NOPE is not a key root the declaration holds; it declares APP_KEY",
+    },
+    {
+      case: "a provided secret's name",
+      argv: ["API_KEY", "--env", "staging"],
+      message: "Error: API_KEY is not a key root the declaration holds; it declares APP_KEY",
+    },
+    {
+      case: "an app with no declaration",
+      argv: ["APP_KEY", "--env", "staging"],
+      app: () => freshApp({ declared: false }),
+      message: "Error: no secrets declaration at src/app/secrets.ts beside the config, so no key root is declared",
+    },
+    {
+      case: "an environment the config does not declare",
+      argv: ["APP_KEY", "--env", "nope"],
+      message: "Error: `nope` is not an environment the wrangler config declares",
+    },
+    {
+      case: "a committed selector that is neither A nor B",
+      argv: ["APP_KEY", "--env", "staging"],
+      app: () => freshApp({ wrangler: wranglerSource(selectors("A", "A", "C")) }),
+      message: 'Error: `env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`',
+    },
+    {
+      case: "a slot missing from secrets.required",
+      argv: ["APP_KEY", "--env", "staging"],
+      app: () => freshApp({ wrangler: wranglerSource(selectors("A", "A", "A"), ["APP_KEY_A", "API_KEY"]) }),
+      message:
+        "Error: `env.staging` does not list `APP_KEY_B`, a slot of the key root `APP_KEY`, in `secrets.required`; run `forge cf sync --commit`",
+    },
+    {
+      case: "unset credentials, naming the Workers Scripts Edit scope",
+      argv: ["APP_KEY", "--env", "staging"],
+      env: {},
+      message:
+        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+    },
+  ];
+  for (const { case: name, argv, env, app: make, message } of refusals) {
+    it(`refuses ${name} before any request`, async () => {
+      const app = make?.() ?? freshApp();
+      const before = tree(app);
+      const source = wranglerOf(app);
+      const { fetch, sent } = cloudflare(DEPLOYED_A);
+      const run = await runRotate(app, argv, { fetch, env: env ?? EDIT_ENV, now: () => SETTLED });
+      expect([run.exits, run.out, run.err, sent, tree(app), wranglerOf(app)]).toEqual([[1], [], [message], [], before, source]);
+    });
+  }
+
+  it("refuses a problem in another block or about another name no more than sync would", async () => {
+    const app = freshApp({ wrangler: wranglerSource({ ...selectors("C", "A", "A") }, [...APP_SLOTS, "LEFTOVER"]) });
+    const run = await rotateStaging(app, DEPLOYED_A, SETTLED);
+    expect([run.exits, written(run.sent).slots]).toEqual([[], ["APP_KEY_B"]]);
+  });
+
+  const deployed: { case: string; worker: FakeWorker; message: string }[] = [
+    {
+      case: "a Worker Cloudflare does not hold",
+      worker: { deployments: () => failure(10007, 404), versions: {} },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit` and `forge cf deploy -- --env staging` first",
+    },
+    {
+      case: "a Worker with no deployment",
+      worker: { deployments: [], versions: {} },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit` and `forge cf deploy -- --env staging` first",
+    },
+    {
+      case: "a gradual deployment in progress",
+      worker: { ...DEPLOYED_A, deployments: [deployment(LATEST_AT, ["v3", 90], ["v2", 10]), deployment(FLIP_AT, ["v2", 100])] },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: a gradual deployment is in progress across 2 versions; settle it with `wrangler versions deploy`",
+    },
+    {
+      case: "a serving version binding no selector",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({ LOG_LEVEL: "info" }) } },
+      message:
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+    },
+    {
+      case: "a serving version binding a selector that is neither A nor B",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: bound("C") } },
+      message:
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+    },
+    {
+      case: "a serving version holding the selector as a secret, not a var",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({}, ["APP_KEY_A", "APP_KEY_B", "APP_KEY_ACTIVE"]) } },
+      message:
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+    },
+    {
+      case: "a serving version missing a slot",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({ APP_KEY_ACTIVE: "A" }, ["APP_KEY_A"]) } },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: its serving version holds no secret APP_KEY_B; run `forge cf sync --env staging --commit`",
+    },
+    {
+      case: "a serving version holding a slot as a plain var, not a secret",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({ APP_KEY_ACTIVE: "A", APP_KEY_B: "x" }, ["APP_KEY_A"]) } },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: its serving version holds no secret APP_KEY_B; run `forge cf sync --env staging --commit`",
+    },
+    {
+      case: "a token refused on the deployments listing",
+      worker: { deployments: () => failure(10000, 403), versions: {} },
+      message:
+        'Error: APP_KEY cannot be rotated on app-staging: reading its deployments failed: auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10000',
+    },
+    {
+      case: "a failed history read other than a deleted version, without the upstream message",
+      worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v1: () => failure(10021, 400, "upstream detail") } },
+      message:
+        "Error: APP_KEY cannot be rotated on app-staging: reading its deployments failed: request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)",
+    },
+  ];
+  for (const { case: name, worker, message } of deployed) {
+    it(`refuses ${name} before any write`, async () => {
+      const app = freshApp();
+      const run = await rotateStaging(app, worker, SETTLED);
+      expect([run.exits, run.out, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+        [1],
+        [],
+        [message],
+        [],
+        wranglerSource(selectors("A", "A", "A")),
+      ]);
+    });
+  }
+});
+
+describe("forge cf secret rotate — local", () => {
+  /** An app whose `generated.json` already holds both APP_KEY slots, owner-only. */
+  function seededApp(wrangler = wranglerSource(selectors("A", "A", "A")), mode = 0o600): string {
+    const app = freshApp({ wrangler });
+    const dir = join(app, ".forge", "secrets");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, "generated.json"), `${JSON.stringify({ APP_KEY_A: LOCAL_A, APP_KEY_B: LOCAL_B }, null, 2)}\n`);
+    chmodSync(join(dir, "generated.json"), mode);
+    return app;
+  }
+
+  const generatedOf = (app: string) =>
+    JSON.parse(readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8")) as Record<string, string>;
+
+  it("regenerates the inactive slot, flips the top-level and env.dev selectors and says the guards were skipped, inside a workspace and with no request", async () => {
+    const app = seededApp();
+    const { fetch, sent } = cloudflare(DEPLOYED_A);
+    const run = await runRotate(app, ["APP_KEY"], { fetch, env: { IS_SANDBOX: "1" } });
+    const generated = generatedOf(app);
+    const file = join(app, ".forge", "secrets", "generated.json");
+    expect([
+      run.exits,
+      run.out,
+      run.err,
+      sent,
+      generated.APP_KEY_A,
+      HEX_SECRET.test(generated.APP_KEY_B ?? ""),
+      generated.APP_KEY_B === LOCAL_B,
+      statSync(file).mode & 0o777,
+      wranglerOf(app),
+      [...run.out, ...run.err].filter((line) => line.includes(generated.APP_KEY_B ?? "-") || line.includes(LOCAL_A)),
+    ]).toEqual([
+      [],
+      [
+        "regenerated APP_KEY_B in .forge/secrets/generated.json",
+        'flipped APP_KEY_ACTIVE to "B" at the top level and in env.dev in wrangler.jsonc',
+        "guards skipped: local values are throwaway",
+      ],
+      [],
+      [],
+      LOCAL_A,
+      true,
+      false,
+      0o600,
+      wranglerSource(selectors("B", "B", "A")),
+      [],
+    ]);
+  });
+
+  it('regenerates APP_KEY_A and flips to "A" when the top level names "B"', async () => {
+    const app = seededApp(wranglerSource(selectors("B", "B", "A")));
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    const generated = generatedOf(app);
+    expect([run.exits, generated.APP_KEY_B, HEX_SECRET.test(generated.APP_KEY_A ?? ""), generated.APP_KEY_A === LOCAL_A, wranglerOf(app)]).toEqual([
+      [],
+      LOCAL_B,
+      true,
+      false,
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  it("flips only the top level when env.dev declares no selector of its own", async () => {
+    const app = seededApp(wranglerSource(selectors("A", null, "A")));
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.out[1], wranglerOf(app)]).toEqual([
+      [],
+      'flipped APP_KEY_ACTIVE to "B" at the top level in wrangler.jsonc',
+      wranglerSource(selectors("B", null, "A")),
+    ]);
+  });
+
+  it("generates both slots when generated.json does not exist yet", async () => {
+    const app = freshApp();
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    const generated = generatedOf(app);
+    expect([
+      run.exits,
+      Object.keys(generated).sort(),
+      HEX_SECRET.test(generated.APP_KEY_A ?? ""),
+      HEX_SECRET.test(generated.APP_KEY_B ?? ""),
+    ]).toEqual([[], ["APP_KEY_A", "APP_KEY_B"], true, true]);
+  });
+
+  it("refuses a generated.json readable beyond its owner, leaving it and wrangler.jsonc as they were", async () => {
+    const app = seededApp(undefined, 0o644);
+    const before = readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8");
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.err, readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8"), wranglerOf(app)]).toEqual([
+      [1],
+      [
+        "Error: nothing was written: .forge/secrets/generated.json is readable beyond its owner (mode 644): `chmod 600 .forge/secrets/generated.json`",
+      ],
+      before,
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  const refusals: { case: string; argv: string[]; wrangler?: string; message: string }[] = [
+    {
+      case: "--force, which means nothing without guards",
+      argv: ["APP_KEY", "--force"],
+      message: "Error: local rotation checks no guard; --force means something only for a deployed Worker",
+    },
+    {
+      case: "--check with no deployed target",
+      argv: ["APP_KEY", "--check"],
+      message: "Error: --check judges a deployed Worker; pass --env X, or --remote for the top level",
+    },
+    {
+      case: "a top level with no selector",
+      argv: ["APP_KEY"],
+      wrangler: wranglerSource(selectors(null, "A", "A")),
+      message: 'Error: the top level does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`',
+    },
+    { case: "an undeclared root", argv: ["NOPE"], message: "Error: NOPE is not a key root the declaration holds; it declares APP_KEY" },
+  ];
+  for (const { case: name, argv, wrangler, message } of refusals) {
+    it(`refuses ${name}, writing nothing`, async () => {
+      const app = freshApp(wrangler === undefined ? {} : { wrangler });
+      const before = tree(app);
+      const source = wranglerOf(app);
+      const run = await runRotate(app, argv, { env: { IS_SANDBOX: "1" } });
+      expect([run.exits, run.out, run.err, tree(app), wranglerOf(app)]).toEqual([[1], [], [message], before, source]);
+    });
+  }
+});
+
+describe("forge cf secret rotate --check", () => {
+  const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-token" };
+
+  /** Each table row's cells, header first, border lines dropped. */
+  function rows(out: readonly string[]): string[][] {
+    return out
+      .join("\n")
+      .split("\n")
+      .filter((line) => /[A-Za-z0-9≥]/.test(line))
+      .map((line) =>
+        line
+          .split(/[│|]/)
+          .map((cell) => cell.trim())
+          .filter((cell) => cell !== ""),
+      );
+  }
+
+  async function check(app: string, worker: FakeWorker, now: number, argv: string[] = ["APP_KEY", "--env", "staging"]) {
+    const { fetch, sent } = cloudflare(worker);
+    const run = await runRotate(app, ["--check", ...argv], { fetch, env: { ...READ_ENV, IS_SANDBOX: "1" }, now: () => now });
+    return { ...run, sent, rows: rows(run.out) };
+  }
+
+  const HEADER = ["root", "deployed", "committed", "pending", "age", "max age", "state"];
+
+  it("exits non-zero once a root has been live one millisecond past a year, its default max age", async () => {
+    const run = await check(freshApp(), DEPLOYED_A, FLIP_MS + YEAR_MS + 1);
+    expect([run.exits, run.rows]).toEqual([[1], [HEADER, ["APP_KEY", "A", "A", "no", "365d 0h 0m", "365d 0h 0m", "overdue"]]]);
+  });
+
+  it("passes at exactly one year, reading only, inside a workspace", async () => {
+    const run = await check(freshApp(), DEPLOYED_A, FLIP_MS + YEAR_MS);
+    expect([run.exits, run.rows, run.sent.filter((s) => s.method !== "GET")]).toEqual([
+      [],
+      [HEADER, ["APP_KEY", "A", "A", "no", "365d 0h 0m", "365d 0h 0m", "ok"]],
+      [],
+    ]);
+  });
+
+  it("holds a root to its declared maxAgeMs", async () => {
+    const roots = `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }], maxAgeMs: ${90 * DAY_MS} },`;
+    const run = await check(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 91 * DAY_MS);
+    expect([run.exits, run.rows]).toEqual([[1], [HEADER, ["APP_KEY", "A", "A", "no", "91d 0h 0m", "90d 0h 0m", "overdue"]]]);
+  });
+
+  const NEVER: FakeWorker = { deployments: HISTORY, versions: { v3: bound("A"), v2: bound("A"), v1: bound("A") } };
+  const NEVER_NOTE = `(no flip since ${FIRST_AT}, the oldest readable deployment)`;
+
+  it("measures a root that never flipped from its oldest deployment, which can be overdue", async () => {
+    const run = await checkAtWidth(200, NEVER, Date.parse(FIRST_AT) + YEAR_MS + DAY_MS);
+    expect([run.exits, rows([run.out])]).toEqual([
+      [1],
+      [HEADER, ["APP_KEY", "A", "A", "no", `≥ 366d 0h 0m ${NEVER_NOTE}`, "365d 0h 0m", "overdue"]],
+    ]);
+  });
+
+  it("passes a root that never flipped under the max age, marking its age as at least that from the oldest readable deployment (bug-261206-09)", async () => {
+    const run = await checkAtWidth(200, NEVER, Date.parse(FIRST_AT) + 20 * DAY_MS);
+    expect([run.exits, rows([run.out])]).toEqual([[], [HEADER, ["APP_KEY", "A", "A", "no", `≥ 20d 0h 0m ${NEVER_NOTE}`, "365d 0h 0m", "ok"]]]);
+  });
+
+  it("fails on a lower bound already past the max age when older history is deleted", async () => {
+    const truncated: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: () => failure(10009, 404) } };
+    const run = await check(freshApp(), truncated, FLIP_MS + YEAR_MS + DAY_MS);
+    expect([run.exits, run.rows.find((row) => row[0] === "APP_KEY")?.at(-1)]).toEqual([[1], "overdue"]);
+  });
+
+  /** `--check` on staging against `worker` at a fixed table width, which the parser would otherwise take from the test's own stdout. */
+  async function checkAtWidth(width: number, worker: FakeWorker, now: number) {
+    const { fetch } = cloudflare(worker);
+    const out: string[] = [];
+    const exits: number[] = [];
+    const ctx: CliContext = {
+      io: { stdout: (message) => out.push(message), stderr: () => {}, exit: ((code: number) => exits.push(code)) as (code: number) => never },
+      out: PLAIN,
+      err: PLAIN,
+      width,
+    };
+    const flags = { env: "staging", remote: false, force: false, check: true };
+    await runSecretRotate(["APP_KEY"], flags, { cwd: freshApp(), fetch, env: READ_ENV, now: () => now }, ctx);
+    return { exits, out: out.join("\n") };
+  }
+
+  const TRUNCATED: FakeWorker = { ...DEPLOYED_A, versions: { v3: bound("A"), v2: bound("A"), v1: () => failure(10009, 404) } };
+
+  it("passes on a lower bound under the max age, marking the age as at least that and why", async () => {
+    const run = await checkAtWidth(200, TRUNCATED, FLIP_MS + 30 * DAY_MS);
+    expect([run.exits, rows([run.out])]).toEqual([
+      [],
+      [HEADER, ["APP_KEY", "A", "A", "no", `≥ 30d 0h 0m (history before ${FLIP_AT} is deleted)`, "365d 0h 0m", "ok"]],
+    ]);
+  });
+
+  const notes: { case: string; worker: FakeWorker; now: number; note: string }[] = [
+    { case: "deleted-history", worker: TRUNCATED, now: FLIP_MS + 30 * DAY_MS, note: `(history before ${FLIP_AT} is deleted)` },
+    { case: "no-flip", worker: NEVER, now: Date.parse(FIRST_AT) + 20 * DAY_MS, note: NEVER_NOTE },
+  ];
+  for (const { case: name, worker, now, note } of notes) {
+    it(`keeps the whole ${name} note at 80 columns, wrapping it rather than clipping it (bug-261206-05)`, async () => {
+      const run = await checkAtWidth(80, worker, now);
+      const unwrapped = run.out.replace(/[\s│─┌┐└┘├┤┬┴┼]/g, "");
+      expect([run.out.includes("…"), unwrapped.includes(note.replace(/\s/g, ""))]).toEqual([false, true]);
+    });
+  }
+
+  it("shows a pending rotation without failing on it", async () => {
+    const app = freshApp({ wrangler: wranglerSource(selectors("A", "A", "B")) });
+    const run = await check(app, DEPLOYED_A, SETTLED);
+    expect([run.exits, run.rows]).toEqual([[], [HEADER, ["APP_KEY", "A", "B", "yes", "30d 0h 0m", "365d 0h 0m", "pending"]]]);
+  });
+
+  it("reports a committed selector that is missing rather than refusing", async () => {
+    const app = freshApp({ wrangler: wranglerSource(selectors("A", "A", null)) });
+    const run = await check(app, DEPLOYED_A, SETTLED);
+    expect([run.exits, run.rows]).toEqual([[], [HEADER, ["APP_KEY", "A", "unset", "yes", "30d 0h 0m", "365d 0h 0m", "pending"]]]);
+  });
+
+  it("checks every declared root when none is named, failing when any one is overdue", async () => {
+    const roots = `${TTL_ROOT}\n  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [60_000] }], maxAgeMs: ${10 * DAY_MS} },`;
+    const vars = { APP_KEY_ACTIVE: "A", AUTH_KEY_ACTIVE: "B" };
+    const wrangler = wranglerSource({ top: vars, dev: vars, staging: vars }, [...APP_SLOTS, "AUTH_KEY_A", "AUTH_KEY_B"]);
+    const both = (slot: string, auth: string) =>
+      version({ APP_KEY_ACTIVE: slot, AUTH_KEY_ACTIVE: auth }, [...APP_SLOTS, "AUTH_KEY_A", "AUTH_KEY_B"]);
+    const worker: FakeWorker = { deployments: HISTORY, versions: { v3: both("A", "B"), v2: both("A", "B"), v1: both("B", "A") } };
+    const run = await check(freshApp({ roots, wrangler }), worker, SETTLED, ["--env", "staging"]);
+    expect([run.exits, run.rows]).toEqual([
+      [1],
+      [HEADER, ["APP_KEY", "A", "A", "no", "30d 0h 0m", "365d 0h 0m", "ok"], ["AUTH_KEY", "B", "B", "no", "30d 0h 0m", "10d 0h 0m", "overdue"]],
+    ]);
+  });
+
+  const refusals: { case: string; argv: string[]; env: Record<string, string>; message: string }[] = [
+    {
+      case: "--force with --check",
+      argv: ["--check", "--force", "APP_KEY", "--env", "staging"],
+      env: READ_ENV,
+      message: "Error: --check reads only, so --force means nothing with it",
+    },
+    {
+      case: "unset credentials, naming the Workers Scripts Read scope",
+      argv: ["--check", "APP_KEY", "--env", "staging"],
+      env: {},
+      message:
+        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+    },
+  ];
+  for (const { case: name, argv, env, message } of refusals) {
+    it(`refuses ${name} before any request`, async () => {
+      const { fetch, sent } = cloudflare(DEPLOYED_A);
+      const run = await runRotate(freshApp(), argv, { fetch, env, now: () => SETTLED });
+      expect([run.exits, run.out, run.err, sent]).toEqual([[1], [], [message], []]);
+    });
+  }
+});
+
+describe("selectorFlip", () => {
+  const cases: { case: string; samples: Parameters<typeof selectorFlip>[0]; expected: SelectorFlip }[] = [
+    {
+      case: "dates the flip at the oldest deployment of the newest unbroken run",
+      samples: [
+        { createdOn: LATEST_AT, selector: "B" },
+        { createdOn: FLIP_AT, selector: "B" },
+        { createdOn: FIRST_AT, selector: "A" },
+      ],
+      expected: { kind: "flipped", at: FLIP_AT },
+    },
+    {
+      case: "ends the run at a gradual split across both slots",
+      samples: [
+        { createdOn: LATEST_AT, selector: "B" },
+        { createdOn: FLIP_AT, selector: "mixed" },
+      ],
+      expected: { kind: "flipped", at: LATEST_AT },
+    },
+    {
+      case: "ends the run at a deployment that bound no selector",
+      samples: [
+        { createdOn: LATEST_AT, selector: "A" },
+        { createdOn: FLIP_AT, selector: "absent" },
+      ],
+      expected: { kind: "flipped", at: LATEST_AT },
+    },
+    {
+      case: "answers never when the readable history never changed",
+      samples: [
+        { createdOn: LATEST_AT, selector: "A" },
+        { createdOn: FIRST_AT, selector: "A" },
+      ],
+      expected: { kind: "never", since: FIRST_AT },
+    },
+    { case: "answers never for a lone deployment", samples: [{ createdOn: FLIP_AT, selector: "A" }], expected: { kind: "never", since: FLIP_AT } },
+    {
+      case: "answers a lower bound at the oldest readable deployment when a deleted version ends the history",
+      samples: [
+        { createdOn: LATEST_AT, selector: "A" },
+        { createdOn: FLIP_AT, selector: "A" },
+        { createdOn: FIRST_AT, selector: "deleted" },
+      ],
+      expected: { kind: "before", at: FLIP_AT },
+    },
+  ];
+  for (const { case: name, samples, expected } of cases) {
+    it(name, () => {
+      expect(selectorFlip(samples)).toEqual(expected);
+    });
+  }
+});
+
+describe("rootAge", () => {
+  const cases: { case: string; flip: SelectorFlip; expected: ReturnType<typeof rootAge> }[] = [
+    { case: "measures from a known flip", flip: { kind: "flipped", at: FLIP_AT }, expected: { ms: DAY_MS, lowerBound: false } },
+    {
+      case: "marks a never-flipped root's age from its oldest deployment as a lower bound, since the history may be cut short (bug-261206-09)",
+      flip: { kind: "never", since: FLIP_AT },
+      expected: { ms: DAY_MS, lowerBound: true },
+    },
+    {
+      case: "marks an age measured past deleted history as a lower bound",
+      flip: { kind: "before", at: FLIP_AT },
+      expected: { ms: DAY_MS, lowerBound: true },
+    },
+  ];
+  for (const { case: name, flip, expected } of cases) {
+    it(name, () => {
+      expect(rootAge(flip, FLIP_MS + DAY_MS)).toEqual(expected);
+    });
+  }
+});
+
+describe("judgeRootGuards", () => {
+  const FLIPPED: SelectorFlip = { kind: "flipped", at: FLIP_AT };
+  const ttlRoot: RootSecretDefinition = { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000, 3_600_000] }] };
+  const judgeTtl = (now: number, force: boolean, flip: SelectorFlip = FLIPPED) =>
+    judgeRootGuards({ root: "APP_KEY", definition: ttlRoot, scriptName: "app", flip, now, force });
+
+  it("meets the ttl guard at exactly the longest TTL", () => {
+    expect(judgeTtl(FLIP_MS + HOUR_MS, false)).toEqual([
+      { kind: "ttl", met: true, waived: false, detail: `the longest TTL, 0d 1h 0m, has passed since the flip deployed at ${FLIP_AT}` },
+    ]);
+  });
+
+  it("leaves it unmet and forceable one millisecond before", () => {
+    expect(judgeTtl(FLIP_MS + HOUR_MS - 1, false)).toEqual([
+      { kind: "ttl", met: false, forceable: true, detail: `0d 0h 0m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}` },
+    ]);
+  });
+
+  it("waives it under force, keeping what was left", () => {
+    expect(judgeTtl(FLIP_MS + 30 * MINUTE_MS, true)).toEqual([
+      { kind: "ttl", met: true, waived: true, detail: `0d 0h 30m left of 0d 1h 0m since the flip deployed at ${FLIP_AT}` },
+    ]);
+  });
+
+  it("judges a history showing no flip as a lower bound from its oldest deployment, which force still waives", () => {
+    const never: SelectorFlip = { kind: "never", since: FLIP_AT };
+    const detail = `at most 0d 0h 30m left of 0d 1h 0m since the flip deployed at or before ${FLIP_AT}`;
+    expect([judgeTtl(FLIP_MS + 30 * MINUTE_MS, false, never), judgeTtl(FLIP_MS + 30 * MINUTE_MS, true, never)]).toEqual([
+      [{ kind: "ttl", met: false, forceable: true, detail }],
+      [{ kind: "ttl", met: true, waived: true, detail }],
+    ]);
+  });
+
+  it("never waives an assertion guard under force", () => {
+    const definition: RootSecretDefinition = {
+      kind: "root",
+      domain: "app",
+      guards: [
+        { kind: "pseudonym", reindexed: { app: "2027-02-01T00:00:00Z" } },
+        { kind: "at-rest", swept: { app: "2027-02-01T00:00:00Z" } },
+      ],
+    };
+    const verdicts = judgeRootGuards({ root: "APP_KEY", definition, scriptName: "app", flip: FLIPPED, now: SETTLED, force: true });
+    expect(verdicts.map((verdict) => [verdict.kind, verdict.met])).toEqual([
+      ["pseudonym", false],
+      ["at-rest", false],
+    ]);
+  });
+
+  it("reads only the named Worker's assertion", () => {
+    const definition: RootSecretDefinition = {
+      kind: "root",
+      domain: "app",
+      guards: [{ kind: "at-rest", swept: { "app-staging": "2027-03-05T00:00:00Z", app: "2027-02-01T00:00:00Z" } }],
+    };
+    const judge = (scriptName: string) =>
+      judgeRootGuards({ root: "APP_KEY", definition, scriptName, flip: FLIPPED, now: SETTLED, force: false })[0]?.met;
+    expect([judge("app-staging"), judge("app")]).toEqual([true, false]);
+  });
+
+  it("ignores an assertion reached only through the prototype", () => {
+    const definition: RootSecretDefinition = { kind: "root", domain: "app", guards: [{ kind: "at-rest", swept: {} }] };
+    const verdict = judgeRootGuards({ root: "APP_KEY", definition, scriptName: "constructor", flip: FLIPPED, now: SETTLED, force: false })[0];
+    expect(verdict?.met).toBe(false);
+  });
+});

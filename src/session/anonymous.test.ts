@@ -6,7 +6,6 @@ import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 import { Forge } from "../app/forge-app";
 import { createKeyRingResolver } from "../crypto/keyring/resolver";
 import { importKeyRing } from "../crypto/keyring/ring";
-import { parseKeyRingSecrets } from "../crypto/keyring/secrets";
 import type { KeyRingResolver } from "../crypto/keyring/types";
 import { mapHandler } from "../testing/route";
 import { createAnonymousSession } from "./anonymous";
@@ -32,7 +31,7 @@ function fakeSessionKV() {
 
 type Env = { SESSION_SECRET: string; SESSIONS: SessionKVBinding };
 
-const envRing = (env: { SESSION_SECRET: string }) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET));
+const envRing = (env: { SESSION_SECRET: string }) => importKeyRing(env.SESSION_SECRET.split(",") as [string, ...string[]]);
 
 function makeApp() {
   const app = new Forge<Env>();

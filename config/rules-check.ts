@@ -45,7 +45,6 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-no-cookie-header-log": "Warden serves no request, so it holds no `Cookie` header to log.",
   "forge-db-no-autoincrement": "Warden declares no D1 table.",
   "forge-turnstile-secret-server-only": "Warden ships no browser module.",
-  "forge-csrf-config-via-store": "Warden reads no CSRF secret.",
   "forge-router-matcher-error-import": "Warden matches no route.",
   "forge-csrf-context-get-optional": "Warden runs no CSRF policy.",
   "forge-view-no-io": "Warden renders no view.",
@@ -129,7 +128,6 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-csrf-field-name-derived": "Warden reads no CSRF field.",
   "forge-jsx-over-html-tag": "Warden renders no server markup.",
   "forge-htmx-success-attr-literal": "Warden renders no htmx fragment.",
-  "forge-signed-url-own-secret": "Warden signs no object URL.",
   "forge-lint-plugin-ts-extensions": "The pattern reads the lint plugin's source, which warden does not hold.",
 };
 

@@ -1,4 +1,4 @@
-import type { JsonPath, Primitive } from "../../cli/types";
+import type { JsonPath, JsonValue, Primitive } from "../../cli/types";
 import type { ConfigDiff } from "./types";
 
 export type { JsonPath, Primitive };
@@ -9,6 +9,17 @@ function isPrimitive(v: unknown): v is Primitive {
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isPrimitiveArray(v: unknown): v is Primitive[] {
+  return Array.isArray(v) && v.every(isPrimitive);
+}
+
+// A container is written whole only when no array in it holds an object: the writer has no way
+// to splice one element of such an array, so a whole one would hide which element changed.
+function isWritableWhole(v: unknown): v is JsonValue {
+  if (isPrimitive(v) || isPrimitiveArray(v)) return true;
+  return isPlainObject(v) && Object.values(v).every(isWritableWhole);
 }
 
 function typeName(v: unknown): string {
@@ -27,6 +38,7 @@ export function diffConfig(original: unknown, updated: unknown, path: JsonPath =
 
   if (Array.isArray(original) && Array.isArray(updated)) {
     if (original.length !== updated.length) {
+      if (isPrimitiveArray(original) && isPrimitiveArray(updated)) return [{ kind: "set", path, value: updated }];
       return [{ kind: "unsupported", path, reason: `array length changed (${original.length} → ${updated.length})` }];
     }
     return original.flatMap((item, i) => diffConfig(item, updated[i], [...path, i]));
@@ -44,9 +56,7 @@ export function diffConfig(original: unknown, updated: unknown, path: JsonPath =
     for (const [key, next] of Object.entries(updated)) {
       const here: JsonPath = [...path, key];
       if (!(key in original)) {
-        // An addition is expressible only when it is a single primitive member —
-        // splicing in a whole nested container is not something this writer does.
-        if (isPrimitive(next)) diffs.push({ kind: "set", path: here, value: next });
+        if (isWritableWhole(next)) diffs.push({ kind: "set", path: here, value: next });
         else diffs.push({ kind: "unsupported", path: here, reason: `added ${typeName(next)} value` });
         continue;
       }

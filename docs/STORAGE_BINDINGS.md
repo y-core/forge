@@ -403,9 +403,9 @@ requires of every operation: resolving a binding throws, operating on a resolved
 
 ### 3c. Signed URLs for secure object access
 
-<!-- rule:forge-signed-url-own-secret --> `createSignedObjectUrl` signs under a `KeyRing` from `@y-core/forge/crypto/keyring`: the first secret
-signs, every one verifies, and the URL's `kid` names the signer. **The ring is the kind CSRF uses** ([`INPUT_VALIDATION.md`][iv-3b] §3b), and a
-secret of its own lets each rotate on its own clock, so a leak of one retires only that one.
+`createSignedObjectUrl` signs under a `KeyRing` from `@y-core/forge/crypto/keyring`: the active key signs, both verify, and the URL's `kid`
+names the signer. **The ring is the app's `APP_KEY` root**, which CSRF, flash, sessions and seals share ([`INPUT_VALIDATION.md`][iv-3b] §3b), so
+all of them rotate together.
 
 **Every URL is signed under the ring's `signed-url` subkey, never a root secret,** so a CSRF signature made under the same ring does not verify as
 a signed URL. Both functions throw on the auth key ring, which `importKeyRing` did not build.

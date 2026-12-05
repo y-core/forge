@@ -329,7 +329,7 @@ describe("a failure envelope", () => {
     const io = remoteIo();
     replyTo(io, "/query", cfRefusal(10000, "Authentication error"));
     const { message } = await capture(() => queryDeployed(io, REMOTE, ["SELECT 1"], "query"));
-    expect(message).toContain("--api-token");
+    expect(message).toContain("CLOUDFLARE_API_TOKEN");
     expect(message).toContain("Account → D1 → Edit");
     expect(message).toContain(" · code 10000");
     expect(message).not.toMatch(/\btok\b/);
@@ -339,17 +339,19 @@ describe("a failure envelope", () => {
     const io = remoteIo();
     replyTo(io, "/query", Response.json({ success: false, errors: [], result: null }, { status: 403 }));
     const { message } = await capture(() => queryDeployed(io, REMOTE, ["SELECT 1"], "query"));
-    expect(message).toBe("query against remote (app-db) failed: Cloudflare refused the --api-token — it is invalid, or lacks Account → D1 → Edit");
+    expect(message).toBe(
+      "query against remote (app-db) failed: Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks Account → D1 → Edit",
+    );
   });
 
   it("names database_id for a missing remote database and preview_database_id for a missing preview one", async () => {
     const io = remoteIo();
     io.restRules.push({ match: () => true, reply: () => cfRefusal(7003, "Could not route to /accounts/acct/d1/database", 404) });
     expect((await capture(() => queryDeployed(io, REMOTE, ["SELECT 1"], "query"))).message).toBe(
-      `query against remote (app-db) failed: no D1 database ${DB_ID} in the account --account-id names — check database_id`,
+      `query against remote (app-db) failed: no D1 database ${DB_ID} in the account CLOUDFLARE_ACCOUNT_ID names — check database_id`,
     );
     expect((await capture(() => queryDeployed(io, PREVIEW, ["SELECT 1"], "query"))).message).toBe(
-      `query against preview (app-db) failed: no D1 database ${PREVIEW_ID} in the account --account-id names — check preview_database_id`,
+      `query against preview (app-db) failed: no D1 database ${PREVIEW_ID} in the account CLOUDFLARE_ACCOUNT_ID names — check preview_database_id`,
     );
   });
 
@@ -392,18 +394,18 @@ describe("missing credentials", () => {
 
   for (const [name, run] of OPERATIONS) {
     describe(name, () => {
-      it("refuses a home carrying no credentials, before any request", async () => {
-        const io = remoteIo();
+      it("refuses a home carrying no credentials, with none in the environment, before any request", async () => {
+        const io = fakeDbIo({}, { env: {}, homes: [REMOTE] });
         const error = await capture(() => run(io, { ...REMOTE, auth: null }));
         expect(error.kind).toBe("invalid-args");
-        expect(error.message).toStartWith("--account-id and --api-token are not given.");
+        expect(error.message).toStartWith("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
         expect(io.restCalls).toEqual([]);
       });
 
-      it("reads no credential from the environment", async () => {
-        const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "tok" }, homes: [REMOTE] });
-        expect((await capture(() => run(io, { ...REMOTE, auth: null }))).message).toStartWith("--account-id and --api-token are not given.");
-        expect(io.restCalls).toEqual([]);
+      it("reads the credentials from the environment when the home carries none", async () => {
+        const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" }, homes: [REMOTE] });
+        await run(io, { ...REMOTE, auth: null }).catch(() => undefined);
+        expect(io.restCalls[0]?.headers.authorization).toBe("Bearer env-tok");
       });
     });
   }

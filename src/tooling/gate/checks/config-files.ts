@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { stripJsonc } from "../../cli/jsonc";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { balancedSpan, blankSourceComments, blankSourceLiterals, collectFiles, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
+import { balancedSpan, blankSourceComments, blankSourceLiterals, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
 import type { ConfigFileCheckConfig } from "./types";
 
@@ -451,37 +451,6 @@ function checkPlaywrightImports(root: string, nodeSubpaths: readonly string[]): 
     );
 }
 
-const HARNESS_IMPORT = /["']@y-core\/forge\/testing\/harness["']/;
-
-// The name `serveWorker` gives its config copy, with a placeholder where the UUID goes.
-const HARNESS_COPY = ".wrangler-harness-00000000-0000-0000-0000-000000000000.json";
-
-/** Whether one `.gitignore` line ignores the harness's config copy wherever the config sits; a negation or a directory-only line does not. */
-function ignoresHarnessCopy(line: string): boolean {
-  const pattern = line.trim().replace(/^(?:\/|\*\*\/)/, "");
-  if (pattern === "" || pattern.startsWith("#") || pattern.startsWith("!") || pattern.includes("/")) return false;
-  const source = pattern
-    .replaceAll(/[.+^${}()|[\]\\]/g, String.raw`\$&`)
-    .replaceAll("*", "[^/]*")
-    .replaceAll("?", "[^/]");
-  return new RegExp(`^${source}$`).test(HARNESS_COPY);
-}
-
-// `serveWorker` writes its config copy beside the config and deletes it in `close()`, so a killed run leaves one for `git add` to sweep up.
-function checkHarnessIgnored(root: string): Finding[] {
-  const candidates = [...["src", "tests"].flatMap((dir) => collectFiles(root, dir, (name) => /\.tsx?$/.test(name))), PLAYWRIGHT_CONFIG];
-  const importer = candidates.find((file) => existsSync(join(root, file)) && HARNESS_IMPORT.test(readFileSync(join(root, file), "utf-8")));
-  if (importer === undefined) return [];
-  const gitignore = join(root, ".gitignore");
-  if (existsSync(gitignore) && readFileSync(gitignore, "utf-8").split("\n").some(ignoresHarnessCopy)) return [];
-  return [
-    fail("does not ignore `.wrangler-harness-*.json`, the config copy `serveWorker` leaves behind when a run is killed before `close()`", {
-      file: ".gitignore",
-      detail: [`\`${importer}\` imports \`@y-core/forge/testing/harness\``, "add `.wrangler-harness-*.json` to `.gitignore`"],
-    }),
-  ];
-}
-
 interface ProgramPatterns {
   dir: string;
   include: string[];
@@ -690,7 +659,7 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   return findings;
 }
 
-/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, the Playwright config to `nodeSubpaths`, and every `workerPrograms` tsconfig to reaching no file, and listing no `types` entry, that names the node shim. @public */
+/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs and toolchain pins to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, the Playwright config to `nodeSubpaths`, and every `workerPrograms` tsconfig to reaching no file, and listing no `types` entry, that names the node shim. @public */
 export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
   if (files.length === 0) return scannedNothing("`config/` holds no `*.config.ts` module", "config-files");
@@ -707,7 +676,7 @@ export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   if (config.baseline !== true)
     return checkResult([...findings, ...checkAmbientTypes(config.root), ...programFindings], `${files.length} config module(s)`);
   return checkResult(
-    [...findings, ...checkConfigBaseline(config.root), ...checkHarnessIgnored(config.root), ...programFindings],
+    [...findings, ...checkConfigBaseline(config.root), ...programFindings],
     `${files.length} config module(s) and the tool configs`,
   );
 }

@@ -9,14 +9,7 @@ function readWith(scripts: { id: string; tag: string }[], settings: Response) {
     String(input).endsWith("/workers/scripts")
       ? new Response(JSON.stringify({ success: true, errors: [], messages: [], result: scripts }))
       : settings;
-  const ctx: HandlerContext = {
-    auth: { apiToken: "tok", accountId: "acc" },
-    scriptName: "worker",
-    prefix: "",
-    dryRun: true,
-    rotate: new Set<string>(),
-    fetch,
-  };
+  const ctx: HandlerContext = { auth: { apiToken: "tok", accountId: "acc" }, scriptName: "worker", prefix: "", dryRun: true, fetch };
   return readBuildSettings(createCfClient(ctx.auth, fetch), ctx);
 }
 

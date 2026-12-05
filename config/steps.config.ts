@@ -37,6 +37,7 @@ import {
   namespaceGraphStep,
   nodeExportsStep,
   packagingStep,
+  secretsBoundaryStep,
   ssrBoundaryStep,
   stubGlobalsStep,
   testStep,
@@ -107,6 +108,7 @@ const NODE_README_FENCES = [
   "src/tooling/db/README.md",
   "src/tooling/gate/README.md",
   "src/tooling/lint/README.md",
+  "src/tooling/playwright/README.md",
   "src/tooling/release/README.md",
   "src/tooling/term/README.md",
 ];
@@ -246,6 +248,7 @@ const TIERS: StepTiers = {
       crossings: TOOLING_CROSSINGS,
     }),
     devBoundaryStep({ root: ROOT, sources: ["src"], workerConfig: null, devOnlyDirs: ["src/relax", "src/testing"] }),
+    secretsBoundaryStep({ root: ROOT, sources: ["src", "!src/tooling", "!src/relax", "!src/testing"] }),
     stubGlobalsStep({
       root: ROOT,
       stubs: [".types"],

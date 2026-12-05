@@ -9,7 +9,6 @@
 .dev.vars
 .env*
 .wrangler/
-.wrangler-harness-*.json
 
 bin/
 /coverage/

@@ -22,7 +22,6 @@ import {
   tableSqlAsked,
   tableSqlReply,
   r2RestRules,
-  REMOTE_ARGS,
   REMOTE_AUTH,
 } from "../db.fixture";
 import { sha256 } from "../digest";
@@ -282,7 +281,7 @@ describe("forge db backup list / pull / push", () => {
 
   it("lists a deployed bucket's dumps as JSON on --json", async () => {
     const root = appRoot();
-    const buffer = await runCli(await holding(DUMP), ["backup", "list", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--json"]);
+    const buffer = await runCli(await holding(DUMP), ["backup", "list", "--root", root, "--target", "remote", "--json"]);
     expect(buffer.err).toEqual([]);
     expect(JSON.parse(buffer.out.join(""))).toEqual([
       { key: KEY, databaseId: REMOTE_ID, takenAt: "2026-09-11T09:00:00.000Z", bookmark: "local-1", size: DUMP.length, complete: true },
@@ -299,16 +298,16 @@ describe("forge db backup list / pull / push", () => {
     const root = appRoot();
     const out = join(root, "copies");
     const io = await holding(DUMP);
-    const pulled = await runCli(io, ["backup", "pull", KEY, "--root", root, "--target", "remote", ...REMOTE_ARGS, "--out", out]);
+    const pulled = await runCli(io, ["backup", "pull", KEY, "--root", root, "--target", "remote", "--out", out]);
     expect([pulled.err, pulled.code]).toEqual([[], null]);
     const file = join(out, KEY.split("/").at(-1) ?? "");
     expect(io.files.get(file)).toBe(DUMP);
 
-    const pushed = await runCli(io, ["backup", "push", file, "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const pushed = await runCli(io, ["backup", "push", file, "--root", root, "--target", "remote"]);
     expect(pushed.err).toEqual([`Error: BACKUPS already holds ${KEY} — push never replaces an object`]);
 
     const corrupted = await holding(`${DUMP.slice(0, -2)}X\n`);
-    const refused = await runCli(corrupted, ["backup", "pull", KEY, "--root", root, "--target", "remote", ...REMOTE_ARGS, "--out", out]);
+    const refused = await runCli(corrupted, ["backup", "pull", KEY, "--root", root, "--target", "remote", "--out", out]);
     expect([refused.code !== 0 && refused.code !== null, corrupted.files.has(file)]).toEqual([true, false]);
   });
 });
@@ -387,7 +386,7 @@ describe("forge db backup", () => {
   it("exports a deployed database into R2 beside its sidecar and prints what it stored, starting no Workflow", async () => {
     const root = appRoot();
     const { io, bucket } = deployedSource();
-    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote"]);
 
     expect([buffer.err, buffer.code]).toEqual([[], null]);
     expect(buffer.out).toEqual([
@@ -474,7 +473,7 @@ describe("forge db backup", () => {
   it("refuses a --keep that is not a number before any request", async () => {
     const root = appRoot();
     const { io, bucket } = deployedSource();
-    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--keep", "x"]);
+    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote", "--keep", "x"]);
 
     expect([buffer.err, buffer.code, io.restCalls, bucket.objects.size]).toEqual([["Error: --keep takes a number of dumps, not x"], 1, [], 0]);
   });
@@ -491,7 +490,7 @@ describe("forge db backup", () => {
   it("exits 1 on a failed export, saying to run the backup again", async () => {
     const root = appRoot();
     const { io, bucket } = deployedSource(cfEnvelope({ status: "error", error: "the database is busy" }));
-    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const buffer = await runCli(io, ["backup", "--root", root, "--target", "remote"]);
 
     expect([buffer.err, buffer.code, bucket.objects.size]).toEqual([
       [
@@ -551,7 +550,7 @@ describe("forge db restore --from", () => {
   it("creates a fresh deployed database, imports the dump, prints the restore and keeps its report beside the dumps", async () => {
     const root = appRoot();
     const { io, bucket, rest } = await deployedTarget();
-    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY]);
+    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, buffer.code]).toEqual([[], null]);
     expect(buffer.out).toEqual([
@@ -576,7 +575,7 @@ describe("forge db restore --from", () => {
   it("prints on --json the report it stored", async () => {
     const root = appRoot();
     const { io, bucket } = await deployedTarget();
-    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY, "--json"]);
+    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY, "--json"]);
 
     const stored = await bucket.get(`d1-backups/${REMOTE_ID}/restores/uuid-${FRESH}.json`);
     expect([buffer.out.length, JSON.parse(buffer.out.join(""))]).toEqual([1, JSON.parse((await stored?.text()) ?? "null")]);
@@ -703,8 +702,8 @@ describe("forge db restore --from", () => {
   it("refuses an --into that is neither fresh nor standby:<id>, and a missing --from, before any request", async () => {
     const root = appRoot();
     const { io } = await deployedTarget();
-    const into = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY, "--into", "elsewhere"]);
-    const from = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS]);
+    const into = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY, "--into", "elsewhere"]);
+    const from = await runCli(io, ["restore", "--root", root, "--target", "remote"]);
 
     expect([into.err, into.code, from.code, from.err.join("\n").includes("--from"), io.restCalls]).toEqual([
       ["Error: --into takes fresh or standby:<id>, not elsewhere"],
@@ -718,7 +717,7 @@ describe("forge db restore --from", () => {
   it("says to run the restore again into a new or empty database when the import fails, writing no report", async () => {
     const root = appRoot();
     const { io, bucket } = await deployedTarget(fakeD1Rest({ importError: "UNIQUE constraint failed" }));
-    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY]);
+    const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, buffer.code, reportKeys(bucket)]).toEqual([
       [
@@ -744,7 +743,7 @@ describe("forge db restore --from", () => {
   it("restores fresh a database whose 42-character name leaves the restored name at D1's 64-character limit", async () => {
     const name = "a".repeat(42);
     const { io, bucket } = await deployedTarget();
-    const buffer = await runCli(io, ["restore", "--root", namedRoot(name), "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY]);
+    const buffer = await runCli(io, ["restore", "--root", namedRoot(name), "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, reportKeys(bucket)]).toEqual([[], [`d1-backups/${REMOTE_ID}/restores/uuid-${name}-restore-${NOW_MS}.json`]]);
   });
@@ -752,7 +751,7 @@ describe("forge db restore --from", () => {
   it("refuses before any request a fresh restore of a 43-character name, which would pass D1's 64-character limit", async () => {
     const name = "a".repeat(43);
     const { io, bucket, rest } = await deployedTarget();
-    const buffer = await runCli(io, ["restore", "--root", namedRoot(name), "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY]);
+    const buffer = await runCli(io, ["restore", "--root", namedRoot(name), "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, buffer.code, io.restCalls, rest.calls, reportKeys(bucket)]).toEqual([
       [
@@ -774,8 +773,8 @@ describe("forge db restore → promote", () => {
     const configPath = join(root, "wrangler.jsonc");
     io.writeText(configPath, minimalWranglerConfig(root, { r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }] }).text);
 
-    const restore = await runCli(io, ["restore", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--from", DUMP_KEY]);
-    const promote = await runCli(io, ["promote", "--root", root, "--target", "remote", ...REMOTE_ARGS, "--restored", restored, "--yes"]);
+    const restore = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY]);
+    const promote = await runCli(io, ["promote", "--root", root, "--target", "remote", "--restored", restored, "--yes"]);
 
     expect([restore.err, promote.err]).toEqual([[], []]);
     expect((JSON.parse(io.readText(configPath)) as { d1_databases: unknown[] }).d1_databases).toEqual([

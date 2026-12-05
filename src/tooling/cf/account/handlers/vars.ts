@@ -2,21 +2,13 @@ import { createCfClient } from "../../api/client";
 import { workerSettings } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { SyncResult } from "../../types";
-import { devVarsPath, readDevVars } from "./devvars";
 import { failureRows } from "./rows";
 import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
-type VarEntry = {
-  name: string;
-  value: string;
-  /** The same name is defined in `.dev.vars`, which `wrangler dev` reads in preference to `vars`. */
-  overridden: boolean;
-};
+type VarEntry = { name: string; value: string };
 
 /** A var's binding and its remote name are the same string. */
 const identities = (entries: VarEntry[]) => entries.map((e) => ({ binding: e.name, remoteName: e.name }));
-
-const OVERRIDE_NOTE = ".dev.vars overrides locally";
 
 /** Values go in a table cell, so a long one is shortened rather than wrapped. */
 function abbreviate(value: string, max = 40): string {
@@ -38,7 +30,7 @@ function compareVars(entries: VarEntry[], remote: Map<string, string>): SyncResu
       local: true,
       remote: present,
       action: drifted ? ("drift" as const) : present ? ("in-sync" as const) : ("deploy-pushes" as const),
-      detail: [finding, entry.overridden ? OVERRIDE_NOTE : undefined].filter(Boolean).join("; "),
+      detail: finding ?? "",
     };
   });
 }
@@ -74,18 +66,15 @@ async function readWorkerVars(entries: VarEntry[], ctx: HandlerContext): Promise
   return { entries, results: rowsFor(entries, remote) };
 }
 
-/** Creates the vars handler, reading development overrides from the `.dev.vars` beside the given config. */
-export function createVarsHandler(configPath: string): ResourceHandler<VarEntry> {
-  const path = devVarsPath(configPath);
-
+/** Creates the vars handler, comparing the config's top-level `vars` with the Worker's plain-text bindings. */
+export function createVarsHandler(): ResourceHandler<VarEntry> {
   return {
     type: "vars",
     displayName: "Environment Variables",
     reportsEmpty: true,
 
     extract(config) {
-      const overrides = new Set(readDevVars(path).map((v) => v.name));
-      return Object.entries(config.vars ?? {}).map(([name, value]) => ({ name, value: String(value), overridden: overrides.has(name) }));
+      return Object.entries(config.vars ?? {}).map(([name, value]) => ({ name, value: String(value) }));
     },
 
     async reconcile(entries, ctx): Promise<ReconcileResult<VarEntry>> {

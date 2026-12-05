@@ -17,26 +17,23 @@ import {
   workflowsHandler,
 } from "./declarative";
 import { kvHandler } from "./kv";
-import { createLocalVarsHandler } from "./localvars";
 import { queuesHandler } from "./queues";
 import { r2Handler } from "./r2";
 import { rateLimitsHandler } from "./ratelimits";
-import { createRotatableSecretsHandler, createSecretsHandler } from "./secrets";
+import { createSecretsHandler } from "./secrets";
 import type { ResourceHandler } from "./types";
 import type { HandlerBuildOptions } from "./types";
 import { createVarsHandler } from "./vars";
 
-/** Builds the full handler set for one invocation, binding the `.dev.vars` readers to the config's directory. */
+/** Builds the full handler set for one invocation, binding the Workers Builds handlers to the config's directory. */
 export function buildHandlers(opts: HandlerBuildOptions): ResourceHandler[] {
   return [
     kvHandler,
     createD1Handler(),
     r2Handler,
     queuesHandler,
-    createLocalVarsHandler(opts.configPath),
-    createVarsHandler(opts.configPath),
-    createSecretsHandler(opts.configPath),
-    createRotatableSecretsHandler(opts.configPath),
+    createVarsHandler(),
+    createSecretsHandler(opts.secrets),
     createBuildVarsHandler(opts.configPath),
     createBuildCommandsHandler(opts.configPath),
     rateLimitsHandler,

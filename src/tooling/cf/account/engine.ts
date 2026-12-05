@@ -39,7 +39,7 @@ export async function syncBindings(
   const allResults: SyncOutput["results"] = [];
   const allNotes: SyncOutput["notes"] = [];
 
-  const ctx = { auth: syncConfig.auth, scriptName, prefix, dryRun, fetch: fetchFn, rotate: new Set(syncConfig.rotate ?? []) };
+  const ctx = { auth: syncConfig.auth, scriptName, prefix, dryRun, fetch: fetchFn };
 
   for (const handler of activeHandlers) {
     const entries = handler.extract(updatedConfig);
@@ -77,10 +77,8 @@ function mergeEntries(config: WranglerConfig, type: ResourceType, entries: unkno
       return { ...config, queues: { ...config.queues, producers } };
     }
     // These resource types have no server-assigned ID to write back into the config.
-    case "local_vars":
     case "vars":
     case "secrets":
-    case "rotatable_secrets":
     case "build_vars":
     case "build_commands":
     case "ratelimits":

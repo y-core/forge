@@ -61,6 +61,6 @@ export async function importKeyRingUnder(operation: string, domain: KeyRingDomai
 }
 
 /** Builds a key ring from hex-encoded root secrets, the first becoming the active key. @public */
-export function importKeyRing(secrets: [string, ...string[]]): Promise<KeyRing> {
+export function importKeyRing(secrets: readonly [string, ...string[]]): Promise<KeyRing> {
   return importKeyRingUnder("importKeyRing", KEY_RING_DOMAIN, secrets);
 }
