@@ -98,6 +98,8 @@ export function consumerTemplate(env: EvalEnv, head: CheckoutHead): string {
     manifest.dependencies = { ...manifest.dependencies, [PACKAGE]: `file:${tarball}` };
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf-8");
     step("bun", ["install"], staging, env.spawn);
+    // The seed's unit tier fails a types-only asset artifact (ASSET_PIPELINE.md §4b); `.forge/` is ignored, so the built one rides along uncommitted.
+    step("bun", ["run", "build:assets"], staging, env.spawn);
     step("git", ["init", "-q"], staging, env.spawn);
     commitAll(staging, "consumer template", env.spawn);
     renameSync(staging, template);

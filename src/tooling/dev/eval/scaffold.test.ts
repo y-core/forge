@@ -200,6 +200,16 @@ describe("consumerTemplate()", () => {
     expect(existsSync(join(template, "worker.ts"))).toBe(true);
   });
 
+  it("builds the seed's assets after the install and before the commit, so the base tree's unit tier sees a built artifact", () => {
+    const w = world();
+    consumerSources(w);
+    consumerTemplate(w.env, HEAD);
+    const order = w.spawn.mock.calls.map(([command, args]) => `${command} ${args.slice(0, 2).join(" ")}`);
+    const at = (call: string): number => order.findIndex((entry) => entry.startsWith(call));
+    expect(at("bun run build:assets")).toBeGreaterThan(at("bun install"));
+    expect(at("bun run build:assets")).toBeLessThan(at("git init"));
+  });
+
   it("leaves no template behind when a step fails, so the next run builds it again", () => {
     const w = world();
     consumerSources(w);
