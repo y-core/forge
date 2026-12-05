@@ -122,6 +122,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -142,6 +143,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
       "validate-service-worker",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -227,6 +229,7 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -590,6 +593,7 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -648,6 +652,7 @@ describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -912,6 +917,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -934,6 +940,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -961,6 +968,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
       "validate-service-worker",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -1242,6 +1250,17 @@ describe("cloudflareWorkerSteps() — options", () => {
     expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize", "tests/"]);
   });
 
+  it("typechecks the node program by its own tsconfig, so tests/ compiles apart from the Worker program", () => {
+    expect(workerRows().find((step) => step.label === "typecheck:node")?.cmd).toEqual([
+      "bun",
+      "check",
+      "--no-script",
+      "--no-pretty",
+      "-p",
+      "tsconfig.node.json",
+    ]);
+  });
+
   it("threads sources through both the lint command and its fixer", () => {
     const lint = workerRows({ sources: ["src/", "tests/", "scripts/"] }).find((step) => step.label === "lint");
 
@@ -1306,6 +1325,7 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "validate-markdown",
@@ -1343,6 +1363,7 @@ describe("cloudflareWorkerSteps() — the warden step", () => {
       "validate-generated-types",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint",
       "format",
       "lint:types",
@@ -1634,11 +1655,13 @@ describe("cloudflareWorkerSteps() — watches", () => {
       "validate-service-worker",
       "validate-env-schema",
       "typecheck",
+      "typecheck:node",
       "lint:types",
       "validate-contrast",
       "validate-consumer-css-sources",
       "validate-asset-root",
       "validate-deploy-unarmed",
+      "validate-config-files",
       "db:schema:digests",
       "test",
       "db:lint",

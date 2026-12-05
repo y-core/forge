@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { DB_LAYOUT } from "../../../storage/db/migrations";
 import type { CheckResult } from "../types";
@@ -364,7 +364,13 @@ describe("checkConfigFiles() — baseline", () => {
     compilerOptions: { paths: { "@assets": ["./.forge/assets.ts"] } },
     include: ["src/**/*.ts"],
   });
-  const CONFORMING = { "config/x.config.ts": PASSING, ".oxlintrc.json": OXLINT, ".oxfmtrc.json": OXFMT, "tsconfig.json": TSCONFIG };
+  const CONFORMING = {
+    "config/x.config.ts": PASSING,
+    ".oxlintrc.json": OXLINT,
+    ".oxfmtrc.json": OXFMT,
+    "tsconfig.json": TSCONFIG,
+    "tsconfig.node.json": JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts"] }),
+  };
 
   function baseline(files: Record<string, string>): [string | undefined, string][] {
     const root = gateFixtureRoot({ ...CONFORMING, ...files }, "forge-config-baseline-");
@@ -493,6 +499,355 @@ describe("checkConfigFiles() — baseline", () => {
   });
 });
 
+describe("checkConfigFiles() — the node program", () => {
+  const SHIM_FILE = join(import.meta.dir, "../../../testing/node.d.ts");
+  const SHIM_REFERENCE = '/// <reference types="@y-core/forge/testing/node" />\n';
+  const NODE_TSCONFIG = JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts", ".types/**/*.d.ts"] });
+  const LAYOUT: Record<string, string> = {
+    "config/x.config.ts": PASSING,
+    ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"] }),
+    ".oxfmtrc.json": readFileSync(join(import.meta.dir, "../../config/oxfmt.base.json"), "utf-8"),
+    "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["src/**/*.ts", ".types/**/*.d.ts"] }),
+    "tsconfig.node.json": NODE_TSCONFIG,
+    "tests/forge-node.d.ts": SHIM_REFERENCE,
+    ".types/forge.d.ts": '/// <reference types="@y-core/forge/testing/bun" />\n',
+    "src/worker.ts": "export default {};\n",
+  };
+  const reached = (program: string): string =>
+    `references \`@y-core/forge/testing/node\`, and \`${program}\` compiles it with the Worker files, where \`node:*\` would then typecheck — reference it from a file only the node program compiles`;
+  const LISTED =
+    "lists `@y-core/forge/testing/node` in `types`, so every file it compiles sees the node modules — reference the shim from the node program instead";
+  const WORKER = reached("tsconfig.json");
+
+  type Row = [string | undefined, number | undefined, string];
+
+  function findingsAt(root: string, options: Omit<ConfigFileCheckConfig, "root">): Row[] {
+    return checkConfigFiles({ root, ...options }).findings.map((finding) => [finding.file, finding.line, finding.message]);
+  }
+
+  function fixture(files: Record<string, string | undefined>, base: Record<string, string>): string {
+    const tree = Object.entries({ ...base, ...files }).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const root = gateFixtureRoot(Object.fromEntries(tree), "forge-config-node-");
+    roots.push(root);
+    return root;
+  }
+
+  const baseline = (files: Record<string, string | undefined> = {}, workerPrograms?: readonly string[]): Row[] =>
+    findingsAt(fixture(files, LAYOUT), workerPrograms === undefined ? { baseline: true } : { baseline: true, workerPrograms });
+
+  const library = (files: Record<string, string>, workerPrograms?: readonly string[]): Row[] =>
+    findingsAt(fixture(files, { "config/x.config.ts": PASSING }), workerPrograms === undefined ? {} : { workerPrograms });
+
+  it("passes the layout: the Worker program on src/ and .types/, the node program on tests/, the shim referenced from tests/ alone", () => {
+    expect(checkConfigFiles({ root: fixture({}, LAYOUT), baseline: true })).toEqual({
+      ok: true,
+      findings: [],
+      summary: "1 config module(s) and the tool configs",
+    });
+  });
+
+  describe("the node tsconfig's shape", () => {
+    it("fails a missing `tsconfig.node.json`", () => {
+      expect(baseline({ "tsconfig.node.json": undefined })).toEqual([["tsconfig.node.json", undefined, "is missing"]]);
+    });
+
+    it("fails a `.jsonc` spelling in its place, naming the `.json` it should be", () => {
+      expect(baseline({ "tsconfig.node.json": undefined, "tsconfig.node.jsonc": NODE_TSCONFIG })).toEqual([
+        ["tsconfig.node.jsonc", undefined, "name it `tsconfig.node.json` — the fleet spells every tool config `.json`"],
+      ]);
+    });
+
+    it("fails a `tsconfig.node.json` that is not a JSON object", () => {
+      expect(baseline({ "tsconfig.node.json": "[]" })).toEqual([["tsconfig.node.json", undefined, "is not a JSON object"]]);
+    });
+
+    const NOT_EXTENDING = "does not extend `./tsconfig.json` — the node program takes the Worker program's options and adds only its `include`";
+    const NO_INCLUDE = "has no `include` — the node program names the tree it compiles, `tests/`";
+    const EXCLUDE = "has an `exclude` key — `include` is the whole answer";
+    const OPTIONS = "sets `compilerOptions` — the node program differs from the Worker program in its `include` alone";
+    for (const { shape, config, expected } of [
+      { shape: "extends another file", config: { extends: "./tsconfig.base.json", include: ["tests/**/*.ts"] }, expected: [NOT_EXTENDING] },
+      { shape: "extends forge's base directly", config: { extends: TSCONFIG_BASE, include: ["tests/**/*.ts"] }, expected: [NOT_EXTENDING] },
+      { shape: "extends nothing", config: { include: ["tests/**/*.ts"] }, expected: [NOT_EXTENDING] },
+      { shape: "has no `include`", config: { extends: "./tsconfig.json" }, expected: [NO_INCLUDE] },
+      {
+        shape: "has an `exclude`",
+        config: { extends: "./tsconfig.json", include: ["tests/**/*.ts"], exclude: ["tests/x/**"] },
+        expected: [EXCLUDE],
+      },
+      {
+        shape: "sets compiler options",
+        config: { extends: "./tsconfig.json", include: ["tests/**/*.ts"], compilerOptions: { types: ["node"] } },
+        expected: [OPTIONS],
+      },
+      {
+        shape: "breaks every rule, keys reported in the order the file writes them",
+        config: { exclude: [], compilerOptions: {}, extends: "../tsconfig.json" },
+        expected: [NOT_EXTENDING, NO_INCLUDE, EXCLUDE, OPTIONS],
+      },
+      {
+        shape: "sets compiler options before an `exclude`",
+        config: { extends: "./tsconfig.json", compilerOptions: {}, include: ["tests/**/*.ts"], exclude: [] },
+        expected: [OPTIONS, EXCLUDE],
+      },
+    ]) {
+      it(`fails a node tsconfig that ${shape}`, () => {
+        expect(baseline({ "tsconfig.node.json": JSON.stringify(config) })).toEqual(
+          expected.map((message): Row => ["tsconfig.node.json", undefined, message]),
+        );
+      });
+    }
+
+    it("holds no `tsconfig.node.json` to anything without `baseline`", () => {
+      expect(library({ "tsconfig.node.json": JSON.stringify({ compilerOptions: { types: [] } }) })).toEqual([]);
+    });
+  });
+
+  describe("the shim named from a file the Worker program compiles", () => {
+    for (const { form, source, line } of [
+      { form: "a types reference on the first line", source: SHIM_REFERENCE, line: 1 },
+      { form: "a types reference below a comment", source: `// the node surface\n${SHIM_REFERENCE}`, line: 2 },
+      { form: "a single-quoted types reference", source: "/// <reference types='@y-core/forge/testing/node' />\n", line: 1 },
+      { form: "a side-effect import", source: 'export {};\nimport "@y-core/forge/testing/node";\n', line: 2 },
+      { form: "a type-only import", source: 'export {};\n\nimport type {} from "@y-core/forge/testing/node";\n', line: 3 },
+      { form: "a dynamic import", source: 'export const load = () => import("@y-core/forge/testing/node");\n', line: 1 },
+    ]) {
+      it(`fails ${form} in src/, at its line`, () => {
+        expect(baseline({ "src/x.ts": source })).toEqual([["src/x.ts", line, WORKER]]);
+      });
+    }
+
+    for (const { form, source, line } of [
+      {
+        form: "a side-effect import",
+        source: `/// <reference types="@y-core/forge/testing/bun" />\nimport "@y-core/forge/testing/node";\n`,
+        line: 2,
+      },
+      {
+        form: "a type-only import",
+        source: `/// <reference types="@y-core/forge/testing/bun" />\n\nimport type {} from "@y-core/forge/testing/node";\n`,
+        line: 3,
+      },
+      { form: "a types reference beside the bun one", source: `/// <reference types="@y-core/forge/testing/bun" />\n${SHIM_REFERENCE}`, line: 2 },
+    ]) {
+      it(`fails ${form} in .types/forge.d.ts, at its line`, () => {
+        expect(baseline({ ".types/forge.d.ts": source })).toEqual([[".types/forge.d.ts", line, WORKER]]);
+      });
+    }
+
+    it("fails a path reference that resolves to the shim's own file", () => {
+      const root = fixture({}, LAYOUT);
+      const target = relative(join(root, ".types"), SHIM_FILE);
+      writeFileSync(join(root, ".types/forge.d.ts"), `/// <reference types="@y-core/forge/testing/bun" />\n/// <reference path="${target}" />\n`);
+
+      expect(findingsAt(root, { baseline: true })).toEqual([[".types/forge.d.ts", 2, WORKER]]);
+    });
+
+    it("passes a path reference to another file named node.d.ts", () => {
+      expect(baseline({ "src/node.d.ts": "export {};\n", ".types/forge.d.ts": '/// <reference path="../src/node.d.ts" />\n' })).toEqual([]);
+    });
+  });
+
+  describe("a file outside the include, reached from one inside it", () => {
+    const HELPER = { "tests/helper.ts": `${SHIM_REFERENCE}export const h = 1;\n` };
+    for (const { form, files } of [
+      { form: "an extensionless import", files: { "src/worker.ts": 'import { h } from "../tests/helper";\nexport default h;\n' } },
+      { form: "an import naming the `.ts`", files: { "src/worker.ts": 'import "../tests/helper.ts";\n' } },
+      { form: "an import naming the emitted `.js`", files: { "src/worker.ts": 'import { h } from "../tests/helper.js";\nexport default h;\n' } },
+      { form: "a re-export", files: { "src/worker.ts": 'export * from "../tests/helper";\n' } },
+      { form: "a dynamic import", files: { "src/worker.ts": 'export const load = () => import("../tests/helper");\n' } },
+      { form: "a chain of two imports", files: { "src/worker.ts": 'import "./setup";\n', "src/setup.ts": 'import "../tests/helper";\n' } },
+      { form: "a path reference from .types/", files: { ".types/forge.d.ts": '/// <reference path="../tests/helper.ts" />\n' } },
+    ]) {
+      it(`fails the reached file, through ${form}`, () => {
+        expect(baseline({ ...HELPER, ...files })).toEqual([["tests/helper.ts", 1, WORKER]]);
+      });
+    }
+
+    it("fails a directory's index file, reached through an import of the directory", () => {
+      expect(baseline({ "tests/support/index.ts": SHIM_REFERENCE, "src/worker.ts": 'import "../tests/support";\n' })).toEqual([
+        ["tests/support/index.ts", 1, WORKER],
+      ]);
+    });
+
+    it("fails the shim's home in tests/ once .types/ reaches it by path", () => {
+      expect(baseline({ ".types/forge.d.ts": '/// <reference path="../tests/forge-node.d.ts" />\n' })).toEqual([
+        ["tests/forge-node.d.ts", 1, WORKER],
+      ]);
+    });
+  });
+
+  describe("what does not name the shim", () => {
+    for (const { form, files } of [
+      { form: "a commented-out import", files: { "src/x.ts": '// import "@y-core/forge/testing/node";\nexport {};\n' } },
+      { form: "an import inside a block comment", files: { "src/x.ts": '/*\nimport "@y-core/forge/testing/node";\n*/\nexport {};\n' } },
+      { form: "the specifier held in a string", files: { "src/x.ts": 'export const NAME = "@y-core/forge/testing/node";\n' } },
+      { form: "a reference to another types package", files: { "src/x.ts": '/// <reference types="node" />\nexport {};\n' } },
+      { form: "a reference to a subpath beside the shim", files: { "src/x.ts": '/// <reference types="@y-core/forge/testing/node-extra" />\n' } },
+      { form: "a referencing file in tests/ that nothing imports", files: { "tests/helper.ts": SHIM_REFERENCE } },
+      {
+        form: "a commented-out import of a referencing file",
+        files: { "tests/helper.ts": SHIM_REFERENCE, "src/worker.ts": '// import "../tests/helper";\nexport default {};\n' },
+      },
+      {
+        form: "an import into node_modules/",
+        files: { "node_modules/x/index.d.ts": SHIM_REFERENCE, "src/worker.ts": 'import "../node_modules/x/index";\n' },
+      },
+      {
+        form: "node_modules/ under an include of everything",
+        files: {
+          "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["**/*"] }),
+          "tests/forge-node.d.ts": undefined,
+          "node_modules/x/index.d.ts": SHIM_REFERENCE,
+        },
+      },
+      { form: "a dot-directory under a `**` include", files: { "src/.cache/x.ts": SHIM_REFERENCE } },
+    ]) {
+      it(`passes ${form}`, () => {
+        expect(baseline(files)).toEqual([]);
+      });
+    }
+  });
+
+  describe("what the Worker program includes", () => {
+    const REFERENCING = `${SHIM_REFERENCE}export {};\n`;
+    for (const { form, tsconfig, file } of [
+      { form: "a bare directory", tsconfig: { extends: TSCONFIG_BASE, include: ["src"] }, file: "src/a/b.ts" },
+      { form: "a file named in `include`", tsconfig: { extends: TSCONFIG_BASE, include: ["lib/x.ts"] }, file: "lib/x.ts" },
+      { form: "a `?` wildcard", tsconfig: { extends: TSCONFIG_BASE, include: ["lib/?.ts"] }, file: "lib/x.ts" },
+      { form: "a `.tsx` under `**`", tsconfig: { extends: TSCONFIG_BASE, include: ["src/**/*.tsx"] }, file: "src/a/view.tsx" },
+      { form: "a `files` entry", tsconfig: { extends: TSCONFIG_BASE, files: ["lib/x.ts"] }, file: "lib/x.ts" },
+    ]) {
+      it(`reaches ${form}`, () => {
+        expect(baseline({ "tsconfig.json": JSON.stringify(tsconfig), [file]: REFERENCING })).toEqual([[file, 1, WORKER]]);
+      });
+    }
+
+    it("reaches every file, tests/ included, when the tsconfig names neither `include` nor `files`", () => {
+      expect(baseline({ "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }), "lib/x.ts": REFERENCING })).toEqual([
+        ["lib/x.ts", 1, WORKER],
+        ["tests/forge-node.d.ts", 1, WORKER],
+      ]);
+    });
+
+    it("reaches no file outside the patterns it does name", () => {
+      expect(baseline({ "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include: ["src/*.ts"] }), "src/a/b.ts": REFERENCING })).toEqual(
+        [],
+      );
+    });
+
+    it("takes `include` from a relative base it extends, without the `.json` spelled", () => {
+      const files = {
+        "tsconfig.shared.json": JSON.stringify({ compilerOptions: { types: [] }, include: ["lib/**/*.ts"] }),
+        "tsconfig.worker.json": JSON.stringify({ extends: "./tsconfig.shared", compilerOptions: { types: [] } }),
+        "lib/x.ts": REFERENCING,
+        "src/x.ts": REFERENCING,
+      };
+
+      expect(library(files, ["tsconfig.worker.json"])).toEqual([["lib/x.ts", 1, reached("tsconfig.worker.json")]]);
+    });
+
+    it("reaches everything under the program's directory when its `extends` chain loops without an `include`", () => {
+      const files = {
+        "w/tsconfig.json": JSON.stringify({ extends: "./tsconfig.loop.json" }),
+        "w/tsconfig.loop.json": JSON.stringify({ extends: "./tsconfig.json" }),
+        "w/x.ts": REFERENCING,
+        "lib/x.ts": REFERENCING,
+      };
+
+      expect(library(files, ["w/tsconfig.json"])).toEqual([["w/x.ts", 1, reached("w/tsconfig.json")]]);
+    });
+  });
+
+  describe("the shim in a Worker program's `types`", () => {
+    it("fails it under `baseline` both as an override of the base and as the shim", () => {
+      const tsconfig = { extends: TSCONFIG_BASE, include: ["src/**/*.ts"], compilerOptions: { types: ["@y-core/forge/testing/node"] } };
+
+      expect(baseline({ "tsconfig.json": JSON.stringify(tsconfig) })).toEqual([
+        [
+          "tsconfig.json",
+          undefined,
+          "overrides the base's `types` — a local compiler option is an addition; a change to a base one is made in the base",
+        ],
+        ["tsconfig.json", undefined, LISTED],
+      ]);
+    });
+
+    it("fails it in a named program, and in the base a named program extends", () => {
+      const listed = { compilerOptions: { types: ["@y-core/forge/testing/node"] }, include: ["src/**/*.ts"] };
+
+      expect(library({ "tests/fixtures/x/tsconfig.json": JSON.stringify(listed) }, ["tests/fixtures/x/tsconfig.json"])).toEqual([
+        ["tests/fixtures/x/tsconfig.json", undefined, LISTED],
+      ]);
+      expect(
+        library(
+          { "tests/fixtures/x/base.json": JSON.stringify(listed), "tests/fixtures/x/tsconfig.json": JSON.stringify({ extends: "./base.json" }) },
+          ["tests/fixtures/x/tsconfig.json"],
+        ),
+      ).toEqual([["tests/fixtures/x/tsconfig.json", undefined, LISTED]]);
+    });
+
+    it("passes a program whose `types` names another package", () => {
+      const program = { compilerOptions: { types: ["@y-core/forge/testing/bun"] }, include: ["src/**/*.ts"] };
+
+      expect(library({ "tests/fixtures/x/tsconfig.json": JSON.stringify(program) }, ["tests/fixtures/x/tsconfig.json"])).toEqual([]);
+    });
+  });
+
+  describe("`workerPrograms`", () => {
+    const PROGRAM = "tests/fixtures/x/tsconfig.json";
+    const PROGRAM_CONFIG = JSON.stringify({ compilerOptions: { types: [] }, include: ["src/**/*.ts"] });
+
+    it("fails a referencing file a named program reaches, naming that program", () => {
+      expect(library({ [PROGRAM]: PROGRAM_CONFIG, "tests/fixtures/x/src/worker.ts": SHIM_REFERENCE }, [PROGRAM])).toEqual([
+        ["tests/fixtures/x/src/worker.ts", 1, reached(PROGRAM)],
+      ]);
+    });
+
+    it("fails a named program that is missing", () => {
+      expect(library({}, [PROGRAM])).toEqual([[PROGRAM, undefined, "is missing — `workerPrograms` names it"]]);
+    });
+
+    it("fails a named program that is not a JSON object", () => {
+      expect(library({ [PROGRAM]: "[]" }, [PROGRAM])).toEqual([[PROGRAM, undefined, "is not a JSON object"]]);
+    });
+
+    it("judges no program without `workerPrograms` or `baseline`", () => {
+      expect(library({ "tsconfig.json": JSON.stringify({ compilerOptions: { types: [] } }), "src/x.ts": SHIM_REFERENCE })).toEqual([]);
+    });
+
+    it("judges every program it names under `baseline`, the root tsconfig among them", () => {
+      expect(
+        baseline({ [PROGRAM]: PROGRAM_CONFIG, "tests/fixtures/x/src/worker.ts": SHIM_REFERENCE, "src/x.ts": SHIM_REFERENCE }, [
+          "tsconfig.json",
+          PROGRAM,
+        ]),
+      ).toEqual([
+        ["src/x.ts", 1, WORKER],
+        ["tests/fixtures/x/src/worker.ts", 1, reached(PROGRAM)],
+      ]);
+    });
+
+    it("reports a missing default `tsconfig.json` once, as the baseline's own finding", () => {
+      expect(baseline({ "tsconfig.json": undefined })).toEqual([["tsconfig.json", undefined, "is missing"]]);
+    });
+  });
+
+  it("reports findings by file, then by line, whatever order they are reached in", () => {
+    const files = {
+      "src/worker.ts": 'import "../lib/a";\n',
+      "src/z.ts": SHIM_REFERENCE,
+      "lib/a.ts": `import "@y-core/forge/testing/node";\n${SHIM_REFERENCE}`,
+    };
+
+    expect(baseline(files)).toEqual([
+      ["lib/a.ts", 1, WORKER],
+      ["lib/a.ts", 2, WORKER],
+      ["src/z.ts", 1, WORKER],
+    ]);
+  });
+});
+
 describe("checkConfigFiles() — the manifest", () => {
   const SCHEDULED = { scripts: { "verify:scheduled": "forge verify --tier scheduled" } };
 
@@ -523,6 +878,7 @@ describe("checkConfigFiles() — the manifest", () => {
       ".oxlintrc.json": OXLINT,
       ".oxfmtrc.json": OXFMT,
       "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE }),
+      "tsconfig.node.json": JSON.stringify({ extends: "./tsconfig.json", include: ["tests/**/*.ts"] }),
       "bunfig.toml": BUNFIG,
     };
     const FORGE = JSON.parse(readFileSync(join(import.meta.dir, "../../../../package.json"), "utf-8")) as {

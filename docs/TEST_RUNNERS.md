@@ -74,10 +74,11 @@ base.
 and fails in an app that has dropped the package. A call to a function imported from `"bun"` types the same in both, because the stub's module
 merges with `bun-types` rather than competing with it.
 
-**One home for each stub, and an app copies neither.** An app's `.types/forge.d.ts` references `@y-core/forge/testing/node` and
-`@y-core/forge/testing/bun`, and a call neither declares is widened here, so the fleet's suites type alike. Both declare modules only —
-`src/testing/stubs.test.ts` fails a top-level declaration — and `typecheck:testing-stubs-consumer` compiles the apps' calls against them under
-`"types": []` (`tests/fixtures/testing-stubs-consumer/`). An app keeps a local stub only for a module neither declares.
+**One home for each stub, and an app copies neither.** An app references `@y-core/forge/testing/bun` from `.types/forge.d.ts` and
+`@y-core/forge/testing/node` from one file that only its node program compiles (§7f), and a call neither declares is widened here, so the fleet's
+suites type alike. Both declare modules only — `src/testing/stubs.test.ts` fails a top-level declaration — and `typecheck:testing-stubs-consumer`
+compiles the apps' calls against them under `"types": []` (`tests/fixtures/testing-stubs-consumer/`). An app keeps a local stub only for a module
+neither declares.
 
 ### 1c. The browser set
 
@@ -437,16 +438,19 @@ pull a module that its program cannot type. Off it, a file reaches the symbol on
 non-`mod.ts` export target its barrel never re-exports out of that barrel's `@public` coverage walk, so "published but off the barrel" is a shape
 the gate holds rather than tolerates.
 
-**A suite that imports `@y-core/forge/testing/snapshot`, `/d1` or `/harness` references the shim, and then needs no `exclude`.**
+**A suite that imports `@y-core/forge/testing/snapshot`, `/d1` or `/harness` compiles in a program that references the shim, and then needs no
+`exclude`.**
 `@y-core/forge/testing/node` is a types-only subpath declaring the node surface those three reach, and the node calls the fleet's tests make
-(§1b). Where the reference goes is `src/testing/README.md`'s.
+(§1b). Where an app's reference goes is `src/testing/README.md`'s.
 
 <!-- rule:forge-node-shim-own-program --> **The reference reaches the whole program, not the one file.** The shim declares no globals, but its
 `node:*` modules resolve for every file the program includes, so a Worker file compiled beside a referencing suite can import `node:os` and
 typecheck. Keep Worker code in a program no referencing file joins; dropping the file from `include`, or adding `node` to `types`, is not the
-supported way. A consumer's `tests/` is the node program, Playwright specs included ([`CONFIG_BASELINE.md`][cb-1] §1). Forge holds both halves in
-`tests/fixtures/workers-consumer/`, both under `"types": []`: `tsconfig.json` compiles the Worker files with no shim (`typecheck:workers-consumer`),
-and `tsconfig.node.json` the snapshot, d1 and harness suites against it (`typecheck:workers-consumer-node`).
+supported way. A consumer's `tests/` is the node program, Playwright specs included, and its `validate-config-files` row fails a reference that its
+Worker program reaches ([`CONFIG_BASELINE.md`][cb-1] §1). Forge holds both halves in `tests/fixtures/workers-consumer/`, both under `"types": []`:
+`tsconfig.json` compiles the Worker files with no shim (`typecheck:workers-consumer`), and `tsconfig.node.json` the snapshot, d1 and harness suites
+against it (`typecheck:workers-consumer-node`). The Worker half holds `no-node-shim.ts`, whose `import "node:os"` is expected to fail, so a
+reference that joins that program fails `typecheck:workers-consumer`, and forge's `validate-config-files` scans the same program.
 
 **`@y-core/forge/testing/harness` is off the barrel for the same reason.** `src/testing/harness.ts` imports `wrangler` and `node:path`, and
 `serveWorker` (§1f) runs only under node.

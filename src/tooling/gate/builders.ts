@@ -526,10 +526,12 @@ export function devBundleStep(config: DevBundleCheckConfig, options: StepOptions
 
 /** Holds every `config/*.config.ts` to one default export that calls an imported `define*` helper. @public */
 export function configFileStep(config: ConfigFileCheckConfig, options: StepOptions = {}): CheckStep {
+  const scansProgram = (config.workerPrograms ?? (config.baseline === true ? ["tsconfig.json"] : [])).length > 0;
+  if (scansProgram) return checkStep("validate-config-files", () => checkConfigFiles(config), options);
   const watches = [
     "config/**",
     ...(config.baseline === true
-      ? [".oxlintrc.json*", ".oxfmtrc.json*", "tsconfig.json*", ".gitignore", "tests/**", "playwright.config.ts"]
+      ? [".oxlintrc.json*", ".oxfmtrc.json*", "tsconfig.json*", "tsconfig.node.json", ".gitignore", "tests/**", "playwright.config.ts"]
       : config.markdown === true
         ? [".oxfmtrc.json*"]
         : []),

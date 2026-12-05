@@ -100,6 +100,10 @@ file with no test findable from its own name.
 <!-- rule:apps-testing-browser-dir-name --> The directory takes the same word as the `test:browser` verb that runs it, so the directory and the
 command a reader types are one name. That is a naming rule for a directory that exists, not a requirement to grow one.
 
+A suite that calls node — a Playwright spec, or one that reaches a node-only `@y-core/forge/testing` subpath such as `snapshot`, `d1` or
+`harness` — sits under `tests/` whatever the repository's placement, because that directory is the node program ([`CONFIG_BASELINE.md`][cb-1]
+§1); like the browser set, the exception is the runner's, not the repository's.
+
 ### 2b. The browser-spec suffix is `*.browser.ts`
 
 <!-- rule:apps-testing-browser-suffix --> The suffix is fleet-wide rather than a repository's choice. The unit runner collects `*.test.*`,
@@ -515,6 +519,7 @@ environment, because a worker past it only queues; a set whose specs share one d
 [b-2]: ./BOUNDARIES.md#2-middleware-ordering-and-guard-placement
 [b-2d]: ./BOUNDARIES.md#2d-rejection-status-discipline
 [b-5b]: ./BOUNDARIES.md#5b-required-false--non-security-features-only
+[cb-1]: ./CONFIG_BASELINE.md#1-the-tsconfig-base
 [cr-3b]: ./CODE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
 [cr-3c]: ./CODE_REVIEW.md#3c-tier-3--judgment
 [cr-5d]: ../shared/CODE_RULES.md#5d-tests-are-not-exempt

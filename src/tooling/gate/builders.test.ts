@@ -856,6 +856,31 @@ describe("configFileStep()", () => {
     expect(configFileStep({ root: "/nowhere" }, { watches: ["x/**"] }).watches).toEqual(["x/**"]);
   });
 
+  it("declares no watches under `baseline`, since the Worker program it scans reaches `.types/` and whatever its imports reach", () => {
+    expect(Object.hasOwn(configFileStep({ root: "/nowhere", baseline: true }), "watches")).toBe(false);
+  });
+
+  it("declares no watches for a named Worker program, however narrow its directory", () => {
+    expect(Object.hasOwn(configFileStep({ root: "/nowhere", workerPrograms: ["tests/fixtures/x/tsconfig.json"] }), "watches")).toBe(false);
+  });
+
+  it("watches the tool configs and both tsconfigs under `baseline` when no Worker program is scanned", () => {
+    expect(configFileStep({ root: "/nowhere", baseline: true, workerPrograms: [] }).watches).toEqual([
+      "config/**",
+      ".oxlintrc.json*",
+      ".oxfmtrc.json*",
+      "tsconfig.json*",
+      "tsconfig.node.json",
+      ".gitignore",
+      "tests/**",
+      "playwright.config.ts",
+    ]);
+  });
+
+  it("still takes the caller's watches over a scanned Worker program", () => {
+    expect(configFileStep({ root: "/nowhere", baseline: true }, { watches: ["x/**"] }).watches).toEqual(["x/**"]);
+  });
+
   it("runs the config-file check over the root it was given", async () => {
     const root = gateFixtureRoot({ "config/x.config.ts": 'import { defineX } from "x";\nexport default defineX({});\n' });
 

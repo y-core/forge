@@ -218,7 +218,6 @@ batch rolling back — open a real database instead. `openTestD1` starts wrangle
 It reads the migrations from the directory that `config/db.config.ts` names:
 
 ```ts
-/// <reference types="@y-core/forge/testing/node" />
 import { expect, test } from "@playwright/test";
 import { openTestD1, type TestD1 } from "@y-core/forge/testing/d1";
 
@@ -530,12 +529,12 @@ nothing else from forge. A shared helper that imports `@y-core/forge/testing` st
 ## Comparing text against a committed fixture
 
 `@y-core/forge/testing/snapshot` compares a string against a file on disk and reports the lines on which they disagree. It is node-only: a suite
-imports it by name, references the types shim in the file that imports it, and needs no `exclude` and no `node` entry in its `types` array
+under `tests/` imports it by name, where the node program's one reference to the types shim covers it, and needs no `exclude` and no `node`
+entry in its `types` array
 ([`TEST_RUNNERS.md`][tr-7f] §7f). It takes a string, so anything that renders to text can use it: a PDF layout description, a generated schema,
 a CLI transcript.
 
 ```ts
-/// <reference types="@y-core/forge/testing/node" />
 import { expect, test } from "bun:test";
 import { matchTextSnapshot } from "@y-core/forge/testing/snapshot";
 
@@ -585,14 +584,29 @@ test("the catalog demonstrates every forge component", () => {
 
 ## Typing node and bun in tests
 
-A forge app's tests compile under `"types": []`, so `node:*`, `bun:test` and `bun:sqlite` need declarations that add no global to the Worker. Two
-types-only subpaths hold them. One file in `.types/` references both:
+A forge app compiles a Worker program and a node program under `"types": []`, so `node:*`, `bun:test` and `bun:sqlite` need declarations that
+add no global to the Worker. The types-only subpaths `./testing/node` and `./testing/bun` hold them, and each is referenced once, from the program
+that needs it ([`CONFIG_BASELINE.md`][cb-1] §1). `tsconfig.json` compiles `src/` and `.types/`, and both programs read the bun reference:
 
 ```ts
 // .types/forge.d.ts
-/// <reference types="@y-core/forge/testing/node" />
 /// <reference types="@y-core/forge/testing/bun" />
 ```
+
+`tsconfig.node.json` extends it and compiles `tests/`, so a suite that calls node — `testing/snapshot`, `testing/d1`, `testing/harness`, a
+Playwright spec — lives there, and one file in it references the node shim:
+
+```json
+{ "extends": "./tsconfig.json", "include": ["tests/**/*.ts", "tests/**/*.tsx", ".types/**/*.d.ts"] }
+```
+
+```ts
+// tests/forge-node.d.ts
+/// <reference types="@y-core/forge/testing/node" />
+```
+
+The reference reaches every file of the program that holds it, so `validate-config-files` fails one that the Worker program reaches
+([`TEST_RUNNERS.md`][tr-7f] §7f).
 
 `./testing/node` declares the node modules that the fleet's tests call. `./testing/bun` declares `bun:test` and `bun:sqlite`. Both are `declare
 module` only. Keep a local stub for a module that neither declares. A call that neither stub types is a forge change, not a local widening
@@ -627,6 +641,7 @@ value to survive a round trip through an unmodelled table, hand the code a store
 - [`TESTING.md`][t-4] §4 — fakes over mocks, and the no-mock-library ban
 
 [auth-readme]: ../auth/README.md
+[cb-1]: ../../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [storage-readme]: ../storage/README.md

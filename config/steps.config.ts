@@ -206,7 +206,7 @@ const TIERS: StepTiers = {
     menuNamingStep({ root: ROOT }),
     crossEngineTagsStep({ root: ROOT }),
     coLocationStep({ root: ROOT, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
-    configFileStep({ root: ROOT, markdown: true, nodeSubpaths: pkg.forge.node }),
+    configFileStep({ root: ROOT, markdown: true, nodeSubpaths: pkg.forge.node, workerPrograms: [CONSUMER_TSCONFIG] }),
     commentBudgetStep({ root: ROOT, sources: COMMENT_BUDGET_SOURCES, licences: LICENCE_HEADERS, coverTracked: true }),
     noBuildStep({ steps: () => declaredSteps(TIERS) }),
     packagingStep({

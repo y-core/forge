@@ -22,12 +22,14 @@ export default defineRules([
   },
   {
     id: "config-baseline-tsconfig-extends-base",
-    statement: "`tsconfig.json` shall extend `TSCONFIG_BASE` and shall not set a compiler option the base already sets.",
+    statement:
+      "`tsconfig.json` shall extend `TSCONFIG_BASE` and shall not set a compiler option the base already sets, and `tsconfig.node.json` shall extend `./tsconfig.json` and set nothing but `include`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "config-baseline-tsconfig-no-exclude",
-    statement: "`tsconfig.json` shall not have an `exclude` key.",
+    statement:
+      "Neither `tsconfig.json` nor `tsconfig.node.json` shall have an `exclude` key, and no file `tsconfig.json` reaches shall reference `@y-core/forge/testing/node`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {

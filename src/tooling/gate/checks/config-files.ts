@@ -1,12 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { stripJsonc } from "../../cli/jsonc";
 import { checkResult, fail, scannedNothing } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { balancedSpan, blankSourceLiterals, collectFiles, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
+import { balancedSpan, blankSourceComments, blankSourceLiterals, collectFiles, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
 import type { ConfigFileCheckConfig } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
@@ -35,6 +35,22 @@ const LINT_IGNORES = [".forge/**", ".types/**"];
 
 // Everything else the oxlint base sets is inherited; restating it locally would replace the base's value.
 const OXLINT_LOCAL_KEYS = new Set(["$schema", "extends", "ignorePatterns", "rules", "overrides"]);
+
+const NODE_SHIM = "@y-core/forge/testing/node";
+
+const NODE_SHIM_FILE = resolve(dirname(fileURLToPath(import.meta.url)), "../../../testing/node.d.ts");
+
+const NODE_TSCONFIG = "tsconfig.node.json";
+
+const NODE_TSCONFIG_PARENT = "./tsconfig.json";
+
+const PROGRAM_SOURCE = /\.(?:d\.)?[cm]?tsx?$/;
+
+const IMPLICIT_EXCLUDES = new Set(["node_modules", "bower_components", "jspm_packages"]);
+
+const REFERENCE = /^[ \t]*\/\/\/[ \t]*<reference[ \t]+(types|path)[ \t]*=[ \t]*["']([^"']+)["']/gm;
+
+const SPECIFIER = /\b(?:import|from)\s*\(?\s*["']([^"']+)["']/g;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -223,6 +239,25 @@ function checkTsconfig(root: string, base: JsonObject): Finding[] {
   return findings;
 }
 
+function checkNodeProgram(root: string): Finding[] {
+  const file = NODE_TSCONFIG;
+  const { config, findings } = localConfig(root, file);
+  if (config === undefined) return findings;
+  if (config["extends"] !== NODE_TSCONFIG_PARENT)
+    findings.push(
+      fail("does not extend `./tsconfig.json` — the node program takes the Worker program's options and adds only its `include`", { file }),
+    );
+  if (!("include" in config)) findings.push(fail("has no `include` — the node program names the tree it compiles, `tests/`", { file }));
+  for (const key of Object.keys(config).filter((name) => name !== "extends" && name !== "include")) {
+    findings.push(
+      key === "exclude"
+        ? fail("has an `exclude` key — `include` is the whole answer", { file })
+        : fail(`sets \`${key}\` — the node program differs from the Worker program in its \`include\` alone`, { file }),
+    );
+  }
+  return findings;
+}
+
 const MANIFEST = "package.json";
 
 const SCHEDULED_SCRIPT = "verify:scheduled";
@@ -364,13 +399,14 @@ function checkAmbientTypes(root: string): Finding[] {
   });
 }
 
-/** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases: each extends its base, and every local entry is an addition. @public */
+/** Holds `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig.json` to forge's bases, and `tsconfig.node.json` to extending `tsconfig.json` with an `include` of its own and nothing else: each extends its base, and every local entry is an addition. @public */
 export function checkConfigBaseline(root: string): Finding[] {
   const base = (name: string): JsonObject => readJson(join(BASES, name)) as JsonObject;
   return [
     ...checkOxlint(root, base("oxlint.base.json")),
     ...checkOxfmt(root, base("oxfmt.base.json")),
     ...checkTsconfig(root, base("tsconfig.app.json")),
+    ...checkNodeProgram(root),
   ];
 }
 
@@ -443,6 +479,147 @@ function checkHarnessIgnored(root: string): Finding[] {
   ];
 }
 
+interface ProgramPatterns {
+  dir: string;
+  include: string[];
+  files: string[];
+}
+
+function programPatterns(path: string, seen: Set<string> = new Set()): ProgramPatterns | undefined {
+  if (seen.has(path) || !existsSync(path)) return undefined;
+  seen.add(path);
+  const config = readJson(path);
+  if (typeof config === "string") return undefined;
+  if ("include" in config || "files" in config)
+    return { dir: dirname(path), include: stringsOf(config["include"]), files: stringsOf(config["files"]) };
+  const parent = config["extends"];
+  if (typeof parent !== "string" || !parent.startsWith(".")) return undefined;
+  const target = resolve(dirname(path), parent);
+  return programPatterns(target.endsWith(".json") ? target : `${target}.json`, seen);
+}
+
+function isProgramFile(path: string): boolean {
+  return PROGRAM_SOURCE.test(path) && existsSync(path) && statSync(path).isFile();
+}
+
+function walkTree(dir: string): string[] {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith(".") || IMPLICIT_EXCLUDES.has(entry.name)) return [];
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return walkTree(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
+function includedFiles(dir: string, pattern: string): string[] {
+  const absolute = resolve(dir, pattern).split(sep).join("/");
+  const glob = /[*?.]/.test(absolute.split("/").at(-1) ?? "") ? absolute : `${absolute}/**/*`;
+  const segments = glob.split("/");
+  const firstWildcard = segments.findIndex((segment) => /[*?]/.test(segment));
+  if (firstWildcard === -1) return isProgramFile(glob) ? [glob] : [];
+  return walkTree(segments.slice(0, firstWildcard).join("/")).filter((file) => PROGRAM_SOURCE.test(file) && matchesGlob(file, glob));
+}
+
+function realPath(path: string): string {
+  return existsSync(path) ? realpathSync(path) : path;
+}
+
+function isNodeShimFile(path: string): boolean {
+  return realPath(path) === realPath(NODE_SHIM_FILE);
+}
+
+function resolvedSource(target: string): string | undefined {
+  const candidates = [
+    target,
+    `${target}.ts`,
+    `${target}.tsx`,
+    `${target}.d.ts`,
+    target.replace(/\.js$/, ".ts"),
+    target.replace(/\.jsx?$/, ".tsx"),
+    join(target, "index.ts"),
+    join(target, "index.tsx"),
+    join(target, "index.d.ts"),
+  ];
+  return candidates.find(isProgramFile);
+}
+
+function linkedFiles(file: string): string[] {
+  const source = readFileSync(file, "utf-8");
+  const specifiers = [...blankSourceComments(source).matchAll(SPECIFIER)]
+    .map((match) => match[1] ?? "")
+    .filter((specifier) => specifier.startsWith("./") || specifier.startsWith("../"));
+  const paths = [...source.matchAll(REFERENCE)].filter((match) => match[1] === "path").map((match) => match[2] ?? "");
+  return [...specifiers, ...paths].flatMap((target) => {
+    const resolved = resolvedSource(resolve(dirname(file), target));
+    return resolved === undefined || isNodeShimFile(resolved) ? [] : [resolved];
+  });
+}
+
+function followedFiles(root: string, start: readonly string[]): string[] {
+  const reached = new Set(start);
+  const queue = [...reached];
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    for (const target of linkedFiles(file)) {
+      const path = relative(root, target);
+      if (reached.has(target) || path.startsWith("..") || path.split(sep).includes("node_modules")) continue;
+      reached.add(target);
+      queue.push(target);
+    }
+  }
+  return [...reached];
+}
+
+function programFiles(root: string, program: string): string[] {
+  const patterns = programPatterns(program) ?? { dir: dirname(program), include: ["**/*"], files: [] };
+  const included = [
+    ...patterns.include.flatMap((pattern) => includedFiles(patterns.dir, pattern)),
+    ...patterns.files.map((file) => resolve(patterns.dir, file)).filter(isProgramFile),
+  ];
+  return followedFiles(root, included)
+    .map((file) => relative(root, file).split(sep).join("/"))
+    .sort();
+}
+
+function shimReferences(source: string, file: string): number[] {
+  const lines: number[] = [];
+  for (const match of source.matchAll(REFERENCE)) {
+    const target = match[2] ?? "";
+    const named = match[1] === "types" ? target === NODE_SHIM : isNodeShimFile(resolve(dirname(file), target));
+    if (named) lines.push(lineAt(source, match.index));
+  }
+  const code = blankSourceComments(source);
+  for (const match of code.matchAll(SPECIFIER)) if (match[1] === NODE_SHIM) lines.push(lineAt(code, match.index));
+  return lines.sort((a, b) => a - b);
+}
+
+function checkWorkerProgram(root: string, program: string, defaulted: boolean): Finding[] {
+  const path = resolve(root, program);
+  if (!existsSync(path)) return defaulted ? [] : [fail("is missing — `workerPrograms` names it", { file: program })];
+  const config = readJson(path);
+  if (typeof config === "string") return defaulted ? [] : [fail(config, { file: program })];
+  const findings: Finding[] = [];
+  const types = declaredTypes(root, program);
+  if (Array.isArray(types) && types.includes(NODE_SHIM))
+    findings.push(
+      fail(
+        `lists \`${NODE_SHIM}\` in \`types\`, so every file it compiles sees the node modules — reference the shim from the node program instead`,
+        { file: program },
+      ),
+    );
+  for (const file of programFiles(root, path)) {
+    for (const line of shimReferences(readFileSync(join(root, file), "utf-8"), join(root, file))) {
+      findings.push(
+        fail(
+          `references \`${NODE_SHIM}\`, and \`${program}\` compiles it with the Worker files, where \`node:*\` would then typecheck — reference it from a file only the node program compiles`,
+          { file, line },
+        ),
+      );
+    }
+  }
+  return findings;
+}
+
 /** The `config/` files a `*.config.ts` reaches through sibling imports, directly or through another module there. */
 function importedModules(dir: string, entries: readonly string[], present: ReadonlySet<string>): Set<string> {
   const reached = new Set<string>();
@@ -509,7 +686,7 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   return findings;
 }
 
-/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, and the Playwright config to `nodeSubpaths`. @public */
+/** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs, toolchain pins and the harness's `.gitignore` line to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, the Playwright config to `nodeSubpaths`, and every `workerPrograms` tsconfig to reaching no file, and listing no `types` entry, that names the node shim. @public */
 export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
   if (files.length === 0) return scannedNothing("`config/` holds no `*.config.ts` module", "config-files");
@@ -520,9 +697,13 @@ export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
     ...(config.nodeSubpaths === undefined ? [] : checkPlaywrightImports(config.root, config.nodeSubpaths)),
     ...checkManifest(config.root, config.baseline === true),
   ];
-  if (config.baseline !== true) return checkResult([...findings, ...checkAmbientTypes(config.root)], `${files.length} config module(s)`);
+  const defaulted = config.workerPrograms === undefined;
+  const programs = config.workerPrograms ?? (config.baseline === true ? ["tsconfig.json"] : []);
+  const programFindings = programs.flatMap((program) => checkWorkerProgram(config.root, program, defaulted));
+  if (config.baseline !== true)
+    return checkResult([...findings, ...checkAmbientTypes(config.root), ...programFindings], `${files.length} config module(s)`);
   return checkResult(
-    [...findings, ...checkConfigBaseline(config.root), ...checkHarnessIgnored(config.root)],
+    [...findings, ...checkConfigBaseline(config.root), ...checkHarnessIgnored(config.root), ...programFindings],
     `${files.length} config module(s) and the tool configs`,
   );
 }

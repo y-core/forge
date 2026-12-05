@@ -1849,7 +1849,10 @@ export default defineRules([
   {
     id: "forge-node-shim-own-program",
     statement: "A suite referencing the node shim shall compile in a program of its own, not beside the Worker files.",
-    detectors: [{ kind: "review" }],
+    detectors: [
+      { kind: "step", label: "typecheck:workers-consumer" },
+      { kind: "step", label: "validate-config-files" },
+    ],
   },
   {
     id: "forge-ui-server-not-in-browser",
