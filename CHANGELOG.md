@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.4] — 2026-12-05
+
 ### Breaking Changes
 
 - **`cloudflareWorkerSteps()` emits `validate-declared-imports` on the `static` tier, so an app's gate fails an import of a package its
@@ -3107,6 +3113,7 @@ the Worker secret holding the D1 token if nothing else reads it. Schedule `forge
 - **`lintPluginStep`, `chromiumBundleStep` and `totpBundleStep` are replaced by `bundleStep(label, config)`** in `@y-core/forge/tooling/gate`.
   No consuming app calls them.
 
+[0.8.4]: https://github.com/y-core/forge/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/y-core/forge/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/y-core/forge/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/y-core/forge/compare/v0.8.0...v0.8.1
