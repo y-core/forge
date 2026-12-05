@@ -33,14 +33,17 @@ own stylesheet: its `@source` lines cover those classes. To skip the import, pas
 
 ## See also
 
-- [`docs/NAMESPACES.md`][namespaces-5j] §5j — why every renderer is a child of this container, and the bare-component carve-out that `render/pdf`
+- [`docs/NAMESPACES.md`][n-5j] §5j — why every renderer is a child of this container, and the bare-component carve-out that `render/pdf`
   takes
+- [`src/http/README.md`][http-readme] — the response builders that send what each renderer produces
+- [`src/html/README.md`][html-readme] — the escaping primitives every renderer writes through
 
+[html-readme]: ../html/README.md
 [htmx-readme]: ./htmx/README.md
 [htmx-styling]: ./htmx/README.md#choosing-how-the-banners-are-styled
 [http-readme]: ../http/README.md
 [jsx-readme]: ./jsx/README.md
 [markdown-dialect]: ./markdown/README.md#composing-a-dialect
 [markdown-readme]: ./markdown/README.md
-[namespaces-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[n-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
 [pdf-readme]: ./pdf/README.md

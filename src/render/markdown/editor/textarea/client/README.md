@@ -6,9 +6,9 @@ audience: consumer
 
 # `@y-core/forge/render/markdown/editor/textarea/client`
 
-Markdown editing keys for a plain `<textarea>`: Enter continues a list, Mod-B, Mod-I, Mod-E and Mod-K wrap the selection, and Mod-Enter submits
-the form. The edits are the commands from `@y-core/forge/render/markdown`, so a list item is whatever the renderer reads as one. It loads no
-CodeMirror; for a rendered, decorated editor use the [viewport][viewport].
+You give a plain `<textarea>` markdown editing keys: Enter continues a list, Mod-B, Mod-I, Mod-E and Mod-K wrap the selection, and Mod-Enter
+submits the form. The edits are the commands from `@y-core/forge/render/markdown`, so a list item is whatever the renderer reads as one. It loads
+no CodeMirror; for a rendered, decorated editor use the [viewport][client-readme].
 
 ```ts
 import { mountMarkdownTextarea } from "@y-core/forge/render/markdown/editor/textarea/client";
@@ -19,17 +19,10 @@ It runs only in the browser.
 
 ---
 
-## Adding markdown keys to a form
+## Getting started
 
-Mark each textarea with `data-markdown`, then mount once on an element that contains them. One listener serves every marked textarea inside it,
-including ones swapped in later, so mount the form or the page region rather than each field.
-
-```html
-<form id="comment">
-  <textarea name="body" data-markdown></textarea>
-  <textarea name="note"></textarea>
-</form>
-```
+Mark each textarea with `data-markdown` — `<textarea name="body" data-markdown></textarea>` — then mount once on an element that contains them.
+One listener serves every marked textarea inside it, including ones swapped in later, so mount the form or the page region rather than each field.
 
 ```ts
 import { mountMarkdownTextarea } from "@y-core/forge/render/markdown/editor/textarea/client";
@@ -41,7 +34,7 @@ const dispose = form === null ? null : mountMarkdownTextarea(form, { onSubmit: (
 A textarea without `data-markdown` keeps its plain keys. Mounting the same element again returns the first disposer, so setup that runs twice
 does not bind the keys twice.
 
-## What each key does
+## Typing lists, formatting and submitting
 
 Enter at the end of a list item starts the next one, and Enter on an empty item ends the list; anywhere else it is a plain line break. The rules
 are `continueList`'s, in [Editing markdown as it is typed][editing]. Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick or link brackets
@@ -53,7 +46,7 @@ Mod-Enter calls `onSubmit` with the textarea and inserts nothing. If `onSubmit` 
 Each edit goes through the browser's own editing, so undo takes it back like typing, and the textarea fires `input` as it does for typing. If the
 browser refuses that editing command, the edit is written with `setRangeText` and one `input` event instead, and undo does not take it back.
 
-The textarea keeps the browser's behaviour for a key in these cases:
+The textarea keeps the browser's behavior for a key in these cases:
 
 - Shift or Alt is held.
 - An input method is composing.
@@ -64,5 +57,13 @@ The textarea keeps the browser's behaviour for a key in these cases:
 
 Call the disposer when the region goes away. It removes the listener, and mounting again afterwards starts fresh.
 
+## See also
+
+- [`docs/NAMESPACES.md`][n-5j] §5j — why this controller sits beside the viewport rather than in `ui/client`
+- [`src/render/markdown/README.md`][markdown-readme] — the editing commands these keys run
+- [`src/render/markdown/editor/client/README.md`][client-readme] — the CodeMirror viewport, for a rendered and decorated editor
+
+[client-readme]: ../../client/README.md
 [editing]: ../../../README.md#editing-markdown-as-it-is-typed
-[viewport]: ../../client/README.md
+[markdown-readme]: ../../../README.md
+[n-5j]: ../../../../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer

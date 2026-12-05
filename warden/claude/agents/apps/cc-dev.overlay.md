@@ -24,7 +24,8 @@ or `node_modules` (`FORGE_CONSUMPTION.md` §2); a capability a second applicatio
 Hold these while you write:
 
 - Each module's layer decides what it imports (`APP_ARCHITECTURE.md` §2, linted).
-- Guards sit in the route's middleware list in `BOUNDARIES.md` §2c's order, never inline.
+- Request-only guards go in a covering chain group, identity and parameter guards in the route's middleware list, never inline
+  (`BOUNDARIES.md` §2b, §2c).
 - Services take validated domain objects (`BOUNDARIES.md` §3a).
 - Configured scalars come through the config accessor, never `c.env` (`APP_ARCHITECTURE.md` §3a).
 - No module-level mutable state (`WORKERS_PLATFORM.md` §1b).

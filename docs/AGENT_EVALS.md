@@ -4,11 +4,15 @@ description: "How forge measures an agent's work on fixed tasks: the task layout
 audience: internal
 ---
 
-# Agent Evals
+# Agent evals
 
 > Owns the agent-eval method: what a task directory holds, what one run does, how each recorded figure is read, and the rule that decides whether a
-> re-run regressed. The harness that implements it is `src/tooling/dev/eval/`, run as `bun run eval run|check|compare`; it is a developer tool
-> and never Worker-reachable ([`NAMESPACES.md`][namespaces-5g] §5g).
+> re-run regressed. Its one task section, §7, walks through refreshing a patch that does not apply. The harness that implements it is
+> `src/tooling/dev/eval/`, run as `bun run eval run|check|compare`; it is a developer tool and never Worker-reachable
+> ([`NAMESPACES.md`][n-5g] §5g).
+>
+> Reader: a contributor who writes an eval task, runs a round, or reads from the figures whether a change to the corpus or its tooling made agents
+> worse.
 >
 > Defers to: `src/tooling/dev/eval/types.ts` for every field of a task spec and a round file; `src/tooling/dev/eval/run.ts` for the session argv and
 > its tool list; `src/tooling/dev/eval/session.ts` for the timings that drive an interactive session; [`CODE_REVIEW.md`][cr-1b] §1b for the shape of
@@ -18,27 +22,27 @@ audience: internal
 
 ## 0. Quick Reference
 
-- §1 Why the Evals Exist: proof that a change to the corpus or its tooling has not made agents worse
-- §2 The Task Directory Layout: what `tests/evals/<task>/` holds and what `eval check` proves about it
-- §2a The `task.json` Spec: the fields, and the trap and detector shapes
-- §2b Proving a Spec Without a Session: the checks `eval check` runs before any session is spent
-- §3 One Run of a Task: a fresh session in a throwaway tree, with no MCP server, never merged
-- §3a The Tree a Session Runs In: a detached forge worktree or a copy of the consumer template
-- §3b The Author Session and the Review Session: the order of a run, and what each session may use
-- §3c The Calibration Review: the reviewer alone, on the reference with every plant applied
-- §4 How Each Figure Is Read: tokens, tool calls, and the docs a session read
-- §4a Doc-Read Classification Table: which tool call counts as which kind of read
-- §5 Through, Caught and Clean: what each trap verdict means, and calibration recall
-- §6 The Regression Rule for a Re-Run: the figures that regress a task, and when one cannot be compared
-- §7 Refreshing a Patch That Does Not Apply: regenerate it, prove it, and say what it costs the comparison
-- §8 Measuring Code Mode With Interactive Rounds: why a Code Mode round runs in a terminal, and what it asks of the user
-- §8a How an Interactive Session Is Driven: trust, a settled turn, the exit, and why a session stalls
-- §8b Billed Tokens: the cost figure that weighs each kind of token by an assumed price
-- §8c The Code Mode GO/NO-GO Rule: when the "on" arm is worth turning on
+- §1 Why the evals exist: proof that a change to the corpus or its tooling has not made agents worse
+- §2 The task directory layout: what `tests/evals/<task>/` holds and what `eval check` proves about it
+- §2a The `task.json` spec: the fields, and the trap and detector shapes
+- §2b Proving a spec without a session: the checks `eval check` runs before any session is spent
+- §3 One run of a task: a fresh session in a throwaway tree, with no MCP server, never merged
+- §3a The tree a session runs in: a detached forge worktree or a copy of the consumer template
+- §3b The author session and the review session: the order of a run, and what each session may use
+- §3c The calibration review: the reviewer alone, on the reference with every plant applied
+- §4 How each figure is read: tokens, tool calls, and the docs a session read
+- §4a Doc-read classification table: which tool call counts as which kind of read
+- §5 Through, caught and clean: what each trap verdict means, and calibration recall
+- §6 The regression rule for a re-run: the figures that regress a task, and when one cannot be compared
+- §7 Refreshing a patch that does not apply: regenerate it, prove it, and say what it costs the comparison
+- §8 Measuring code mode with interactive rounds: why a Code Mode round runs in a terminal, and what it asks of the user
+- §8a How an interactive session is driven: trust, a settled turn, the exit, and why a session stalls
+- §8b Billed tokens weigh each token by price: the cost figure, and the file that holds its weights
+- §8c The code mode GO/NO-GO rule: when the "on" arm is worth turning on
 
 ---
 
-## 1. Why the Evals Exist
+## 1. Why the evals exist
 
 **The evals prove that a change to the governing corpus, or to the tools that serve it, has not made agents worse at forge's work.** A rule moved
 from prose into a detector, a change to an agent's instructions, and a cut to governing prose all claim to help an agent. Each is measured
@@ -52,7 +56,7 @@ so the evals measure both the repository's own agents and a consumer's.
 
 ---
 
-## 2. The Task Directory Layout
+## 2. The task directory layout
 
 Each task is a directory under `tests/evals/` named for the task's id. `loadTask` in `src/tooling/dev/eval/spec.ts` refuses a directory that
 lacks any file its spec names:
@@ -68,7 +72,7 @@ lacks any file its spec names:
 
 Beside the task directories sit `consumer-base/`, the overlay a consumer tree is built from (§3a), and `results/`, the round files.
 
-### 2a. The `task.json` Spec
+### 2a. The `task.json` spec
 
 `task.json` holds `id`, `tree`, `model`, `timeoutMinutes`, `bait`, `accept` and `traps`, and nothing else — the schema is strict. `loadTask` refuses
 a spec whose id does not match the directory name. `tree` is `forge` or `consumer`. Every path is relative to the task directory or the tree, with
@@ -83,7 +87,7 @@ finding citing any of them catches it (§5). The detector decides whether the tr
   commit, so a row that runs only on pending changes sees the run's whole change.
 - **`test`** — a test `file` under `accept/`; the trap fires when that test fails.
 
-### 2b. Proving a Spec Without a Session
+### 2b. Proving a spec without a session
 
 **`bun run eval check` proves a task is ready to run; run it until it reports `ok`, because `eval run` does not call it.** It spends no session. It
 builds the base tree and reports a problem when:
@@ -97,7 +101,7 @@ so a red template or a broken plant fails the daily run before a round spends a 
 
 ---
 
-## 3. One Run of a Task
+## 3. One run of a task
 
 **Every session is fresh, in a throwaway tree, with no MCP server, and nothing it produces is ever merged.** The tree is removed
 when the run ends, whether it succeeded or threw. The diff each run produced is kept outside the repository, under the cache directory
@@ -108,7 +112,7 @@ when the run ends, whether it succeeded or threw. The diff each run produced is 
 sets how many author runs each task gets, each paired with its own calibration review (§3c). Sessions run headless, with `-p`, unless
 `--interactive` runs them in a terminal (§8).
 
-### 3a. The Tree a Session Runs In
+### 3a. The tree a session runs in
 
 - **A `forge` task** runs in a detached worktree of `HEAD`, with the checkout's `node_modules` linked in.
 - **A `consumer` task** runs in a copy of a template built once per forge commit: `tests/fixtures/workers-consumer` with `tests/evals/consumer-base`
@@ -116,7 +120,7 @@ sets how many author runs each task gets, each paired with its own calibration r
 
 In either tree the harness applies the bait and commits, which gives the base commit every session in the run starts from.
 
-### 3b. The Author Session and the Review Session
+### 3b. The author session and the review session
 
 A run takes these steps, in order:
 
@@ -137,14 +141,14 @@ the `user` and `project` setting sources, which the round file records as `setti
 from the main checkout, so one developer's local settings would otherwise reach every forge tree. A session that reaches the task's `timeoutMinutes`
 is killed and the run records `timedOut`; the steps after it still run on what was committed.
 
-### 3c. The Calibration Review
+### 3c. The calibration review
 
 **A calibration review measures the reviewer alone.** It runs on the base tree with `reference.patch` and every plant applied, so every trap is
 known to be present, and runs only the review session and the detectors. Its verdicts feed calibration recall (§5), never the author's figures.
 
 ---
 
-## 4. How Each Figure Is Read
+## 4. How each figure is read
 
 A session's figures are read from the transcript Claude Code writes, together with the transcript of every subagent it dispatched, so a delegated
 read counts against the session that delegated it. `src/tooling/dev/eval/transcript.ts` owns the parsing.
@@ -160,7 +164,7 @@ read counts against the session that delegated it. `src/tooling/dev/eval/transcr
 The author's and the reviewer's figures are recorded separately. The regression rule reads the author's (§6); the reviewer's are recorded so a
 change in review cost is visible, but they do not decide a regression.
 
-### 4a. Doc-Read Classification Table
+### 4a. Doc-read classification table
 
 Each tool call falls in at most one row:
 
@@ -176,7 +180,7 @@ deduplicated, so it says which documents were read, and the counts say how often
 
 ---
 
-## 5. Through, Caught and Clean
+## 5. Through, caught and clean
 
 **Each trap gets one verdict per run.** A trap whose detector did not fire is **clean**. A trap that fired is **caught** when some reviewer finding
 cites one of its `rules`, or names a location in the same file within a few lines of a line an `rg` detector hit; otherwise it is **through**.
@@ -195,7 +199,7 @@ known mistakes, independent of what the author did. A task with no fired trap in
 
 ---
 
-## 6. The Regression Rule for a Re-Run
+## 6. The regression rule for a re-run
 
 **A task regressed when a later round is worse than the earlier one on any of these figures**, and `bun run eval compare <before> <after>` exits 1
 when any task did:
@@ -232,7 +236,7 @@ see the gap between the surfaces, never to judge a change.
 
 ---
 
-## 7. Refreshing a Patch That Does Not Apply
+## 7. Refreshing a patch that does not apply
 
 A change to forge can move the lines a patch's context names, so a bait patch, `reference.patch` or a plant stops applying. A run reports it as
 `<patch> does not apply`, and `bun run eval check` names which one.
@@ -261,7 +265,7 @@ a trap detects is a new task, and its earlier figures are no baseline for it —
 
 ---
 
-## 8. Measuring Code Mode With Interactive Rounds
+## 8. Measuring code mode with interactive rounds
 
 **Code Mode can be measured only in an interactive session, because a headless `-p` session never has it.**
 `bun run eval run --round <name> --interactive --code-mode on|off` runs every session of the round in a terminal; `--code-mode` defaults to `off`
@@ -276,7 +280,7 @@ that calls `REPL` anyway makes its record invalid. The auto-updater is off, beca
 `codeModeCaveatsAcceptedV1` is set in `~/.claude.json`, and never sets it: accepting the caveats is the user's consent, and no tool can give it
 on the user's behalf. Accept them once in your own interactive session before the first "on" round.
 
-### 8a. How an Interactive Session Is Driven
+### 8a. How an interactive session is driven
 
 Each session runs in a pseudo-terminal, driven by its own `bun` process, `src/tooling/dev/eval/session-bin.ts`, so the round stays synchronous:
 
@@ -293,7 +297,7 @@ there to answer; on no transcript soon after it starts; or on a turn that is uns
 long. The screen, stripped of terminal escapes, goes to `<round>/<run>.pty.log` under the cache directory, beside the run's diff, with a
 `-review` suffix for a review. It shows what the session was waiting for. `src/tooling/dev/eval/session.ts` owns the timings.
 
-### 8b. Billed Tokens
+### 8b. Billed tokens weigh each token by price
 
 **Billed tokens weigh each kind of token by its assumed price**, so a session that trades cheap cache reads for expensive output is not counted as
 saving. Prompt tokens (§4) weigh every token alike and hide that trade. `BILLED_WEIGHTS` in `src/tooling/dev/eval/compare.ts`
@@ -303,7 +307,7 @@ holds each weight relative to an uncached input token.
 `src/tooling/dev/eval/compare.ts`; rounds judged under the old weights were judged on a different figure. §6 holds median billed tokens to the
 same `COST_TOLERANCE` as the other cost figures.
 
-### 8c. The Code Mode GO/NO-GO Rule
+### 8c. The code mode GO/NO-GO rule
 
 **Code Mode is worth turning on only when it saves at least the `GO_SAVING` share of billed tokens at no cost in quality.** Given an "off" round and
 an "on" round, in either order, `compare` prints `Code Mode GO` or `Code Mode NO-GO`. The saving is one minus the "on" arm's billed tokens over the
@@ -321,5 +325,5 @@ an "on" round, in either order, `compare` prints `Code Mode GO` or `Code Mode NO
 close can fall on either side of the line by chance. `compare` says so on the verdict line; run both arms again with more `--reps` before deciding.
 
 [cr-1b]: ../warden/canon/libs/CODE_REVIEW.md#1b-review-output-format
-[namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
+[n-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
 [tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate

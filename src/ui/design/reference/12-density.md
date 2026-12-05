@@ -3,7 +3,7 @@ title: Density, Variance, and Motion
 description: "The dials that tune a forge surface, each on a scale, and the specific class and component choices each one cashes out in."
 ---
 
-# Density, Variance, and Motion
+# Density, variance, and motion
 
 Density, variance and motion are the dials that tune a forge surface, each on a 1–10 scale. This file is for anyone who builds or reviews a
 forge surface. A dial is not a style preset: each one cashes out in specific class and component choices, and naming the dials lets a brief move
@@ -72,7 +72,7 @@ Floor, and an arbitrary value is not a density decision.
 one, and it collides with `forge-ui-no-nested-card` the moment the list is inside a card already.
 
 <!-- rule:forge-ui-density-scrollarea-region --> **A bounded scroll region.** `ScrollArea` (with `ScrollArea.Viewport`) constrains a dense region so
-the page around it stays reachable. It adds no scroll hijacking and no synthetic thumb, so the platform's own scrolling and keyboard behaviour stay
+the page around it stays reachable. It adds no scroll hijacking and no synthetic thumb, so the platform's own scrolling and keyboard behavior stay
 intact.
 
 <!-- rule:forge-ui-density-tabular-numerals --> **Numerals that line up.** A column of proportional digits cannot be compared down its length.
@@ -140,7 +140,7 @@ does not have a density setting.** At density 10, on the densest table forge can
 - **`forge-ui-hit-target`** — a dense layout that does not fit gives way; the control does not shrink.
 - **`forge-ui-contrast-floor`** — the ratios hold in both themes at every density. Small text needs _more_ contrast, not less, so a dense
   surface is where `--muted-foreground` on `--card` most needs checking rather than assuming.
-- **`forge-ui-focus-ring`** — a ring that would overlap a neighbour is a spacing problem: step up the gap scale.
+- **`forge-ui-focus-ring`** — a ring that would overlap a neighbor is a spacing problem: step up the gap scale.
 
 These Floor rules also hold on a dense surface, which tends to break them. `forge-ui-text-color-budget` still caps a surface at two text colors.
 `forge-ui-measure-cap` still holds on any body copy that survives into the dense layout: a description does not become full-bleed because the rows

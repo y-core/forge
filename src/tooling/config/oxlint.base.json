@@ -105,6 +105,22 @@
             "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
           },
           {
+            "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+            "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+          },
+          {
+            "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+            "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+          },
+          {
+            "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+            "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+          },
+          {
+            "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+            "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
+          },
+          {
             "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
             "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
           }
@@ -163,6 +179,22 @@
                 "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
               },
               {
+                "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+                "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+              },
+              {
+                "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+                "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+              },
+              {
+                "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+                "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+              },
+              {
+                "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+                "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
+              },
+              {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
                 "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               },
@@ -206,6 +238,22 @@
                 "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
               },
               {
+                "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+                "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+              },
+              {
+                "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+                "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+              },
+              {
+                "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+                "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+              },
+              {
+                "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+                "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
+              },
+              {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
                 "message": "[forge-tooling-subpath-build-time-only] A build-time subpath belongs in config/, scripts/ or playwright.config.ts — never in src/ or tests/."
               },
@@ -247,6 +295,22 @@
               {
                 "group": ["valibot"],
                 "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
+              {
+                "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+                "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+              },
+              {
+                "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+                "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+              },
+              {
+                "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+                "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+              },
+              {
+                "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+                "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
               },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],
@@ -331,6 +395,22 @@
               {
                 "group": ["valibot"],
                 "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
+              {
+                "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+                "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+              },
+              {
+                "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+                "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+              },
+              {
+                "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+                "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+              },
+              {
+                "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+                "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
               }
             ]
           }
@@ -368,6 +448,22 @@
               {
                 "group": ["valibot"],
                 "message": "[code-rules-validation-facade] Import `v` from the validation facade (@y-core/forge/validation) — never valibot directly."
+              },
+              {
+                "group": ["@remix-run/headers", "@remix-run/headers/*", "@remix-run/headers/**"],
+                "message": "[apps-code-review-facade-breach] Take header classes and response builders from the http namespace (@y-core/forge/http) — never @remix-run/headers directly."
+              },
+              {
+                "group": ["@remix-run/fetch-router", "@remix-run/fetch-router/*", "@remix-run/fetch-router/**"],
+                "message": "[apps-code-review-facade-breach] Take the router, routes and middleware from the router namespace (@y-core/forge/router) — never @remix-run/fetch-router directly."
+              },
+              {
+                "group": ["@remix-run/route-pattern", "@remix-run/route-pattern/*", "@remix-run/route-pattern/**"],
+                "message": "[apps-code-review-facade-breach] Take route patterns and hrefs from the router namespace (@y-core/forge/router) — never @remix-run/route-pattern directly."
+              },
+              {
+                "group": ["@remix-run/session", "@remix-run/session/*", "@remix-run/session/**"],
+                "message": "[apps-code-review-facade-breach] Take sessions and their storage from the session namespace (@y-core/forge/session) — never @remix-run/session directly."
               },
               {
                 "group": ["@y-core/forge/tooling", "@y-core/forge/tooling/*", "@y-core/forge/tooling/**"],

@@ -5,16 +5,27 @@ description: "The fleet canon, the sync that keeps a repository in step with it,
 
 # warden
 
-The fleet's governing corpus, and the machinery that keeps a repository in step with it. This README is for a developer who syncs a repository
-with the canon, checks it against the corpus from a terminal, or adds warden's gate steps to a repository.
+You keep a repository in step with the fleet's governing corpus: you sync its agents and skills from the canon, check it against the corpus
+from a terminal, and add warden's gate steps to it. warden is the corpus and the machinery that does all three.
 
 `warden/` sits outside `src/` because it is not a runtime namespace and is never Worker-reachable. The import rule runs one way: warden may import
-up into `src/tooling/`, and no module in `src/` imports warden ([`NAMESPACES.md`][ns-3a] §3a). `importBoundaryStep` enforces it.
+up into `src/tooling/`, and no module in `src/` imports warden ([`NAMESPACES.md`][n-3a] §3a). `importBoundaryStep` enforces it.
 
-## Who Warden Is For
+## Getting started
 
-Warden serves only the repositories that depend on `@y-core/forge`. The decision, and what a repository outside that set keeps instead, are in
-[`docs/NAMESPACES.md`][ns-3e] §3e.
+Sync the repository's agents, skills and settings from the installed canon, seeding `CLAUDE.md` and `AGENTS.md` the first time:
+
+```bash
+warden sync --init
+```
+
+Run `warden sync --check` in CI to fail on drift without writing anything.
+
+## Who warden is for
+
+Warden serves only the repositories that depend on `@y-core/forge`. It ships inside forge rather than as its own package, so adopting it means
+taking forge whole. A repository outside that set keeps its governing documents as markdown it owns, and it gets no `warden sync`, so its agent
+definitions and skills are its own to maintain.
 
 ## Layout
 
@@ -24,7 +35,7 @@ Warden serves only the repositories that depend on `@y-core/forge`. The decision
 | `canon/libs/` | The library corpus |
 | `canon/apps/` | The application corpus |
 | `claude/agents/` | Agent definitions — whole agents and shared bodies in `shared/`, and each kind's overlays filling those bodies |
-| `claude/skills/` | Skills, laid out the same way — `shared/` plus one tree per kind |
+| `claude/skills/` | Skills, in `shared/`; a kind tree, where one exists, layers over it |
 | `claude/settings.json` | The fleet's harness policy, synced to `.claude/settings.json` and overwritten |
 | `claude/codex/` | The Codex example, synced to `.codex/config.toml.example` and overwritten |
 | `claude/seed/` | `CLAUDE.md` and `AGENTS.md`, written only when absent |
@@ -36,8 +47,8 @@ nothing else, so a rule can never be edited in a consumer and silently reverted 
 
 ## Commands
 
-Every command takes `--root=<path>` to name the repository it acts on; warden derives the default from its own install path. Every command that
-reads the canon takes `--kind=<libs|apps>` to override the tree selection.
+Every command but `show` takes `--root=<path>` to name the repository it acts on; warden derives the default from its own install path. Every
+command that reads the canon takes `--kind=<libs|apps>` to override the tree selection.
 
 ### Keeping a repository in step
 
@@ -85,7 +96,7 @@ warden catalogue             # print the canon catalogue
 warden catalogue --write     # write it to <root>/warden/CATALOGUE.md instead
 ```
 
-**Only the canon's home repository commits a catalogue**, which `wardenStep` asserts where `catalogue` is configured. Both forms read every
+**Only the canon's home repository commits a catalog**, which `wardenStep` asserts where `catalogue` is configured. Both forms read every
 canon tree off disk, and `--write` refuses a target inside `node_modules`.
 
 ## Choosing a subpath
@@ -122,7 +133,7 @@ Each step's label is fixed, because a label is the `--only` token a developer ty
 "@y-core/forge/warden"` reaches every module — the corpus parser, the sync, the index and the CLI alike — which is what `warden/src/bin.ts` needs
 and more than any consumer should take. A gate that pulls the root barrel for `docsStep` drags the SQLite index in behind it.
 
-**`wardenStep`'s `catalogue` option belongs to the canon's home repository alone.** Configure it and the step asserts the committed catalogue; leave
+**`wardenStep`'s `catalogue` option belongs to the canon's home repository alone.** Configure it and the step asserts the committed catalog; leave
 it out and it does not, which is what every consumer wants.
 
 **`docFencesStep` compiles the `ts` fences of the markdown its `fencedDocs` lists**, each as a module of its own, under its `tsconfig` and with
@@ -138,12 +149,19 @@ fails the gate at its markdown line. Forge's own `fencedDocs` and `untypedSubpat
 - **A fence whose info string is `ts nocheck` is skipped**, for a deliberately wrong example. A fragment is made to compile instead, and an
   example of a stale API is corrected, never marked.
 
-## Selecting the Tree
+## Selecting the tree
 
 **`libs` is declared; everything else is `apps`.** `"warden": { "kind": "libs" }` in `package.json` selects the library trees. An absent key, an
 absent `warden` object and an absent `package.json` all resolve to `apps`, so an application repository needs no configuration at all. The default
 is silent about a library that dropped its declaration, and a sync would then replace its agents with the apps set. So `warden sync` says when it
 defaulted.
 
-[ns-3a]: ../docs/NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
-[ns-3e]: ../docs/NAMESPACES.md#3e-warden-serves-only-forges-consumers
+
+## See also
+
+- [`warden/CATALOGUE.md`][c] — the canon, document by document
+- [`src/tooling/gate/README.md`][gate-readme] — the gate that warden's steps merge into
+
+[c]: ./CATALOGUE.md
+[gate-readme]: ../src/tooling/gate/README.md
+[n-3a]: ../docs/NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme

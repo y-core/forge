@@ -4,34 +4,36 @@ description: "The D1 backup pipeline: D1's own dump in R2 with a sidecar, what a
 audience: consumer
 ---
 
-# Database Backups
+# Database backups
 
 > Owns what a D1 backup is and what each verb that reads one decides: the dump and its sidecar, the census taken before the export, the transport
 > the CLI picks per place, the restore ladder and the report it keeps, the dump `reset` and `--rehearse` rely on, and what an app may expose over
 > HTTP.
 >
-> Defers to: [`src/tooling/db/README.md`][db-readme] for the verbs and their flags; [`src/storage/README.md`][storage-readme] for reading dumps
-> from a Worker; [`DATABASE_MANAGEMENT.md`][dm-3] §3 for the undo each place has; [`NAMESPACES.md`][namespaces-5g] §5g for why the pipeline is a
-> `tooling` module.
+> Reader: a developer who backs up, restores or resets a D1 database through `forge db`, or who exposes a backup over HTTP.
+>
+> Defers to: [`src/tooling/db/README.md`][db-readme] for the verbs and their flags; [`src/storage/backup/README.md`][backup-readme] for reading
+> dumps from a Worker; [`DATABASE_MANAGEMENT.md`][dm-3] §3 for the undo each place has; [`NAMESPACES.md`][n-5g] §5g for why the pipeline
+> is a `tooling` module.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 A Dump and Its Sidecar: D1's own export in R2, the `.json` written beside it that marks it complete, and a copy kept off R2
-- §2 What a Dump Cannot Carry: the hazards the census names, the virtual table that refuses the export, and the exact restore that remains
-- §3 The CLI Runs the Pipeline, a Transport per Place: REST for a deployed database, the platform proxy's bindings for a local one
-- §3a Scheduled Backups Run From CI or Cron: `forge db backup` on a schedule, never a Worker
-- §3b A Failed Run Is Run Again: no resumable retries, and what a failed run leaves behind
-- §4 The Restore Ladder: Time Travel first, then an import into a new database, then promotion as its own step
-- §4a A Restore Never Targets the Live Database: fresh or empty only, and a fresh name D1 would accept
-- §4b What a Restore Checks: the schema digest, the rows per table and the migration head, kept as a report in R2
-- §5 Reset and Rehearse Rely on a Local Dump: the age and the row counts a reset holds a dump to
-- §6 What an App May Expose Over HTTP: reading dumps and sidecars yes; starting a backup or restore, promotion and Time Travel no
+- §1 A dump and its sidecar: D1's own export in R2, the `.json` written beside it that marks it complete, and a copy kept off R2
+- §2 What a dump cannot carry: the hazards the census names, the virtual table that refuses the export, and the exact restore that remains
+- §3 Only the transport differs by place: REST for a deployed database, the platform proxy's bindings for a local one
+- §3a Scheduled backups run from CI or cron: `forge db backup` on a schedule, never a Worker
+- §3b A failed run is run again: no resumable retries, and what a failed run leaves behind
+- §4 The restore ladder: Time Travel first, then an import into a new database, then promotion as its own step
+- §4a A restore never targets the live database: fresh or empty only, and a fresh name D1 would accept
+- §4b What a restore checks: the schema digest, the rows per table and the migration head, kept as a report in R2
+- §5 Reset and rehearse rely on a local dump: the age and the row counts a reset holds a dump to
+- §6 What an app may expose over HTTP: reading dumps and sidecars yes; starting a backup or restore, promotion and Time Travel no
 
 ---
 
-## 1. A Dump and Its Sidecar
+## 1. A dump and its sidecar
 
 **A backup is D1's own SQL export, stored as one R2 object.** `forge db backup` asks D1 for the export and puts the dump into the bucket at
 `<prefix>/<database id>/<ISO instant>-<bookmark>.sql`. Forge never parses the dump into rows and never writes one itself. The name leads with the
@@ -56,7 +58,7 @@ way, then uploads both under the dump's own key, refusing a key the bucket alrea
 
 ---
 
-## 2. What a Dump Cannot Carry
+## 2. What a dump cannot carry
 
 **Some values do not survive D1's dumper, and the census names them before the export.** It reads every table, over D1's REST query for a
 deployed database and through the binding for a local one, and counts these per column:
@@ -78,7 +80,7 @@ exactly, hazards included (§4). Past it, a dump with hazards restores with thos
 
 ---
 
-## 3. The CLI Runs the Pipeline, a Transport per Place
+## 3. Only the transport differs by place
 
 **`forge db backup` and `forge db restore --from` run the whole pipeline in the CLI's own process, and only the transport differs by place.** The
 target's place picks it, and nothing else does:
@@ -92,7 +94,7 @@ The local bindings are the ones `wrangler`'s `getPlatformProxy` opens over the a
 `--target standby` the bucket is still opened through the app's own config, because the standby's generated one binds no R2 bucket; the database
 is the standby's. Every other step runs the same code in both places.
 
-<!-- rule:forge-db-backup-tooling-only --> A backup or restore needs a token holding D1 Edit on the account ([`NAMESPACES.md`][namespaces-5g] §5g).
+<!-- rule:forge-db-backup-tooling-only --> A backup or restore needs a token holding D1 Edit on the account ([`NAMESPACES.md`][n-5g] §5g).
 Kept in the CLI, that token lives with the operator or the CI secret store, and never becomes a Worker secret that a compromised Worker could read.
 `storage/backup` keeps only what reads a dump: the listing, the sidecar and the types.
 
@@ -103,13 +105,13 @@ the dump is read whole first; a local database is dev-sized.
 
 **A local dump is named `local-<epoch ms>` in place of a bookmark**, since local D1 keeps no Time Travel.
 
-### 3a. Scheduled Backups Run From CI or Cron
+### 3a. Scheduled backups run from CI or cron
 
 **A backup on a schedule is `forge db backup --target remote` run by a CI schedule or a cron job,** with the account id and the API token
 passed as flags from that runner's secrets. No Worker starts a backup, and nothing in the app's own wrangler config is involved. Old dumps
 age out with `--keep`, or with an R2 lifecycle rule set by `forge cf sync lifecycle`, which R2 applies on its own.
 
-### 3b. A Failed Run Is Run Again
+### 3b. A failed run is run again
 
 **Neither verb resumes or retries a run.** A run either finishes or fails, and the failure says to run the verb again. What a failed run leaves is
 safe to leave:
@@ -123,7 +125,7 @@ same `--keep` prunes again, and this backup is not repeated.
 
 ---
 
-## 4. The Restore Ladder
+## 4. The restore ladder
 
 1. **Within Time Travel's window, restore the dump's bookmark.** `forge db bookmark restore --bookmark <bookmark>` returns the database to exactly
    the state the dump holds, moves no data and prints its own undo ([`DATABASE_MANAGEMENT.md`][dm-3] §3). It is the default whenever it applies.
@@ -136,7 +138,7 @@ same `--keep` prunes again, and this backup is not repeated.
    wrangler config. It prints the swap-back command, keeps the old database as the fallback, and leaves the deploy to you, since forge drives no
    deploy.
 
-### 4a. A Restore Never Targets the Live Database
+### 4a. A restore never targets the live database
 
 <!-- rule:forge-db-restore-target-empty --> D1's import needs an empty target, and D1 cannot copy one database into
 another. So `--into fresh` creates a database, and `--into standby:<id>` takes an existing one and refuses it if it already holds a table. A
@@ -152,7 +154,7 @@ refuses it while nothing has been created; the standby route has no such limit.
 against the same target could import the dump twice. The target is disposable, so the remedy for a failed restore is a new run into a new or
 empty database.
 
-### 4b. What a Restore Checks
+### 4b. What a restore checks
 
 The restored database is read back and held to the sidecar. Its schema digest is computed over the same objects in the same way
 (`schemaDigest` in `src/tooling/db/backup/census.ts`). Each table shall hold the rows the dump holds. The last row of `_forge_migrations` shall be
@@ -166,7 +168,7 @@ never listed or pruned as a dump.
 
 ---
 
-## 5. Reset and Rehearse Rely on a Local Dump
+## 5. Reset and rehearse rely on a local dump
 
 **`forge db reset` refuses a database holding rows unless a dump still describes them, not merely because a dump exists.** It reads the newest
 complete dump in the local R2 bucket (`BACKUPS`, or `--bucket`), which on `standby` is the app's own. The dump shall be younger than
@@ -179,7 +181,7 @@ is held to the sidecar as a restore is (§4b), and the dump shall have been take
 
 ---
 
-## 6. What an App May Expose Over HTTP
+## 6. What an app may expose over HTTP
 
 **An app may expose reading, and only reading.** `storage/backup` ships `listD1Backups`, `latestD1Backup` and `readD1Backup`, and an app may
 mount them behind its admin guard ([`AUTH_MOUNTING.md`][am-2] §2). None of them changes anything, so a listing page or a health check that alerts
@@ -194,8 +196,8 @@ These stay on an operator's machine too, where the CLI asks first and prints its
 - **A Time Travel restore**, which rewrites the live database in place, even though it can be undone.
 
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
+[backup-readme]: ../src/storage/backup/README.md#listing-backups-from-an-admin-page
 [db-readme]: ../src/tooling/db/README.md#backing-up-and-restoring
 [dm-3]: ./DATABASE_MANAGEMENT.md#3-the-undo-per-place
 [dm-6f]: ./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows
-[namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
-[storage-readme]: ../src/storage/README.md#listing-backups-from-an-admin-page
+[n-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs

@@ -1,4 +1,5 @@
 {
   "extends": "./node_modules/@y-core/forge/src/tooling/config/tsconfig.app.json",
+  "compilerOptions": { "paths": { "@assets": ["./.forge/assets.ts"] } },
   "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx", ".types/**/*.d.ts"]
 }

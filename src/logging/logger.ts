@@ -18,7 +18,7 @@ interface LoggerCore {
 function reportChannelError(error: unknown): void {
   console.error(
     JSON.stringify({
-      error: serializeError(error),
+      thrown: serializeError(error),
       level: "error",
       prefix: "logger",
       message: "log channel write failed",

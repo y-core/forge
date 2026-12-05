@@ -20,6 +20,19 @@ through `safeUrl` for you. Reach for this namespace when you are building a mark
 
 ---
 
+## Getting started
+
+Build a fragment with the `html` tag and send it. Every interpolated value is escaped:
+
+```ts
+import { html } from "@y-core/forge/html";
+import { fragmentResponse } from "@y-core/forge/http";
+
+const greeting = (name: string) => fragmentResponse(html`<p>Welcome, ${name}</p>`);
+```
+
+---
+
 ## Interpolating a value into markup safely
 
 The `html` tagged template escapes every `${…}` it interpolates, so a value that arrives from a request cannot close a tag or open a script.
@@ -65,10 +78,10 @@ value `JSON.stringify` cannot represent — a function or `undefined`.
 
 Outside a template — an error page assembled by hand, a mail body, a string you are concatenating — `escapeHtml` does the same escaping as a plain
 function. `isSafeHtml` tells you whether a value came from this toolkit. `escapeHtml` covers HTML text nodes and quoted attribute values;
-[`FORGE_ERRORS.md`][eh-3c] §3c owns the character map it applies.
+`src/html/escape.ts` owns the character map it applies.
 
 **The tag builds raw string fragments to splice into existing HTML strings**; markup a component can render is written as JSX
-([`FORGE_ERRORS.md`][eh-3b] §3b).
+([`FORGE_ERRORS.md`][fe-3b] §3b).
 
 ---
 
@@ -113,16 +126,15 @@ a URL. Quote your attributes. Use `safeUrl` for URLs.
 
 ## See also
 
-- [`docs/FORGE_ERRORS.md`][eh] — the `html` / `escapeHtml` render paths and the character map
+- [`docs/FORGE_ERRORS.md`][fe] — the `html` / `escapeHtml` render paths
 - [`docs/SECURITY_HARDENING.md`][sh-2d] §2d — automatic `safeUrl` sanitization at JSX render time, and why no `hx-*` attribute is covered
-- [`docs/NAMESPACES.md`][namespaces-5m] §5m — why the primitives are a namespace of their own, below both `http` and `render`
+- [`docs/NAMESPACES.md`][n-5m] §5m — why the primitives are a namespace of their own, below both `http` and `render`
 - [`src/http/README.md`][http-readme] — the response builders that send what these primitives build
 - [`src/render/jsx/README.md`][jsx-readme] — the SSR renderer that escapes through them
 
-[eh]: ../../docs/FORGE_ERRORS.md
-[eh-3b]: ../../docs/FORGE_ERRORS.md#3b-html-tagged-template
-[eh-3c]: ../../docs/FORGE_ERRORS.md#3c-escapehtml
+[fe]: ../../docs/FORGE_ERRORS.md
+[fe-3b]: ../../docs/FORGE_ERRORS.md#3b-html-tagged-template
 [http-readme]: ../http/README.md
 [jsx-readme]: ../render/jsx/README.md
-[namespaces-5m]: ../../docs/NAMESPACES.md#5m-html--safe-markup-primitives
+[n-5m]: ../../docs/NAMESPACES.md#5m-html--safe-markup-primitives
 [sh-2d]: ../../docs/SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization

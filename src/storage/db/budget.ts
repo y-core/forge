@@ -27,9 +27,9 @@ export function queryTallyFor(c: RequestContext<any, any>): D1QueryTally {
 /** Counts one call, logging `d1.request.budget` at `warn` the once a statement's runs pass `repeats` and the once the request's calls reach `queries`; `sql` is `null` for a batch, which has no single statement to repeat. @internal */
 export function countQuery(tally: D1QueryTally, sql: string | null, budget: D1QueryBudget, logger: Logger): void {
   tally.queries += 1;
-  if (tally.queries === budget.queries) logger.warn("d1.request.budget", { reason: "queries", queries: tally.queries });
+  if (tally.queries === budget.queries) logger.warn("d1.request.budget", { cause: "queries", queries: tally.queries });
   if (sql === null) return;
   const runs = (tally.runs.get(sql) ?? 0) + 1;
   tally.runs.set(sql, runs);
-  if (runs === budget.repeats + 1) logger.warn("d1.request.budget", { reason: "repeats", sql, runs, queries: tally.queries });
+  if (runs === budget.repeats + 1) logger.warn("d1.request.budget", { cause: "repeats", sql, runs, queries: tally.queries });
 }

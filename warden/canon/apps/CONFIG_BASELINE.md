@@ -3,7 +3,7 @@ title: Application Configuration Baseline
 description: "The tsconfig flags, oxlint base and overrides, gate wiring, script set, tool pins and config-module shape every Worker application in this fleet shares, and the rule for what may vary."
 ---
 
-# Application Configuration Baseline
+# Application configuration baseline
 
 > Owns the toolchain configuration an application repository is held to: the compiler flags, the linter's base and its overrides, the gate wiring,
 > the `package.json` scripts, version pins, and the shape of a config module. Repositories reached different answers with no principle behind the
@@ -12,31 +12,33 @@ description: "The tsconfig flags, oxlint base and overrides, gate wiring, script
 > **Extend the base; local entries are additions only.** Forge exports one base per tool config, and `validate-config-files` holds each repository's
 > `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to it (§6); review holds the rest.
 >
-> Defers to: [`TESTING.md`][testing-6] §6 for what the gate tiers mean and what a step's tier is; [`FORGE_CONSUMPTION.md`][fc] for the
+> Reader: a developer who sets up or changes an application repository's toolchain configuration, or who reviews a change to it.
+>
+> Defers to: [`TESTING.md`][t-6] §6 for what the gate tiers mean and what a step's tier is; [`FORGE_CONSUMPTION.md`][fc] for the
 > application-to-library relationship, which is a different subject from the toolchain.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 The tsconfig Base: extend the base by its `node_modules` path, add `paths` and `include`, no `exclude` key
-- §2 The oxlint Base and Its Overrides: one base every repository extends, variation only as additions
-- §2a The Base: extended by path, and the ignore list each repository states itself
-- §2b Overrides Are Scoped and Reasoned: the shared overrides, and what a legitimate local one looks like
-- §2c The Formatter Copy: `.oxfmtrc.json` copies the base and adds its own ignores
-- §3 Gate Wiring: the preset is the table, merged with only the repository's own rows
-- §4 The Script Set: the scripts every repository has, and the sets conditional on what it holds
-- §5 Version Pins: one fleet version, forge's pin is the fleet's pin
-- §6 Config Modules: one `define*` default export, no top-level work, and the row that holds them and the tool configs
+- §1 The tsconfig base: extend the base by its `node_modules` path, add `paths` and `include`, no `exclude` key
+- §2 The oxlint base and its overrides: one base every repository extends, variation only as additions
+- §2a The shared oxlint base: extended by path, and the ignore list each repository states itself
+- §2b Overrides are scoped and reasoned: the shared overrides, and what a legitimate local one looks like
+- §2c The formatter copy: `.oxfmtrc.json` copies the base and adds its own ignores
+- §3 Wiring the gate from the preset: the preset is the table, merged with only the repository's own rows
+- §4 The script set: the scripts every repository has, and the sets conditional on what it holds
+- §5 One fleet version per tool: one fleet version, forge's pin is the fleet's pin
+- §6 Config modules under `config/`: one `define*` default export, no top-level work, and the row that holds them and the tool configs
 
 ---
 
-## 1. The tsconfig Base
+## 1. The tsconfig base
 
-<!-- rule:config-baseline-tsconfig-extends-base --> `TSCONFIG_BASE`, from `@y-core/forge/tooling/gate`, is the path of
-`@y-core/forge/tooling/tsconfig.app.json` under `node_modules`, and its TSDoc owns why `extends` names a path. The base holds the module
-settings, the JSX source and every strictness flag beyond `strict` as one set, not a menu: each removes a class of defect the type checker would
-otherwise hand to review. What a repository adds is an option the base leaves unset, such as `resolveJsonModule`.
+<!-- rule:config-baseline-tsconfig-extends-base --> `TSCONFIG_BASE`, from `@y-core/forge/tooling/gate`, is the `node_modules` path of the file
+`@y-core/forge/tooling/tsconfig.app.json` exports, and its TSDoc owns why `extends` names a path. The base holds the module settings, the JSX source
+and every strictness flag beyond `strict` as one set, not a menu: each removes a class of defect the type checker would otherwise hand to review.
+What a repository adds is an option the base leaves unset, such as `resolveJsonModule`.
 
 **`paths` declares the generated asset module, locally**, so markup names `@assets` rather than a path into a build artifact; it cannot live in the
 base, because `paths` resolves against the file that declares it.
@@ -54,13 +56,13 @@ resolver.
 
 ---
 
-## 2. The oxlint Base and Its Overrides
+## 2. The oxlint base and its overrides
 
-### 2a. The Base
+### 2a. The shared oxlint base
 
-<!-- rule:config-baseline-oxlint-extends-base --> `OXLINT_BASE` is the path of `@y-core/forge/tooling/oxlint.base.json` under `node_modules`,
-and its TSDoc owns why it is one. The base holds the plugins, the `forge/*` plugin bundle, the categories, every rule and the shared overrides,
-and a local value of any of them replaces the base's instead of adding to it. A change to a base rule is a fleet change, made in forge.
+<!-- rule:config-baseline-oxlint-extends-base --> `OXLINT_BASE` is the `node_modules` path of the file `@y-core/forge/tooling/oxlint.base.json`
+exports, and its TSDoc owns why it is one. The base holds the plugins, the `forge/*` plugin bundle, the categories, every rule and the shared
+overrides, and a local value of any of them replaces the base's instead of adding to it. A change to a base rule is a fleet change, made in forge.
 
 <!-- rule:config-baseline-oxlint-ignore-patterns --> `ignorePatterns` is the one list each repository states, because oxlint does not inherit it
 through `extends`; the generated trees are its floor, and any vendored tree of the repository's own joins them.
@@ -68,7 +70,7 @@ through `extends`; the generated trees are its floor, and any vendored tree of t
 **The base's type-aware rules run only under `oxlint --type-aware`**, a gate row (§3). Their `off` entries are as load-bearing as the `error` ones:
 without them the run is noise, and a noisy row is a row someone turns off.
 
-### 2b. Overrides Are Scoped and Reasoned
+### 2b. Overrides are scoped and reasoned
 
 <!-- rule:config-baseline-oxlint-override-reasoned --> A local override is an addition, which oxlint appends after the base's: an unexplained one
 is indistinguishable from a rule someone could not make pass.
@@ -81,7 +83,7 @@ valibot ban and drops the tooling one, because those trees sit outside `include`
 **A repository-specific override is legitimate when it is narrow and the narrowing is the argument**, such as a block scoped to the one view
 directory that owns a page's live region. A block scoped to `src/**` is a disagreement with the base, and it belongs in the base or nowhere.
 
-### 2c. The Formatter Copy
+### 2c. The formatter copy
 
 <!-- rule:config-baseline-oxfmt-copy --> `bun fmt` ignores `extends`, so `.oxfmtrc.json` is the one tool config a repository copies from
 `@y-core/forge/tooling/oxfmt.base.json`. The repository's own ignores, such as `**/*.md` under the `markdown` opt-in (§3), join the base's, and a
@@ -89,10 +91,10 @@ changed option is a fleet change, made in the base.
 
 ---
 
-## 3. Gate Wiring
+## 3. Wiring the gate from the preset
 
 **`cloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` default-exports `defineSteps({ tiers })` with the preset's
-tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][testing-6a] §6a puts it in.
+tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][t-6a] §6a puts it in.
 
 **The setup a table needs comes from the library too**: `appContrast()` builds the `contrast` option and `wardenAppSteps()` addresses the installed
 canon, and their option types own what each takes. Resolving forge's stylesheet directory or the canon's path by hand restates what the library
@@ -111,7 +113,7 @@ addition, and is deleted when the repository takes the preset.
 are a config nothing executes, and at a version `oxlint` was not released against the two run as a pair nobody tested.
 
 **Ordering is never a reason to decline an opt-in.** Each preset tier above `static` leads with `tier()` naming the tier below. A merged `unit` row
-therefore runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][testing-6a] §6a).
+therefore runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][t-6a] §6a).
 
 **An opt-in is a statement about the application, not about the shape of its gate:**
 
@@ -127,11 +129,11 @@ therefore runs after the preset's `unit` rows and ahead of every `runtime` one (
 The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so that the formatter and the check do not own the same bytes.
 
 **Firefox and WebKit are not a preset option.** An application that runs them merges `crossEngineStep()` into its `scheduled` tier
-([`TESTING.md`][testing-6e] §6e).
+([`TESTING.md`][t-6e] §6e).
 
 ---
 
-## 4. The Script Set
+## 4. The script set
 
 **These scripts exist in every application repository**, so a command learned in one works in the next:
 
@@ -140,7 +142,7 @@ The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so tha
 | `verify` | `forge verify` — the `runtime` tier, the approval gate |
 | `verify:static` | `forge verify --tier static` — the interim check |
 | `verify:unit` | `forge verify --tier unit` — the task check |
-| `verify:scheduled` | `forge verify --tier scheduled` — what a tag and the daily cron run ([`TESTING.md`][testing-6a] §6a) |
+| `verify:scheduled` | `forge verify --tier scheduled` — what a tag and the daily cron run ([`TESTING.md`][t-6a] §6a) |
 | `fix` | `forge verify --fix` |
 | `lint` | `forge verify --only lint` — checks, never writes |
 | `test` | `bun test` |
@@ -165,7 +167,7 @@ quietly rewrites the tree.
 
 ---
 
-## 5. Version Pins
+## 5. One fleet version per tool
 
 **One fleet version per tool, and forge's pin is the fleet's pin.**
 
@@ -187,7 +189,7 @@ waits until the window has passed.
 
 ---
 
-## 6. Config Modules
+## 6. Config modules under `config/`
 
 **Every module a tool loads by convention is `config/<concern>.config.ts`.** The tool's README owns what the tool loads, and from where.
 
@@ -212,6 +214,6 @@ because it leaves nothing for a tool to read.
 `tsconfig`, `.oxlintrc` or `.oxfmtrc` spelled `.jsonc` as well.
 
 [fc]: ./FORGE_CONSUMPTION.md
-[testing-6]: ./TESTING.md#6-the-verification-gate
-[testing-6a]: ./TESTING.md#6a-one-command-nested-tiers
-[testing-6e]: ./TESTING.md#6e-one-tier-per-moment
+[t-6]: ./TESTING.md#6-the-verification-gate
+[t-6a]: ./TESTING.md#6a-one-command-nested-tiers
+[t-6e]: ./TESTING.md#6e-one-tier-per-moment

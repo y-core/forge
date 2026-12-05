@@ -5,13 +5,13 @@ export { defineAssetsConfig, env, flag, loadConfig } from "./config";
 export { copyAssets } from "./copy";
 export { buildCSS } from "./css";
 export { fetchURL } from "./download";
-export { buildFont, buildFontPacks, buildFontSubsets, extractFontMetrics, postScriptName, subsetFont } from "./font-build";
+export { buildFont, buildFontPacks, buildFontSubsets, extractFontMetrics, subsetFont } from "./font-build";
 export { buildFonts } from "./fonts";
 export { hashFile, hashString } from "./hash";
 export { assetInputs } from "./inputs";
 export { buildIcons, iconLinks, iconTarget } from "./icons";
 export { buildJS } from "./js";
-export { buildMarks, svgPathCommands, svgToMark } from "./mark-build";
+export { buildMarks } from "./mark-build";
 export { safeJoin } from "./paths";
 export type { AssetsTypesOutcome, BuildOptions } from "./types";
 export { buildAll, generateAssetsTypes } from "./pipeline";
@@ -40,9 +40,6 @@ export type {
   JsBuildResult,
   JsBundle,
   MarkBuild,
-  MarkCommandData,
-  MarkData,
-  MarkPathData,
   PathsConfig,
   RasterEntry,
   ResolvedConfig,

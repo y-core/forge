@@ -3,52 +3,54 @@ title: Application Boundaries
 description: "SSR versus browser, middleware ordering and guard placement, validate-at-boundary, no-PII logging, the fail-closed posture, and what a shared cache may store."
 ---
 
-# Application Boundaries
+# Application boundaries
 
 > Owns the boundaries every request path is judged against. Each is a rule about _where_ a concern is allowed to live, not how to implement it
-> — the owning document supplies the mechanism, this one supplies the line. The reader writes or reviews an application's request path.
+> — the owning document supplies the mechanism, this one supplies the line.
+>
+> Reader: a developer who writes or reviews an application's request path.
 >
 > Defers to: [`APP_ARCHITECTURE.md`][aa-2] §2 for the layer stack these boundaries sit inside; [`ERROR_HANDLING.md`][eh-1] §1 for the `Result`
-> primitive §5 relies on; [`TESTING.md`][testing-5] §5 for the tests each boundary requires; [`AGENT_GUIDE.md`][ag-8a] §8a for the normative
+> primitive §5 relies on; [`TESTING.md`][t-5] §5 for the tests each boundary requires; [`AGENT_GUIDE.md`][ag-8a] §8a for the normative
 > words.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 SSR Versus Browser — the Hard Runtime Boundary: kept by import path, not a runtime check
-- §1a What May Be Imported Where: the tiers
-- §1b Splitting a Component Across the Boundary: markup here, behaviour there
-- §1c Why a Path Convention, Not a Guard: the failure mode each catches
-- §2 Middleware Ordering and Guard Placement: the chain is the security boundary
-- §2a The Global Chain Order: identity, headers, logging, policy
-- §2b Guards Are Declared, Never Inline: a covering chain group, or the route's middleware list
-- §2c Guard Order Within a Route: cheapest and most transport-shaped first, the chain's before the route's
-- §2d Rejection Status Discipline: what each refusal returns
-- §2e A Route Answers Only the Method It Declares: no override, no state-changing GET
-- §3 Validate at the Boundary: untrusted input stops at the handler
-- §3a The Boundary Rule: services receive typed domain objects
-- §3b Ordered Validation Steps: reject cheaply before parsing expensively
-- §3c Trust Boundaries on Inbound Headers: a header is input until proven otherwise
-- §4 No PII in Logs: what a log record may never carry
-- §4a The Prohibited Field Classes: the enumerated ban
-- §4b Structured Fields Over String Interpolation: static messages, filterable data
-- §5 Fail Closed: a missing security dependency is an error, never a downgrade
-- §5a Fail Closed on Missing Critical Context: absent binding means refuse
-- §5b required false — Non-Security Features Only: the deliberate asymmetry
-- §5c No Silent Error Swallowing: a caught exception is not a passed check
-- §5d Recording a Fail-Open Exception: how the rare carve-out is ratified
-- §6 Shared Caches: what a cache may store for everyone
-- §6a A Per-Visitor Response Is Never `public`: `public` means identical for every reader
+- §1 SSR versus browser — the hard runtime boundary: kept by import path, not a runtime check
+- §1a What may be imported where: the tiers
+- §1b Splitting a component across the boundary: markup here, behavior there
+- §1c Why a path convention, not a guard: the failure mode each catches
+- §2 Middleware ordering and guard placement: the chain is the security boundary
+- §2a The global chain order: identity, headers, logging, policy
+- §2b Guards are declared, never inline: a covering chain group, or the route's middleware list
+- §2c Guard order within a route: cheapest and most transport-shaped first, the chain's before the route's
+- §2d Rejection status discipline: what each refusal returns
+- §2e A route answers only the method it declares: no override, no state-changing GET
+- §3 Validate at the boundary: untrusted input stops at the handler
+- §3a The boundary rule: services receive typed domain objects
+- §3b Ordered validation steps: reject cheaply before parsing expensively
+- §3c Trust boundaries on inbound headers: a header is input until proven otherwise
+- §4 No PII in logs: what a log record may never carry
+- §4a The prohibited field classes: the enumerated ban
+- §4b Structured fields over string interpolation: static messages, filterable data
+- §5 Security dependencies fail closed: a missing security dependency is an error, never a downgrade
+- §5a Fail closed on missing critical context: absent binding means refuse
+- §5b `required: false` — non-security features only: the deliberate asymmetry
+- §5c No silent error swallowing: a caught exception is not a passed check
+- §5d Recording a fail-open exception: how the rare carve-out is ratified
+- §6 Shared caches and per-visitor responses: what a cache may store for everyone
+- §6a A per-visitor response is never `public`: `public` means identical for every reader
 
 ---
 
-## 1. SSR Versus Browser — the Hard Runtime Boundary
+## 1. SSR versus browser — the hard runtime boundary
 
 **Browser-only code runs only in the browser, after the page is delivered.** It references `document`, `window`, and `localStorage`, none of which
 exists in a Worker. **Importing it from Worker-executed code throws at runtime** — there is no DOM to degrade to.
 
-### 1a. What May Be Imported Where
+### 1a. What may be imported where
 
 The boundary is kept by **import path**, and the tier is legible from the path without opening the module:
 
@@ -61,15 +63,15 @@ The boundary is kept by **import path**, and the tier is legible from the path w
 The application's browser entry is a single module the asset pipeline bundles. **Everything browser-only shall be reachable from it and from nowhere
 else.**
 
-### 1b. Splitting a Component Across the Boundary
+### 1b. Splitting a component across the boundary
 
-**When a component needs both SSR markup and client behaviour, render the markup with the SSR components and wire the behaviour from the browser
+**When a component needs both SSR markup and client behavior, render the markup with the SSR components and wire the behavior from the browser
 entry.** The two halves agree through a declared DOM contract — attribute names, scope names, selectors — rather than hand-matched strings.
 
 **Never inline a browser-only import in a view or a controller**: it typechecks, passes a test that never renders in a Worker, and fails on the
 first real request, which is the mistake the path convention makes visible.
 
-### 1c. Why a Path Convention, Not a Guard
+### 1c. Why a path convention, not a guard
 
 A runtime guard reports the violation at the moment it is least recoverable — inside a live request, after the route matched. The path convention
 reports it at review time, to a reader who can see both the import and the file it sits in.
@@ -79,9 +81,9 @@ executes.
 
 ---
 
-## 2. Middleware Ordering and Guard Placement
+## 2. Middleware ordering and guard placement
 
-### 2a. The Global Chain Order
+### 2a. The global chain order
 
 **The middleware chain is a security boundary, and its order is part of the boundary.** The global chain is registered once, in the composition root
 ([`APP_ARCHITECTURE.md`][aa-1b] §1b), in this order:
@@ -95,7 +97,7 @@ executes.
 **Middleware that queues on the way out is not a substitute for one that queues on the way in.** The difference is invisible on a successful request
 and decisive on a failing one.
 
-### 2b. Guards Are Declared, Never Inline
+### 2b. Guards are declared, never inline
 
 **A route's guards shall be declared where a reviewer auditing the routes can see them, never inline inside the handler.** Two declarations count,
 and each holds what it can check:
@@ -114,7 +116,7 @@ The corollary: **a state-changing route that neither a covering guard group nor 
 reading the handler at all. The chain declaration and the route's binding are read together; an empty middleware list under a covering group is
 not a finding.
 
-### 2c. Guard Order Within a Route
+### 2c. Guard order within a route
 
 Order guards **cheapest and most transport-shaped first**, so a hostile request is refused before anything expensive runs:
 
@@ -127,7 +129,7 @@ Order guards **cheapest and most transport-shaped first**, so a hostile request 
 Steps 1 to 4 are the covering guard groups', in the chain's order; step 5 is the route's middleware list (§2b). A guard that performs a network call
 or a cryptographic verification shall not run before one that inspects a header.
 
-### 2d. Rejection Status Discipline
+### 2d. Rejection status discipline
 
 **A policy violation shall return `403`, not `400`.** The distinction is load-bearing for edge logging and for rate-limit rules: `400` says the
 client sent something malformed, `403` says the client sent something it was not allowed to send, and conflating them makes an attack
@@ -142,9 +144,9 @@ The other refusals return these statuses:
 | A wrong content type | `415` |
 | A failed schema validation | `422` |
 
-Consistency here is what makes a fail-case test assertable ([`TESTING.md`][testing-5] §5).
+Consistency here is what makes a fail-case test assertable ([`TESTING.md`][t-5] §5).
 
-### 2e. A Route Answers Only the Method It Declares
+### 2e. A route answers only the method it declares
 
 **A state-changing handler shall be reached by its own method and by no other.** A method override — a `_method` form field, an
 `X-HTTP-Method-Override` header, a query parameter — lets a request arrive as one method and be routed as another, while every guard that keys on
@@ -156,9 +158,9 @@ rewritten before routing.
 
 ---
 
-## 3. Validate at the Boundary
+## 3. Validate at the boundary
 
-### 3a. The Boundary Rule
+### 3a. The boundary rule
 
 **All untrusted input shall be validated at the boundary — the handler — before it reaches services, domain logic, or storage**, so a service
 receives typed domain objects and never raw form data, query strings or headers.
@@ -166,7 +168,7 @@ receives typed domain objects and never raw form data, query strings or headers.
 The corollary is what makes the rule enforceable: **a service signature that accepts raw form data is a defect on its face**, because it makes the
 boundary unlocatable. Type the parameter to the domain shape and validation has nowhere to hide.
 
-### 3b. Ordered Validation Steps
+### 3b. Ordered validation steps
 
 The canonical sequence for a mutating handler. **The order is the rule** — each step is cheaper than the next, and each rejects a class of request
 the next would otherwise have to parse:
@@ -180,7 +182,7 @@ the next would otherwise have to parse:
 **A declarative handler builder should supply steps 1, 3, 4 and 5 from configuration**, so a route names its schema and its guard fields and nothing
 else. Step 2 stays in the chain, because a transport guard belongs where a reader auditing the routes can see it.
 
-### 3c. Trust Boundaries on Inbound Headers
+### 3c. Trust boundaries on inbound headers
 
 **A request header is untrusted input until something makes it otherwise.** Platform-injected headers — client IP, country, TLS metadata — are
 trustworthy only when the request provably arrived through the platform edge that sets them; a direct-to-origin request can carry any value a client
@@ -191,9 +193,9 @@ spoofing surface in every deployment that has not thought about it, which is mos
 
 ---
 
-## 4. No PII in Logs
+## 4. No PII in logs
 
-### 4a. The Prohibited Field Classes
+### 4a. The prohibited field classes
 
 <!-- rule:apps-boundaries-log-pii --> Console output is retained and searchable exactly as persisted storage is, so no channel is exempt.
 
@@ -217,7 +219,7 @@ than the default, never a looser one.
 so one that collides with a general-purpose key is left to the application that knows its own fields are spelled that way. Extending the default is
 the sanctioned mechanism: it adds rather than restates, so the two cannot disagree.
 
-### 4b. Structured Fields Over String Interpolation
+### 4b. Structured fields over string interpolation
 
 <!-- rule:apps-boundaries-log-fields --> The message is a static, grep-friendly label; variable data belongs in the fields object where it can be
 filtered independently. This is also a PII control: interpolation is how a sensitive value ends up inside a single opaque string that no redaction
@@ -233,11 +235,11 @@ logger.error("contact: process failed", { requestId, error: error.message })
 
 ---
 
-## 5. Fail Closed
+## 5. Security dependencies fail closed
 
-### 5a. Fail Closed on Missing Critical Context
+### 5a. Fail closed on missing critical context
 
-**When a security-critical dependency is absent, return an error response immediately**, never continue with degraded behaviour.
+**When a security-critical dependency is absent, return an error response immediately**, never continue with degraded behavior.
 
 ```ts
 // BAD — silently skips CSRF when the key is absent
@@ -254,7 +256,7 @@ await verifyCsrf(c, csrfKey);
 The same posture governs startup — a missing or malformed binding is a **deployment defect**, so config access and binding resolution shall throw
 rather than default ([`ERROR_HANDLING.md`][eh-5d] §5d).
 
-### 5b. `required: false` — Non-Security Features Only
+### 5b. `required: false` — non-security features only
 
 A storage resolver accepts a `required: false` option for graceful degradation. **It is scoped to non-security features only** — a log store, say,
 whose absence drops one log channel rather than any check.
@@ -262,7 +264,7 @@ whose absence drops one log channel rather than any check.
 <!-- rule:apps-boundaries-required-false --> The asymmetry is deliberate: a dropped log channel is an observability gap, bypassed CSRF is an
 integrity breach. A single option name spanning both would make the difference invisible at the call site, the one place it is meant to show.
 
-### 5c. No Silent Error Swallowing
+### 5c. No silent error swallowing
 
 **Never catch an exception from a verification step and continue**; the permitted shape is to catch, **log**, and **return a refusal**.
 
@@ -278,19 +280,19 @@ try {
 If verification throws unexpectedly, let it reach the error boundary and become a `500`. **A failed challenge surfaced as a 500 is strictly better
 than one silently bypassed**: the first is an outage that gets fixed, the second is a control that quietly stopped existing.
 
-### 5d. Recording a Fail-Open Exception
+### 5d. Recording a fail-open exception
 
-A fail-open behaviour is occasionally correct, and is ratifiable. **A fail-open exception shall meet all of these conditions:** the surface is
-provably outside the security boundary; the open failure degrades presentation and never authorisation; and the exception is written into the
+A fail-open behavior is occasionally correct, and is ratifiable. **A fail-open exception shall meet all of these conditions:** the surface is
+provably outside the security boundary; the open failure degrades presentation and never authorization; and the exception is written into the
 application's `docs/` and listed in [`CODE_REVIEW.md`][cr-6] §6, so a reviewer meets it as a known pattern rather than as a finding.
 
 **An exception that is not written down does not exist.** The next reviewer is right to flag it, and the argument starts again from scratch.
 
 ---
 
-## 6. Shared Caches
+## 6. Shared caches and per-visitor responses
 
-### 6a. A Per-Visitor Response Is Never `public`
+### 6a. A per-visitor response is never `public`
 
 <!-- rule:apps-boundaries-private-cache --> That covers a response that reads the session, names the signed-in visitor, or sets a cookie. A shared
 cache keys on the URL rather than on the visitor, so a `public` per-visitor response is served to the next visitor who asks for the same URL — one
@@ -300,11 +302,11 @@ visitor's page, token or cookie handed to another.
 it — demoting `public` on a response that sets a cookie — but a response that reads the session and sets nothing is invisible to that check, so the
 claim stays the author's to make and the reviewer's to test.
 
-[aa-1b]: ./APP_ARCHITECTURE.md#1b-composition-order
+[aa-1b]: ./APP_ARCHITECTURE.md#1b-createapp-runs-steps-in-fixed-order
 [aa-2]: ./APP_ARCHITECTURE.md#2-the-layer-stack
-[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words
+[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words-and-their-meanings
 [cr-6]: ./CODE_REVIEW.md#6-valid-patterns--do-not-flag
-[eh-1]: ./ERROR_HANDLING.md#1-result-monad
+[eh-1]: ./ERROR_HANDLING.md#1-predictable-failures-return-a-result
 [eh-4b]: ./ERROR_HANDLING.md#4b-no-error-path-ships-an-unprotected-response
 [eh-5d]: ./ERROR_HANDLING.md#5d-startup-invariants--config-and-resolvers-throw
-[testing-5]: ./TESTING.md#5-security-and-fail-closed-expectations
+[t-5]: ./TESTING.md#5-security-and-fail-closed-expectations

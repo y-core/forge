@@ -1,20 +1,30 @@
 ---
 title: Curating a Demonstrator
 description: "Copies a git working tree, keeping or dropping the features you name, with every other byte unchanged: nothing is reformatted or gated, and the copy is no git work tree."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/curate`
 
-`forge curate <dir> --keep <features>` or `--drop <features>` copies your working tree into a fresh directory, leaving out the directories and
-marked lines of every feature the copy drops. It is for a demonstrator application whose remainder, with some of its features removed, is the
-application a new project starts from.
+You maintain a demonstrator application, and a new project should start from it with some of its features removed. `forge curate` copies your
+working tree into a fresh directory and leaves out the directories and marked lines of every feature the copy drops. You name those features in a
+manifest that imports from this namespace:
 
-**Node.js / Bun only.** This namespace shells out to `git` and reads and writes the file system. Do not import it into a Cloudflare Worker or a
-client bundle.
+```ts
+import { defineFeatures } from "@y-core/forge/tooling/curate";
+```
 
-No `docs/` document stands above this file: why it matches markers rather than content, why it refuses rather than warns, and why the graph
-closes each way it does are this file's own rulings ([`SOURCE_OF_TRUTH.md`][sot-2f] §2f).
+---
+
+## Getting started
+
+Write the manifest as [Writing the manifest](#writing-the-manifest) shows, then copy your tree without a feature, from the repository root:
+
+```bash
+forge curate ../my-app --drop showcase
+```
+
+The copy keeps every feature you did not drop, and the report lists each directory, file, script and line it left out.
 
 ---
 
@@ -61,9 +71,8 @@ export default defineFeatures({
 });
 ```
 
-Each script is removed as its line, so the curation edits only a `package.json` that holds one script per line, as a formatter writes it. The file
-is edited rather than re-serialised, so the formatter's layout survives. The edit is checked against the parsed file with those scripts deleted. A
-layout on which removing lines does not give exactly that result is refused rather than guessed at. An owned file may be a seam only of its owner or
+Each script is removed as its line, so keep one script per line in `package.json`, as a formatter writes it; any other layout is refused
+([`BUILD_TOOLING.md`][bt-6c] §6c). An owned file may be a seam only of its owner or
 of a feature that requires the owner, since either is dropped with it. A kept feature that marks a file the copy leaves out would lose its lines
 without a word. Wrap each feature's entry in its own region, as above. A copy that keeps some features keeps the manifest, and the regions trim it
 to the features it kept. A feature name starts with a lowercase letter and holds only lowercase letters, digits and `-`. Every path is relative to
@@ -90,9 +99,8 @@ A copy keeping `contact` then keeps `email` too, and a copy dropping `email` dro
 any number of features, and the curation prints each feature it added and why. A requirement naming no feature in the manifest, a feature
 requiring itself, and features requiring one another are refused.
 
-Each direction is the only one that leaves a skeleton whose imports resolve: a kept feature whose requirement is gone imports a directory that is
-not there, and a dropped requirement under a kept dependent is the same failure seen from the other side. Features that require one another
-can be neither kept nor dropped apart, so they are one feature under two names — merge them, or move what they share into a feature both require.
+If two features require each other, merge them, or move what they share into a feature both require. Why requirements close each way is
+[`BUILD_TOOLING.md`][bt-6b] §6b.
 
 ---
 
@@ -105,16 +113,13 @@ import { registerShowcase } from "./showcase/mod"; /* feature:showcase */
 registerShowcase(app); /* feature:showcase */
 ```
 
-The comment may be `/* … */`, `// …`, `# …` or `<!-- … -->`, whichever the file's language takes. The marker is matched on the comment, not on
-the line's content, so it survives any reformatting that keeps the comment on its line. A match on content would stop matching the moment the line
-was reformatted, and then remove nothing. A marker anywhere but at the end of its line — inside a string, say — is not a marker, and the line is
-kept.
+The comment may be `/* … */`, `// …`, `# …` or `<!-- … -->`, whichever the file's language takes. Keep it at the end of its line through any
+reformatting: a marker anywhere else, such as inside a string, is not a marker, and the line is kept ([`BUILD_TOOLING.md`][bt-6a] §6a).
 
-A marker in a file that is not one of its feature's seams is refused, and so is one naming a feature the manifest does not: either line would
-otherwise survive into the skeleton with nothing to report it. The manifest is the one file any feature may mark without listing it as a seam.
+List each file you mark among the feature's `seams`, and name only features the manifest declares; the curation refuses any other marker. The
+manifest is the one file any feature may mark without listing it as a seam.
 
-**A line two features share** names both, and is removed only when both are dropped — the only reading under which dropping one feature cannot
-break the other:
+**A line two features share** names both, and is removed only when both are dropped:
 
 ```ts
 const TURNSTILE_CSP = ["https://challenges.cloudflare.com"]; /* feature:showcase,contact */
@@ -133,8 +138,7 @@ Set `TURNSTILE_SECRET` before deploying.
 <!-- feature:contact:end -->
 ```
 
-Regions do not nest, and an end names the same features as its begin; either would otherwise leave the extent of a removal to be guessed. A
-region's markers stay in a copy that keeps its feature.
+Regions do not nest, and an end names the same features as its begin. A region's markers stay in a copy that keeps its feature.
 
 ---
 
@@ -147,13 +151,7 @@ forge curate out --root ../demo --drop showcase  # curate another working tree
 forge curate out --config config/lite.ts         # a manifest other than the default; no --drop is a plain copy
 ```
 
-| Flag | Effect |
-| --- | --- |
-| `--keep <a,b>` | Features to keep, comma-separated, with what they require; every other feature is dropped |
-| `--drop <a,b>` | Features to leave out, comma-separated, with what requires them (default: none) |
-| `--list` | Print the feature graph and copy nothing |
-| `--config <path>` | Manifest module, relative to the root (default: `config/features.config.ts`) |
-| `--root <path>` | The working tree to copy (default: the working directory) |
+`forge curate --help` lists the flags.
 
 The report accounts for every removal — each feature the graph `added` and why, each directory, owned file and script removed, and the lines each
 seam lost.
@@ -165,9 +163,8 @@ afterwards; a copy that keeps the manifest can be curated in turn.
 
 The curation writes only into a target that does not exist yet or is an empty directory.
 
-When the curation refuses, it writes nothing. A curation that quietly removed nothing would leave a skeleton importing a directory that is gone,
-failing far from the cause. The curation checks the whole manifest against these rules whichever features you drop, so the combination nobody ran
-is as sound as the one somebody did. It refuses when:
+When the curation refuses, it writes nothing, and it checks the whole manifest whichever features you drop ([`BUILD_TOOLING.md`][bt-6c] §6c).
+It refuses when:
 
 - `--keep` and `--drop` are both given, even empty; `--list` is given with a target, `--keep` or `--drop`; or neither a target nor `--list` is given
 - `--keep` or `--drop` names a feature the manifest does not
@@ -244,8 +241,7 @@ export default defineFeatures({
 When a copy keeps `db` and drops at least one feature, the paths in `remove` are left out of it, and `run` runs inside it after every file is
 written. The command runs with the root's `node_modules` linked into the copy, its `.bin` first on `PATH`, and `FORGE_APP_ROOT` set to the copy;
 the link is removed afterwards. Several kept features regenerate in requirement order. A plain copy, a copy that keeps every feature, and a copy
-dropping `db` itself run nothing. A dropped feature's regeneration would rebuild what the copy does not hold, and a plain copy changed nothing its
-history describes, so in each case the demonstrator's own files are still true.
+dropping `db` itself run nothing ([`BUILD_TOOLING.md`][bt-6d] §6d).
 
 A file that every copy derives from the rest of the tree belongs to no feature. An example is the env schema that `forge cf gen env` writes from
 `wrangler.jsonc`, which a dropped feature's marked binding changes. Give the manifest its own `regenerate`, beside `features`:
@@ -279,8 +275,25 @@ cloudflareWorkerSteps({ importBoundary: { guarded: [], features: true } /* … *
 ```
 
 `features: true` guards every feature's directory against the core as well, and fails a feature's source that imports a feature it does not
-require. The manifest is then the one statement of which slice may reach which. An undeclared import is exactly the edge a curation would cut
-without knowing, so the boundary refuses it at the import rather than at the skeleton's gate.
+require ([`BUILD_TOOLING.md`][bt-6b] §6b).
 
+---
+
+## Gotchas
+
+**This namespace runs on Node.js or Bun only.** It shells out to `git` and reads and writes the file system, so importing it into a Cloudflare
+Worker or a client bundle fails.
+
+---
+
+## See also
+
+- [`docs/BUILD_TOOLING.md`][bt-6] §6 — the decisions behind markers, requirements, refusals and regeneration
+- [`src/tooling/gate/README.md`][gate-preset] — the Worker preset whose import-boundary row guards the slices
+
+[bt-6]: ../../../docs/BUILD_TOOLING.md#6-curating-a-demonstrator-into-a-skeleton
+[bt-6a]: ../../../docs/BUILD_TOOLING.md#6a-markers-are-matched-on-the-comment
+[bt-6b]: ../../../docs/BUILD_TOOLING.md#6b-requirements-close-in-both-directions
+[bt-6c]: ../../../docs/BUILD_TOOLING.md#6c-a-curation-refuses-before-it-writes
+[bt-6d]: ../../../docs/BUILD_TOOLING.md#6d-regeneration-runs-only-after-a-drop
 [gate-preset]: ../gate/README.md#starting-from-a-preset
-[sot-2f]: ../../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows

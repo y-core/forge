@@ -580,13 +580,13 @@ describe("createLogger — the default channel-error reporter", () => {
     expect(captured).toStrictEqual([]);
 
     const report = JSON.parse(capturedErrors[0]!);
-    expect(Object.keys(report)).toStrictEqual(["error", "level", "prefix", "message", "timestamp"]);
+    expect(Object.keys(report)).toStrictEqual(["thrown", "level", "prefix", "message", "timestamp"]);
     expect(report.level).toBe("error");
     expect(report.prefix).toBe("logger");
     expect(report.message).toBe("log channel write failed");
     expect(new Date(report.timestamp).toISOString()).toBe(report.timestamp);
-    expect(report.error).toStrictEqual({ type: "Error", detail: "kv down", stack: boom.stack });
-    expect(JSON.stringify(report.error)).not.toBe("{}");
+    expect(report.thrown).toStrictEqual({ type: "Error", detail: "kv down", stack: boom.stack });
+    expect(JSON.stringify(report.thrown)).not.toBe("{}");
   });
 
   it("reports a non-Error rejection reason without throwing", async () => {
@@ -597,7 +597,7 @@ describe("createLogger — the default channel-error reporter", () => {
 
     expect(capturedErrors).toHaveLength(1);
     const report = JSON.parse(capturedErrors[0]!);
-    expect(report.error).toStrictEqual({ type: "string", detail: "binding is undefined" });
+    expect(report.thrown).toStrictEqual({ type: "string", detail: "binding is undefined" });
   });
 
   it("is replaced entirely when a hook is supplied", async () => {

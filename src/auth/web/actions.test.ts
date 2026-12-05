@@ -3240,8 +3240,8 @@ describe("the Turnstile guard on the anonymous forms", () => {
       const logged = lines
         .map((line) => JSON.parse(line) as Record<string, unknown>)
         .filter((record) => record.message === "Submission refused by a bot guard")
-        .map(({ level, message, guard, reason }) => ({ level, message, guard, reason }));
-      expect(logged).toEqual([{ level: "warn", message: "Submission refused by a bot guard", guard: "turnstile", reason: "action-mismatch" }]);
+        .map(({ level, message, refusedBy, refusal }) => ({ level, message, refusedBy, refusal }));
+      expect(logged).toEqual([{ level: "warn", message: "Submission refused by a bot guard", refusedBy: "turnstile", refusal: "action-mismatch" }]);
     });
 
     describe("with forge's defaults", () => {

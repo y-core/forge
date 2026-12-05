@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { env, exit } from "node:process";
 
+import { resolveAppRoot } from "../cli/app-root";
 import { createCommand } from "../cli/command";
 import { loadConfigModule } from "../cli/config-module";
 import { capture, hasTool, insertPath } from "../cli/proc";
@@ -76,7 +77,10 @@ const BIN_FLAGS = {
     type: "string" as const,
     description: `Step table module, default-exporting defineSteps({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
   },
-  root: { type: "string" as const, description: "Repository root every step runs in (default: the working directory)" },
+  root: {
+    type: "string" as const,
+    description: "Repository root every step runs in (default: the bin's stated root, else derived from forge's install path)",
+  },
 };
 
 // `test:browser` carries a colon, which is not a portable filename character.
@@ -554,8 +558,8 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
   });
 }
 
-/** Builds the `forge verify` CLI `Command`, which loads its step table from a config module. @public */
-export function createGateBinCommand(): Command<typeof BIN_FLAGS> {
+/** Builds the `forge verify` CLI `Command`, which loads its step table from a config module under `--root`, else `root`, else the app forge is installed into. @public */
+export function createGateBinCommand(root?: string): Command<typeof BIN_FLAGS> {
   return createCommand({
     name: "verify",
     description: "Run the verification gate over the step table a config module default-exports",
@@ -563,9 +567,9 @@ export function createGateBinCommand(): Command<typeof BIN_FLAGS> {
     args: { kind: "none" },
     async run(args, flags, ctx) {
       const quit: (code: number) => never = ctx?.io.exit ?? exit;
-      const root = flags.root ?? process.cwd();
+      const appRoot = resolveAppRoot(flags.root ?? root);
       const path = flags.config ?? DEFAULT_STEPS_CONFIG;
-      const loaded = await loadConfigModule<unknown>({ root, path, explicit: flags.config !== undefined, what: "step table" });
+      const loaded = await loadConfigModule<unknown>({ root: appRoot, path, explicit: flags.config !== undefined, what: "step table" });
 
       if (loaded === undefined) {
         console.error(`No step table at \`${path}\` — create it, or pass --config to name one elsewhere.`);
@@ -581,10 +585,10 @@ export function createGateBinCommand(): Command<typeof BIN_FLAGS> {
         console.error(`\`${path}\` declares \`inputs\`, which must be an array of glob strings.`);
         quit(1);
       }
-      const tablePath = relative(root, resolve(root, path)).split(sep).join("/");
+      const tablePath = relative(appRoot, resolve(appRoot, path)).split(sep).join("/");
 
       await createGateCommand({
-        cwd: root,
+        cwd: appRoot,
         tiers: loaded.value.tiers,
         gateInputs: [...(declared ?? []), tablePath],
         receipt: tablePath === DEFAULT_STEPS_CONFIG,

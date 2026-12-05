@@ -131,6 +131,41 @@ describe("the shipped lint base's Worker-globals ban, by global and by file", ()
   });
 });
 
+describe("the shipped lint base's facade ban on the packages forge wraps", () => {
+  const wrapped = ["@remix-run/headers", "@remix-run/fetch-router", "@remix-run/route-pattern/href", "@remix-run/session"];
+  const app = mkdtempSync(join(tmpdir(), "forge-oxlint-facade-"));
+  afterAll(() => rmSync(app, { recursive: true, force: true }));
+  mkdirSync(join(app, "node_modules/@y-core"), { recursive: true });
+  symlinkSync(ROOT, join(app, `node_modules/${pkg.name}`));
+  const importsAll = wrapped.map((specifier) => `import "${specifier}";\n`).join("");
+  const files: Record<string, string> = {
+    ".oxlintrc.json": JSON.stringify({ extends: [OXLINT_BASE] }),
+    "src/worker.ts": importsAll,
+    "src/controllers/home.ts": importsAll,
+    "src/services/user.ts": importsAll,
+    "src/views/page.ts": importsAll,
+    "src/worker.test.ts": importsAll,
+    "config/build.ts": importsAll,
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(app, path, ".."), { recursive: true });
+    writeFileSync(join(app, path), text);
+  }
+
+  it("refuses each wrapped package in Worker source, every layer, a spec and build-time code", () => {
+    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "json", "-c", ".oxlintrc.json", "src", "config"], {
+      cwd: app,
+      encoding: "utf8",
+    });
+    const { diagnostics } = JSON.parse(run.stdout) as { diagnostics: { filename: string; help?: string }[] };
+    const flagged = diagnostics.filter(({ help }) => help?.startsWith("[apps-code-review-facade-breach]")).map(({ filename }) => filename);
+    for (const path of Object.keys(files).filter((file) => file !== ".oxlintrc.json")) {
+      expect(flagged.filter((file) => file === path)).toHaveLength(wrapped.length);
+    }
+    expect(flagged).toHaveLength(diagnostics.length);
+  });
+});
+
 describe("forge's own Worker-source ban", () => {
   type Ban = { name: string };
   type Rules = { "eslint/no-restricted-globals": [string, { globals: Ban[] }]; "eslint/no-restricted-imports": [string, { paths: Ban[] }] };

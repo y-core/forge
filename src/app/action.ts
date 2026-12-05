@@ -47,14 +47,14 @@ export function defineAction<R extends Route<any, any>, S extends v.GenericSchem
         try {
           const recovered = await def.onError(error, c);
           // Warn, not error: the client received a normal response, so nothing failed for them.
-          logger.warn("Action threw", { error: serializeError(error) });
+          logger.warn("Action threw", { thrown: serializeError(error) });
           return recovered;
         } catch (hookErr) {
-          logger.error("defineAction onError threw", { error: serializeError(hookErr), original: serializeError(error) });
+          logger.error("defineAction onError threw", { thrown: serializeError(hookErr), original: serializeError(error) });
           return genericFailure();
         }
       }
-      logger.error("Action threw", { error: serializeError(error) });
+      logger.error("Action threw", { thrown: serializeError(error) });
       return genericFailure();
     }
   };

@@ -9,7 +9,7 @@ Accessibility is a design input, not a retrofit. Almost nothing on this page can
 chosen, an accessible name is decided when the control's label is or is not drawn, and heading order is decided when the page is laid out. Work that
 reaches review without these is re-designed, not annotated. This page is for an author who composes a forge UI surface.
 
-Everything here is Tier 2 ([`../index.md`][tiers] §3). The Floor it rests on — `forge-ui-contrast-floor`, `forge-ui-not-color-alone`,
+Everything here is Tier 2 ([`../index.md`][index] §3). The Floor it rests on — `forge-ui-contrast-floor`, `forge-ui-not-color-alone`,
 `forge-ui-accessible-name`, `forge-ui-heading-order`, `forge-ui-focus-ring`, `forge-ui-hit-target`, `forge-ui-reduced-motion` — is in
 [`../floor.md`][floor] and is not rebuttable.
 
@@ -19,11 +19,11 @@ Everything here is Tier 2 ([`../index.md`][tiers] §3). The Floor it rests on �
 
 - §1 Contrast, per theme: the sequencing — the pair is a decision taken while composing, not after
 - §2 ARIA alongside data attributes, never instead of: two publications of one state, and what each drives
-- §3 Names: a visible label first, and what an icon-only control has left to carry one
+- §3 Accessible names and labels: a visible label first, and what an icon-only control has left to carry one
 - §3a Labels and the wiring behind them: why the helpers return `undefined` rather than a dangling IDREF
 - §3b Naming a control with no visible text: the `sr-only` span, and the `aria-label` fallback
 - §3c Required markers and `aria-readonly`: which element carries the state, and which cannot
-- §4 Heading order: level from position, size from a class
+- §4 Heading level apart from size: level from position, size from a class
 - §5 Motion and live regions: one live region, why the `Announcer` is it, and what a skeleton announces
 - §5a One live region; `Toast` is not one: the `Announcer`, `announce()`, and the visual stack
 - §5b Politeness and the announced wait: when a message earns an interruption, and the spinner the busy channel speaks
@@ -87,7 +87,7 @@ styling and whose announcement disagree.
 
 ---
 
-## 3. Names
+## 3. Accessible names and labels
 
 ### 3a. Labels and the wiring behind them
 
@@ -148,7 +148,7 @@ hands focus back to the field, so the value that changed is announced on the con
 
 ---
 
-## 4. Heading order
+## 4. Heading level apart from size
 
 `forge-ui-heading-order` is the Floor: never skip a level.
 
@@ -176,7 +176,7 @@ inserted after load is not reliable. **A `Toast` rendered outside a `Toast.Conta
 not fix that: it would be a second live region, which this rule forbids. Its text reaches a reader only through `announce()`.
 
 **Something to say with nothing to show goes through `announce()` too** — a save status, a prompt, a count that changed. A channel of its own lets
-a burst settle to its last message without cancelling another stream's.
+a burst settle to its last message without canceling another stream's.
 
 **`Alert` carries no role either.** It states a condition that persists on the page rather than an arriving one, so it is read where the reader
 meets it. A failure panel that a failed request brings is the exception: when the panel carries `ANNOUNCE_FAILURE_ATTR` holding its message, that
@@ -229,13 +229,17 @@ would have judged it.
 <button aria-label={label} />;
 ```
 
+**Ask whether a consumer constructs a value of the type, not whether it is named `*Props`.** A definition object handed to a component —
+`NavSlot`, `NavMegaMenu`, `ToolbarPopover` — is a consumer input as much as an attribute bag is. An internal data structure or options object
+keeps the bare `?:`, the distinction `exactOptionalPropertyTypes` is for.
+
 The omit-when-false spread — `{...(open ? { open: true } : {})}` — is a different construct, outside this rule: it encodes an HTML boolean-attribute
 semantic rather than working around a declaration.
 
 [color]: ./04-color.md
 [floor]: ../floor.md
 [forms]: ./06-forms.md
+[index]: ../index.md#3-the-two-tiers-and-the-citation-scheme
 [interaction]: ./09-interaction.md
 [states]: ./07-states.md
-[tiers]: ../index.md#3-the-two-tiers-and-the-citation-scheme
 [ucr-2m]: ../../../../docs/UI_CLIENT_RUNTIME.md#2m-announce--the-pages-one-voice

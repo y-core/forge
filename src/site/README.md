@@ -6,11 +6,9 @@ audience: consumer
 
 # `@y-core/forge/site`
 
-A route map already knows the entire served surface, so what sits downstream of it — what a crawler may index, what a sitemap advertises, and what
-the edge lets through — should be **derived** from it, not maintained by hand beside it.
-
-Use it when you are about to write a `robots.txt` by hand, or paste a path list into a Cloudflare rule. Every function here is a pure string or
-data transform that uses no `fs` and no `fetch`, so the same code serves a build step, a Worker route or a CLI.
+You are about to write a `robots.txt` by hand, or paste a path list into a Cloudflare rule. Your route map already knows every path you serve, so
+this namespace derives both from it: what a crawler may index, what a sitemap advertises, and what the edge lets through. Each function is a pure
+transform, so you can call it from a build step, a Worker route or a CLI.
 
 ```ts
 import { buildAllowRule, defineSiteConfig, renderRobotsTxt, renderSitemapXml } from "@y-core/forge/site";
@@ -40,7 +38,7 @@ export default defineSiteConfig({
 });
 ```
 
-`pages` is a plain `string[]`, which is what keeps this namespace a leaf and its schema validating plain data. `resolveSiteConfig` fills in the
+`pages` is a plain `string[]` ([`ROUTING_AND_MIDDLEWARE.md`][ram-7a] §7a). `resolveSiteConfig` fills in the
 `robots.sitemap` and `sitemap` defaults and `zone.apex`; an absent `zone` block resolves to `null`, not to defaults. `SiteConfigSchema` validates a
 config that did not come through `defineSiteConfig`.
 
@@ -62,8 +60,8 @@ await Bun.write("public/sitemap.xml", renderSitemapXml(config));
 In practice you will not call these directly: the `site` block of an assets config makes [`@y-core/forge/tooling/assets`][assets-readme] emit both
 files as a pipeline step.
 
-**The sitemap drops a parameterised or wildcard route**, because no single URL stands for it. Each path that remains gets its configured
-`changefreq`, `priority` and `lastmod`.
+The sitemap leaves out a parameterized or wildcard route ([`ROUTING_AND_MIDDLEWARE.md`][ram-7a] §7a). Each path that remains gets its
+configured `changefreq`, `priority` and `lastmod`.
 
 ---
 
@@ -100,36 +98,25 @@ A route whose first segment is dynamic (`/:slug`, `/:a/:b`), or that the router 
 part is refused with `ZonePatternError`. So is any path, prefix or file a browser would percent-encode, such as `/café/`: write it percent-encoded
 (`/caf%C3%A9/`) and it passes unchanged.
 
-**Start on `managed_challenge`, not `block`.** A legitimate path caught by mistake then gets a challenge a human can pass. Cloudflare's `log`
-action is Enterprise-only, so this is the available shakedown, and either action ends the request at the edge — the saved Worker invocation is
-identical from day one.
+**Start on `managed_challenge`, not `block`**, so that a path caught by mistake gets a challenge a person can pass
+([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b).
 
 ---
 
 ## Gotchas
 
-**Deploy order is asymmetric: sync the zone, then push, then deploy.** An allow-list needs no maintenance, but it carries the opposite failure mode
-to a deny-list — it blocks a _real_ route the edge has not been told about, which is a 403 to a genuine user rather than a probe getting through.
-Allowing a path that does not exist yet is harmless. If you deploy a path that the zone does not allow yet, real users get a 403 — an outage.
+**If you deploy a path the zone does not allow yet, real users get a `403`.** Sync the zone, then push, then deploy
+([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b).
 
-**Every allow-list includes `RESERVED_PREFIXES` (`/cdn-cgi/` and `/.well-known/`) whether you ask or not.** Neither is application surface, so
-neither appears in a route table, which is why forge supplies them. `/cdn-cgi/` is not optional cleanup: it is Cloudflare's own path, and
-**Turnstile's challenge platform is served from it** — a rule that filters it takes down every form on the site.
+**Every allow-list includes `RESERVED_PREFIXES` (`/cdn-cgi/` and `/.well-known/`), whether you list them or not.** Turnstile's challenge platform
+is served from `/cdn-cgi/` ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b).
 
-**The apex is stated once.** `zone.apex` defaults to the origin's hostname, because stating the host twice is how the two drift and there is no case
-for a zone whose apex is not the host the site declares itself served from. The redirect follows: **every `from` host shall be a subdomain of the
-apex.** `buildRedirectRule` consolidates a zone onto one hostname and is not a general URL forwarder — a source outside the apex could never fire,
-since the rule is deployed to the apex's own zone, and a source equal to the apex is a loop. Both are refused at build time.
+**Leave `zone.apex` out unless your host differs from the origin's.** It defaults to the origin's hostname, and every `from` host of a redirect
+has to be a subdomain of it; anything else is refused when the rule is built ([`ROUTING_AND_MIDDLEWARE.md`][ram-7c] §7c).
 
-**The apex host clause in `buildAllowRule` is defence in depth, not load-bearing for the `www` redirect.** It scopes the expression to
-`surface.apex` because that is the only host whose surface was enumerated. `http_request_dynamic_redirect` is the first application-layer phase and
-`http_request_firewall_custom` runs several phases later, so a `www` request is answered with its 301 and never reaches the WAF.
-
-**Expression length is the ceiling that binds first.** Cloudflare caps the length of a rule expression on every plan, and `EXPRESSION_MAX_CHARS`
-holds the cap. An expression over it fails the write with error 20127; Cloudflare does not truncate it. `buildAllowExpression` checks the length
-before the request. Its error names how many dynamic routes the surface holds, what each costs, and the ways out: collapse exact paths into a
-prefix, or split the surface across rules that each scope to one path prefix. Rule _count_ is not the binding limit, since a generated
-allow-list is a single rule.
+**If the allow-list is too long, the build refuses it before any request.** `EXPRESSION_MAX_CHARS` holds Cloudflare's cap on a rule expression.
+The error names how many dynamic routes the surface holds and what each costs: collapse exact paths into a prefix, or split the surface across
+rules that each scope to one path prefix.
 
 ---
 
@@ -137,8 +124,13 @@ allow-list is a single rule.
 
 - [`src/router/README.md`][router-readme] — `routePaths`, the source of every path list here
 - [`src/tooling/assets/README.md`][assets-readme] — the pipeline step that emits both files for you
-- [`docs/SOURCE_OF_TRUTH.md`][sot-2f] §2f — why this README, and not a `docs/` document, owns the rulings above
+- [`docs/ROUTING_AND_MIDDLEWARE.md`][ram-7] §7 — why the surface is derived, the deploy order, and the apex rules
+- [`src/tooling/cf/README.md`][cf-readme] — `forge cf sync zone`, which writes these rules to your zone
 
 [assets-readme]: ../tooling/assets/README.md
+[cf-readme]: ../tooling/cf/README.md#reconciling-zone-rules
+[ram-7]: ../../docs/ROUTING_AND_MIDDLEWARE.md#7-the-site-surface-derived-from-routes
+[ram-7a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#7a-the-served-surface-is-derived
+[ram-7b]: ../../docs/ROUTING_AND_MIDDLEWARE.md#7b-the-edge-allow-list-and-its-deploy-order
+[ram-7c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#7c-the-apex-is-stated-once
 [router-readme]: ../router/README.md
-[sot-2f]: ../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows

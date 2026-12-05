@@ -2,9 +2,8 @@
 
 This file tells an agent in forge where the rules live, which check to run and where new code goes.
 
-Forge is a web standards platform for server-rendered applications on Cloudflare Workers. It ships raw TypeScript with no build step, consumed
-through the `@y-core/forge/{namespace}` export map, as a facade over `valibot` and `@remix-run/*`. `render/jsx` is its own SSR runtime. Forge
-ships no deprecation shims before v1.0.0: a breaking change is made outright (`FORGE_STRUCTURE.md` §7).
+Forge ships raw TypeScript with no build step, consumed through the `@y-core/forge/{namespace}` export map, as a facade over `valibot` and
+`@remix-run/*`. It ships no deprecation shims before v1.0.0: a breaking change is made outright (`FORGE_STRUCTURE.md` §7).
 
 The rules are the governing documents: the fleet canon under `warden/canon/` (identical across the fleet; `warden/CATALOGUE.md` lists it) and
 forge's own rulings in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1), and put a ruling of forge's own in `docs/`.
@@ -31,15 +30,13 @@ awaiting approval, and the last check.
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6a) |
 
 `package.json` does not show two options: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a tier's steps. The
-steps live in `config/steps.config.ts`, and the gate is `TEST_RUNNERS.md` §6. `verify:scheduled` belongs to the release command and the daily
-cron. Agents run it only through a release the user asked for (`TESTING.md` §6a).
+step list lives in `config/steps.config.ts`, and `SOURCE_OF_TRUTH.md` §2f names the owner of each other part of the gate. `verify:scheduled`
+belongs to the release command and the daily cron. Agents run it only through a release the user asked for (`TESTING.md` §6a).
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD` runs
 the register's review patterns over the uncommitted change and reports each hit with its triage.
 
-Code Mode is a user-level opt-in: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the `env` of `~/.claude/settings.json`, on Claude Code v2.1.323 or
-later in an interactive session. The agents that edit list `REPL`. `cc-reviewer` and `cc-tester` do not list it, so their read-only guarantee
-holds.
+Agents that edit list `REPL`; `cc-reviewer` and `cc-tester` do not, so they stay read-only.
 
 Use `oxlint` (not `eslint`), `bun fmt` (not `prettier`, `oxfmt` or `biome`), `bun check` (not `tsc`), and the custom types stub (not `bun-types`,
 `TEST_RUNNERS.md` §1b).

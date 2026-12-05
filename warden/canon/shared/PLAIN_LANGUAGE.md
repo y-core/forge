@@ -1,54 +1,61 @@
 ---
 title: Plain Language
-description: "Reader-centred prose for governing documents and for what an agent says to a person: relevant, findable, understandable, usable — plus length, narration, and scope."
+description: "House deltas over the Google developer documentation style guide, the fleet word list, and what an agent says to a person: length, narration and corrections."
 ---
 
-# Plain Language
+# Plain language
 
-> Owns the **quality of prose** on two surfaces: the text inside `docs/` documents, `CLAUDE.md`, and `README.md`; and what an agent says to a human
-> being. Both have one reader who arrived with a question, and both fail the same way when the answer is absent, buried, obscure, or unusable.
+> Owns the **quality of prose** on two surfaces: the text inside `docs/` documents, the canon, `CLAUDE.md`, READMEs, agent definitions and skills;
+> and what an agent says to a person. Both have one reader who arrived with a question, and both fail the same way when the answer is absent,
+> buried, obscure or unusable. It holds only what the fleet adds to Google's guide or rules differently, and the fleet's word list (§11).
 >
-> Defers to: [`AGENT_GUIDE.md`][ag] for document _form_ — frontmatter, numbering, size, cross-references, and the Quick Reference convention;
-> `CODE_RULES.md` §5 for source comments, which this document does not govern and does not loosen; `CODE_REVIEW.md` §1b for the shape of a review
-> finding.
+> Reader: whoever writes prose on those surfaces, person or agent, and whoever reviews it.
+>
+> Defers to: the [Google developer documentation style guide](https://developers.google.com/style) for everything this document does not state;
+> [`AGENT_GUIDE.md`][ag] for document _form_ — frontmatter, numbering, size, cross-references and the Quick Reference convention — and
+> `AGENT_GUIDE.md` §8a for what `shall`, `should` and `may` mean; `CODE_RULES.md` §5 for source comments, which this document does not govern and
+> does not loosen; `CODE_REVIEW.md` §1b for the shape of a review finding.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 Surfaces This Document Governs: which it owns, and who owns the rest
-- §2 Plain Language Is Not Simplified Wording: why short sentences prove nothing
-- §3 Relevant — Readers Get What They Need: content chosen before it is written
-- §3a Identify the Reader: who arrives at a governing document, and at a terminal
-- §3b Identify the Reader's Purpose: whose question the text answers when the two differ
-- §3c Identify the Reading Context: the terminal, the interrupt, the `rg` landing
-- §3d Select Content, and Select It Ethically: what to leave out, and what may never be
-- §4 Findable — Readers Can Locate It: structure as a retrieval mechanism
-- §4a Order by the Reader's Logic: the author's sequence is usually the wrong one
-- §4b Most Important First, Warnings Before Instructions: the ordering rules that are not taste
-- §4c Headings That Say What Is Beneath Them: the navigational contract of a heading
-- §4d Information Design in Plain Text: lists, tables, fences, and `file:line`
-- §4e Separate Supplementary Material: not everything competes for equal attention
-- §5 Understandable — Readers Can Follow It: expression, once the content is right
-- §5a Familiar Words Without Losing Precision: when the technical term is the plain one
-- §5b Sentences That Expose Actor and Condition: who does what, when, and in what order
-- §5c Concise Without Becoming Cryptic: shortness is not the objective
-- §5d One Idea Per Paragraph, With Transitions: expose the logic rather than implying it
-- §5e Respectful Tone — Clear Is Not Childish: authoritative and plain are compatible
-- §6 Usable — Readers Can Act On It: the principle that closes the loop
-- §6a Evaluate While Drafting: read the draft as the reader named in §3
-- §6b The Curse of Knowledge: why the author is the worst judge of their own clarity
-- §6c Evidence Over Belief — the Repeated Question: the one measurement available here
-- §7 The Principles Operate Together: the worked failure, one principle at a time
-- §8 Response Length and Proportion: how long a response to a person should be — length tracks substance, not effort
-- §9 Progress Narration During Work: one sentence up front, then findings only
-- §9a The Closing Report Assigns the User Nothing: what is done and what is blocked, and work to be done in the ledger
-- §10 Corrections to Earlier Statements: correct what changes a decision, and nothing else
-- §13 What This Document Does Not Enforce: why no check measures plainness
+- §1 Surfaces this document governs: which it owns, and who owns the rest
+- §2 Plain language is not simplified wording: the outcomes a reader judges prose by
+- §3 Relevant — readers get what they need: content chosen before it is written
+- §3a Identify the reader: who arrives at a governing document, and at a terminal
+- §3b Identify the reader's purpose: whose question the text answers when the two differ
+- §3c Identify the reading context: the terminal, the interrupt, the `rg` landing
+- §3d Select content, and select it ethically: what to leave out, and what may never be
+- §4 Findable — readers can locate it: structure as a retrieval mechanism
+- §4a Order by the reader's logic: the ruling first in a section, the outcome first in a report
+- §4b Most important first, warnings before instructions: the risk before the command
+- §4c Headings that say what is beneath them: the Quick Reference is the only index
+- §4d Information design in plain text: `file:line` for what the reader opens, and no decorative structure
+- §4e Separate supplementary material: not everything competes for equal attention
+- §5 Understandable — readers can follow it: expression, once the content is right
+- §5a Familiar words without losing precision: when the technical term is the plain one
+- §5b Sentences that expose actor and condition: who acts, in what order, under what condition
+- §5c Concise without becoming cryptic: the condition, the exception and the consequence stay
+- §5d One idea per paragraph, with transitions: the relation between paragraphs is stated
+- §5e Respectful tone — clear is not childish: no ceremony and no cheer
+- §6 Usable — readers can act on it: the house test
+- §6a Evaluate while drafting: could the reader act without a follow-up question
+- §6b The curse of knowledge: why the author is the worst judge of their own clarity
+- §6c Evidence over belief — the repeated question: the one measurement available here
+- §7 The principles operate together: one rule failing each outcome in turn
+- §8 Response length and proportion: how long a response to a person should be — length tracks substance, not effort
+- §9 Progress narration during work: one sentence up front, then findings only
+- §9a The closing report assigns the user nothing: what is done and what is blocked, and work to be done in the ledger
+- §10 Corrections to earlier statements: correct what changes a decision, and nothing else
+- §11 The fleet word list: US spelling, and one term for each fleet concept
+- §11a Spelling is US English: the words that drift, and why the spelling is checked
+- §11b One term per fleet concept: the term to write, and the one never to write
+- §13 What this document does not enforce: why no check measures plainness
 
 ---
 
-## 1. Surfaces This Document Governs
+## 1. Surfaces this document governs
 
 One rule set, across these surfaces:
 
@@ -56,11 +63,13 @@ One rule set, across these surfaces:
 | --- | --- | --- |
 | Prose inside the canon and `docs/` | **yes** — the `doc-standard` skill is the procedure | — |
 | `CLAUDE.md` sections, `README.md`, per-directory READMEs | **yes** — the `doc-standard` skill is the procedure | — |
+| The prose of an agent definition | **yes** — the `doc-standard` skill is the procedure | — |
+| The prose of a skill | **yes** — the `doc-standard` skill is the procedure | — |
 | What an agent says to a human user | **yes** | — |
 | Generated CLI help and error text | **yes** | — |
 | Source comments | no | `CODE_RULES.md` §5 |
 | Document form — numbering, frontmatter, size, Quick Reference | no | [`AGENT_GUIDE.md`][ag] |
-| Agent-to-agent reports | no | each agent definition's `## Return Format` |
+| Agent-to-agent reports | no | each agent definition's `## Return format` |
 | The shape of a review finding | no | `CODE_REVIEW.md` §1b |
 
 The boundary against `AGENT_GUIDE.md` is **form versus plainness**. `AGENT_GUIDE.md` decides that a document carries a `## 0. Quick Reference` and
@@ -77,12 +86,11 @@ comment, the improvement is to delete the comment and route its content per `COD
 
 ---
 
-## 2. Plain Language Is Not Simplified Wording
+## 2. Plain language is not simplified wording
 
-A document is not plain because its sentences are short, because it avoids long words, because it scores well on a readability metric, or because
-somebody corrected its grammar. Each of those can be true of a document that fails completely.
-
-Plainness is judged from the reader's side, against four outcomes:
+Google's guide sets the word, sentence and format choices ([style guide](https://developers.google.com/style)). The fleet adds the test those
+choices serve: plainness is judged from the reader's side, against the outcomes below. Short sentences, short words and a good readability score can
+all hold in a document that fails every one of them.
 
 | Principle | The question it asks |
 | --- | --- |
@@ -91,18 +99,14 @@ Plainness is judged from the reader's side, against four outcomes:
 | **Understandable** | How should it be expressed? |
 | **Usable** | Can the reader succeed with it? |
 
-**The four are interdependent, not sequential.** They are not four editing passes and not four boxes. A well-written rule filed in the wrong
-document fails. A correctly filed rule expressed only as a check name fails. A findable, understandable rule that omits what to do instead fails.
-Working through them in order is a convenience; satisfying only three is not partial credit.
-
-The consequence for everything below: **plainness is decided before the first sentence is written**, when the reader, the purpose, and the content
-are chosen. Editing at the end can fix §5. It cannot fix §3.
+**The four are interdependent, not sequential**, and satisfying three is not partial credit (§7). **Plainness is decided before the first sentence
+is written**, when the reader, the purpose and the content are chosen. Editing at the end can fix §5. It cannot fix §3.
 
 ---
 
-## 3. Relevant — Readers Get What They Need
+## 3. Relevant — readers get what they need
 
-### 3a. Identify the Reader
+### 3a. Identify the reader
 
 Name the reader before writing. The readers who recur here are not the same person.
 
@@ -115,7 +119,7 @@ reasoning — and knows what they asked for and what they will do with the answe
 Reader characteristics that change the text: existing subject knowledge, how much of the surrounding state they can see, and what they will do next.
 Writing for a generic "user" is how a document ends up serving no one.
 
-### 3b. Identify the Reader's Purpose
+### 3b. Identify the reader's purpose
 
 The author's purpose and the reader's purpose differ more often than not, and **the reader's wins**.
 
@@ -124,7 +128,7 @@ document's author may intend to "record the rationale for the boundary". The rea
 
 Design the text around the second question. Rationale that the reader did not ask for is supplementary (§4e), not the opening.
 
-### 3c. Identify the Reading Context
+### 3c. Identify the reading context
 
 Context changes what the text should look like.
 
@@ -136,7 +140,7 @@ Context changes what the text should look like.
 - **Consequence of misunderstanding.** Spend the words where being wrong costs the most: a destructive command, a security control and a naming
   convention do not deserve the same care.
 
-### 3d. Select Content, and Select It Ethically
+### 3d. Select content, and select it ethically
 
 **Leave out what the reader does not need** (`DOC-050` for a document). More explanation does not mean clearer communication; irrelevant content is
 itself a plainness defect, because it dilutes what matters and lengthens the path to it. The editing question is: _does the reader need this here,
@@ -148,7 +152,7 @@ to do what they came to do?_ If not, delete it, move it, or make it supplementar
 2. Nothing false or misleading is included.
 3. **Nothing the reader needs to know is hidden or left out.**
 
-Brevity is never a licence for the third. In practice, in this corpus:
+Brevity is never a license for the third. In practice, in this corpus:
 
 - **A failing test is said plainly**, with what failed. "Mostly green" is not a verdict.
 - **A skipped step is named** as skipped, not omitted from the summary.
@@ -159,179 +163,121 @@ Brevity is never a licence for the third. In practice, in this corpus:
 
 ---
 
-## 4. Findable — Readers Can Locate It
+## 4. Findable — readers can locate it
 
 Readers scan; they do not read from the top. Structure is therefore a retrieval mechanism, not presentation.
 
-### 4a. Order by the Reader's Logic
+### 4a. Order by the reader's logic
 
-The author's order — how the work was done, how the system is built, how the team is organised — is usually the wrong order for the reader. Two
-sequences can contain identical information and only one match the reader's journey.
+The author's order — how the work was done, how the system is built — is usually the wrong order for the reader. **In a governing section, the
+ruling comes first, the reason second, and the boundary and exceptions third**, never the history that produced the ruling. **In a report of
+completed work, the outcome comes first**: did it work, what changed, what the reader decides, what was not done.
 
-The author's order, in a report of completed work: _what I explored → what I found → what I changed → whether it passed._ The reader's order: _did
-it work → what changed → what I need to decide → what I could not do._
+### 4b. Most important first, warnings before instructions
 
-In a governing section: the ruling first, the reason second, the boundary and the exceptions third. Not the history that produced the ruling.
+Google's guide covers procedures and notices ([procedures](https://developers.google.com/style/procedures),
+[notices](https://developers.google.com/style/notices)). The fleet adds two placements: the ruling or the outcome goes where the reader
+looks first (`DOC-001`), and **the risk of a destructive action is stated before the command that performs it**, never appended once the reader has
+copied it (`DOC-036`).
 
-### 4b. Most Important First, Warnings Before Instructions
+### 4c. Headings that say what is beneath them
 
-These ordering rules are not matters of taste:
-
-1. **The most important message goes where the reader looks first** — the top (`DOC-001`). In a response, the outcome leads. In a section, the
-   ruling leads.
-2. **Build new information on what the reader already knows**, rather than defining forward.
-3. **Procedures run chronologically.** A step list is the one place the reader's order and the author's order coincide.
-4. **Warnings come before the instruction they qualify.** Where getting a step wrong causes damage, the caveat precedes the command, never trails
-   it: a reader who acts on line one has acted before reaching line four (`DOC-036`).
-
-Rule 4 has a concrete form in a response: **the risk of a destructive action is stated before the command that performs it**, not appended once the
-reader has copied it.
-
-### 4c. Headings That Say What Is Beneath Them
-
-A heading is a promise about its contents (`DOC-003` for a document), and a reader who scans only the headings should arrive at an accurate mental
-model of the document.
+Google's guide covers heading style ([headings](https://developers.google.com/style/headings)); `AGENT_GUIDE.md` §3 sets heading length and
+numbering. The fleet's delta: **a heading is a promise about its contents** (`DOC-003`), and a reader who scans only the headings arrives at an
+accurate model of the document.
 
 | Weak | Better |
 | --- | --- |
-| `### 3a. General` | `### 3a. Fields a Request Must Carry` |
-| `### 2b. Notes` | `### 2b. When a Guard May Be Skipped` |
-| `### 5c. Details` | `### 5c. Ordering Within the Middleware List` |
+| `### 3a. General` | `### 3a. Fields a request carries` |
+| `### 2b. Notes` | `### 2b. When a guard may be skipped` |
+| `### 5c. Details` | `### 5c. Ordering within the middleware list` |
 
-This upgrades `AGENT_GUIDE.md`'s Quick Reference from a form requirement into a navigational one. That block _is_ the document's index — there is no
-other. A `## 0.` whose lines are accurate but uninformative satisfies the form check and still leaves the reader opening sections at random to find
-the rule.
+**The `## 0. Quick Reference` is the document's only index**, so a line in it that is accurate but uninformative passes the form check and still
+leaves the reader opening sections at random. In a response, the bolded lead or the first sentence is what the reader scans: make it carry the
+answer.
 
-The same applies to a response: a heading, a bolded lead, or a first sentence is what the reader scans. Make it carry the answer.
+### 4d. Information design in plain text
 
-### 4d. Information Design in Plain Text
+Google's guide covers lists, tables and code in text ([lists](https://developers.google.com/style/lists),
+[tables](https://developers.google.com/style/tables), [code in text](https://developers.google.com/style/code-in-text)). The fleet adds two
+rules:
 
-Visual structure reveals relationships that prose hides. Conditions buried inside a 250-word paragraph are harder to find than the same conditions
-as a list, and no amount of sentence-level editing closes that gap.
-
-The devices available here, and what each is for:
-
-- **Lists** — for a set whose members are read independently, or a sequence acted on in order.
-- **Tables** — for facts with more than one dimension (`DOC-005`): rule against owner, failure against route, weak against better.
-- **Bold** — for the one clause in a paragraph that carries the ruling. Bold everywhere is bold nowhere.
-- **Fenced blocks** — for anything the reader will copy: a command, a signature, an exact message.
-- **`file.ts:88`** — for anything the reader will open. A path with a line number is a working reference; a prose description of where the code is,
+- **`file.ts:88` for anything the reader will open.** A path with a line number is a working reference; a prose description of where the code is,
   is not.
-- **Whitespace and section breaks** — for separating what should not be read as one thought.
+- **Every device is functional.** A table with one column, a list of one item, or a heading that introduces two sentences is decoration, and
+  decoration costs the reader the moment they stop believing structure means something. Bold marks the one clause that carries the ruling.
 
-**Every device is functional.** A table with one column, a list of one item, or a heading that introduces two sentences is decoration, and
-decoration costs the reader the moment they stop believing structure means something.
+### 4e. Separate supplementary material
 
-### 4e. Separate Supplementary Material
-
-Background, rationale, alternatives considered, and edge cases are often necessary without being central to what the reader came for. Keep them
-available and keep them out of the way: later in the section, in a linked document, or in a closing paragraph the reader can skip.
-
+Background, rationale, alternatives and edge cases go later in the section, in a linked document, or in a closing paragraph the reader can skip.
 **Do not make every piece of information compete for equal attention**: an outcome, an incidental observation and a possible improvement as three
 equal bullets leave the ranking to the reader.
 
 ---
 
-## 5. Understandable — Readers Can Follow It
+## 5. Understandable — readers can follow it
 
-This is the principle most people mean by "plain language". It is third for a reason: expression can only be fixed once §3 and §4 are right.
+Expression can only be fixed once §3 and §4 are right. Google's guide covers most of it; this section holds the fleet's deltas.
 
-### 5a. Familiar Words Without Losing Precision
+### 5a. Familiar words without losing precision
 
-Where two expressions are equally accurate, prefer the one the reader is more likely to know: _before_ over _prior to_, _if_ over _in the event
-that_, _enough_ over _a sufficient number of_.
+Google's guide covers plain words and jargon ([jargon](https://developers.google.com/style/jargon)). The fleet's delta: **simplification shall not
+destroy precision** (`DOC-042`). The §3a reader knows _idempotent_, _isolate_, _barrel_ and _fail-closed_, and no paraphrase names those things as
+exactly. A term new to the reader is kept _and explained once_, never replaced by an approximation that will need correcting.
 
-**Simplification shall not destroy precision** (`DOC-042`). A technical term is often the clearest available, and the §3a reader knows most of them:
-_idempotent_, _isolate_, _barrel_, _fail-closed_ each name something no paraphrase names as exactly. A term new to the reader is kept _and explained
-once_, never replaced by an approximation that will need correcting.
+### 5b. Sentences that expose actor and condition
 
-The goal is not simple words. The goal is **meaning that is immediately accessible to the intended reader** — which, for this corpus's readers,
-sometimes means the more technical word.
+Google's guide covers active voice ([voice](https://developers.google.com/style/voice)). The fleet's delta: a sentence names **who acts, in what
+order, and under what condition**, and the passive stays where the actor is unknown or irrelevant — _the connection was reset_ invents no agent
+(`DOC-033`).
 
-### 5b. Sentences That Expose Actor and Condition
+### 5c. Concise without becoming cryptic
 
-A sentence should make the actor, the sequence, and the condition visible.
+**A 20-word sentence that leaves the reader confused is worse than a 35-word one that explains.** The skill's sentence lengths (`DOC-030`) are a
+review target for that reason, not a limit. Delete repetition, empty openers (`DOC-043`) and stacked hedges (`DOC-044`). Keep the condition, the
+exception and the consequence: those are what the reader came for, and they are what a word-count target removes first.
 
-Avoid:
+### 5d. One idea per paragraph, with transitions
 
-> The request, subsequent to validation of its body by the boundary handler and subject to satisfaction of the applicable guard conditions, may be
-> dispatched.
+Each paragraph carries one main idea (`DOC-004`), and its relation to the one above is stated — _because_, _however_, _therefore_, _if_. When that
+relation is "and also", the two are one paragraph or one of them is unnecessary.
 
-Prefer:
+### 5e. Respectful tone — clear is not childish
 
-> The boundary handler validates the body first. If every guard passes, it dispatches the request.
+Google's guide covers tone ([tone](https://developers.google.com/style/tone)). The fleet's delta is that both failures below are words that are not
+information.
 
-The second names who acts, in what order, and under what condition.
+> Add the barrel export, or the gate fails.
 
-**Active voice is the default, not a rule.** The passive is correct when the actor is unknown, irrelevant, or deliberately secondary — _the
-connection was reset_ is better than inventing an agent for it. Clarity decides; grammar does not (`DOC-033`).
-
-### 5c. Concise Without Becoming Cryptic
-
-Conciseness means removing unnecessary complexity, not reducing word count. **A 20-word sentence that leaves the reader confused is worse than a
-35-word one that explains.** The skill's sentence lengths (`DOC-030`) are a review target for that reason, not a limit: a longer sentence stays
-when splitting it would lose a condition or an exception.
-
-Delete: repetition, empty openers (_it is worth noting that_, _as mentioned above_; `DOC-043`), hedging stacked on hedging (`DOC-044`), and
-restatements of what the previous paragraph established. Keep: the condition, the exception, and the consequence. Those are what the reader came
-for, and they are exactly what a word-count target removes first.
-
-### 5d. One Idea Per Paragraph, With Transitions
-
-Each paragraph carries one main idea (`DOC-004`), and the relationship between consecutive paragraphs is stated rather than implied. _Because_,
-_however_, _therefore_, _before_, _after_, _if_ — these are not filler; they are the load-bearing words that expose an argument's structure.
-
-Readers should not have to reconstruct the reasoning themselves. When a paragraph's relationship to the one above it is "and also", the two are one
-paragraph or one of them is unnecessary.
-
-### 5e. Respectful Tone — Clear Is Not Childish
-
-Plain language does not talk down. There is a real difference between clear and childish, and professional text stays authoritative, precise, and
-sophisticated while being plain.
-
-> You must add the barrel export before the gate will pass.
-
-is clear and professional. There is no gain in:
+is clear and professional. There is no gain in ceremony:
 
 > Kindly be advised that it is hereby required that the aforementioned export be added to the relevant barrel prior to the execution of the
 > verification gate.
 
-Nor in the opposite failure:
+Nor in cheer:
 
 > Oops! Looks like we forgot something — no worries, easy fix!
 
-The second adds formality and no substance. The third adds warmth and no substance, and costs the reader a line of scanning to find out nothing
-happened. State it once, accurately, and move on. Both failures are the same failure: words that are not information.
+State it once, accurately, and move on.
 
 ---
 
-## 6. Usable — Readers Can Act On It
+## 6. Usable — readers can act on it
 
-The fourth principle makes this a communication standard rather than a style guide: an author cannot establish that a document works by believing
-it does.
+An author cannot establish that a document works by believing it does.
 
-### 6a. Evaluate While Drafting
+### 6a. Evaluate while drafting
 
-Before finishing, read the draft as the reader named in §3a, asking:
+Before finishing, read the draft as the reader named in §3a. **The house test, and the one to apply if you apply only one: could the reader act on
+this without asking a follow-up question?** It covers the rest: whether the first line says what this is about, whether the part that matters can
+be found, whether the action and its actor are explicit, and whether anything needed is absent (§3d).
 
-- Can they tell what this is about, from the first line?
-- Can they find the part that matters, without reading it all?
-- Is the required action explicit, including who performs it?
-- Is every unfamiliar term either known to that reader or explained here?
-- Is anything they need to know absent (§3d)?
+### 6b. The curse of knowledge
 
-**The house test, and the one to apply if you apply only one: could the reader act on this without asking a follow-up question?**
+The author is the worst-placed judge of their own clarity, and more care does not fix that. Prefer the concrete when both are available — a named
+file, an exact command, a specific failing case — and treat "this is obvious" as a statement about the author, not the text.
 
-### 6b. The Curse of Knowledge
-
-Once you understand something, you cannot reliably predict what another reader will misunderstand, and more care does not fix it: the author is
-structurally the worst-placed judge of their own clarity.
-
-Practical consequences follow. First, prefer the concrete over the abstract when both are available: a reader who does not share your model can
-still act on a named file, an exact command, or a specific failing case. Second, treat "this is obvious" as a warning; it is a statement about the
-author, not the text.
-
-### 6c. Evidence Over Belief — the Repeated Question
+### 6c. Evidence over belief — the repeated question
 
 Elaborate reader testing is not available here. One piece of evidence is, and it is enough:
 
@@ -346,27 +292,15 @@ that broke.
 
 ---
 
-## 7. The Principles Operate Together
+## 7. The principles operate together
 
-One worked failure, in repo terms. A rule about where a new capability belongs:
-
-- It is precisely written and easy to read, but it lives in the wrong document, so the engineer making that decision never reaches it — **not
-  findable**. The prose is irreproachable and the rule may as well not exist.
-- Moved to the right document, it is stated only as the name of the check that enforces it. The reader now finds it and learns nothing — **not
-  understandable**.
-- Rewritten to explain what is forbidden, it never says what to do instead. The reader knows they are blocked and not how to proceed — **not
-  relevant**, because the content they needed was never selected.
-- Given a destination at last, the destination reads "see the docs". Everything is present, visible, and comprehensible, and the reader still cannot
-  finish — **not usable**.
-
-That final failure is the one this corpus already refuses by name: a Growth Rules row whose recipe says only "see the docs" is not a rule, and the
-instruction is to delete it or finish it. That existing rule is §6 applied to one table. This document generalises it.
-
-Plainness exists only when all four hold at once.
+One rule about where a new capability belongs can fail each outcome in turn. Filed in the wrong document, it is **not findable**. Stated only as
+the name of the check that enforces it, it is **not understandable**. Saying what is forbidden but not what to do instead, it is **not relevant**.
+Ending in "see the docs", it is **not usable**. Plainness exists only when all four hold at once.
 
 ---
 
-## 8. Response Length and Proportion
+## 8. Response length and proportion
 
 **Length tracks substance, not effort.** How long a response to a person should be is set by its content: exactly as long as the content
 requires. A long response is not evidence of thorough work, and padding a short answer hides the answer inside it.
@@ -374,9 +308,9 @@ requires. A long response is not evidence of thorough work, and padding a short 
 For a response:
 
 - **Most of the response is the main answer.** Caveats, alternatives, and observations are short and come after it.
-- **Summarise at a high level unless depth was asked for.** A reader who wants the detail will ask; a reader who did not want it has to skip it.
+- **Summarize at a high level unless depth was asked for.** A reader who wants the detail will ask; a reader who did not want it has to skip it.
 - **Do not restate what the reader can see.** A diff they are looking at, a command they just ran, a file they named.
-- **No closing recap of a short answer.** If the answer fits on a screen, summarising it doubles its length and adds nothing.
+- **No closing recap of a short answer.** If the answer fits on a screen, summarizing it doubles its length and adds nothing.
 
 For written deliverables — documents, READMEs, plans: **match length to substance**. The deletion test (`DOC-050`) removes filler sections, a
 repeated summary and a heading kept only because the template had one. `AGENT_GUIDE.md` §6a sets the size band; this rule is why a document lands
@@ -384,7 +318,7 @@ inside it naturally rather than being cut to fit.
 
 ---
 
-## 9. Progress Narration During Work
+## 9. Progress narration during work
 
 Narration is for the reader's benefit, not a record of activity.
 
@@ -396,7 +330,7 @@ Narration is for the reader's benefit, not a record of activity.
 
 A reader watching tool calls can already see that work is happening. Narrating it a second time in prose is words that are not information (§5e).
 
-### 9a. The Closing Report Assigns the User Nothing
+### 9a. The closing report assigns the user nothing
 
 **A closing report says what is done and what is blocked, and assigns the user nothing.** No list of next steps and no "you should now run".
 Each is a task handed to the person who asked for the work, in the one place nothing tracks it: a to-do list in prose is gone at the next scroll,
@@ -411,7 +345,7 @@ about the work rather than an instruction, and the reader decides whether and wh
 
 ---
 
-## 10. Corrections to Earlier Statements
+## 10. Corrections to earlier statements
 
 **Correct an earlier statement when the error would change the reader's code, conclusions, or decisions. Otherwise, fix it silently and continue.**
 
@@ -429,13 +363,57 @@ right, correct the substance and move on — without narrating the correction it
 
 ---
 
-## 13. What This Document Does Not Enforce
+## 11. The fleet word list
+
+Google's word list decides any word not listed here ([word list](https://developers.google.com/style/word-list)). This section holds the words the
+fleet spells or names its own way, one term per concept (`DOC-040`).
+
+### 11a. Spelling is US English
+
+<!-- rule:plain-language-us-spelling --> Code is written in US English — `color`, `behavior`, `initialize` — and prose that spells a word the way
+the code does lets one search find both the identifier and the section that explains it. Google's guide makes the same choice
+([spelling](https://developers.google.com/style/spelling)). A name in code format keeps the spelling it has in the code, so `warden
+catalogue` and `CATALOGUE.md` stay as they are.
+
+| Write | Not |
+| --- | --- |
+| behavior | `behaviour` |
+| color | `colour` |
+| enrollment | `enrolment` |
+| license, as noun and verb | `licence` |
+| -ize, -ization: organize, summarize, optimization | `-ise`, `-isation` |
+| center | `centre` |
+| customizer | `customiser` |
+| catalog | `catalogue` |
+
+<!-- rule:plain-language-us-spelling-code --> The same list holds in source: an identifier, a comment, a message or a CSS token takes the US form,
+so a renamed symbol and its prose stay findable together. A public export spelled the British way changes only as a breaking change of its own,
+which is why the check on code fails on `colour` and reports the rest of the list as warnings.
+
+### 11b. One term per fleet concept
+
+| Write | Means | Never |
+| --- | --- | --- |
+| governing document | a document under `docs/` or the canon whose rulings bind | governance document |
+| the canon | the governing documents under `warden/canon/`, identical across the fleet | — |
+| task check | the `unit` tier, run before a task moves to review (`AGENT_WORKFLOW.md` §4) | — |
+| full gate | the `runtime` tier, run before the user approves a commit (`AGENT_WORKFLOW.md` §4) | — |
+| hand off (verb), handoff (noun) | moving work to review and dispatching the reviewer (`AGENT_WORKFLOW.md` §5a) | — |
+| `doneWhen` | the falsifiable criterion a ledger task closes against, in code format | — |
+| rule id | the register's permanent name for a rule (`AGENT_GUIDE.md` §8) | chunk id |
+| sign-up (noun), sign up (verb) | the act of creating an account | — |
+| forge | the library, in lowercase | Forge |
+
+---
+
+## 13. What this document does not enforce
 
 **No check measures plainness, and none is proposed.** The claim is recorded here rather than implied, because a rule stronger than its control is
-the failure this corpus refuses. The one structural check on wording is narrower: `validate-rules` holds every register statement to the normative
-words of [`AGENT_GUIDE.md`][ag] §8a. It proves a statement says `shall` or `should`, not that the statement is plain.
+the failure this corpus refuses. The structural checks on wording are narrower. `validate-rules` holds every register statement to the normative
+words of [`AGENT_GUIDE.md`][ag] §8a: it proves a statement says `shall` or `should`, not that the statement is plain. The US-spelling rule (§11a)
+proves a word's spelling, not its fitness.
 
-**A readability score is insufficient, and would be optimised against.** It finds long sentences and words, but not whether the reader got what they
+**A readability score is insufficient, and would be optimized against.** It finds long sentences and words, but not whether the reader got what they
 needed (§3), whether the structure matches their task (§4), whether a retained technical term was right (§5a), or whether the instructions let them
 finish (§6). A gate built on one would reward the simplified wording §2 rejects, and text would be shortened to pass it, the caveats §3d protects
 included.
@@ -443,7 +421,7 @@ included.
 _What holds instead:_
 
 1. **Review.** Prose quality is a review finding like any other, reported in the shape `CODE_REVIEW.md` §1b sets. A finding names the consequence
-   and cites the rule it breaks: by `DOC-` id for a document's prose (§1), or by chunk id for a canon rule.
+   and cites the rule it breaks: by `DOC-` id for a document's prose (§1), or by rule id for a canon rule.
 2. **The repeated question (§6c).** A follow-up that a reader should not have had to ask is evidence, and it is the only measurement of this that
    exists. Acting on it is what makes §6 more than an aspiration.
 3. **The form checks that do exist.** `AGENT_GUIDE.md`'s numbering, Quick Reference, and cross-reference rules are enforced wherever a repository

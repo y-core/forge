@@ -7,7 +7,10 @@ import { refuseHookCtx } from "../context/refusal";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { Refusal, RefuseHook } from "../context/types";
 import { getAppContext } from "../context/types";
+import { createLogger } from "../logging/logger";
+import { defineLogRedaction } from "../logging/redact";
 import { requestLog } from "../logging/request-logger";
+import type { LogRecord } from "../logging/types";
 import { createTestContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { composeRefuseHooks, createRefusalAnswer, defaultRefusalResponse } from "./refusal";
@@ -176,7 +179,14 @@ describe("createRefusalAnswer — the refusal log", () => {
         {
           level,
           message: `security.${refusal.guard}.refused`,
-          data: { source: "security", guard: refusal.guard, status: refusal.status, reason, routePattern: "/items/:id", requestId: "req-1" },
+          data: {
+            source: "security",
+            refusedBy: refusal.guard,
+            status: refusal.status,
+            refusal: reason,
+            routePattern: "/items/:id",
+            requestId: "req-1",
+          },
         },
       ]);
     });
@@ -189,7 +199,7 @@ describe("createRefusalAnswer — the refusal log", () => {
       {
         level: "warn",
         message: "security.admin.refused",
-        data: { source: "security", guard: "admin", status: 403, reason: null, routePattern: null, requestId: null },
+        data: { source: "security", refusedBy: "admin", status: 403, refusal: null, routePattern: null, requestId: null },
       },
     ]);
   });
@@ -204,14 +214,29 @@ describe("createRefusalAnswer — the refusal log", () => {
         message: "security.rate-limit.refused",
         data: {
           source: "security",
-          guard: "rate-limit",
+          refusedBy: "rate-limit",
           status: 503,
-          reason: "binding-failed",
+          refusal: "binding-failed",
           routePattern: null,
           requestId: null,
-          error: { type: "TypeError", detail: "limiter offline", stack: cause.stack },
+          thrown: { type: "TypeError", detail: "limiter offline", stack: cause.stack },
         },
       },
+    ]);
+  });
+
+  it("keeps its refusedBy, refusal and thrown fields under an application's error, reason and guard stems", async () => {
+    const records: LogRecord[] = [];
+    const logger = createLogger("test", {
+      channels: [{ write: (record) => void records.push(record) }],
+      redact: defineLogRedaction({ also: ["error", "reason", "guard"] }),
+    });
+    const context = createTestContext(new Request("http://localhost/items/7", { method: "POST" }));
+    requestLog.set(context, logger);
+    const cause = new TypeError("limiter offline");
+    await createRefusalAnswer()(context, { guard: "rate-limit", status: 503, reason: "binding-failed" }, cause);
+    expect(records.map(({ data }) => ({ refusedBy: data?.["refusedBy"], refusal: data?.["refusal"], thrown: data?.["thrown"] }))).toEqual([
+      { refusedBy: "rate-limit", refusal: "binding-failed", thrown: { type: "TypeError", detail: "limiter offline", stack: cause.stack } },
     ]);
   });
 
@@ -246,9 +271,9 @@ describe("createRefusalAnswer — the refusal log", () => {
           level: "warn",
           prefix: "security",
           message: "security.csrf.refused",
-          guard: "csrf",
+          refusedBy: "csrf",
           status: 403,
-          reason: "missing-token",
+          refusal: "missing-token",
           routePattern: null,
           requestId: null,
         },

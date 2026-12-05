@@ -12,17 +12,17 @@ Cryptography for the app lives under `crypto`. **There is no top-level `crypto` 
   id, and rotate or retire a key. CSRF tokens, signed cookies and R2 signed URLs sign under the same ring.
 
 `crypto/primitives` is the other child. It is sealed: it has no import path, and the namespaces you import build on it
-([`docs/NAMESPACES.md`][namespaces-3b] §3b).
+([`docs/NAMESPACES.md`][n-3b] §3b).
 
 ---
 
 ## See also
 
 - [`src/crypto/keyring/README.md`][keyring-readme] — the key ring, sealing, pseudonyms, rotation and retirement
-- [`docs/NAMESPACES.md`][namespaces-5k] §5k — what belongs under `crypto`, and why `primitives` is sealed
-- [`docs/CRYPTOGRAPHY.md`][cryptography] — the algorithm behind each primitive, its post-quantum status, and the rules a new primitive meets
+- [`docs/NAMESPACES.md`][n-5k] §5k — what belongs under `crypto`, and why `primitives` is sealed
+- [`docs/CRYPTOGRAPHY.md`][c] — the algorithm behind each primitive, its post-quantum status, and the rules a new primitive meets
 
-[cryptography]: ../../docs/CRYPTOGRAPHY.md
+[c]: ../../docs/CRYPTOGRAPHY.md
 [keyring-readme]: ./keyring/README.md
-[namespaces-3b]: ../../docs/NAMESPACES.md#3b-internal-namespaces
-[namespaces-5k]: ../../docs/NAMESPACES.md#5k-cryptokeyring--values-signed-or-sealed-under-the-apps-own-root-secret
+[n-3b]: ../../docs/NAMESPACES.md#3b-sealed-internal-namespaces-have-no-subpath
+[n-5k]: ../../docs/NAMESPACES.md#5k-cryptokeyring-signs-or-seals-under-the-apps-secret

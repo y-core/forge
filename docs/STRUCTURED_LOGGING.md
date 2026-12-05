@@ -1,48 +1,50 @@
 ---
 title: Structured Logging
-description: "The logging namespace: channels and their composable wrappers, the request logger, KV persistence, the log viewer, and the no-PII rule."
+description: "The logging namespace: channels and their composable wrappers, the request logger, KV persistence, the log viewer, and the default redaction policy."
 audience: consumer
 ---
 
-# Structured Logging
+# Structured logging
 
-> Owns the logging namespace: the channel contract, the request logger, KV log storage, the log viewer (`logging/viewer`), and the no-PII rule.
-> Owns the canonical channel-selection pattern (§2d). The export list and every signature are owned by `src/logging/mod.ts` and
-> `src/logging/README.md`.
+> Owns the logging namespace: the channel contract, the request logger, KV log storage, the log viewer (`logging/viewer`), and the default
+> redaction policy that implements the no-PII rule. Owns the channel-selection ruling (§2d). The export list and every signature are owned by
+> `src/logging/mod.ts` and `src/logging/README.md`.
+>
+> Reader: a developer who logs from a forge app, persists logs to KV, or mounts the log viewer.
 >
 > Defers to: [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e for middleware ordering; [`SECURITY_HARDENING.md`][sh-5b] §5b for request-id correlation;
-> [`STORAGE_BINDINGS.md`][sb-5] §5 for absent-binding policy.
+> [`STORAGE_BINDINGS.md`][sb-5] §5 for absent-binding policy; [`BOUNDARIES.md`][b-4] §4 for the no-PII rule.
 
 ---
 
 ## 0. Quick Reference
 
-- §2 Channel Pattern: the `LogChannel` object and its wrappers
-- §2a LogChannel Object Interface: `write` required, `read` optional
-- §2c kvLogChannel for Production Persistence: symmetric read/write over KV
-- §2d Channel Selection by Environment: the canonical fallback pattern
-- §2e Redaction Is Logger-Wide and On by Default: the default policy, its controls, and `persistStack`
-- §2f Channel Write Failures and flush's Error Contract: what absorbs a failed write, and who observes it
-- §2g Log Ordering — Newest First by Inverted Key: the key format, the clamps, and what purge deletes
-- §2h One Value, One Meaning Across Sinks: `toJSON`, a narrowed `URL` and one redacted clone, on every channel
-- §3 requestLogger Middleware: the per-request child logger
-- §3a requestLogger Configuration: per-request channels and bindings
-- §3c Ordering: requestId Before requestLogger: why the order is load-bearing
-- §3d Forge's Own Records Follow the Request Logger: which writers reach the request logger, and which still take their own `logger`
-- §4 Log Levels by HTTP Status: the alert-noise convention
-- §4a Level Mapping Convention: status range to level
-- §4b Debug Is Not Emitted by requestLogger: why the level exists but never appears
-- §4c Silencing and Level Allowlists: `withLevels`, and why "off" is a value not a shape
-- §5 Log Viewer (logging/viewer): the auth-gated mount
-- §5a loadLogViewer — Auth-Gated Response for Every Path: the ordered contract
-- §5b Why access and icon Are Required Options: the obligations the type enforces
-- §6 No-PII Rule and Structured Fields: pointer to the rule's owner, and the refused alternatives
+- §2 Log channels write and read entries: the `LogChannel` object and its wrappers
+- §2a LogChannel object interface: `write` required, `read` optional
+- §2c kvLogChannel for production persistence: symmetric read/write over KV
+- §2d Channel selection by environment: the absent-binding fallback
+- §2e Redaction is logger-wide and on by default: the default policy, its controls, and `persistStack`
+- §2f Channel write failures and flush's error contract: what absorbs a failed write, and who observes it
+- §2g Log ordering — newest first by inverted key: the key format, the clamps, and what purge deletes
+- §2h One value, one meaning across sinks: `toJSON`, a narrowed `URL` and one redacted clone, on every channel
+- §3 `requestLogger` logs each request: the per-request child logger
+- §3a Configuring and registering `requestLogger`: per-request channels and bindings
+- §3c Ordering: requestId before requestLogger: why the order is load-bearing
+- §3d Forge's own records follow the request logger: which writers reach the request logger, and which still take their own `logger`
+- §4 Log levels by HTTP status: the alert-noise convention
+- §4a Level mapping convention: status range to level
+- §4b Debug is not emitted by requestLogger: why the level exists but never appears
+- §4c Silencing and level allowlists: `withLevels`, and why "off" is a value not a shape
+- §5 Log viewer (logging/viewer): the auth-gated mount
+- §5a loadLogViewer — auth-gated response for every path: the ordered contract
+- §5b Why access and icon are required options: the obligations the type enforces
+- §6 No-PII rule and structured fields: pointer to the rule's owner, and the refused alternatives
 
 ---
 
-## 2. Channel Pattern
+## 2. Log channels write and read entries
 
-### 2a. LogChannel Object Interface
+### 2a. LogChannel object interface
 
 `LogChannel` is an **object**, not a bare function. A channel with no backing store (like `consoleChannel`) omits the optional `read`, and the
 viewer renders an empty table.
@@ -54,37 +56,32 @@ reads `app-logs||…` keys — never the default `logs||…` prefix.
 viewer mounted on a KV namespace that other data shares would otherwise be a read oracle for every key in that namespace, behind only the `access`
 check.
 
-### 2c. kvLogChannel for Production Persistence
+### 2c. kvLogChannel for production persistence
 
 `kvLogChannel` writes structured JSON log records to a Workers KV namespace and exposes a `read` method for the log viewer. It is usually paired
-with `consoleChannel` for dual output, and §2d gives the selection pattern.
+with `consoleChannel` for dual output, and §2d rules on selecting between them.
 
 **The key format is §2g's**, and the viewer inherits its ordering from it.
 
-### 2d. Channel Selection by Environment
+### 2d. Channel selection by environment
 
 **When `LOGS_KV` is absent (local dev without wrangler bindings), the list falls back to console-only**, which is how
 [`STORAGE_BINDINGS.md`][sb-5a] §5a has an app handle an absent KV logging binding. `channels` is a function of the request context, so the
-list resolves per request:
+list resolves per request. The code is in the logging README's
+[Sending records to more than one place][logging-readme-channels].
 
-    channels: (c) => c.env.LOGS_KV
-      ? [consoleChannel(), kvLogChannel(c.env.LOGS_KV)]
-      : [consoleChannel()]
-
-This is the canonical form — every other document links here rather than restating it.
-
-### 2e. Redaction Is Logger-Wide and On by Default
+### 2e. Redaction is logger-wide and on by default
 
 <!-- rule:forge-logging-redact-by-default --> **Every logger redacts every record, with no configuration.** `createLogger` applies
 `DEFAULT_LOG_REDACTION` once inside `dispatch`, between the bindings merge and the channel fan-out. So **redaction is not a per-channel question**:
 every channel — built-in, third-party, or one of the loggers forge constructs internally — receives the same already-redacted record. A console
-stream cannot be dirtier than the KV store it sits beside, which is what [`BOUNDARIES.md`][bnd-4a] §4a requires when it bans its field classes on
+stream cannot be dirtier than the KV store it sits beside, which is what [`BOUNDARIES.md`][b-4a] §4a requires when it bans its field classes on
 **any** channel.
 
 **The match is a substring over a normalized key, applied recursively.** The pass lowercases a key, drops `_` and `-`, and redacts the key when it
 **contains** a stem — so `email`, `emailAddress`, `user_email`, `USER-EMAIL` and a nested `user.email` are one rule rather than five entries.
 Exact-key matching fails silently by leaking. Substring matching fails loudly by masking a field a reader expected (`[redacted]` where a number
-was), which is the direction [`BOUNDARIES.md`][bnd-5] §5 (fail closed) chooses. The over-capture is deliberate and pinned by test — `tokenCount` and
+was), which is the direction [`BOUNDARIES.md`][b-5] §5 (fail closed) chooses. The over-capture is deliberate and pinned by test — `tokenCount` and
 `emailVerifiedAt` are masked — and `allow` is what pays for it.
 
 **The default set covers the `BOUNDARIES.md` §4a field classes a library-wide stem can carry**, and is owned by `src/logging/redact.ts`. It is not
@@ -113,8 +110,11 @@ leaves the thrown value's type and text, which is the only place either survives
 **The rule covers the fields forge invents, not the request shape it reports.** `requestLogger` writes `method`, `path`, `status` and `duration`
 (`src/logging/request-logger.ts`), and those spellings are the request's own. Renaming them to dodge a stem would cost every reader of a log the
 words the HTTP request is described in, which is a worse trade than the collision. So the rule binds a field forge names for itself, including
-`serializeError`'s three and the summary's `routePattern`: if an application might plausibly log a field of that name, forge picks another spelling.
-`routePattern` is not `route` for that reason — applications log a `route` of their own.
+`serializeError`'s fields and the summary's `routePattern`: if an application might plausibly log a field of that name, forge picks another
+spelling. `routePattern` is not `route` for that reason — applications log a `route` of their own. A serialized error rides under `thrown`
+rather than `error`, a refusal record names its reason under `refusal` rather than `reason` and its guard under `refusedBy` rather than
+`guard`, and a skipped or over-budget record names why under `cause`, so an application's `also: ["error", "reason", "guard"]` masks its own
+fields and leaves forge's.
 
 **`path` is the accepted cost of the exception.** A URL carries ids and occasionally a token, so `also: ["path"]` is a stem an application may want
 — and it masks `path` on `request.completed` and `request.failed` too. **That is the id-free recipe:** `also: ["path"]` plus `routePattern`, the
@@ -130,7 +130,7 @@ its `data` replaced by the single field `LOG_REDACTION_FAILED`. Failing closed i
 the values the pass exists to remove, and throwing would let a logging call fail the work it describes.
 
 **The opt-out is one greppable literal**, `redact: "allow-unredacted-logs"` — after the log viewer's `"allow-unauthenticated"` precedent (§5a), and
-not an `"off"` member of `mode`, because a security relaxation never shares an option with a choice between two safe behaviours. It disables the
+not an `"off"` member of `mode`, because a security relaxation never shares an option with a choice between two safe behaviors. It disables the
 pass for the whole logger.
 
 **`withRedaction(channel, redact)` can only tighten.** It wraps a channel so each record passes through `redact` before `write`; `read`/`readEntry`
@@ -144,7 +144,7 @@ window while `consoleChannel` keeps them.
 <!-- rule:forge-log-persist-stack-short --> A stack persisted to KV lives as long as the retention window does, so only a namespace that expires
 quickly is a safe home for one.
 
-### 2f. Channel Write Failures and flush's Error Contract
+### 2f. Channel write failures and flush's error contract
 
 <!-- rule:forge-logging-never-fails-work --> **`Logger.flush()` never rejects.** A channel write that fails is absorbed: the failure does not reach
 the caller, and one failing channel does not hide the others' completion. This is the deliberate posture. It is load-bearing
@@ -174,7 +174,7 @@ one channel throwing still leaves the rest to run.
 
 `RequestLoggerOptions` mirrors the option and threads it into the per-request logger (§3a).
 
-### 2g. Log Ordering — Newest First by Inverted Key
+### 2g. Log ordering — newest first by inverted key
 
 <!-- rule:forge-log-newest-first --> KV lists keys in lexicographic order with no reverse option, so the order is a property of the key, not of
 the reader. `kvLogChannel` writes
@@ -187,7 +187,7 @@ the opacity.
 
 **Both clamps are load-bearing.** An unclamped pre-1970 instant yields a **16**-digit string, and `"1000000000000000" < "999999999999999"` — it
 would sort above every real record, at the top of the newest-first listing. A `NaN` timestamp falls back to `Date.now()`, so it lands with its
-neighbours rather than at an arbitrary end.
+neighbors rather than at an arbitrary end.
 
 **`purge` slices the other end.** Under an inverted key the head of a listing is the newest record, so `keys.slice(maxLogs)` is what may be deleted
 — `keys.slice(0, deleteCount)` would delete what is worth keeping. No key is ever parsed: the ISO timestamp stays in the metadata and the value.
@@ -196,7 +196,7 @@ neighbours rather than at an arbitrary end.
 than claiming no matches. A paging loop is the alternative and is refused. It would issue an unbounded number of billed `kv.list` subrequests inside
 one invocation, and would break the cursor contract, since `complete` would then correspond to no single call.
 
-### 2h. One Value, One Meaning Across Sinks
+### 2h. One value, one meaning across sinks
 
 **A value means the same thing on every channel.** `consoleChannel` and `kvLogChannel` are verified in different places — the console stream in a
 local test, the KV record days later in the viewer — so a shape that differs between them is a shape nobody checks. What makes them agree is the
@@ -213,24 +213,24 @@ as `JSON.stringify` does, and then walks the result — so `persistStack: false`
 
 **A `URL` narrows to `origin + pathname` — never its query or fragment.** A `URL` is the one value where honouring `toJSON` would make things worse:
 `URL.prototype.toJSON` returns the full href, so `log.info("redirecting", { to: url })` would put a `?token=…` magic link into the KV retention
-window. Both channels drop everything after the path instead. [`BOUNDARIES.md`][bnd-4a] §4a bans a credential on **any** channel, console included,
+window. Both channels drop everything after the path instead. [`BOUNDARIES.md`][b-4a] §4a bans a credential on **any** channel, console included,
 so this is not a persistence-only concern.
 
 ---
 
-## 3. requestLogger Middleware
+## 3. `requestLogger` logs each request
 
-### 3a. requestLogger Configuration
+### 3a. Configuring and registering `requestLogger`
 
-`requestLogger` is middleware. `applyMiddlewareChain` registers it with `app.use("*", …)` right after `requestId`, ahead of the security headers,
-the session and the guards. `channels` is called per request, for the selection §2d describes.
+`requestLogger` is middleware. `applyMiddlewareChain` registers it with `app.use("*", …)` at the position
+[`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e gives it. `channels` is called per request, for the selection §2d describes.
 
-### 3c. Ordering: requestId Before requestLogger
+### 3c. Ordering: requestId before requestLogger
 
 <!-- rule:forge-request-id-before-logger --> Otherwise the `bindings` callback finds no id and every record carries none. `applyMiddlewareChain`
 produces that order ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
-### 3d. Forge's Own Records Follow the Request Logger
+### 3d. Forge's own records follow the request logger
 
 **These writers log to the context's request logger, resolved when they log, with `data.source` naming the writer:**
 
@@ -257,9 +257,9 @@ There is no process-wide default channel to swap. Quieting and capturing these r
 
 ---
 
-## 4. Log Levels by HTTP Status
+## 4. Log levels by HTTP status
 
-### 4a. Level Mapping Convention
+### 4a. Level mapping convention
 
 `requestLogger` assigns each record a `LogLevel` from the handler's HTTP response status:
 
@@ -271,7 +271,7 @@ There is no process-wide default channel to swap. Quieting and capturing these r
 
 This convention keeps alert noise low: 404s and 422s stay at `warn` and do not page on-call.
 
-### 4b. Debug Is Not Emitted by requestLogger
+### 4b. Debug is not emitted by requestLogger
 
 `debug` is available for explicit use through `createLogger`. `requestLogger` never assigns it, because its level comes entirely from the status
 mapping in §4a.
@@ -279,7 +279,7 @@ mapping in §4a.
 <!-- rule:forge-log-no-debug-in-production --> Production's volume is the status mapping's alone, so a production channel config that admits
 `debug` adds records no alert or reader asked for.
 
-### 4c. Silencing and Level Allowlists
+### 4c. Silencing and level allowlists
 
 `LogLevel` has no `"silent"` member and `minLevel` has no "off" value, so without `withLevels` the only way to spell "log nothing" is structural —
 `channels: () => []`, a different **shape** of config, and unreachable from a deployment variable: an env var can carry a value, not a channel list.
@@ -302,9 +302,9 @@ channel list turns on a **binding** (§2d), which no env var can carry. What eac
 
 ---
 
-## 5. Log Viewer (logging/viewer)
+## 5. Log viewer (logging/viewer)
 
-### 5a. loadLogViewer — Auth-Gated Response for Every Path
+### 5a. loadLogViewer — auth-gated response for every path
 
 `loadLogViewer(c, options)` returns `Promise<Response>` for **every** path — it renders inside the loader rather than returning data for a view to
 render. In order:
@@ -312,15 +312,15 @@ render. In order:
 1. Evaluates the **required** `access` option first. A denial (`false`) returns `403 Forbidden` before the channel is touched; the literal
    `"allow-unauthenticated"` is the explicit, greppable opt-out for deliberately public (dev-only) mounts. A throwing `access` predicate propagates
    to the error boundary (fail closed).
-2. For `?detail=<key>`, reads the full stored record via `channel.readEntry?.(key)` and returns the expanded detail `<td>` fragment `Response`.
-3. For an `HX-Request` (via `isHxRequest`) carrying a `?cursor=`, returns the next page as a bare `<tr>` sequence. The "Load more" control swaps its
-   own row (`hx-target="closest tr"`, `hx-swap="outerHTML"`) rather than the `<tbody>`, so the rows already loaded survive, and its URL carries the
-   active `?level=`/`?q=` so the next page comes from the same filtered set.
-4. For any other `HX-Request`, returns the `<tbody>` HTMX partial, filtered via `?level=` and `?q=`. An unrecognised `?level=` is dropped and the
+2. For `?detail=<key>`, reads the full stored record via `channel.readEntry?.(key)` and returns the expanded detail `<tr>` fragment `Response`.
+3. For a partial request (`isPartial`: an `HX-Request` whose `HX-Request-Type` is `partial`) carrying a `?cursor=`, returns the next page of
+   rows. The rows are appended to the `<tbody>` and the load-more row is replaced out of band with the new cursor, so the rows already loaded
+   survive. The "Load more" URL carries the active `?level=`/`?q=`, so the next page comes from the same filtered set.
+4. For any other partial request, returns the `<tbody>` HTMX partial, filtered via `?level=` and `?q=`. An unrecognized `?level=` is dropped and the
    view renders unfiltered — the filter only narrows rows `access` has already permitted, so the fallback cannot widen exposure.
-5. Otherwise returns the viewer as a full document, rendered through the shell the app registered under the slot
-   `{ mount: "logs", page: "logs", meta: { title: "Logs", robots: "noindex" } }` ([`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6). The viewer takes no
-   chrome options of its own, so a theme lives in one place for every mount.
+5. Otherwise, a boosted navigation and a history restore included, returns the viewer as a full document, rendered through the shell the app
+   registered under the slot `{ mount: "logs", page: "logs", meta: { title: "Logs", robots: "noindex" } }` ([`ROUTING_AND_MIDDLEWARE.md`][ram-6]
+   §6). The viewer takes no chrome options of its own, so a theme lives in one place for every mount.
 
 **Auth by construction:** the record-rendering components are `@internal`, so records can never be rendered without first passing `access`. If the
 channel has no `read` method, `loadLogViewer` renders an empty table rather than erroring.
@@ -328,9 +328,9 @@ channel has no `read` method, `loadLogViewer` renders an empty table rather than
 **A single `loadLogViewer` call in a `definePage` loader is the entire mount.** Because a loader that returns a `Response` short-circuits rendering,
 the page's `view` never executes — there is no HX-branch and no fragment call left for app code to get wrong.
 
-### 5b. Why access and icon Are Required Options
+### 5b. Why access and icon are required options
 
-`LogViewerOptions` and `LogViewerAccess` are declared in `src/logging/viewer/route.tsx`, which owns their fields and defaults.
+`LogViewerOptions` and `LogViewerAccess` are declared in `src/logging/viewer/types.ts`, which owns their fields and defaults.
 
 The `channel` factory is called once per request, and §2a's prefix rule is what makes the viewer read the key space the logger writes to.
 
@@ -338,16 +338,16 @@ The `channel` factory is called once per request, and §2a's prefix rule is what
 
 **`icon` is required**: the app injects its own bound `ForgeIcon<"chevron-down">` (from `@y-core/forge/ui/core`) so `logging/viewer` renders the
 filter-bar chevron without owning an icon set. This is what makes `logging/viewer` a declared cross-namespace edge onto `ui/core` — see
-[`NAMESPACES.md`][namespaces-4b] §4b.
+[`NAMESPACES.md`][n-4b] §4b.
 
 ---
 
-## 6. No-PII Rule and Structured Fields
+## 6. No-PII rule and structured fields
 
-See [`BOUNDARIES.md`][boundaries-4] §4 for the no-PII rule, the prohibited field classes, and the structured-fields-over-interpolation rule. The
+See [`BOUNDARIES.md`][b-4] §4 for the no-PII rule, the prohibited field classes, and the structured-fields-over-interpolation rule. The
 default redaction policy that implements it, its consumer controls and its opt-out are §2e.
 
-**Message-string scanning is not offered, and that is deliberate.** [`BOUNDARIES.md`][bnd-4b] §4b concedes that a value interpolated into a message
+**Message-string scanning is not offered, and that is deliberate.** [`BOUNDARIES.md`][b-4b] §4b concedes that a value interpolated into a message
 is unreachable by any redaction pass. A scanner would cost a regex over every message on the request path, corrupt the grep-friendly labels that
 section exists to protect, both miss (`user at example dot com`) and over-hit, and — worst — imply that a dynamic message is covered. The control is
 the call-site rule of `BOUNDARIES.md` §4b, and review. Hashing a value to correlate it without reading it is refused for a different reason. An
@@ -355,14 +355,15 @@ unkeyed digest of an email is reversible against a known user base, and a keyed 
 synchronous and every `Logger` method returns `void`. The answer of `BOUNDARIES.md` §4a is the one to use — log the opaque internal id the handler
 already holds.
 
-[bnd-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
-[bnd-4b]: ../warden/canon/libs/BOUNDARIES.md#4b-structured-fields-over-string-interpolation
-[bnd-5]: ../warden/canon/libs/BOUNDARIES.md#5-fail-closed
-[boundaries-4]: ../warden/canon/libs/BOUNDARIES.md#4-no-pii-in-logs
-[namespaces-4b]: ./NAMESPACES.md#4b-integration-namespace-rules
+[b-4]: ../warden/canon/libs/BOUNDARIES.md#4-no-pii-in-logs
+[b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
+[b-4b]: ../warden/canon/libs/BOUNDARIES.md#4b-structured-fields-over-string-interpolation
+[b-5]: ../warden/canon/libs/BOUNDARIES.md#5-security-dependencies-fail-closed
+[logging-readme-channels]: ../src/logging/README.md#sending-records-to-more-than-one-place
+[n-4b]: ./NAMESPACES.md#4b-integration-namespace-rules
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-6]: ./ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
-[sb-5]: ./STORAGE_BINDINGS.md#5-dev-degradation
+[sb-5]: ./STORAGE_BINDINGS.md#5-storage-degrades-when-bindings-are-absent
 [sb-5a]: ./STORAGE_BINDINGS.md#5a-absent-bindings-in-local-dev
 [sh-4b]: ./SECURITY_HARDENING.md#4b-a-missing-binding-under-forge-cf-dev
-[sh-5b]: ./SECURITY_HARDENING.md#5b-logging-integration
+[sh-5b]: ./SECURITY_HARDENING.md#5b-logs-correlate-through-the-request-id

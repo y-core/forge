@@ -1,17 +1,14 @@
 ---
 title: Terminal Measurement and Output
 description: "How wide a string is, how wide the window is, how to lay text out in columns, and how much color the stream can carry."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/term`
 
-Printing a table to a terminal is measurement, not string concatenation: a CJK character is two columns wide, an ANSI escape is zero, and an emoji
-built from four code points is one cell. This namespace holds the measuring and the laying out, so nothing else in forge has to own a padding
-expression.
-
-Reach for it when output has to line up, fit a window, or carry color. An application's own `config/commands.config.ts` renders with the same
-primitives forge does.
+When you print a table to a terminal, you are measuring, not concatenating strings: a CJK character is two columns wide, an ANSI escape is zero,
+and an emoji built from four code points is one cell. This namespace measures and lays out text for you. Reach for it when your output has to line
+up, fit a window, or carry color, as in your app's own `config/commands.config.ts`.
 
 ```ts
 import { createColorize, definitionList, renderGrid, resolveColorLevel, stringWidth } from "@y-core/forge/tooling/term";
@@ -37,7 +34,7 @@ const lines = renderGrid(
 for (const line of lines) process.stderr.write(`${line}\n`);
 ```
 
-Everything here returns strings. Nothing writes, and nothing throws — where the output goes is the caller's decision.
+Everything here returns strings, so you decide where the output goes ([`BUILD_TOOLING.md`][bt-5] §5).
 
 ---
 
@@ -90,6 +87,19 @@ stringWidth("[31mred[39m"); // 3
 
 `truncate` returns the width alongside the text, so a caller laying out a column never measures the same string twice.
 
+To lay out a cell yourself, `padAlign` pads a string to a width as `stringWidth` measures it, so a styled cell lines up with a plain one. Before
+you write styled text to a file, `stripAnsi` removes the escapes; `hasAnsi` tells you whether there are any.
+
+```ts
+import { hasAnsi, padAlign, stripAnsi } from "@y-core/forge/tooling/term";
+
+const cell = "\u001b[32mok\u001b[39m";
+
+padAlign(cell, 6, "right"); // four spaces, then the styled "ok"
+hasAnsi(cell); // true
+stripAnsi(cell); // "ok"
+```
+
 ---
 
 ## Adding color
@@ -102,6 +112,7 @@ import { createColorize, resolveColorLevel } from "@y-core/forge/tooling/term";
 
 const level = resolveColorLevel({ env: process.env, isTTY: process.stderr.isTTY === true, argv: process.argv });
 const c = createColorize(level);
+const count = 3;
 
 process.stderr.write(c.red.bold("failed") + c.dim(` (${count} findings)`) + "\n");
 ```
@@ -117,8 +128,8 @@ returns its input — the right default for a renderer whose caller has not reso
 searches _from_ that offset rather than anchoring _at_ it, so a later match is consumed together with every visible character in between. Scan with
 a `"y"`-flagged clone instead.
 
-**Color is threaded, never ambient.** One level could not express what forge needs: `forge verify > log.txt` still colors progress on the
-attached stderr while the redirected stdout stays clean, so `execute()` resolves two. Renderers take a `Colorize` defaulting to `PLAIN`.
+**A renderer takes its color level from you.** Pass a `Colorize` for the stream it writes to; it defaults to `PLAIN`, and a renderer resolves no
+level of its own ([`BUILD_TOOLING.md`][bt-5] §5).
 
 **Nesting restores the outer style rather than resetting**, so `red(green(x) + "y")` comes back red. A style is also closed at every newline and
 reopened after it, so a background color cannot bleed to the right edge and a multi-line cell cannot break the grid drawn around it. `wrapLines`
@@ -126,52 +137,12 @@ reopens on each line whatever was still open when the previous one ended, for th
 
 **Grids are rectangular.** A grid supports no row or column spanning, and no junction selection beyond the corners.
 
-**This namespace is a sink.** Other tooling namespaces render through it, so it imports none of them: `config/namespaces.ts` declares
-`tooling/term` a leaf, and the namespace graph step fails an edge out of it.
-
----
-
-## Attribution
-
-The table lists the vendored and adapted logic. All of it is MIT-licensed unless noted, and all of it is reproduced under the licence text below.
-
-| What | Upstream | Source |
-| --- | --- | --- |
-| ANSI pattern, East-Asian and combining range tables, the OSC 8 measuring rule, the sticky-regex discipline | [`@visulima/string`](https://github.com/visulima/visulima) | `packages/data-manipulation/string/src/{constants,get-string-truncated-width}.ts` |
-| Border slot record and the zero-width-means-skip convention; `padAlign` | [`@visulima/tabular`](https://github.com/visulima/visulima) | `packages/terminal/tabular/src/style.ts`, `src/utils/pad-and-align-content.ts` |
-| Color-support precedence order | [`@visulima/is-ansi-color-supported`](https://github.com/visulima/visulima), after [`chalk/supports-color`](https://github.com/chalk/supports-color) | `packages/terminal/is-ansi-color-supported/src/is-color-supported.server.ts` |
-| SGR code table, level degradation, the chainable engine's nesting and multi-line rewrites | [`@visulima/colorize`](https://github.com/visulima/visulima), after [`ansis`](https://github.com/webdiscus/ansis) (ISC, © 2023 webdiscus) | `packages/terminal/colorize/src/{ansi-codes,colorize.server}.ts` |
-| RGB → 256 → 16 conversions | [`color-convert`](https://github.com/Qix-/color-convert) (© 2011–2016 Heather Arthur, 2016–2021 Josh Junon) | `conversions.js` |
-
-These parts are written fresh and adopt only the upstream structure: the width scanner, the capability resolver and the code factory.
-
-```text
-MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in the
-Software without restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
-Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
-AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
 ---
 
 ## See also
 
-- [`docs/SOURCE_OF_TRUTH.md`][sot-2f] §2f — why this README, and not a `docs/` document, owns the rulings above
+- [`docs/BUILD_TOOLING.md`][bt-5] §5 — why output is returned as strings, color is threaded, and the namespace imports no other tooling
 - [`src/tooling/cli/README.md`][cli-readme] — the command layer that renders with these primitives
 
+[bt-5]: ../../../docs/BUILD_TOOLING.md#5-terminal-output-measured-in-one-place
 [cli-readme]: ../cli/README.md
-[sot-2f]: ../../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows

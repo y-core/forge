@@ -6,11 +6,9 @@ audience: consumer
 
 # `@y-core/forge/config`
 
-Raw Worker bindings arrive as a flat bag of strings with no shape and no guarantees. This namespace maps that bag into a structured object,
-validates the result and caches it. A malformed environment then fails at the edge with a path-qualified error, instead of surfacing as
-`undefined` deep inside a handler.
-
-Use it when a value comes from the environment and the rest of your code should see it typed.
+Your Worker's bindings arrive as a flat bag of strings with no shape and no guarantees. This namespace maps that bag into a structured object,
+validates it and caches it, so a malformed environment fails at the edge with a path-qualified error instead of surfacing as `undefined` deep
+inside a handler. Use it when a value comes from the environment and the rest of your code should see it typed.
 
 ```ts
 import { createConfig, env, optionalGroup, registerConfig, requiredGroup, resolveConfig, retrieveConfig } from "@y-core/forge/config";
@@ -42,15 +40,9 @@ verbatim, so a literal default can sit beside a binding.
 
 ## Choosing where a value belongs
 
-A production app has two layers, and they have different owners.
-
-| Layer | Owns | Written by |
-| --- | --- | --- |
-| Bindings and vars — `KVNamespace`, `R2Bucket`, secrets | `wrangler.jsonc` | generated, never by hand |
-| App config — site settings, feature flags, service groups | this namespace | you |
-
-**Layer 1 is generated because `wrangler.jsonc` is already the source of truth.** `forge cf gen env` emits `env.schema.ts` from it, and
-`validateBindings(EnvSchema)` enforces the result on the first request. Wire the generator as a script and re-run it when bindings change:
+Bindings, vars and secrets belong in `wrangler.jsonc`, and their schema is generated; site settings, feature flags and service groups belong in
+a config store you write ([`BUILD_TOOLING.md`][bt-9] §9). `forge cf gen env` emits `env.schema.ts` from `wrangler.jsonc`, and
+`validateBindings(EnvSchema)` enforces it on the first request. Wire the generator as a script and re-run it when bindings change:
 
 ```ts
 // config/env.config.ts — hand-written policy, optional
@@ -62,7 +54,7 @@ export default defineEnvConfig({
 });
 ```
 
-Layer 2, the `Config` stores below, then consumes vars that are already validated. It does not check again that a binding exists.
+The `Config` stores below then read vars that are already validated.
 
 ### Catching a mistyped `env()` name
 
@@ -146,16 +138,16 @@ You choose which keys make the integration _viable_: `required` names those keys
 that is neither required nor defaulted is still validated. If such a key may be absent, declare it `v.optional(…)`. A `defaults` value is
 validated against its entry schema like a value from the env, so a default that fails it fails the parse.
 
-**A blank value is an absent one.** An unset Workers secret and an empty `.dev.vars` entry both arrive as `""`, and both count as absent. `0` and
-`false` are values, and stay present.
+**A blank value is an absent one**: a key holding `""` counts as missing, and `0` and `false` stay present ([`BUILD_TOOLING.md`][bt-9a]
+§9a).
 
 ---
 
 ## Insisting an integration is configured
 
-`optionalGroup` is for a feature that may be off. Use `requiredGroup` when the absence of the group removes a guard instead of a feature: a bot
-check, a signing key or a webhook secret. If a consumer writes `...(config.turnstile ? { turnstile: … } : {})` against an optional group and the
-group gates to `null`, the route is registered with no bot guard, and nothing reports it.
+Use `requiredGroup` when the absence of the group removes a guard instead of a feature: a bot check, a signing key or a webhook secret
+([`BUILD_TOOLING.md`][bt-9a] §9a). If you write `...(config.turnstile ? { turnstile: … } : {})` against an optional group instead, a missing
+key registers the route with no bot guard.
 
 ```ts
 import { requiredGroup } from "@y-core/forge/config";
@@ -177,16 +169,20 @@ Absence is defined the same way: a key that holds `""` is reported `missing`, an
 import { requiredGroup } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
-requiredGroup({ secretKey: v.pipe(v.string(), v.minLength(32)), siteKey: v.pipe(v.string(), v.trim(), v.minLength(1)) });
+const turnstile = requiredGroup(
+  { secretKey: v.pipe(v.string(), v.minLength(32)), siteKey: v.string() },
+  { defaults: { siteKey: "1x00000000000000000000AA" } },
+);
+
+// TURNSTILE_SITE_KEY="" → siteKey resolves to the default, not to ""
 ```
 
 ---
 
 ## Changing config in development
 
-Forge has no switch that rewrites config. A dev-only change is app content, so it goes on the app's single `#app/relax` pair
-([src/relax/README.md][relax-readme], [NAMESPACES.md][ns-5i] §5i): whether a Worker can apply it is a fact of how it was
-built. Add a strict identity to `src/app/relax.strict.ts`:
+Put a dev-only change to config on your app's `#app/relax` pair ([`src/relax/README.md`][relax-readme]); `config` has no switch for it
+([`BUILD_TOOLING.md`][bt-8a] §8a). Add a strict identity to `src/app/relax.strict.ts`:
 
 ```ts
 // src/app/relax.strict.ts
@@ -219,7 +215,7 @@ const config = createConfig({ apiUrl: env("API_URL") }, v.pipe(v.object({ apiUrl
 ## Sharing a store without importing it
 
 `registerConfig` and `retrieveConfig` associate a store with any host object through a module-private `WeakMap`. A module can then read config **by
-reference**, which is how `createApp({ config })` and `applyAssets` reach the app's config without importing it.
+reference**: it is a seam for your own modules, which read a store that another module registered.
 
 ```ts
 import { registerConfig, resolveConfig, retrieveConfig } from "@y-core/forge/config";
@@ -257,26 +253,27 @@ clear a `seed()`, or to force re-resolution for the same `env`.
 
 ## Gotchas
 
-**Resolution is cached per distinct `env` object, not once per process.** The cache is a `WeakMap` keyed on `env` identity: each distinct `env`
-resolves once, and a different `env` resolves independently. There is no first-env-wins behaviour. The cache lives as long as the V8 isolate,
-not as long as a request.
+**Resolution is cached per distinct `env` object, not once per process** ([`BUILD_TOOLING.md`][bt-9] §9). The cache lives as long as the
+isolate, not as long as a request.
 
 **`optionalGroup` strips undeclared keys.** A group is projected out of an `env` carrying many unrelated bindings, so only keys named in `entries`
 reach the parsed config.
 
-**A schema failure throws; it does not return a `Result`.**
+**A schema failure throws; it does not return a `Result`** ([`FORGE_ERRORS.md`][fe-5e] §5e).
 
 ---
 
 ## See also
 
-- [`src/app/README.md`][app-readme] — `validateBindings` and `validateEnv`, which enforce layer 1 on the first request
+- [`src/app/README.md`][app-readme] — `validateBindings` and `validateEnv`, which enforce the generated binding schema on the first request
 - [`src/validation/README.md`][validation-readme] — the schema facade every config is parsed through
-- [`docs/SOURCE_OF_TRUTH.md`][sot-2f] §2f — why this README, and not a `docs/` document, owns the rulings above
+- [`docs/BUILD_TOOLING.md`][bt-9] §9 — the two layers, how a store resolves, and when a group is required
 
 [app-readme]: ../app/README.md
-[ns-5i]: ../../docs/NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
+[bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
+[bt-9]: ../../docs/BUILD_TOOLING.md#9-environment-configuration-in-two-layers
+[bt-9a]: ../../docs/BUILD_TOOLING.md#9a-a-guards-configuration-is-a-required-group
+[fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [optional-group]: #turning-an-integration-off-until-configured
 [relax-readme]: ../relax/README.md
-[sot-2f]: ../../docs/SOURCE_OF_TRUTH.md#2f-the-prose-rows
 [validation-readme]: ../validation/README.md

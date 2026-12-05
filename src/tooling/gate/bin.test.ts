@@ -81,6 +81,34 @@ describe("the two bins agree on how a config module is named", () => {
   });
 });
 
+// This checkout sits under no `node_modules`, so with no root stated there is nothing to derive one from (BUILD_TOOLING.md §2h).
+describe("the two bins refuse to guess a root", () => {
+  const UNSTATED = "Cannot determine the application root";
+
+  it("refuses a gate run with neither --root nor a stated root, rather than walking the working directory", async () => {
+    await expect(GATE.run?.([], { list: true, fix: false, only: [] } as never)).rejects.toThrow(UNSTATED);
+  });
+
+  it("refuses a release with neither --root nor a stated root", async () => {
+    await expect(RELEASE.run?.([], { dry: true } as never)).rejects.toThrow(UNSTATED);
+  });
+
+  it("runs the gate in the root its factory states when --root is absent", async () => {
+    const ok = 'export default { tiers: { static: [{ label: "unit", run: () => ({ ok: true, findings: [], summary: "" }) }] } };\n';
+    const root = worktreeFixture({ "config/steps.config.ts": ok });
+    roots.push(root);
+    const original = console.log;
+    console.log = () => undefined;
+    try {
+      await createGateBinCommand(root).run?.([], { list: false, fix: false, only: [] } as never);
+    } finally {
+      console.log = original;
+    }
+
+    expect(readReceipt(root)?.labels).toEqual(["unit"]);
+  });
+});
+
 describe("createGateBinCommand() — the table module's inputs", () => {
   function table(inputs: string): string {
     return [

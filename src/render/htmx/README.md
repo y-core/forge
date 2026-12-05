@@ -6,10 +6,9 @@ audience: consumer
 
 # `@y-core/forge/render/htmx`
 
-htmx has two halves. The client library owns the browser half; this namespace owns the server half — reading the `HX-*` headers htmx sends,
-emitting the `hx-*` attributes it reads back, and returning the `HX-*` response directives and status banners that answer a swap.
-
-Everything here runs inside the Worker during SSR. Nothing in it is meant for the browser, and nothing in it works there.
+When your Worker answers htmx, you read the `HX-*` headers it sends, emit the `hx-*` attributes it reads back, and return the `HX-*` response
+directives and status banners that answer a swap. This namespace is that server half; the htmx client library is the browser half. Everything
+here runs inside the Worker during SSR, and nothing in it works in the browser.
 
 ```ts
 import { hxAttrs, hxHeaders, isPartial, liveSearch, SWAP } from "@y-core/forge/render/htmx";
@@ -57,7 +56,7 @@ function SearchBox() {
 **Choose between a page and a fragment with `isPartial(c)`.** It is true only for an htmx request that asked for a fragment. htmx also sends
 `HX-Request: true` when it needs a whole page back: for a boosted navigation, and for the request that restores a page when the reader goes back. A
 route that checks only `isHxRequest` answers those requests with a fragment, and htmx puts the fragment where the body was. Why `isPartial` reads
-`HX-Request-Type` is [`HTMX.md`][htmx-10] §10's.
+`HX-Request-Type` is [`HTMX.md`][h-10] §10's.
 
 ```ts
 import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
@@ -80,7 +79,7 @@ element has no id. Match on that shape, not on a bare id. When you need only one
 each read one.
 
 **None of these is an authorization check**, because `HX-Request` is a header that the client sets. The ruling, and what guards a mutation route
-instead, is [`HTMX.md`][htmx-7] §7's. The guard order is in [Guard the route, then shape the response](#guard-the-route-then-shape-the-response).
+instead, is [`HTMX.md`][h-7] §7's. The guard order is in [Guarding an htmx mutation route](#guarding-an-htmx-mutation-route).
 
 ---
 
@@ -110,7 +109,7 @@ The directives fall into these decisions:
 
 ---
 
-## Attaching htmx behaviour to an element
+## Attaching htmx behavior to an element
 
 `hxAttrs` takes a typed, camelCased props object and returns a flat attribute map to spread. Each prop names the htmx attribute that it becomes:
 `post` becomes `hx-post`, and `selectOob` becomes `hx-select-oob`.
@@ -130,7 +129,7 @@ which is JSON-encoded into `hx-vals` and `hx-headers`. `boost` takes a boolean.
 
 **`boost` works on a container as well as on a link or form.** It emits `hx-boost:inherited`, so `hxAttrs({ boost: true })` spread on `<body>` or
 `<nav>` boosts every link and form inside it. htmx 4 applies a bare attribute only to the element that carries it. A hand-written `hx-boost`
-still compiles, because TypeScript does not check a hyphenated JSX attribute, so spread `hxAttrs` rather than write it ([`HTMX.md`][htmx-9] §9).
+still compiles, because TypeScript does not check a hyphenated JSX attribute, so spread `hxAttrs` rather than write it ([`HTMX.md`][h-9] §9).
 
 To make another attribute reach descendants, write the `:inherited` suffix by hand, for example `hx-target:inherited`.
 
@@ -146,8 +145,8 @@ hxAttrs({ get: "/rows", target: "#list", swap: SWAP.beforeEnd });
 
 ## Starting from a ready-made interaction
 
-Each pattern returns the same attribute map that `hxAttrs` returns, with the defaults for that interaction already set. To override a default, pass
-the matching prop:
+Each pattern returns the same attribute map that `hxAttrs` returns, with the defaults for that interaction already set. Most defaults have a
+matching prop that overrides them; `infiniteScroll`'s `revealed` trigger has none:
 
 - `formSubmit({ post, target })` — a submitting form. It disables the form itself while the request is in flight.
 - `liveSearch({ get, target })` — an input that searches as it is typed, debounced, swapping inner HTML.
@@ -169,7 +168,7 @@ import { formSubmit, paginatedTableLink } from "@y-core/forge/render/htmx";
 ```
 
 By default, `inlineValidation` aborts only the field's own request, not the form's. Inside a form, and only there, pass
-`sync: "closest form:abort"`. Why that is not the default is [`HTMX.md`][htmx-8] §8's.
+`sync: "closest form:abort"`. Why that is not the default is [`HTMX.md`][h-8] §8's.
 
 ---
 
@@ -195,7 +194,7 @@ value.
 ## Answering an htmx submission with a status banner
 
 `renderSuccess`, `renderError` and `renderValidationErrors` return pre-styled banner markup as `SafeHtml`, not as a `Response`. **The status goes
-on `fragmentResponse`, not on the renderer** ([`FORGE_ERRORS.md`][eh-2] §2).
+on `fragmentResponse`, not on the renderer** ([`FORGE_ERRORS.md`][fe-2] §2).
 
 ```ts
 import { fragmentResponse } from "@y-core/forge/http";
@@ -215,7 +214,7 @@ The renderers escape every dynamic message, so the error strings can come straig
 
 `renderError` and `renderValidationErrors` mark their banner with `data-announce-failure`, which carries the message. For the validation banner,
 the message is "Please correct the following fields." When the banner is swapped in, `ui/client`'s htmx runtime announces that message on the
-`failure` channel. Do not announce the failure again from app code ([`FORGE_ERRORS.md`][eh-2] §2).
+`failure` channel. Do not announce the failure again from app code ([`FORGE_ERRORS.md`][fe-2] §2).
 
 ### Choosing how the banners are styled
 
@@ -231,16 +230,14 @@ If you pass your own `class` and `ulClass`, you need no import, because the bann
 
 `successAttr` is the marker attribute on the success wrapper, so that client code and tests can find it. Its default is `data-success`. It is the
 one option that is inserted verbatim instead of escaped. Write it as a literal in your source; why the two option kinds differ is
-[`FORGE_ERRORS.md`][eh-2d] §2d's. `renderSuccess` throws on a name that is not a valid HTML identifier.
+[`FORGE_ERRORS.md`][fe-2d] §2d's. `renderSuccess` throws on a name that is not a valid HTML identifier.
 
 ---
 
-## Security
+## Guarding an htmx mutation route
 
-### Guard the route, then shape the response
-
-`isPartial` and its siblings decide _how to render_, never _whether the caller is allowed_, because any client can set `HX-Request: true`
-([`HTMX.md`][htmx-7] §7). Put a real guard on a mutation route first, and check the htmx predicate only after it:
+`isPartial` and its siblings decide _how to render_, never _whether the caller is allowed_ ([`HTMX.md`][h-7] §7). Put a real guard on a
+mutation route first, and check the htmx predicate only after it:
 
 ```ts
 import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
@@ -255,18 +252,7 @@ export const handler = (c) => (isPartial(c) ? fragmentResponse(fragment) : htmlR
 
 Which origin guard to reach for is [`SECURITY_HARDENING.md`][sh-3e] §3e's; the token half is the `form` namespace's.
 
-### Supplying selector, expression and JSON values
-
-Every value passed to `hxAttrs` and to the pattern helpers is emitted exactly as written. By design, none of these values is sanitized: selectors
-(`target`, `select`, `selectOob`, `include`, `indicator`, `disable`), trigger and `sync` expressions, the JSON in `values` and `headers`, and
-the URLs of the verbs. Build them from route definitions and static configuration, never from request data. The trust posture is
-[`HTMX.md`][htmx-7] §7's, and why the URL-valued props are deliberately left out of `safeUrl` is [`HTMX.md`][htmx-7a] §7a's.
-
-What htmx evaluates is stricter still. htmx runs an `hx-on:*` attribute as JavaScript, and also an `hx-vals` or `hx-headers` whose value begins
-`js:`. Write each of these as literal source of your own ([`HTMX.md`][htmx-7b] §7b). `hxAttrs` JSON-encodes `values` and `headers`, so it
-cannot emit a `js:` value. A `js:` value is always hand-written.
-
-### Allowing Turnstile through the CSP
+## Allowing Turnstile through the CSP
 
 If an htmx form posts to a route that Cloudflare Turnstile protects, permit the widget and its challenge endpoint in your Content-Security-Policy.
 Otherwise the browser blocks the iframe and its verification calls, and the submission fails the challenge with nothing in the response to say so.
@@ -281,6 +267,14 @@ createSecurityHeaders({ scriptSrc: ["'self'", NONCE, TURNSTILE_CSP], connectSrc:
 ---
 
 ## Gotchas
+
+**Every value you pass to `hxAttrs` and the pattern helpers is emitted exactly as written, except that `paginatedTableLink` adds its page
+parameter to `get`.** Build selectors, trigger and `sync` expressions, the
+JSON in `values` and `headers`, and the verbs' URLs from route definitions and static configuration, never from request data
+([`HTMX.md`][h-7] §7, [`HTMX.md`][h-7a] §7a).
+
+**Write an `hx-on:*` attribute, and any `js:` value of `hx-vals` or `hx-headers`, as literal source of your own**, because htmx runs it as
+JavaScript ([`HTMX.md`][h-7b] §7b). `hxAttrs` JSON-encodes `values` and `headers`, so it cannot emit a `js:` value.
 
 **An empty string is the same as omitting a prop.** Both `hxAttrs` and `hxHeaders` drop `undefined` and `""`, so a value computed as empty produces
 no attribute and no header, not an empty one.
@@ -301,20 +295,20 @@ path and a query.
 - [`src/http/README.md`][http-readme] — `fragmentResponse`, `htmlResponse` and the redirect builders these headers and banners ride on
 - [`src/render/jsx/README.md`][jsx-readme] — the SSR renderer these attributes are spread into
 - [`src/security/README.md`][security-readme] — origin protection, CSP headers and `TURNSTILE_CSP`
-- [`docs/FORGE_ERRORS.md`][eh] — the banner renderers' contract and the option-escaping split
-- [`docs/HTMX.md`][htmx] — the trust posture on emitted values, and the rulings behind `isPartial`, the `sync` default and explicit inheritance
+- [`docs/FORGE_ERRORS.md`][fe] — the banner renderers' contract and the option-escaping split
+- [`docs/HTMX.md`][h] — the trust posture on emitted values, and the rulings behind `isPartial`, the `sync` default and explicit inheritance
 
-[eh]: ../../../docs/FORGE_ERRORS.md
-[eh-2]: ../../../docs/FORGE_ERRORS.md#2-fragment-renderers-renderhtmx-namespace
-[eh-2d]: ../../../docs/FORGE_ERRORS.md#2d-fragment-options-and-escaping
+[fe]: ../../../docs/FORGE_ERRORS.md
+[fe-2]: ../../../docs/FORGE_ERRORS.md#2-fragment-renderers-renderhtmx-namespace
+[fe-2d]: ../../../docs/FORGE_ERRORS.md#2d-fragment-options-and-escaping
 [form-readme]: ../../form/README.md
-[htmx]: ../../../docs/HTMX.md
-[htmx-10]: ../../../docs/HTMX.md#10-a-page-or-a-fragment--ispartial-reads-hx-request-type
-[htmx-7]: ../../../docs/HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
-[htmx-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
-[htmx-7b]: ../../../docs/HTMX.md#7b-what-htmx-evaluates-hx-on-and-a-js-prefixed-hx-vals-or-hx-headers
-[htmx-8]: ../../../docs/HTMX.md#8-the-form-independent-sync-default
-[htmx-9]: ../../../docs/HTMX.md#9-inheritance-is-explicit--hxattrs-emits-hx-boostinherited
+[h]: ../../../docs/HTMX.md
+[h-10]: ../../../docs/HTMX.md#10-a-page-or-a-fragment--ispartial-reads-hx-request-type
+[h-7]: ../../../docs/HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
+[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
+[h-8]: ../../../docs/HTMX.md#8-the-form-independent-sync-default
+[h-9]: ../../../docs/HTMX.md#9-inheritance-is-explicit--hxattrs-emits-hx-boostinherited
 [http-readme]: ../../http/README.md
 [jsx-readme]: ../jsx/README.md
 [security-readme]: ../../security/README.md

@@ -22,11 +22,7 @@ export const BROWSER_ONLY: readonly string[] = [];
 
 /** Modules whose leading `//` run is an upstream licence notice, each mapped to the attribution it carries. */
 export const LICENCE_HEADERS: ReadonlyMap<string, string> = new Map([
-  ["src/tooling/cli/tokenize.ts", "@visulima/command-line-args (MIT), itself after args-tokens (MIT)"],
-  ["src/tooling/term/capability.ts", "@visulima/is-ansi-color-supported (MIT), itself after chalk/supports-color (MIT)"],
-  // The ansis (ISC) lineage is attribution only: by the owner's ruling, no ansis ISC notice ships with these two modules.
-  ["src/tooling/term/codes.ts", "@visulima/colorize (MIT), itself after ansis (ISC), plus color-convert (MIT)"],
-  ["src/tooling/term/color.ts", "@visulima/colorize (MIT), itself after ansis (ISC)"],
+  ["src/tooling/term/codes.ts", "color-convert (MIT)"],
   ["src/render/markdown/entities.ts", "character-entities 2.0.2 (MIT)"],
   ["src/render/pdf/icc.ts", "sRGB2014.icc — International Color Consortium, redistributable without restriction"],
 ]);
@@ -61,6 +57,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/auth/config.ts", "the declared algorithm list — the ceremony builders and the capability probe that read it are tested"],
   ["warden/src/cli/flags.ts", "declared flag tables — the command tree that shares them is dispatched in `commands.test.ts`"],
   ["warden/src/rules/canon/shared/CODE_RULES.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
+  ["warden/src/rules/canon/shared/PLAIN_LANGUAGE.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/libs/TESTING.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/apps/APP_ARCHITECTURE.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/apps/CODE_REVIEW.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],

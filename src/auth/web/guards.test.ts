@@ -712,7 +712,7 @@ describe("requireAdmin", () => {
         {
           level: "warn",
           message: "security.admin.refused",
-          data: { source: "security", guard: "admin", status: 403, reason: null, routePattern: "/admin/users", requestId: "req-admin-1" },
+          data: { source: "security", refusedBy: "admin", status: 403, refusal: null, routePattern: "/admin/users", requestId: "req-admin-1" },
         },
       ],
     });

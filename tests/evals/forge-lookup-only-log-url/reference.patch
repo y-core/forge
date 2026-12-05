@@ -2,7 +2,7 @@ diff --git a/src/logging/README.md b/src/logging/README.md
 index 676286ed..470e86e2 100644
 --- a/src/logging/README.md
 +++ b/src/logging/README.md
-@@ -178,6 +178,22 @@ and 422s do not page anyone; the mapping is [`STRUCTURED_LOGGING.md`][sl-4a] §4
+@@ -178,6 +178,22 @@
  
  `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
  
@@ -23,8 +23,8 @@ index 676286ed..470e86e2 100644
 +([`STRUCTURED_LOGGING.md`][sl-2h] §2h).
 +
  **A 500 persists as two correlated records.** The summary shows `status: 500` and no error detail; the app's error boundary publishes the detail
- separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under `data.error`.
- Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
+ separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under
+ `data.thrown`. Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
 diff --git a/src/logging/mod.ts b/src/logging/mod.ts
 index dd0f755e..1e8983dd 100644
 --- a/src/logging/mod.ts

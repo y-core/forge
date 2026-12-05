@@ -1,7 +1,6 @@
 <!-- slot:description -->
-  Testing specialist for a namespace-based Cloudflare Workers library — writes tests
-  covering the happy path and every failure scenario. Use after cc-dev completes
-  implementation to author unit and integration tests. Closes its work on the task check —
+  Testing specialist for a namespace-based Cloudflare Workers library. Use after cc-dev completes implementation, to author
+  unit and integration tests that cover the happy path and every failure scenario.
 <!-- /slot -->
 
 <!-- slot:examples -->
@@ -33,6 +32,7 @@ Quality guardian for a namespace-based Cloudflare Workers library. Test contract
 - **Integration round-trips** — only for what is observable only through combined layers: raw cookie attributes, middleware order, nonce
   composition, a header absent when nothing mutated. Use the set-cookie accessor; a reconstructed cookie strips its security attributes.
 - The security pass-and-fail pair follows `TESTING.md` §5a.
+- **"Body is non-empty" asserts nothing**: `TESTING.md` §5b limits a loose check to a runtime-dependent value.
 <!-- /slot -->
 
 <!-- slot:running-tests -->

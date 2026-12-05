@@ -156,11 +156,11 @@ applyMiddlewareChain(app, {
 ```
 
 The hook picks the representation, never the outcome: it has no `next`. Read `refusal.reason` to choose the answer and to log it;
-[`FORGE_ERRORS.md`][eh-3e] §3e says why it stays out of the response.
+[`FORGE_ERRORS.md`][fe-3e] §3e says why it stays out of the response.
 
 **forge ships one hook per medium.** `refuseAsProblem()` answers problem+json for a JSON client. `refuseAsFragment({ target, swap, render })`
 answers an announced panel, and under htmx it retargets that panel, because the request's own target is the form it submitted
-([`FORGE_ERRORS.md`][eh-3e] §3e). A hook may branch on `isHxRequest` to pick between a fragment and a page, and the request is refused either way:
+([`FORGE_ERRORS.md`][fe-3e] §3e). A hook may branch on `isHxRequest` to pick between a fragment and a page, and the request is refused either way:
 
 ```tsx
 import { applyMiddlewareChain, refuseAsFragment, refuseAsProblem, type RefusalPanel } from "@y-core/forge/app";
@@ -193,8 +193,10 @@ with a group spread into another contribution.
 ```ts
 import { applyMiddlewareChain, type MiddlewareContribution } from "@y-core/forge/app";
 import { sessionMiddleware } from "@y-core/forge/session";
+import { defineD1Binding } from "@y-core/forge/storage/db";
 
-const databaseMiddleware: MiddlewareContribution<Bindings> = { bindings: [d1BindingSpec("DB")] };
+const db = defineD1Binding<Bindings>({ name: "DB" });
+const databaseMiddleware: MiddlewareContribution<Bindings> = { bindings: [db.spec] };
 const authMiddleware: MiddlewareContribution<Bindings> = {
   session: sessionMiddleware(storage, sessionCookie),
 };
@@ -617,7 +619,7 @@ twice throws. Why a slice exports data rather than calling into the app is [`ROU
 
 ## Validating bindings before anything reads them
 
-Both forms check a Worker's bindings against a valibot schema and **throw** on failure ([`FORGE_ERRORS.md`][eh-5e] §5e). Choose by where you are
+Both forms check a Worker's bindings against a valibot schema and **throw** on failure ([`FORGE_ERRORS.md`][fe-5e] §5e). Choose by where you are
 standing:
 
 - `validateBindings(schema)` — middleware. Validates `c.env` on the first request and again whenever the env reference changes. Pass it as
@@ -639,7 +641,7 @@ the generated layer sits under your app config. Hand-writing one stays fine for 
 ## Replacing the 500 page
 
 Every throw already produces a hardened `500` carrying security headers, whether it happened inside the middleware chain or outside it
-([`FORGE_ERRORS.md`][eh-5b] §5b). Replace the page when you want it to look like your app:
+([`FORGE_ERRORS.md`][fe-5b] §5b). Replace the page when you want it to look like your app:
 
 ```ts
 import { createApp, createErrorPage } from "@y-core/forge/app";
@@ -659,7 +661,7 @@ A `Reference: <id>` line appears when the `requestId` middleware ran, matching t
 id, so without that middleware the line is absent.
 
 The page is Tailwind-classed markup that `forge.css` does not scan. If your stylesheet does not import the page's `@source` lines, the page
-renders unstyled. Add `@import "@y-core/forge/app/sources.css";` to your own stylesheet ([`FORGE_STRUCTURE.md`][la-3d] §3d).
+renders unstyled. Add `@import "@y-core/forge/app/sources.css";` to your own stylesheet ([`FORGE_STRUCTURE.md`][fs-3d] §3d).
 
 ---
 
@@ -700,15 +702,15 @@ export default { fetch: (request: Request, env: Env, ctx: ExecutionContext) => a
 **A `HEAD` request never reaches a handler as itself.** The app copy-constructs it into a `GET`, runs the full chain, then strips the body — so
 handlers never special-case it, and `router` ships no `head` verb ([`ROUTING_AND_MIDDLEWARE.md`][ram-1d] §1d).
 
-**A submission option without a `schema` throws at registration.** `definePage` refuses `rateLimit`, `turnstile`, `onBotDetected`,
-`onValidationError` and `maxBytes` by name rather than ignoring them ([§2d][ram-2d]).
+**A submission option without a `schema` throws at registration.** `definePage` refuses each key in `PIPELINE_ONLY_KEYS` by name rather than
+ignoring it ([§2d][ram-2d]).
 
 **Raising `maxBytes` on the handler is half the change.** The app's CSRF policy parses the body first, so its cap, which is app-wide, is what a
 large submission meets — see [`src/form/README.md`][form-readme].
 
 **An aborted request gets no page and no log record.** The boundary answers `499`.
 
-**No config store means `c.config` is `undefined`**, and handlers receive `undefined` for their `config` argument. Nothing throws.
+**No config store means `c.config` is an empty object**, and handlers receive `{}` for their `config` argument. Nothing throws.
 
 **The router is built on the first request, not at construction.** Register everything before the app serves anything — which is what the wiring
 hooks guarantee. A `use()` after the first request throws rather than being silently dropped; a `map()` after it still takes effect.
@@ -719,7 +721,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 
 - [`docs/ROUTING_AND_MIDDLEWARE.md`][ram] — the route map, the middleware chain, the handler factory and why a handler names its route (§2e), and
   the page shell
-- [`docs/FORGE_ERRORS.md`][eh] — the error boundary's three paths (§5b), and why the two builders recover differently (§5d)
+- [`docs/FORGE_ERRORS.md`][fe] — the error boundary's three paths (§5b), and why the two builders recover differently (§5d)
 - [`docs/INPUT_VALIDATION.md`][iv] — the submission sequence, and what a refusal is allowed to say
 - [`src/config/README.md`][config-readme] — the store `createApp({ config })` resolves per request
 - [`src/router/README.md`][router-readme] — `route`, `createController`, and route-pattern syntax
@@ -727,18 +729,18 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [cf-readme]: ../tooling/cf/README.md
 [config-readme]: ../config/README.md
-[eh]: ../../docs/FORGE_ERRORS.md
-[eh-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[eh-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
-[eh-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fe]: ../../docs/FORGE_ERRORS.md
+[fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
+[fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [form-readme]: ../form/README.md
+[fs-3d]: ../../docs/FORGE_STRUCTURE.md#3d-css-source-scanning-stops-at-ui
 [health-source]: ./health.ts
 [iv]: ../../docs/INPUT_VALIDATION.md
 [iv-1b]: ../../docs/INPUT_VALIDATION.md#1b-vsafeparse-with-abortearly
 [iv-1d]: ../../docs/INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-4b]: ../../docs/INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
 [jsx-readme]: ../render/jsx/README.md
-[la-3d]: ../../docs/FORGE_STRUCTURE.md#3d-css-source-scanning-stops-at-ui
 [ram]: ../../docs/ROUTING_AND_MIDDLEWARE.md
 [ram-1a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1a-declarative-route-map-pattern
 [ram-1b]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1b-controller--mapping-route-names-to-actions

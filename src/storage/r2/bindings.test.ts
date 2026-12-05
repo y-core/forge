@@ -50,6 +50,30 @@ describe("resolveObjectStore", () => {
     const res = await app.request("/");
     expect(await res.json()).toEqual({ hasStore: false });
   });
+
+  it("throws when a string is bound to the name", async () => {
+    const app = new Forge();
+    app.setOnError((err) => new Response(err.message, { status: 500 }));
+    mapHandler(app, "GET", "/", (c) => {
+      resolveObjectStore(c as AppContext, { binding: () => "not-a-binding" as never });
+      return new Response("ok");
+    });
+    const res = await app.request("/");
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe("R2 bucket binding has the wrong shape");
+  });
+
+  it("throws when a number is bound to the name, even with required false", async () => {
+    const app = new Forge();
+    app.setOnError((err) => new Response(err.message, { status: 500 }));
+    mapHandler(app, "GET", "/", (c) => {
+      resolveObjectStore(c as AppContext, { binding: () => 42 as never, required: false });
+      return new Response("ok");
+    });
+    const res = await app.request("/");
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe("R2 bucket binding has the wrong shape");
+  });
 });
 
 interface CfR2Object {

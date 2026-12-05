@@ -4,60 +4,62 @@ description: "The D1, KV, and R2 namespaces: typed clients, codecs, object servi
 audience: consumer
 ---
 
-# Storage Bindings
+# Storage bindings
 
 > Owns forge's storage namespaces — D1, KV, and R2 — their typed clients, the binding resolve/validate pattern, and the absent-binding policy.
 > Owns the functional-shape check (§4a).
 >
-> Defers to: [`BOUNDARIES.md`][boundaries-5a] §5a and §5b for the fail-closed posture and the `required: false` asymmetry;
-> [`STRUCTURED_LOGGING.md`][sl] §2d for the KV channel-selection pattern; `src/storage/README.md` for worked usage and every client signature.
+> Reader: a developer who reads or writes D1, KV or R2 from a forge app, or who reviews how a binding is resolved.
+>
+> Defers to: [`BOUNDARIES.md`][b-5a] §5a and §5b for the fail-closed posture and the `required: false` asymmetry;
+> [`STRUCTURED_LOGGING.md`][sl] §2d for the KV channel-selection pattern; the `db`, `kv`, `r2` and `backup`
+> READMEs under `src/storage/` for worked usage.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 storage/db — D1 Database Client: typed queries over a D1 binding
-- §1a createD1Client Factory: wrapping the raw binding
-- §1b sql Tagged Template for Queries: the only injection-safe query form
-- §1c resolveD1Client — From the Request Context: binding selector at request time
-- §1d validateD1Binding — Binding Validation Middleware: first-request shape check
-- §1e uuidv7 — Time-Ordered Primary Keys: the monotonic counter, the frozen Workers clock, and the TEXT-versus-BLOB trade
-- §1f Schema Health: detect and report, never heal
-- §1g Transactions — batch() Is the Boundary: one batch, one transaction; children go by cascade; the zero-rows trap and `requireRowsWritten()`
-- §1h D1's Limits and Long Lists: what the client refuses before sending, binding a long list as one parameter, and keeping a bulk write
+- §1 storage/db — D1 database client: typed queries over a D1 binding
+- §1a `createD1Client` logs each query without values: wrapping the raw binding
+- §1b `sql` tagged template for queries: the only injection-safe query form
+- §1c resolveD1Client — from the request context: binding selector at request time
+- §1d validateD1Binding — binding validation middleware: first-request shape check
+- §1e uuidv7 — time-ordered primary keys: the monotonic counter, the frozen Workers clock, and the TEXT-versus-BLOB trade
+- §1f `checkSchemaHealth` compares the stored fingerprint: detect and report, never heal
+- §1g Transactions — batch() is the boundary: one batch, one transaction; children go by cascade; the zero-rows trap and `requireRowsWritten()`
+- §1h D1's limits and long lists: what the client refuses before sending, binding a long list as one parameter, and keeping a bulk write
   under the caps
-- §2 storage/kv — KV Store: codec-aware key-value access
-- §2a createKVStore Factory: the required codec option
-- §2b Codecs — jsonCodec, textCodec, bytesCodec: selection rules
-- §2c KVStore Operations: the async surface and TTL floor
-- §2d resolveKVStore and validateKVBinding: the KV form of the pattern
-- §3 storage/r2 — Object Store: object storage and HTTP serving
-- §3a createObjectStore Factory: backend in, typed store out
-- §3b serveObject — Direct Response from a Backend: statuses and Content-Disposition
-- §3c Signed URLs for Secure Object Access: the key ring, length-prefixed HMAC, the verdict and retention
-- §3d r2Backend — Storage Backend Adapter: the testable seam
-- §3e Binding Validation for R2: the R2 form of the pattern
-- §4 Binding Resolve/Validate Pattern: the shared lifecycle contract
-- §4a Two-Function Pattern: validate as middleware, resolve at request time
-- §4b Registering Binding Checks: where the middleware goes
-- §4c Structural Contracts — Cast-Free Platform Bindings: why the `*Like` supertypes exist
-- §5 Dev Degradation: absent bindings in local development
-- §5a Absent Bindings in Local Dev: the permitted guard patterns
-- §5b Never Degrade Security: what shall fail closed
+- §2 storage/kv — KV store: codec-aware key-value access
+- §2a `createKVStore` wraps a KV namespace: the codec to pass explicitly
+- §2c `KVStore` operations and TTL limits: the async surface and TTL floor
+- §3 storage/r2 — object store: object storage and HTTP serving
+- §3a `createObjectStore` wraps a backend, not a bucket: backend in, typed store out
+- §3b serveObject — direct response from a backend: statuses and Content-Disposition
+- §3c Signed URLs for secure object access: the key ring, length-prefixed HMAC, the verdict and retention
+- §3d r2Backend — storage backend adapter: the testable seam
+- §3e Binding validation for R2: the R2 form of the pattern
+- §4 Binding resolve/validate pattern: the shared lifecycle contract
+- §4a Resolve and validate are separate functions: validate as middleware, resolve at request time
+- §4b Registering binding checks: where the middleware goes
+- §4c Structural contracts — cast-free platform bindings: why the `*Like` supertypes exist
+- §5 Storage degrades when bindings are absent: absent bindings in local development
+- §5a Absent bindings in local dev: the permitted guard patterns
+- §5b Never degrade security: what shall fail closed
 
 ---
 
-## 1. storage/db — D1 Database Client
+## 1. storage/db — D1 database client
 
 This section owns the client a Worker reads a D1 database through at runtime, and the read-only report of whether the schema it serves is the one
 recorded (§1f). The schema itself — migrations, backups, seeds, the `forge db` verbs and the fingerprint _rules_ — is
 [`DATABASE_MANAGEMENT.md`][dm]; `src/storage/db/schema.ts` is where those rules are spelled at runtime, and `src/tooling/db` imports that spelling
 rather than keeping its own.
 
-### 1a. createD1Client Factory
+### 1a. `createD1Client` logs each query without values
 
 `createD1Client` wraps a raw `D1Database`, and each call through the client writes one `d1.query` record, at `warn` once D1's duration passes
-`slowQueryMs`; its TSDoc holds the record's fields and the default logger.
+`slowQueryMs`; the internal `call()` in `src/storage/db/client.ts` builds the record's fields, and `clientCounting` there picks the default
+logger.
 
 **A bound value never reaches the record, and that is the PII rule for SQL text.** The `sql` tag keeps every value a parameter, so the text holds
 only `?`. D1's own query insights keep that text as well — a value spliced into it would sit in Cloudflare's dashboard — so a value belongs in a
@@ -67,7 +69,7 @@ experimental and would only pass through.
 **`meta.cost.rowsWritten` is what D1 bills, index rows included, so it is not the change count**; `execute` returns the change count as
 `rowsWritten` on the data.
 
-### 1b. `sql` Tagged Template for Queries
+### 1b. `sql` tagged template for queries
 
 The `sql` tag produces a `SqlFragment` — the parameterized query string plus its bound values.
 
@@ -77,7 +79,7 @@ The `sql` tag produces a `SqlFragment` — the parameterized query string plus i
 `SqlFragment` carries a `unique symbol` brand that only `sql` sets and that `mod.ts` does not re-export, so a hand-built `{text, params}` literal —
 including anything `JSON.parse` returns — is rejected and gets bound as a parameter rather than spliced into the statement text.
 
-<!-- rule:forge-sql-tag-called-directly --> **The brand cannot see the one shape that still needs judgement: an identifier carried as text.** A bind
+<!-- rule:forge-sql-tag-called-directly --> **The brand cannot see the one shape that still needs judgment: an identifier carried as text.** A bind
 parameter is a _value_ position, so interpolating a column into `ORDER BY ${column}` yields `ORDER BY ?`, which does not name a column at all — and
 calling the tag directly (`sql(["ORDER BY " + column] as unknown as TemplateStringsArray)`) types as a `SqlFragment` at every call site downstream.
 
@@ -90,7 +92,7 @@ const ORDER = { name: sql`ORDER BY name`, created: sql`ORDER BY created_at DESC`
 const order = ORDER[input] ?? ORDER.name;
 ```
 
-### 1c. resolveD1Client — From the Request Context
+### 1c. resolveD1Client — from the request context
 
 `resolveD1Client` reads the binding out of the request context via a caller-supplied selector and builds the typed client, so a binding reference is
 never threaded through the call graph.
@@ -101,16 +103,16 @@ never threaded through the call graph.
 `d1.query` and `d1.request.budget` records carry the request's bindings and reach the app's channels. Without a request logger it falls back to the
 console, at the same floor.
 
-### 1d. validateD1Binding — Binding Validation Middleware
+### 1d. validateD1Binding — binding validation middleware
 
 `validateD1Binding` is D1's binding check; §4 owns the rule and the registration every storage namespace shares.
 
-### 1e. uuidv7 — Time-Ordered Primary Keys
+### 1e. uuidv7 — time-ordered primary keys
 
 `uuidv7()` mints a row id sortable by creation time, so inserts append to the primary-key B-tree's right edge and `ORDER BY id` is a free cursor.
 
 **The 12-bit `rand_a` field carries a monotonic counter, not randomness** (RFC 9562 Method 1, Section 6.2), and on Workers that is load-bearing
-rather than an optimisation. `Date.now()` does not advance during synchronous execution — it is frozen at the time of the last I/O as a
+rather than an optimization. `Date.now()` does not advance during synchronous execution — it is frozen at the time of the last I/O as a
 timing-attack mitigation — so _every_ ID minted between two awaits reads the same millisecond. A textbook UUIDv7 with a random `rand_a` therefore
 emits a batch in random order, losing the single property it was chosen for.
 
@@ -132,15 +134,15 @@ generator**, so an application mixing them still gets a single global ordering.
 key, so a 36-character id costs two fixed copies per row regardless of how many indexes the table has. `WITHOUT ROWID` makes the id the table key,
 which appends it to _every_ secondary index entry — past one index it is a net loss.
 
-### 1f. Schema Health
+### 1f. `checkSchemaHealth` compares the stored fingerprint
 
-`checkSchemaHealth(db)` reads the `fingerprint` of the last `_forge_migrations` row, recomputes the fingerprint from `sqlite_master` under the same
-rules `forge db migrate status --check` applies, and reports the state. The report carries both fingerprints and nothing else.
+`checkSchemaHealth(db)` reads the newest certified `fingerprint` in `_forge_migrations`, recomputes the fingerprint from `sqlite_master` under the
+same rules `forge db migrate status --check` applies, and reports the state. The report carries both fingerprints and nothing else.
 
 | State | When |
 | --- | --- |
 | `unavailable` | There is no `_forge_migrations` table — forge has never migrated this database |
-| `unrecorded` | The table is there with no rows, **or** its last row's `fingerprint` is `NULL` — applied, never certified |
+| `unrecorded` | The table is there with no rows, **or** rows exist but none was ever certified — applied, never certified |
 | `match` / `mismatch` | A fingerprint is certified, and it is or is not the schema as it now stands |
 
 **Which table the history lives in is not configurable**: the health surfaces take how often to read, never where.
@@ -185,7 +187,7 @@ one check stays correct whichever slices a copy keeps.
 An app adds no second whole-schema check for a slice: it would fail on every other slice's drift too. `forge db migrate status` reports the same
 mismatch on the CLI; neither it nor the check names which object drifted.
 
-### 1g. Transactions — batch() Is the Boundary
+### 1g. Transactions — batch() is the boundary
 
 **One `batch()` is one SQL transaction.** D1 runs the statements in order inside a single implicit transaction; when a later one fails, every
 earlier write is undone and the call rejects — proved on workerd by `tests/workerd/auth-schema.workerd.ts`. Each entry of the resolved
@@ -242,12 +244,12 @@ on:
 fails `constraint`. Every outcome's `meta.attempts` counts the dispatches, D1's own read retries included.
 
 **Crossing D1 is never atomic.** A Queue send, an R2 put or an email after the batch can succeed while the batch rolled back, or the reverse. The
-outbox that bridges the two is a few lines a consumer owns, not a forge helper ([`src/storage/README.md`][storage-readme-atomic]).
+outbox that bridges the two is a few lines a consumer owns, not a forge helper ([`src/storage/db/README.md`][db-readme-atomic]).
 
 **`withSession()` is not a transaction.** It pins reads to a replica's bookmark for read-your-writes consistency; atomicity comes only from
 `batch()`.
 
-**`d1Sessions` opens one session per request, and it pays off only once read replication is on.** Read replication is beta and set per database, in
+**`d1Sessions` opens one session per request, and it pays off only once read replication is on.** Read replication is set per database, in
 the Cloudflare dashboard or through the D1 REST API; without it every query reaches the primary and a session changes nothing. With it, a read may
 land on a replica that has not yet seen a write.
 
@@ -270,7 +272,7 @@ merge rather than rebuilding the response, so a WebSocket `101` keeps its socket
 the one the request sent, and an unchanged bookmark sets no cookie. When it does set one, Forge turns that response's `Cache-Control: public` into
 `private`, as it does for any response that sets a cookie. The header carrier sets no cookie and leaves `Cache-Control` alone.
 
-### 1h. D1's Limits and Long Lists
+### 1h. D1's limits and long lists
 
 **`D1_LIMITS` holds the per-statement and per-table limits forge enforces before D1 does**: bound parameters and bytes of UTF-8 per statement,
 and columns per table (`src/storage/db/limits.ts`). The client refuses a statement over either statement limit with a `D1Failure` of kind
@@ -278,28 +280,18 @@ and columns per table (`src/storage/db/limits.ts`). The client refuses a stateme
 [`DATABASE_MANAGEMENT.md`][dm-5] §5), and `forge db migrate compose` refuses a declared table that wide, which is what catches an `ADD COLUMN`.
 
 <!-- rule:forge-sql-in-loop --> `json_each` reads the list inside the statement, whatever its length, so the statement stays one statement, atomic,
-with its `ORDER BY` and `LIMIT` over the whole list:
+with its `ORDER BY` and `LIMIT` over the whole list. Both forms, a TEXT key and a BLOB UUID key, are in
+[`src/storage/db/README.md`][db-readme-list].
 
-```ts
-import { sql } from "@y-core/forge/storage/db";
-import type { D1Client } from "@y-core/forge/storage/db";
-
-declare const db: D1Client;
-
-const read = await db.query<User>(
-  sql`SELECT id, email FROM users WHERE email IN (SELECT value FROM json_each(${JSON.stringify(emails)}))`,
-);
-const users = await db.query(sql`SELECT … FROM auth_users WHERE id IN (SELECT unhex(value, '-') FROM json_each(${JSON.stringify(ids)}))`);
-```
-
-The second form is for forge's BLOB UUID keys, where `ids` are UUID strings: `unhex` with `'-'` skips the dashes, and the key's index is still used.
+The BLOB form is for forge's BLOB UUID keys, where the list holds UUID strings: `unhex` with `'-'` skips the dashes, and the key's index is still
+used.
 `json_each` yields only TEXT, INTEGER and REAL, and `JSON.stringify` of a `Uint8Array` is an object, so a BLOB key travels as its UUID string and is
 converted by `unhex`. An empty array matches no row, so there is nothing to special-case. The client still refuses a statement over
 `D1_LIMITS.boundParams`, with nothing sent; a list spelled out as one `?` per value is how a statement gets there.
 
 **A bulk write stays under the per-invocation query cap** — 1,000 queries per Worker invocation on a paid plan, 50 on free. A single `UPDATE` or
 `DELETE` over hundreds of thousands of rows exceeds D1's execution limits however it is batched. Rows per statement, spreading a job over
-invocations and key-range steps are [`src/storage/README.md`][storage-readme-bulk]'s.
+invocations and key-range steps are [`src/storage/db/README.md`][db-readme-bulk]'s.
 
 **`purgeAuthEphemera` in `src/auth/stores/ephemera.ts` is the shipped bounded-step form.** Each step is one
 `DELETE … WHERE rowid IN (SELECT rowid … ORDER BY <indexed column> LIMIT ?) RETURNING rowid`, each table has a ceiling of steps, and no transaction
@@ -310,41 +302,32 @@ table are capped so the whole run stays under the free plan's 50 queries.
 
 ---
 
-## 2. storage/kv — KV Store
+## 2. storage/kv — KV store
 
-### 2a. createKVStore Factory
+### 2a. `createKVStore` wraps a KV namespace
 
 `createKVStore` wraps a raw `KVNamespace`; `KVStoreOptions` holds its options.
 
 <!-- rule:forge-kv-codec-explicit --> Select the codec that matches the format already stored in the namespace, or the format you intend to write:
 the `jsonCodec()` fallback is a default for the common case and never a reading of what the namespace already holds.
 
-### 2b. Codecs — jsonCodec, textCodec, bytesCodec
-
-A codec maps between KV's wire format and the application type: `jsonCodec` for typed data, `textCodec` for plain strings, `bytesCodec` for
-binary data that stays unmodified.
-
-### 2c. KVStore Operations
+### 2c. `KVStore` operations and TTL limits
 
 Every operation is async, and a missing key reads as `null` rather than throwing.
 
 **`expirationTtl` is in seconds, and the platform enforces a 60-second minimum** — KV itself rejects a shorter TTL.
 
-### 2d. resolveKVStore and validateKVBinding
-
-These mirror the D1 pair (§1c, §1d); `resolveKVStore` also takes the store's codec options, so the returned store is typed at once.
-
 ---
 
-## 3. storage/r2 — Object Store
+## 3. storage/r2 — object store
 
-### 3a. createObjectStore Factory
+### 3a. `createObjectStore` wraps a backend, not a bucket
 
 `createObjectStore` wraps an `ObjectStorageBackend` — **not a raw `R2Bucket`**. Adapt a bucket with `r2Backend` first (§3d).
 
 **The R2 store logs nothing per operation**: log object access at the call site or through a logging channel.
 
-### 3b. serveObject — Direct Response from a Backend
+### 3b. serveObject — direct response from a backend
 
 `serveObject` returns a fully-formed `Response` for the handler to return. `X-Content-Type-Options: nosniff` is set unconditionally, because it is
 what stops an object being sniffed _into_ a type its bytes merely resemble.
@@ -362,7 +345,7 @@ what stops an object being sniffed _into_ a type its bytes merely resemble.
 
 **A `412` and a `304` both carry `ETag` and `Last-Modified`**, so a client can update its cached validators without a second request.
 
-**Only a single `bytes` range on a `GET` is honoured.** A malformed `Range`, a multi-range request, an unknown unit, or a `Range` on any other
+**Only a single `bytes` range on a `GET` is honored.** A malformed `Range`, a multi-range request, an unknown unit, or a `Range` on any other
 method, `HEAD` included, is ignored, not refused: the response is the whole object with `200` (RFC 9110 section 14.2). A well-formed range the
 object cannot satisfy is a `416` whose `Content-Range` is `bytes */<size>`.
 
@@ -379,7 +362,7 @@ shall never reach `R2GetOptions`: R2 answers it with a `TypeError` — a 500 for
 carrying a non-Latin-1 byte is dropped rather than set, for the same reason the ASCII fallback exists: `Headers.set` throws on it, turning a
 legitimate download into a 500.
 
-**An active content type is neutralised at both ends, and neither end is the caller's to remember.** `nosniff` does nothing once the declared type
+**An active content type is neutralized at both ends, and neither end is the caller's to remember.** `nosniff` does nothing once the declared type
 already _is_ `text/html`:
 
 - **`put` never infers one.** `inferContentType` returns `application/octet-stream` for every extension in `ACTIVE_CONTENT_EXTENSIONS` — `html`,
@@ -411,14 +394,14 @@ bare `Response`, because a `404` or a `416` is a _rendered failure_, not an abse
 
 What that settles:
 
-- **A rejected key carries the same failure shape as every other operation.** `normalizeKey` throws on a leading `/` or a `..` segment, and the
-  caller reads that as `{ ok: false, error }` — not as a bare `400` with a `null` body.
+- **A rejected key carries the same failure shape as every other operation.** `normalizeKey` throws on a leading `/` or a `.` or `..` segment, and
+  the caller reads that as `{ ok: false, error }` — not as a bare `400` with a `null` body.
 - **A backend fault is named.** A bucket outage reaches the caller as its `Error`, so it is distinguishable from a bug in forge.
 
-§3a's rule stands for the bound method too — no `logger` option; a store reports a fault by returning it, as [`FORGE_ERRORS.md`][eh-5e] §5e
+§3a's rule stands for the bound method too — no `logger` option; a store reports a fault by returning it, as [`FORGE_ERRORS.md`][fe-5e] §5e
 requires of every operation: resolving a binding throws, operating on a resolved store returns `Result`.
 
-### 3c. Signed URLs for Secure Object Access
+### 3c. Signed URLs for secure object access
 
 <!-- rule:forge-signed-url-own-secret --> `createSignedObjectUrl` signs under a `KeyRing` from `@y-core/forge/crypto/keyring`: the first secret
 signs, every one verifies, and the URL's `kid` names the signer. **The ring is the kind CSRF uses** ([`INPUT_VALIDATION.md`][iv-3b] §3b), and a
@@ -434,7 +417,7 @@ included, since it would mint an `exp` that verification refuses (`src/storage/r
 and a `kid` moved onto another ring member fails the signature. `verifySignedObjectUrl` returns a `SignedUrlVerdict` whose `data` is the object
 key and whose `error` names the first check that failed.
 
-**The reason is for the operator, not the client** ([`FORGE_ERRORS.md`][eh-1c] §1c): echoing which check failed tells a caller what to change
+**The reason is for the operator, not the client** ([`FORGE_ERRORS.md`][fe-1c] §1c): echoing which check failed tells a caller what to change
 next.
 
 **A retired secret stays on the ring for `MAX_SIGNED_URL_LIFETIME` after the deploy that demoted it.** No link outlives that window, so removing
@@ -444,20 +427,20 @@ that its links die.
 **The verdict is the only access check on a signed-URL path**: a route that serves an object without `verifySignedObjectUrl` or `signedObjectLink`
 in front of it serves that object to anyone who knows its key.
 
-### 3d. r2Backend — Storage Backend Adapter
+### 3d. r2Backend — storage backend adapter
 
 **`createObjectStore` and `serveObject` take a backend, never a raw bucket, so `r2Backend` adapts one** — which is what keeps the storage layer
 testable against an in-memory backend.
 
-### 3e. Binding Validation for R2
+### 3e. Binding validation for R2
 
 `validateR2Binding` and `resolveObjectStore` follow §4's pattern. The resolver wraps the bucket with `r2Backend` itself.
 
 ---
 
-## 4. Binding Resolve/Validate Pattern
+## 4. Binding resolve/validate pattern
 
-### 4a. Two-Function Pattern
+### 4a. Resolve and validate are separate functions
 
 Every storage namespace provides two functions with distinct lifecycle roles:
 
@@ -474,9 +457,9 @@ failing deep inside a handler. Every `validate*` and `resolve*` in §1–§3 use
 **throws**. Once resolved, store and client _operations_ return `Result<T, E>`, because runtime storage failures are expected errors.
 
 The `required: false` escape hatch produces `null` instead of a throw, and is for non-security-critical features only (§5b,
-[`BOUNDARIES.md`][boundaries-5b] §5b).
+[`BOUNDARIES.md`][b-5b] §5b).
 
-### 4b. Registering Binding Checks
+### 4b. Registering binding checks
 
 <!-- rule:forge-binding-check-app-wide --> On `"*"` the check covers every path, and the Worker never serves a request with a broken binding.
 `Forge.use` places every registered middleware ahead of the route handlers whatever its order against `app.map`, and throws once the app has served
@@ -497,7 +480,7 @@ is never declared optional (§5b).
 **A rate-limit binding is named in `bindings` like any other**; its window and what required or optional decides are
 [`SECURITY_HARDENING.md`][sh-4e] §4e's.
 
-### 4c. Structural Contracts — Cast-Free Platform Bindings
+### 4c. Structural contracts — cast-free platform bindings
 
 Each storage namespace publishes _neutral_ interfaces (`R2Bucket`, `KVNamespace`, `D1Database`) so consumers do not couple to
 `@cloudflare/workers-types`. But pinning a binding selector to the exact neutral type conflates what the resolver **accepts** (the platform binding
@@ -524,9 +507,9 @@ platform interface to be accepted. A contract widened to mirror the platform typ
 
 ---
 
-## 5. Dev Degradation
+## 5. Storage degrades when bindings are absent
 
-### 5a. Absent Bindings in Local Dev
+### 5a. Absent bindings in local dev
 
 Running tests or `wrangler dev` without a full binding configuration leaves storage bindings `undefined`. **For a non-critical feature, each
 namespace has its own explicit handling:**
@@ -540,26 +523,29 @@ namespace has its own explicit handling:**
 **Declare such a binding `optional: true` in the schema (§4b)** so the registered check states the same thing the resolver does, rather than
 demanding a binding the code survives without.
 
-### 5b. Never Degrade Security
+### 5b. Never degrade security
 
 **Graceful degradation is acceptable only for features that are non-critical to correctness and security:** structured logging (drop the KV
 channel), rate limiting (a missing limiter answers `503` on every request it guards, never admits it, and is skipped only in an armed build
 ([`src/tooling/cf/README.md`][cf-armed]; [`SECURITY_HARDENING.md`][sh-4b] §4b), analytics (skip the write).
 
 **A security-critical binding fails closed when it is missing** — a CSRF token store, an auth session store, or the database backing user data
-**throws** rather than serving ([`BOUNDARIES.md`][boundaries-5a] §5a owns the posture). `validateBindings` (§4b) checks that those bindings
+**throws** rather than serving ([`BOUNDARIES.md`][b-5a] §5a owns the posture). `validateBindings` (§4b) checks that those bindings
 exist before any route handler runs.
 
-[boundaries-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
-[boundaries-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
+[b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
+[b-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [cr-1a]: ../warden/canon/shared/CODE_RULES.md#1a-no-module-level-mutable-variables
+[db-readme-atomic]: ../src/storage/db/README.md#writing-several-statements-atomically
+[db-readme-bulk]: ../src/storage/db/README.md#writing-many-rows-in-bulk
+[db-readme-list]: ../src/storage/db/README.md#querying-with-a-long-list-of-values
 [dm]: ./DATABASE_MANAGEMENT.md
 [dm-4a]: ./DATABASE_MANAGEMENT.md#4a-_forge_migrations--the-migration-history
 [dm-5]: ./DATABASE_MANAGEMENT.md#5-the-migration-lint-rules
 [dm-6c]: ./DATABASE_MANAGEMENT.md#6c-status---check-exit-conditions
-[eh-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
-[eh-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
+[fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [iv-3b]: ./INPUT_VALIDATION.md#3b-the-csrf-key-ring--import-and-rotation
 [lint-readme]: ../src/tooling/lint/README.md
 [sh-2f]: ./SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
@@ -567,5 +553,3 @@ exist before any route handler runs.
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sl]: ./STRUCTURED_LOGGING.md
 [sl-2d]: ./STRUCTURED_LOGGING.md#2d-channel-selection-by-environment
-[storage-readme-atomic]: ../src/storage/README.md#writing-several-statements-atomically
-[storage-readme-bulk]: ../src/storage/README.md#writing-many-rows-in-bulk

@@ -3,7 +3,7 @@ title: Depth and Elevation
 description: "When a surface may lift off the page, and what shadow, border and background each mean when it does."
 ---
 
-# Depth and Elevation
+# Depth and elevation
 
 This reference is for an author who decides how a surface separates from the page. Everything here is a **Default** — rebuttable only by an
 explicit written brief, never by preference. The Floor rules that this document cites are not Defaults.
@@ -15,18 +15,18 @@ Forge's primitives already occupy each level of the ladder below, so the design 
 
 ## 0. Quick Reference
 
-- §1 The ladder: the distances a product UI has, and the primitive that already occupies each
+- §1 The elevation ladder and its levels: the distances a product UI has, and the primitive that already occupies each
 - §1a The two modes spell a level differently: a cast shadow in light, a rim and a falloff in dark
 - §1b Claiming a level: reach for the primitive, raise only what is closer, and keep the body flat
 - §2 Choosing a separator: spacing, a background token, a hairline, a shadow — cheapest first
 - §3 Shadows describe a light source: blurred and offset on the block axis, and never stacked
-- §3a Before / after: a `Card` at a `Dialog`'s distance, and the modal that stops feeling modal
-- §4 Nesting: the two answers `forge-ui-no-nested-card` leaves open, and one elevation change per step
-- §5 Radius: one `--radius` family, and the step following the elevation rather than the size
+- §3a Before / after — a raised card: a `Card` at a `Dialog`'s distance, and the modal that stops feeling modal
+- §4 Nesting without a nested card: the two answers `forge-ui-no-nested-card` leaves open, and one elevation change per step
+- §5 Take radius steps by role: one `--radius` family, and the step following the elevation rather than the size
 
 ---
 
-## 1. The ladder
+## 1. The elevation ladder and its levels
 
 | Level | Surface | Primitive | What it means |
 | --- | --- | --- | --- |
@@ -34,7 +34,8 @@ Forge's primitives already occupy each level of the ladder below, so the design 
 | 1 | A hairline | `Separator`, `border-border` | Regions of one surface, told apart. |
 | 2 | `shadow-sm` on `--card` | `Card` | A grouped object you can point at. |
 | 3 | `shadow-md` on `--popover` | `Popover.Content`, `Menu.Popup` | Transient, tied to a trigger, dismissible. |
-| 4 | `shadow-lg` on `--popover` | `Dialog`, `Drawer`, `Toast` | Above everything; blocks or interrupts. |
+| 4 | `shadow-lg` on `--popover` | `Dialog`, `Drawer` | Above everything; blocks or interrupts. |
+| 4 | `shadow-lg` on its tone's surface | `Toast` | Above everything; interrupts. |
 
 Each primitive already renders its shadow class, so reaching for the right level means reaching for the right component.
 
@@ -90,7 +91,7 @@ Forge uses `shadow-sm`, `shadow-md` and `shadow-lg`. Under a flat, illustrative 
 
 <!-- rule:forge-ui-depth-no-shadow-stack --> `<Card class="shadow-lg">` is a `Card` claiming a `Dialog`'s distance while sitting in the page flow.
 
-### 3a. Before / after
+### 3a. Before / after — a raised card
 
 ```tsx
 // Wrong — a Card raised to Dialog height to signal "this one matters".
@@ -122,7 +123,7 @@ import { Card } from "@y-core/forge/ui/core";
 
 ---
 
-## 4. Nesting
+## 4. Nesting without a nested card
 
 `forge-ui-no-nested-card` forbids a `Card` inside `Card.Content` outright: the nesting gives one object two borders and two shadows. The rule leaves
 open what to do instead, and there are exactly two answers.
@@ -165,7 +166,7 @@ that holds a `Popover` that holds a bordered panel.
 
 ---
 
-## 5. Radius
+## 5. Take radius steps by role
 
 <!-- rule:forge-ui-depth-radius-role --> Forge has one radius, `--radius`, declared in `src/ui/assets/css/theme-base.css`. `--radius-field`,
 `--radius-box` and the `--radius-sm` to `--radius-xl` steps are computed from it, and `--radius-selector` is the pill. `forge-ui-one-radius`

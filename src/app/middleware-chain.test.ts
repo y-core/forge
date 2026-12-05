@@ -130,6 +130,31 @@ describe("applyMiddlewareChain — canonical order", () => {
     expect(requestIdWasSet).toBe(false);
   });
 
+  it("runs requestId → security headers → logging, and the logged response carries the security headers", async () => {
+    const seenByLogger: { requestId?: string | undefined; nonce?: string } = {};
+    const records: LogRecord[] = [];
+    const app = new Forge();
+    applyMiddlewareChain(app, {
+      logging: {
+        channels: () => [{ write: (r) => void records.push(r) }],
+        bindings: (c) => {
+          seenByLogger.requestId = requestIdCtx.getOptional(c);
+          seenByLogger.nonce = getNonce(c);
+          return {};
+        },
+      },
+      securityHeaders: {},
+    });
+    mapHandler(app, "GET", "/", () => new Response("ok"));
+
+    const res = await app.request("/");
+    expect(seenByLogger.requestId).toBeString();
+    expect(seenByLogger.nonce).not.toBe("");
+    expect(records.map((r) => r.message)).toContain("request.completed");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toContain(`'nonce-${seenByLogger.nonce}'`);
+  });
+
   it("applies security headers to the response", async () => {
     const app = new Forge();
     applyMiddlewareChain(app, { securityHeaders: {} });
@@ -766,7 +791,7 @@ describe("applyMiddlewareChain — a guard group keyed per route by routeKeySuff
         {
           level: "warn",
           message: "security.rate-limit.refused",
-          data: { source: "security", guard: "rate-limit", status: 429, reason: null, routePattern: "/admin/users/:id", requestId },
+          data: { source: "security", refusedBy: "rate-limit", status: 429, refusal: null, routePattern: "/admin/users/:id", requestId },
         },
         {
           level: "warn",
@@ -826,7 +851,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       api: await answer("/api/users"),
       other: await answer("/public"),
       seen,
-      refusals: records.filter((r) => r.message === "security.rate-limit.refused").map((r) => ({ level: r.level, reason: r.data?.["reason"] })),
+      refusals: records.filter((r) => r.message === "security.rate-limit.refused").map((r) => ({ level: r.level, reason: r.data?.["refusal"] })),
     }).toEqual({
       api: { status: 503, body: "Service Unavailable" },
       other: { status: 200, body: "public" },
@@ -3635,8 +3660,8 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
         answered,
         reached,
         logged: records
-          .filter((record) => record.data?.["guard"] === "rate-limit")
-          .map(({ level, message, data }) => ({ level, message, status: data?.["status"], reason: data?.["reason"] })),
+          .filter((record) => record.data?.["refusedBy"] === "rate-limit")
+          .map(({ level, message, data }) => ({ level, message, status: data?.["status"], reason: data?.["refusal"] })),
       }).toEqual({
         status: 503,
         body: "chain refused",

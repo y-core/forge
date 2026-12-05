@@ -17,9 +17,10 @@ export function resolveObjectStore<Bindings = Record<string, unknown>, B extends
   opts: R2BindingOptions<Bindings, B>,
 ): ObjectStore | null {
   const bucket = opts.binding(c);
-  if (!bucket) {
+  if (bucket === undefined || bucket === null) {
     if (opts.required === false) return null;
     throw new Error("R2 bucket binding not available");
   }
+  if (typeof bucket.get !== "function" || typeof bucket.put !== "function") throw new Error("R2 bucket binding has the wrong shape");
   return createObjectStore(r2Backend(bucket), opts.store);
 }

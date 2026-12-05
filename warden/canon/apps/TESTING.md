@@ -3,65 +3,67 @@ title: Testing Discipline
 description: "The app-request pattern, environment fixtures, exact-match assertions and entity encoding, fakes over mocks, fail-closed expectations, and the gate."
 ---
 
-# Testing Discipline
+# Testing discipline
 
 > Owns how an application is tested: driving the composition root through its own request entry, the environment fixture, the assertion rules, the
-> security cases every guarded route needs, and the verification gate. It is for anyone who writes, reviews or gates an application's tests.
+> security cases every guarded route needs, and the verification gate.
 >
-> Defers to: [`BOUNDARIES.md`][boundaries-2d] §2d for the status each refusal returns; [`APP_ARCHITECTURE.md`][aa-1] §1 for the composition root
+> Reader: anyone who writes, reviews or gates an application's tests.
+>
+> Defers to: [`BOUNDARIES.md`][b-2d] §2d for the status each refusal returns; [`APP_ARCHITECTURE.md`][aa-1] §1 for the composition root
 > under test; [`CODE_RULES.md`][cr-5d] §5d for the comment budget inside tests.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 The App-Request Pattern: driving the real app without a network
-- §1a Why the Composition Root Is the Subject: what a hand-wired handler cannot prove
-- §1b The Request Entry Point: path, init, environment
-- §1c What Is Still a Unit Test: pure functions and schemas
-- §2 Test Placement and the Environment Fixture: where tests live and what they inject
-- §2a Each Repository States Its Test Placement Once: and why
-- §2b The Browser-Spec Suffix Is `*.browser.ts`: fleet-wide, and what it stops colliding with
-- §2c The Minimum Environment Fixture: the smallest env that boots the app
-- §2d Optional Bindings Are Deliberately Absent: proving graceful degradation
-- §2e A Configuration File Gets No Test: a test over one restates the file back to itself
-- §3 Assertion Rules: exactness, and what nondeterminism is allowed to change
-- §3a Exact Match — Never Substring Matching on Markup: the rule
-- §3b Nondeterministic Output: normalise, then assert exactly
-- §3c The Entity Encoding Map: character to entity
-- §3d Headers and Status Are Always Exact: no range assertions
-- §3e Assert the Contract, Not the Implementation Restated: the deletion check, and the copied-literal ban
-- §3f A Deleted Claim Lands in a Test: the receiving end of the comment budget
-- §4 Fakes Over Mocks: implement the interface, add no libraries
-- §4a Fake Pattern — Implement the Interface: compile-time drift detection
-- §4b Stubbing an Outbound Call: the network seam, not the service
-- §5 Security and Fail-Closed Expectations: both directions, every guard
-- §5a Both Pass and Fail Cases Required: the requirement matrix
-- §5b One Test Per Rejection Path: never one test for the whole guard stack
-- §5c Negative Case Structure: assert status and body
-- §5d No 200 on Guard Failure: never adjust the assertion to match
-- §5e No Mocking of Security Primitives: a testability signal, not a mocking one
-- §6 The Verification Gate: what shall pass before a task closes, and before the user approves a commit
-- §6a One Command, Nested Tiers: what a step needs, the heavy step, what an absent prerequisite means, and how a table nests its tiers
-- §6b What Each Tool Catches: the failure classes
-- §6c A Scoped Run Is Not a Gate Run: why a narrowed selection brands itself, and where a runtime row's reach comes from
-- §6d A Port Slot Is a Port and a Bind Address: what each half is, and who overrides which
-- §6e One Tier per Moment: which tier each moment takes, why `verify:scheduled` is never an agent's, a browser spec by judgement, and the cron
+- §1 The app-request pattern: driving the real app without a network
+- §1a Why the composition root is the subject: what a hand-wired handler cannot prove
+- §1b The request entry point: path, init, environment
+- §1c What is still a unit test: pure functions and schemas
+- §2 Test placement and the environment fixture: where tests live and what they inject
+- §2a Each repository states its test placement once: and why
+- §2b The browser-spec suffix is `*.browser.ts`: fleet-wide, and what it stops colliding with
+- §2c The minimum environment fixture: the smallest env that boots the app
+- §2d Optional bindings are deliberately absent: proving graceful degradation
+- §2e A configuration file gets no test: a test over one restates the file back to itself
+- §3 Rules for what a test asserts: exactness, and what nondeterminism is allowed to change
+- §3a Exact match — never substring matching on markup: the rule
+- §3b Removing nondeterminism from page output: normalize, then assert exactly
+- §3c The entity encoding map: character to entity
+- §3d Headers and status are always exact: no range assertions
+- §3e Assert the contract, not the implementation restated: the deletion check, and the copied-literal ban
+- §3f A deleted claim lands in a test: the receiving end of the comment budget
+- §4 Fakes over mocks: implement the interface, add no libraries
+- §4a Fake pattern — implement the interface: compile-time drift detection
+- §4b Stubbing an outbound call: the network seam, not the service
+- §5 Security and fail-closed expectations: both directions, every guard
+- §5a Both pass and fail cases required: the requirement matrix
+- §5b One test per rejection path: never one test for the whole guard stack
+- §5c Negative case structure: assert status and body
+- §5d No 200 on guard failure: never adjust the assertion to match
+- §5e No mocking of security primitives: a testability signal, not a mocking one
+- §6 The verification gate: what shall pass before a task closes, and before the user approves a commit
+- §6a One command, nested tiers: what a step needs, the heavy step, what an absent prerequisite means, and how a table nests its tiers
+- §6b What each tool catches: the failure classes
+- §6c A scoped run is not a gate run: why a narrowed selection brands itself, and where a runtime row's reach comes from
+- §6d Port slots declare a port and address: what each half is, and who overrides which
+- §6e One tier per moment: which tier each moment takes, why `verify:scheduled` is never an agent's, a browser spec by judgment, and the cron
   run
 
 ---
 
-## 1. The App-Request Pattern
+## 1. The app-request pattern
 
-### 1a. Why the Composition Root Is the Subject
+### 1a. Why the composition root is the subject
 
 **A handler test that wires the handler by hand proves the handler works and proves nothing about the chain** — and the chain is where guards,
-headers, and context live ([`BOUNDARIES.md`][boundaries-2] §2).
+headers, and context live ([`BOUNDARIES.md`][b-2] §2).
 
 The default subject is therefore the **composition root**: the real app, with its real middleware registration and its real route map. A test that
 would still pass with every guard removed is not testing the route.
 
-### 1b. The Request Entry Point
+### 1b. The request entry point
 
 The app exposes a request entry that bypasses the network entirely and drives the Worker directly — no dev server required. It takes a path, a
 request init, and an **environment object**, so bindings and secrets are under test control. The `@y-core/forge/app` README teaches the call.
@@ -69,24 +71,24 @@ request init, and an **environment object**, so bindings and secrets are under t
 **The environment is an argument, not a global.** That is what makes a missing-binding case testable at all, and it is why §2c's fixture is a value
 rather than an ambient setup step.
 
-### 1c. What Is Still a Unit Test
+### 1c. What is still a unit test
 
 **Pure functions, schemas, and formatters are tested directly, never routed through the app** — the request adds nothing but a slower failure
 message.
 
-The dividing question: _does the behaviour depend on the middleware chain, the route map, or the environment?_ If no, test the function.
+The dividing question: _does the behavior depend on the middleware chain, the route map, or the environment?_ If no, test the function.
 
 ---
 
-## 2. Test Placement and the Environment Fixture
+## 2. Test placement and the environment fixture
 
-### 2a. Each Repository States Its Test Placement Once
+### 2a. Each repository states its test placement once
 
 **Whether tests sit beside their source or in a dedicated directory is a per-repository choice, recorded in that repository's `docs/`, and it is
 not re-argued per file.**
 
 **The choice is uniform and stated**: a repository with tests both co-located and in a test directory has neither convention, and a reader cannot
-tell whether a missing neighbour means missing coverage.
+tell whether a missing neighbor means missing coverage.
 
 Where the choice is a dedicated directory, the reason is usually that tests are grouped by the _question they answer_ — unit, integration,
 end-to-end — rather than by the file they cover. That is a legitimate taxonomy, and it is the one thing co-location cannot express.
@@ -98,7 +100,7 @@ file with no test findable from its own name.
 <!-- rule:apps-testing-browser-dir-name --> The directory takes the same word as the `test:browser` verb that runs it, so the directory and the
 command a reader types are one name. That is a naming rule for a directory that exists, not a requirement to grow one.
 
-### 2b. The Browser-Spec Suffix Is `*.browser.ts`
+### 2b. The browser-spec suffix is `*.browser.ts`
 
 <!-- rule:apps-testing-browser-suffix --> The suffix is fleet-wide rather than a repository's choice. The unit runner collects `*.test.*`,
 `*_test.*`, `*.spec.*` and `*_spec.*` — never `*.browser.ts`. A browser spec named `.spec.ts` is therefore collected by a bare unit run, which
@@ -111,7 +113,7 @@ every spec starts a real runtime, held to its own step — stays legitimate, and
 The suffix also makes a helper safe to keep beside the specs it serves: a driver or a fixture module under the browser directory is collected by
 neither runner, where the same file beside a `.spec.ts` would be.
 
-### 2c. The Minimum Environment Fixture
+### 2c. The minimum environment fixture
 
 **Define one shared fixture holding the smallest environment that boots the app**, and derive every variant from it by spreading and overriding.
 The `@y-core/forge/testing` README teaches the fakes that stand in for its bindings.
@@ -126,17 +128,17 @@ These properties make it useful rather than ceremonial:
 **The fixture's required fields are documented in `docs/`** with what each one shall satisfy — a key length, a URL scheme — because a wrong value
 produces a confusing failure rather than a clear one.
 
-### 2d. Optional Bindings Are Deliberately Absent
+### 2d. Optional bindings are deliberately absent
 
 **Bindings the application degrades gracefully without are left out of the minimum fixture on purpose** — a log store resolved with
-`required: false`, say. Their absence is what proves the degradation path works ([`BOUNDARIES.md`][boundaries-5b] §5b).
+`required: false`, say. Their absence is what proves the degradation path works ([`BOUNDARIES.md`][b-5b] §5b).
 
 A rate limiter is not one of them: outside `forge cf dev` its absence answers `503`, so leaving it out asserts the refusal rather than a
 degradation ([`WORKERS_PLATFORM.md`][wp-3b] §3b).
 
 Add such a binding only in the test that exercises it, never to the shared fixture, where it silently deletes the coverage.
 
-### 2e. A Configuration File Gets No Test
+### 2e. A configuration file gets no test
 
 <!-- rule:apps-testing-no-config-test --> A config names values and has no logic to exercise, so a test over it can only restate the file back to
 itself and fail whenever the config legitimately changes.
@@ -147,9 +149,9 @@ holds the strings someone typed into it (§3e).
 
 ---
 
-## 3. Assertion Rules
+## 3. Rules for what a test asserts
 
-### 3a. Exact Match — Never Substring Matching on Markup
+### 3a. Exact match — never substring matching on markup
 
 ```ts
 // BAD — passes even when the entity encoding is wrong
@@ -163,22 +165,22 @@ expect(html).toBe("<td>O&#39;Brien &amp; Associates</td>");
 substring match.** Substring matching stays legitimate on non-markup strings — an error message, a log line, a query fragment. The ban on a
 substring match over markup is [`CODE_REVIEW.md`][cr-3b] §3b's sweep.
 
-### 3b. Nondeterministic Output
+### 3b. Removing nondeterminism from page output
 
 A full page contains per-request values — a CSP nonce, a CSRF token, a generated id — so a whole-document exact assertion would break on every run.
 **The answer is to remove the nondeterminism, not to weaken the assertion.**
 
 The accepted shapes, in order of preference:
 
-1. **Normalise, then assert exactly.** Replace each nondeterministic token with a fixed placeholder, then assert the whole document with one exact
+1. **Normalize, then assert exactly.** Replace each nondeterministic token with a fixed placeholder, then assert the whole document with one exact
    comparison. This keeps every surrounding character under test, including the encoding.
-2. **Extract the deterministic element and assert exactly on it.** Where normalisation would be more machinery than the test is worth, assert the
+2. **Extract the deterministic element and assert exactly on it.** Where normalization would be more machinery than the test is worth, assert the
    exact markup of the element under test rather than the page.
 
 **Assert the nondeterministic value's _shape_ separately** — that a nonce is present, non-empty, and different across two requests. A test that
 skips this proves the placeholder was substituted and nothing about the value.
 
-### 3c. The Entity Encoding Map
+### 3c. The entity encoding map
 
 A correct renderer escapes **every** string child, static and interpolated alike. Assert the escaped forms:
 
@@ -194,7 +196,7 @@ A correct renderer escapes **every** string child, static and interpolated alike
 `<`, `>`, `'` or `"` in an expectation passes only against a renderer that failed to escape. A URL-bearing attribute goes through a sanitizer, so a
 hostile scheme renders as a safe placeholder — assert the sanitized form.
 
-### 3d. Headers and Status Are Always Exact
+### 3d. Headers and status are always exact
 
 <!-- rule:apps-testing-exact-header-status --> Security headers are deterministic strings and HTTP status is an integer constant.
 
@@ -203,10 +205,10 @@ expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 expect(res.status).toBe(403);
 ```
 
-A range assertion on a status passes for `403` when the test meant `422`, which is the distinction [`BOUNDARIES.md`][boundaries-2d] §2d
+A range assertion on a status passes for `403` when the test meant `422`, which is the distinction [`BOUNDARIES.md`][b-2d] §2d
 exists to keep.
 
-### 3e. Assert the Contract, Not the Implementation Restated
+### 3e. Assert the contract, not the implementation restated
 
 **Both checks are applied before a test is counted as written, and each catches what the other misses.**
 
@@ -221,7 +223,7 @@ timer was scheduled", and one assertion is the cheapest way to pin both. A negat
 transcription goes red when the source changes, yet only records that two files agree, a fact about the repository rather than the software. Common
 shapes:
 
-- **A transcribed constant map.** A frozen array or lookup table asserted back entry by entry. Test what _reads_ the table: the behaviour its
+- **A transcribed constant map.** A frozen array or lookup table asserted back entry by entry. Test what _reads_ the table: the behavior its
   entries were chosen to produce.
 - **A registration list.** The middleware roster or command list copied in as an array of names. Assert dispatch instead — drive a request through
   the real stack and pin which mount got which guard, which status the refusal returned, what the command wrote; an _identity_, not a spelling, is
@@ -231,7 +233,7 @@ shapes:
   at all.
 
 **The operational test: if this test and the source under test were edited together by the same rename, would anything go red?** If no, the test
-pins agreement between two files, not behaviour.
+pins agreement between two files, not behavior.
 
 This does not weaken §3a: the exact markup a view emitted, written out whole where a reader can see the entity encoding, **is** the contract.
 §3e refuses the derived form — a class constant imported or transcribed from the source and recomposed into the expectation, so both sides move
@@ -251,10 +253,10 @@ cap or a limit defined by the shared library is imported, so a library change su
 **Negative space is evidence.** A refusal that asserts status and body _and_ that nothing downstream ran — no statement issued, no row written, no
 outbound call made — pins what the refusal cost, which no restatement of the guard's own constants can.
 
-### 3f. A Deleted Claim Lands in a Test
+### 3f. A deleted claim lands in a test
 
 **A claim removed from a comment is not removed from the system until an assertion holds it.** `CODE_RULES.md` §5e is this rule seen from the source
-side: a comment asserting behaviour is prose standing in for a test, and the fix is the test. This section is the receiving end.
+side: a comment asserting behavior is prose standing in for a test, and the fix is the test. This section is the receiving end.
 
 A change that deletes such a comment carries scoped work here:
 
@@ -270,9 +272,9 @@ copied back out of the source, has not landed — it has been restated in a new 
 
 ---
 
-## 4. Fakes Over Mocks
+## 4. Fakes over mocks
 
-### 4a. Fake Pattern — Implement the Interface
+### 4a. Fake pattern — implement the interface
 
 A fake is a minimal in-test implementation of a real interface, written as a plain object literal typed to that interface. **TypeScript enforces
 that every member is present**, so interface drift breaks the test at compile time — which is the whole of the argument for fakes over mocks.
@@ -283,7 +285,7 @@ against a stale signature.
 **Prefer the shared library's fixtures over hand-rolled ones** — in-memory storage fakes, a render helper, a request builder. A fake every suite
 writes for itself is a fake that drifts per suite ([`FORGE_CONSUMPTION.md`][fc-1b] §1b).
 
-### 4b. Stubbing an Outbound Call
+### 4b. Stubbing an outbound call
 
 <!-- rule:apps-testing-network-seam-stub --> Replacing the global fetch for the duration of a test keeps the service's own logic — its request
 shaping, its error mapping, its `Result` construction — under test. Replacing the service deletes exactly the code the test was for.
@@ -293,9 +295,9 @@ outcome.
 
 ---
 
-## 5. Security and Fail-Closed Expectations
+## 5. Security and fail-closed expectations
 
-### 5a. Both Pass and Fail Cases Required
+### 5a. Both pass and fail cases required
 
 **Security-sensitive code shall have both a positive case — the guard allows a valid request — and a negative case — the guard blocks an invalid
 one.** A happy-path-only suite is not merged.
@@ -313,14 +315,14 @@ one.** A happy-path-only suite is not merged.
 **Keep a row-to-test coverage map in `docs/`**, naming which suite covers each row. A matrix nobody has mapped to real files is a checklist, not
 coverage.
 
-### 5b. One Test Per Rejection Path
+### 5b. One test per rejection path
 
 **Write a separate case for each way a request can be refused**, not one case that omits everything at once.
 
 A single "invalid request" test passes as soon as _any_ guard fires, so it stays green after the guard it was written for is deleted — the deletion
 check ([`CODE_REVIEW.md`][cr-3c] §3c) fails it. Each case is valid in every respect except the one it tests.
 
-### 5c. Negative Case Structure
+### 5c. Negative case structure
 
 **The negative case asserts the exact status AND a meaningful body fragment** — not the status alone. That proves the error path _renders_, rather
 than merely that the request exited early. The fragment is asserted exactly, by §3a: extract the element that carries the error and compare it
@@ -329,26 +331,26 @@ whole, never by a substring match.
 **"Body is non-empty" is a code smell.** An assertion that the body is not the empty string asserts nothing. Reserve loose checks for
 runtime-dependent values.
 
-### 5d. No 200 on Guard Failure
+### 5d. No 200 on guard failure
 
 **If a test expects a guard to fire and the response is 200, the guard has a hole.** Treat an unexpected 200 from a guarded route as a defect
 requiring root-cause investigation.
 
-**Never adjust the assertion to match the observed status** — that turns a security regression into documented behaviour.
+**Never adjust the assertion to match the observed status** — that turns a security regression into documented behavior.
 
-### 5e. No Mocking of Security Primitives
+### 5e. No mocking of security primitives
 
 <!-- rule:apps-testing-no-mock-security-primitive --> Test the real implementation against a fake binding — mint a real token with the same
 utility the app uses, and let the real verifier check it.
 
 If the real implementation is too hard to invoke from a test, that is a **testability signal — refactor to accept injectable dependencies**, not a
-licence to mock. A mocked guard is a test that passes when the guard is deleted.
+license to mock. A mocked guard is a test that passes when the guard is deleted.
 
 ---
 
-## 6. The Verification Gate
+## 6. The verification gate
 
-### 6a. One Command, Nested Tiers
+### 6a. One command, nested tiers
 
 **There is one gate command, and its tiers — `static`, `unit`, `runtime` and `scheduled` — are selected with `--tier`, not commands.** They are
 nested: `static ⊆ unit ⊆ runtime ⊆ scheduled`. **A bare invocation is `runtime`**, the approval gate; §6e says which tier each other
@@ -398,7 +400,7 @@ and the refusals; the verdict names a fallback — `verify (as unit)` — so a t
 A malformed table is refused whole, whichever tier the run asked for. Below `scheduled`, a row is left untouched only in the tier that declares it
 directly; one reached through a reference runs whole, because the declaring tier made no claim about which changes reach it.
 
-### 6b. What Each Tool Catches
+### 6b. What each tool catches
 
 | Tool | Catches |
 | --- | --- |
@@ -410,7 +412,7 @@ directly; one reached through a reference runs whole, because the declaring tier
 **Fix type failures first** — they cascade into misleading lint and test failures. The step table encodes this by ordering the type check first, so
 a fail-fast run stops there without being told to.
 
-### 6c. A Scoped Run Is Not a Gate Run
+### 6c. A scoped run is not a gate run
 
 `Selection`'s `scoped` flag owns the brand a narrowed run puts on every summary line, so a scoped green never reads as a green gate. **A selection
 resolving to zero steps is refused**: a gate that ran nothing shall never pass for one that passed.
@@ -433,7 +435,7 @@ declares nothing it reads runs whole on every change.
 and the tree hash that run judged, so its green is that run's green, carried only to bytes it covered. An `--affected` run whose changes touch no
 step says so, exits 0 and carries the scoped brand, so it is never a green gate.
 
-### 6d. A Port Slot Is a Port and a Bind Address
+### 6d. Port slots declare a port and address
 
 **Each slot declares both halves:**
 
@@ -464,7 +466,7 @@ that in one line.
 boot time — a run against edited views then measures the previous layout and reports it as current. A repository that cannot make `false` work
 records the exception with its compensating control.
 
-### 6e. One Tier per Moment
+### 6e. One tier per moment
 
 **Each moment takes one whole tier of the same gate** (`AGENT_WORKFLOW.md` §4):
 
@@ -510,11 +512,11 @@ authenticator has no Firefox or WebKit equivalent — is skipped on the other tw
 environment, because a worker past it only queues; a set whose specs share one database across workers sets `1` and says why.
 
 [aa-1]: ./APP_ARCHITECTURE.md#1-the-composition-root
-[boundaries-2]: ./BOUNDARIES.md#2-middleware-ordering-and-guard-placement
-[boundaries-2d]: ./BOUNDARIES.md#2d-rejection-status-discipline
-[boundaries-5b]: ./BOUNDARIES.md#5b-required-false--non-security-features-only
+[b-2]: ./BOUNDARIES.md#2-middleware-ordering-and-guard-placement
+[b-2d]: ./BOUNDARIES.md#2d-rejection-status-discipline
+[b-5b]: ./BOUNDARIES.md#5b-required-false--non-security-features-only
 [cr-3b]: ./CODE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
-[cr-3c]: ./CODE_REVIEW.md#3c-tier-3--judgement
+[cr-3c]: ./CODE_REVIEW.md#3c-tier-3--judgment
 [cr-5d]: ../shared/CODE_RULES.md#5d-tests-are-not-exempt
 [fc-1b]: ./FORGE_CONSUMPTION.md#1b-capability-classes-the-library-owns
 [wp-3b]: ./WORKERS_PLATFORM.md#3b-an-absent-limiter-fails-closed

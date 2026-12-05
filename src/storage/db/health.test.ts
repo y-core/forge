@@ -481,7 +481,7 @@ describe("schemaHealthMonitor()", () => {
     const { logger, records } = capturingLogger();
     const res = await app(logger).request("/", {}, {});
     expect(res.status).toBe(200);
-    expect(records).toEqual([{ level: "warn", message: "d1.schema.health.skipped", data: { reason: "binding absent" } }]);
+    expect(records).toEqual([{ level: "warn", message: "d1.schema.health.skipped", data: { cause: "binding absent" } }]);
   });
 
   it("warns and serves when the read throws", async () => {
@@ -490,7 +490,7 @@ describe("schemaHealthMonitor()", () => {
     const res = await app(logger).request("/", {}, { DB: fakeD1(() => [], { failOn: () => error }) });
     expect(res.status).toBe(200);
     expect(records).toEqual([
-      { level: "warn", message: "d1.schema.health.failed", data: { error: { type: "Error", detail: error.message, stack: error.stack } } },
+      { level: "warn", message: "d1.schema.health.failed", data: { thrown: { type: "Error", detail: error.message, stack: error.stack } } },
     ]);
   });
 

@@ -55,7 +55,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
         try {
           return codec.decode(raw);
         } catch (err) {
-          logger.warn("kv.decode-error", { error: err instanceof Error ? err.name : typeof err });
+          logger.warn("kv.decode-error", { thrown: err instanceof Error ? err.name : typeof err });
           throw err;
         }
       });

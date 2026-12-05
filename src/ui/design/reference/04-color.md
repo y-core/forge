@@ -22,7 +22,7 @@ On top is the semantic layer in `theme-base.css`, which maps a step onto a name 
 `theme-neutral.css` rather than `theme-gray.css` — the names invite the opposite reading.
 
 Everything in this file follows from that split. Authoring a scale of your own — what a step means, and how to pick twelve values that survive the
-mapping — is [`04-color-authoring.md`][ca]'s, which also carries the palette attribution for both files.
+mapping — is [`04-color-authoring.md`][color-authoring]'s, which also carries the palette attribution for both files.
 
 ## 0. Quick Reference
 
@@ -31,16 +31,16 @@ mapping — is [`04-color-authoring.md`][ca]'s, which also carries the palette a
 - §1b Decorative lines against affordances: which borders have a contrast floor and which do not
 - §1c Where forge's role mapping departs from Radix's: the measured reason the border tokens moved
 - §1d One scale step, never an opacity tint: what compositing costs, and the absolute alpha ramps
-- §2 The semantic layer, and what each token is for: the pair table, and interactive state on `--accent`
+- §2 What each semantic token is for: the pair table, and interactive state on `--accent`
 - §3 Color supports meaning; it never carries it: every state distinguished by a word, an icon or a position
-- §3a Before / after — status in a table: two reds and an `aria-hidden` dot, against a labelled badge
+- §3a Before / after — status in a table: two reds and an `aria-hidden` dot, against a labeled badge
 - §4 Dark mode is the argument for tokens: `.dark` sets `color-scheme` and re-declares nothing
 - §4a Why a raw utility is a defect: it survives the theme switch, and surviving is the failure
 - §4b Before / after — a status panel: three fixed greys inverting under `.dark`
 - §5 Contrast is per scheme, per mode: one lightness ramp, so one set of measurements describes all four
-- §5a Auditing a pair, a scheme and a theme file: both modes, every scheme, and the pair with least headroom
+- §5a Auditing pairs, schemes and theme files: both modes, every scheme, and the pair with least headroom
 - §6 `--destructive` pairs like every other surface token: the fill, the border, and the separate text token
-- §7 Status color is forge's; the fills are the app's: the intents and their roles, and who may re-point what
+- §7 Forge owns status color, apps own fills: the intents and their roles, and who may re-point what
 - §7a The ownership split: why a failure panel that follows the brand stops meaning "failed"
 - §7b Why no `dark:` twin is written: a step that resolves in both modes
 - §8 Tone by intent, appearance by emphasis: what the message is, and how loudly this surface says it
@@ -53,7 +53,7 @@ mapping — is [`04-color-authoring.md`][ca]'s, which also carries the palette a
 ### 1a. Why twelve steps, and never a generated shade
 
 <!-- rule:forge-ui-color-scale-ramp-only --> A neutral scale needs enough steps that every surface, border and text role has a defensible one, and
-few enough that two designers reaching for "a light grey" land on the same value. Forge ships twelve, and each carries a published meaning, so a
+few enough that two designers reaching for "a light gray" land on the same value. Forge ships twelve, and each carries a published meaning, so a
 step is looked up rather than eyeballed.
 
 <!-- rule:forge-ui-color-scale-adjacent-stops -->
@@ -104,7 +104,7 @@ The `--cast-*` and `--rim-*` families in `theme-colors.css` are the sanctioned m
 `light-dark()` that selects one absolute step against `transparent`, so a single shadow value can carry ink in light and a rim in dark. See
 `05-depth.md` for what they express; anything else built this way is held to `forge-ui-color-alpha-swap-step` in [`../floor.md`][floor] §2a.
 
-## 2. The semantic layer, and what each token is for
+## 2. What each semantic token is for
 
 | Token pair | Use for |
 | --- | --- |
@@ -186,8 +186,8 @@ Because `@theme inline` resolves each Tailwind color utility through `var()`, `b
 on the document element moves every one of them at once, with no recompile — the class changes `color-scheme`, and the browser re-picks each branch.
 
 <!-- rule:forge-ui-color-theme-no-raw-utility --> This is the whole case for `forge-ui-color-token-only`: a raw utility **survives** the theme
-switch, and that is the failure. `bg-gray-100` stays light grey when the page goes dark, so the element it was applied to becomes a bright rectangle
-in the middle of a dark surface. `bg-card` moves with the theme. The rule is not stylistic tidiness — an untokenised color is a visible defect the
+switch, and that is the failure. `bg-gray-100` stays light gray when the page goes dark, so the element it was applied to becomes a bright rectangle
+in the middle of a dark surface. `bg-card` moves with the theme. The rule is not stylistic tidiness — an untokenized color is a visible defect the
 moment a user flips the theme.
 
 The exemption is the `dark:` counterpart, not the fixed hue: a raw utility with no dark half survives the theme switch.
@@ -203,7 +203,7 @@ the token set — a brand's own signal color, not "failed" or "succeeded".
 </div>
 ```
 
-The first version costs the panel its theme: the greys are fixed values, so under `.dark` this renders as a near-white block with grey text on a
+The first version costs the panel its theme: the greys are fixed values, so under `.dark` this renders as a near-white block with gray text on a
 `--gray-1` page — high contrast in the wrong direction, and unreadable at a glance.
 
 ```tsx
@@ -229,7 +229,7 @@ by no such distance, which is what the rules below are for.
 The `--status-*` pairs are the exception, and only because no neutral step participates in them: both halves of a status pair come from the fixed
 hue itself, so those ratios are the same under every scheme. Everything a gray step touches is per scheme.
 
-### 5a. Auditing a pair, a scheme and a theme file
+### 5a. Auditing pairs, schemes and theme files
 
 <!-- rule:forge-ui-color-theme-both-modes -->
 
@@ -254,14 +254,14 @@ Which class or prop to reach for is in [`../../README.md`][readme-tone].
 Which foreground the destructive fill takes, and which token its text takes, is Floor: `forge-ui-color-semantic-destructive-pair`, in
 `floor.md`.
 
-## 7. Status color is forge's; the fills are the app's
+## 7. Forge owns status color, apps own fills
 
 The intents — `danger`, `warning`, `success`, `info` — each carry the roles below, and together they make up the `--status-*` family:
 
 | Role | Use for |
 | --- | --- |
 | `--status-danger-subtle` / `--status-danger-subtle-foreground` | The panel tier: `Alert`, `Toast`, and the banners `src/render/htmx/fragment.ts` renders |
-| `--status-danger-strong` / `--status-danger-strong-foreground` | The chip tier: `Badge`, which starts one stop in because a filled chip sits on a tinted surface rather than a panel's |
+| `--status-danger-strong` / `--status-danger-strong-foreground` | The chip tier, one stop in because a filled chip sits on a tinted surface rather than a panel's. No component reads it; `validate-contrast` measures it for a chip of your own |
 | `--status-danger-border` | The edge of either tier |
 
 The other intents take the same roles, spelled `--status-warning-*`, `--status-success-*` and `--status-info-*`. The info intent has no
@@ -295,8 +295,8 @@ say it. `Button`, `Badge`, `Alert` and `Toast` all paint from the same tone tabl
 
 A tone chosen for how it looks rather than for what it means is how a page ends up with three primary buttons and a green chip reporting a failure.
 
-<!-- rule:forge-ui-soft-vs-solid --> Emphasis is relative: a second filled panel does not double the urgency, it halves the first one's. Those
-components already default to `soft`, so the shipped default is the rule and passing `appearance='solid'` is the decision that has to be worth
+<!-- rule:forge-ui-soft-vs-solid --> Emphasis is relative: a second filled panel does not double the urgency, it halves the first one's. `Badge`,
+`Alert` and `Toast` default to `soft`, so the shipped default is the rule and passing `appearance='solid'` is the decision that has to be worth
 making.
 
 ## 9. Radius is one decision, not four
@@ -305,8 +305,8 @@ There is one `--radius`. `--radius-sm`, `--radius-md`, `--radius-lg` and `--radi
 whole system together. `forge-ui-one-radius` is the Floor; the practical consequence is that a hand-typed corner radius anywhere in application
 markup is a value that will not move when the theme does.
 
-[ca]: ./04-color-authoring.md
+[color-authoring]: ./04-color-authoring.md
 [floor]: ../floor.md
 [readme-tone]: ../../README.md#choose-tone-appearance-and-size
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
-[ucc-2d]: ../../../../docs/UI_CLASS_COMPOSITION.md#2d-the-dark-variant-is-class-driven-and-that-is-a-takeover
+[ucc-2d]: ../../../../docs/UI_CLASS_COMPOSITION.md#2d-the-dark-variant-follows-the-theme-class

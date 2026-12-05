@@ -42,12 +42,19 @@ const WRANGLER_CLI = fileURLToPath(new URL("bin/wrangler.js", import.meta.resolv
 const installedWrangler: SpawnSync = (command, args, options) =>
   spawnSync(command === "wrangler" ? WRANGLER_CLI : command, args, { ...options, env: { ...options.env, TMPDIR: options.cwd }, encoding: "utf-8" });
 
+// The preset refuses to guess a root (BUILD_TOOLING.md §2h), so a table built only to be inspected states the checkout.
+const CHECKOUT = join(import.meta.dir, "../../..");
+
+function appSteps(options: CloudflareWorkerStepOptions = {}): StepTiers {
+  return cloudflareWorkerSteps({ root: CHECKOUT, ...options });
+}
+
 function labelsOf(steps: readonly Step[]): string[] {
   return steps.map((step) => step.label);
 }
 
 function workerRows(options?: CloudflareWorkerStepOptions): readonly Step[] {
-  return declaredSteps(cloudflareWorkerSteps(options));
+  return declaredSteps(appSteps(options));
 }
 
 function libraryRows(options: LibraryStepOptions): readonly Step[] {
@@ -166,7 +173,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
   });
 
   it("holds back only the test row and the bundle proof, so a static run is every other step of the default table", () => {
-    const tiers = cloudflareWorkerSteps({ assetConfig: "src/assets/config.ts" });
+    const tiers = appSteps({ assetConfig: "src/assets/config.ts" });
 
     expect(Object.keys(tiers)).toEqual(["static", "unit", "runtime", "scheduled"]);
     expect(entriesOf(tiers.static).every((entry) => typeof entry === "string")).toBe(true);
@@ -176,7 +183,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
   });
 
   it("adds test:browser to the scheduled tier, not runtime, once the browser opt-in is taken", () => {
-    const tiers = cloudflareWorkerSteps({ browser: true, design: DESIGN });
+    const tiers = appSteps({ browser: true, design: DESIGN });
 
     expect([entriesOf(tiers.runtime), entriesOf(tiers.scheduled)]).toEqual([
       [{ tier: "unit" }],
@@ -185,13 +192,13 @@ describe("cloudflareWorkerSteps() — shape", () => {
   });
 
   it("resolves the default table and the table with every option taken", () => {
-    expect(resolveTiers(cloudflareWorkerSteps()).ok).toBe(true);
-    expect(resolveTiers(cloudflareWorkerSteps(EVERY_OPTION)).ok).toBe(true);
+    expect(resolveTiers(appSteps()).ok).toBe(true);
+    expect(resolveTiers(appSteps(EVERY_OPTION)).ok).toBe(true);
   });
 
   it("opens each tier above static with the whole tier below it, in its order", () => {
-    expect(rampOf(cloudflareWorkerSteps())).toEqual([true, true, true]);
-    expect(rampOf(cloudflareWorkerSteps(EVERY_OPTION))).toEqual([true, true, true]);
+    expect(rampOf(appSteps())).toEqual([true, true, true]);
+    expect(rampOf(appSteps(EVERY_OPTION))).toEqual([true, true, true]);
   });
 });
 
@@ -281,11 +288,11 @@ describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
   // Default-on: the forbidden specifiers come from forge's own installed manifest, so an app that
   // configures nothing still fails on `@y-core/forge/testing` in a deployed module.
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
-    expect(entriesOf(cloudflareWorkerSteps().static).at(-3)).toBe("validate-dev-boundary");
+    expect(entriesOf(appSteps().static).at(-3)).toBe("validate-dev-boundary");
   });
 
   it("emits validate-deploy-unarmed directly after it, with no option that removes it", () => {
-    const labels = entriesOf(cloudflareWorkerSteps().static);
+    const labels = entriesOf(appSteps().static);
     expect(labels.indexOf("validate-deploy-unarmed")).toBe(labels.indexOf("validate-dev-boundary") + 1);
   });
 
@@ -354,7 +361,7 @@ describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
 
 describe("cloudflareWorkerSteps() — the browser row", () => {
   it("puts test:browser last, on the scheduled tier and behind the Playwright server", () => {
-    const tiers = cloudflareWorkerSteps({ browser: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
+    const tiers = appSteps({ browser: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
     const browser = declaredSteps(tiers).at(-1);
 
     expect(browser?.label).toBe("test:browser");
@@ -371,7 +378,7 @@ describe("cloudflareWorkerSteps() — the browser row", () => {
 
 describe("cloudflareWorkerSteps() — the workerd row", () => {
   it("puts test:workerd last, on the scheduled tier and behind the installed runtime", () => {
-    const tiers = cloudflareWorkerSteps({ workerd: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
+    const tiers = appSteps({ workerd: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
     const workerd = declaredSteps(tiers).at(-1);
 
     expect(workerd?.label).toBe("test:workerd");
@@ -393,7 +400,7 @@ describe("cloudflareWorkerSteps() — the workerd row", () => {
 
   it("orders the workerd row after the browser row when both opt-ins are taken", () => {
     expect(labelsOf(workerRows({ browser: true, workerd: true })).slice(-2)).toEqual(["test:browser", "test:workerd"]);
-    expect(entriesOf(cloudflareWorkerSteps({ browser: true, workerd: true }).scheduled)).toEqual([
+    expect(entriesOf(appSteps({ browser: true, workerd: true }).scheduled)).toEqual([
       { tier: "runtime" },
       "validate-dev-bundle",
       "test:browser",
@@ -409,7 +416,7 @@ describe("cloudflareWorkerSteps() — the workerd row", () => {
 
 describe("cloudflareWorkerSteps() — the db rows", () => {
   it("emits the digests row on static, and the lint, replay and row-types rows on runtime, behind the installed runtime", () => {
-    const tiers = cloudflareWorkerSteps({ db: true });
+    const tiers = appSteps({ db: true });
     const rows = declaredSteps(tiers).filter((step) => step.label.startsWith("db:"));
 
     expect(entriesOf(tiers.static).at(-1)).toBe("db:schema:digests");
@@ -454,7 +461,7 @@ describe("cloudflareWorkerSteps() — the db rows", () => {
 
 describe("cloudflareWorkerSteps() — the dev-bundle row", () => {
   it("emits validate-dev-bundle first on the scheduled tier, right after the runtime ref, with no machine prerequisite", () => {
-    const tiers = cloudflareWorkerSteps({ workerConfig: "wrangler.workers.jsonc" });
+    const tiers = appSteps({ workerConfig: "wrangler.workers.jsonc" });
     const row = declaredSteps(tiers).find((step) => step.label === "validate-dev-bundle");
 
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
@@ -505,7 +512,7 @@ describe("cloudflareWorkerSteps() — the service-worker row", () => {
   }
 
   function unitRun(root: string): readonly Step[] {
-    const selection = selectSteps(resolved(cloudflareWorkerSteps({ root, assetConfig: ASSET_CONFIG })), { tier: "unit" });
+    const selection = selectSteps(resolved(appSteps({ root, assetConfig: ASSET_CONFIG })), { tier: "unit" });
     if (!selection.ok) throw new Error(selection.error);
     return selection.steps;
   }
@@ -605,14 +612,14 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
   // An empty array is a table with no suite in it. Nothing here refuses that — `selectSteps` does,
   // and only for a run narrowed to a label the table no longer carries.
   it("emits no test row at all for an empty testSets", () => {
-    const tiers = cloudflareWorkerSteps({ testSets: [] });
+    const tiers = appSteps({ testSets: [] });
 
     expect(labelsOf(declaredSteps(tiers)).filter((label) => label.startsWith("test"))).toEqual([]);
     expect(selectSteps(resolved(tiers), { tier: "static", only: ["test"] })).toMatchObject({ ok: false });
   });
 
   it("leaves a label colliding with another row to resolveTiers, which refuses the whole table", () => {
-    const resolution = resolveTiers(cloudflareWorkerSteps({ testSets: [{ label: "lint", sources: ["tests/unit/"] }] }));
+    const resolution = resolveTiers(appSteps({ testSets: [{ label: "lint", sources: ["tests/unit/"] }] }));
 
     expect(resolution.ok).toBe(false);
     expect(resolution.ok ? "" : resolution.error).toContain("Duplicate step label in the unit tier: lint");
@@ -985,7 +992,7 @@ describe("cloudflareWorkerSteps() — the design rows", () => {
   });
 });
 
-async function classOrderResult(options: Parameters<typeof cloudflareWorkerSteps>[0]): Promise<boolean> {
+async function classOrderResult(options: Parameters<typeof appSteps>[0]): Promise<boolean> {
   const step = workerRows(options).find((s) => s.label === "validate-class-order");
   if (step === undefined || !isCheckStep(step)) throw new Error("validate-class-order missing");
   return (await step.run("static")).ok;
@@ -1054,7 +1061,7 @@ describe("cloudflareWorkerSteps() — the generated-type commands", () => {
   });
 
   it("accepts the table for a project whose `.types/` holds only gitignored output, running validate-generated-types on every change", () => {
-    const tiers = cloudflareWorkerSteps();
+    const tiers = appSteps();
     const step = declaredSteps(tiers).find((row) => row.label === "validate-generated-types");
 
     expect(step?.watches).toBeUndefined();
@@ -1216,6 +1223,10 @@ describe("cloudflareWorkerSteps() — the generated-type commands", () => {
 });
 
 describe("cloudflareWorkerSteps() — options", () => {
+  it("refuses to build a table with no root stated and none to derive, rather than defaulting to the working directory", () => {
+    expect(() => cloudflareWorkerSteps()).toThrow("Cannot determine the application root");
+  });
+
   it("emits validate-config-files by default and drops it under configFiles: false, for an app keeping no `config/`", () => {
     expect([
       labelsOf(workerRows()).includes("validate-config-files"),
@@ -1257,7 +1268,7 @@ describe("cloudflareWorkerSteps() — the type-aware lint row", () => {
     const steps = workerRows({ sources: ["src/", "tests/"] });
     const row = steps.find((step) => step.label === "lint:types");
 
-    expect(entriesOf(cloudflareWorkerSteps({ sources: ["src/", "tests/"] }).static)).toContain("lint:types");
+    expect(entriesOf(appSteps({ sources: ["src/", "tests/"] }).static)).toContain("lint:types");
     expect(row?.cmd).toEqual([
       "oxlint",
       "--type-aware",
@@ -1289,7 +1300,7 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
   it("emits validate-markdown on the static tier, between format and lint:types", () => {
     const steps = workerRows({ markdown: { sources: ["docs"] } });
 
-    expect(entriesOf(cloudflareWorkerSteps({ markdown: { sources: ["docs"] } }).static)).toContain("validate-markdown");
+    expect(entriesOf(appSteps({ markdown: { sources: ["docs"] } }).static)).toContain("validate-markdown");
     expect(labelsOf(steps)).toEqual([
       "types:cf-runtime",
       "validate-generated-types",

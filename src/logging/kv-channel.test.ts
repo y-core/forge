@@ -614,15 +614,15 @@ describe("kvLogChannel — purge error isolation", () => {
 });
 
 describe("kvLogChannel — stack stripping", () => {
-  it("strips a nested data.error.stack from the stored JSON by default", async () => {
+  it("strips a nested data.thrown.stack from the stored JSON by default", async () => {
     const stub = makeKvStub();
     const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
-    await channel.write(makeRecord({ level: "error", data: { error: { type: "Error", detail: "boom", stack: "Error: boom\n  at main.ts:1" } } }));
+    await channel.write(makeRecord({ level: "error", data: { thrown: { type: "Error", detail: "boom", stack: "Error: boom\n  at main.ts:1" } } }));
 
     const entry = [...stub._store.values()][0]!;
-    const stored = JSON.parse(entry.value) as { data?: { error?: Record<string, unknown> } };
-    expect(stored.data?.error).toStrictEqual({ type: "Error", detail: "boom" });
+    const stored = JSON.parse(entry.value) as { data?: { thrown?: Record<string, unknown> } };
+    expect(stored.data?.thrown).toStrictEqual({ type: "Error", detail: "boom" });
     expect(entry.value).not.toContain("stack");
   });
 

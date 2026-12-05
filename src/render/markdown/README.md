@@ -6,26 +6,26 @@ audience: consumer
 
 # `@y-core/forge/render/markdown`
 
-Markdown parsed the same way in a Worker, a Durable Object, a service worker and the browser. `parseMarkdown` turns a source into a tree,
-`renderMarkdownHtml` writes that tree as HTML through an allowlist, and no sanitising pass runs afterwards because nothing outside the
-allowlist can be written. Raw HTML in the source is never recognised; it stays text.
+You render user-written markdown to HTML without a sanitizing pass, and parse it the same way in a Worker, a Durable Object, a service worker and
+the browser. `parseMarkdown` turns a source into a tree, and `renderMarkdownHtml` writes that tree as HTML through an allowlist: nothing outside
+the allowlist can be written. Raw HTML in the source is never recognized; it stays text.
 
 ```ts
 import { parseMarkdown, renderMarkdownHtml } from "@y-core/forge/render/markdown";
 import type { HtmlSchema } from "@y-core/forge/render/markdown";
 ```
 
-The CodeMirror viewport for the same markdown is a separate, browser-only subpath: [`editor/client/README.md`][editor]. Its `html` rendering
+The CodeMirror viewport for the same markdown is a separate, browser-only subpath: [`editor/client/README.md`][client-editor]. Its `html` rendering
 shows what your own `renderMarkdownHtml` call writes, through a Trusted Types policy named `MARKDOWN_TRUSTED_TYPES_POLICY`. That name is
 exported here, so your Worker can list it in the CSP without importing the editor. A plain `<textarea>` gets the same editing keys, with no
-CodeMirror, from [`editor/textarea/client/README.md`][textarea].
+CodeMirror, from [`editor/textarea/client/README.md`][client-textarea].
 
 ---
 
-## Rendering a document
+## Getting started
 
-Your schema decides what may reach the page and which URLs are safe. A schema names every element the writer may emit and the policy every URL
-attribute passes through.
+Parse the source, then render the tree through a schema. Your schema decides what may reach the page and which URLs are safe: it names every
+element the writer may emit and the policy every URL attribute passes through.
 
 ```ts
 import { isSafeUrl, parseMarkdown, renderMarkdownHtml } from "@y-core/forge/render/markdown";
@@ -39,6 +39,10 @@ const schema: HtmlSchema = {
 
 const body = rawHtml(renderMarkdownHtml(parseMarkdown(source), { schema }));
 ```
+
+---
+
+## Choosing what the writer may emit
 
 What the writer does with a schema:
 
@@ -148,7 +152,7 @@ const schema: HtmlSchema = {
 A key you write replaces the preset's rule whole, so spread the preset's rule into yours, as `code` does above, to add `patterns` without losing
 its attributes. The preset carries no `patterns` of its own, so a class `classNames` renames still survives it. Add yourself the elements only your
 handlers write, such as a callout's `aside` or the rules `writeSvg` needs. To style that output, import forge's
-[`markdown.css`][markdown-css].
+[`markdown.css`][ui-markdown-css].
 
 ## Reading the tree
 
@@ -183,12 +187,12 @@ import { listTasks, parseMarkdown, setTasks } from "@y-core/forge/render/markdow
 
 export function saveTasks(source: string, form: FormData): Response {
   const document = parseMarkdown(source);
-  const done = listTasks(document).filter((task) => task.checked).length;
-
   const ticked = new Set(form.getAll("task").map(Number));
   const next = setTasks(source, document, ticked);
   if (!next.ok) return new Response(`Lines ${next.error.join(", ")} no longer hold a task.`, { status: 409 });
-  return new Response(next.data);
+
+  const done = listTasks(parseMarkdown(next.data)).filter((task) => task.checked).length;
+  return new Response(next.data, { headers: { "X-Tasks-Done": String(done) } });
 }
 ```
 
@@ -262,7 +266,7 @@ const document = parseMarkdown(source, SYNTAX);
   title is not among its `children`.
 - **A due date is kept only when the date exists**, so a thirtieth of February stays text.
 - **A tag or wiki link inside a markdown link's text, or anywhere in an image description, stays text.**
-- **A labelled wiki link inside a table cell needs its pipe escaped** — `| [[target\|label]] |` — because GFM splits the row first.
+- **A labeled wiki link inside a table cell needs its pipe escaped** — `| [[target\|label]] |` — because GFM splits the row first.
 
 A dialect's nodes need a handler to render: `renderMarkdownHtml` throws on a node with none, rather than writing nothing silently.
 
@@ -353,7 +357,7 @@ bounds makes it scan the whole source.
 its task boxes. Each answers one `MarkdownEdit` — replace `[from, to)` with `insert`, then set `selection` — or `null` when the key should do what
 it does anyway. They touch no DOM, so the same edit drives a CodeMirror transaction or a textarea.
 
-To give a `<textarea>` these keys, mount [`mountMarkdownTextarea`][textarea]. To bind these keys yourself, `MARKDOWN_WRAP_KEYS` maps the
+To give a `<textarea>` these keys, mount [`mountMarkdownTextarea`][client-textarea]. To bind these keys yourself, `MARKDOWN_WRAP_KEYS` maps the
 letters `b`, `i`, `e` and `k` to the wrap each shortcut writes.
 
 ```ts
@@ -388,6 +392,18 @@ puts the caret between. Pressed again over text those markers already surround, 
 `toggleTask(draft, offset)` flips the box whose `[` sits at `offset`, the offset `listTasks` reports, rewriting only the character between the
 brackets as `setTasks` does. It answers `null` wherever `listTasks` sees no box. Its edit's `selection` is `null`: leave the selection where it is.
 
-[editor]: ./editor/client/README.md
-[markdown-css]: ../../ui/README.md#style-rendered-markdown
-[textarea]: ./editor/textarea/client/README.md
+---
+
+## See also
+
+- [`docs/NAMESPACES.md`][n-5j] §5j — what `render/markdown` holds, what it leaves to an app, and why it keeps its own escaper
+- [`docs/SECURITY_HARDENING.md`][sh-2g] §2g — the `forge-markdown` Trusted Types policy and what it may write
+- [`src/render/markdown/editor/client/README.md`][client-editor] — the CodeMirror viewport for the same markdown
+- [`src/render/markdown/editor/textarea/client/README.md`][client-textarea] — the same editing keys on a plain `<textarea>`
+- [`src/ui/README.md`][ui-markdown-css] — `markdown.css`, which styles the HTML the writer emits
+
+[client-editor]: ./editor/client/README.md
+[client-textarea]: ./editor/textarea/client/README.md
+[n-5j]: ../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[sh-2g]: ../../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
+[ui-markdown-css]: ../../ui/README.md#style-rendered-markdown

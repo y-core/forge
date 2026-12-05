@@ -1,7 +1,7 @@
 ---
 title: The Asset Build Pipeline
 description: "Turns a typed asset config into hashed, cache-busted static output plus a generated, fully-typed asset module."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/assets`
@@ -70,6 +70,8 @@ the `_headers` cache rule is written for that same prefix. A field left unset ta
 
 **`site.outDir` is the asset-tree root, not `publicDir`.** `robots.txt` and `sitemap.xml` are only meaningful at the origin root, so that block
 names its own directory. `icons.outDir` works the same way.
+
+**`fonts.subsets` and `fonts.emit` build the faces a PDF embeds.** [Choosing fonts][pdf-fonts] in the `render/pdf` README teaches both.
 
 **A `define` value may be deferred to the build environment.** Write a literal for a constant that never varies, `env("NAME")` for a string read at
 `loadConfig` time, and `flag("NAME")` for a boolean — `"true"` or `"1"` is `true`, anything else is `false`:
@@ -281,38 +283,17 @@ A font download pins its bytes the same way, under the same rules:
 fonts: { downloads: [{ url: "https://fonts.example.com/inter.woff2", to: "fonts/inter.woff2", sha256: "06df…c9b3" }] }
 ```
 
-Each source SVG is normalised on the way in, so an icon set authored at mixed origins still lines up, and a root presentation attribute such as
+Each source SVG is normalized on the way in, so an icon set authored at mixed origins still lines up, and a root presentation attribute such as
 `fill` or `stroke` becomes one a child can override.
 
 ### Choosing which SVGs to trust
 
-Sanitization keeps only what an icon draws with and drops everything else, so an element or attribute it does not know never reaches the sprite.
-What it writes is always well-formed XML, so one bad icon cannot break a standalone sprite:
+Sanitization is an allowlist: it keeps only what an icon draws with and drops every element and attribute it does not know, so `script`,
+`foreignObject`, `on*` handlers and an external `href` never reach the sprite. What it writes is always well-formed XML, so one bad icon cannot
+break a standalone sprite. The allowlists are `sanitizeSVG`'s, in `src/ui/assets/build/svg-symbols.ts`.
 
-- **Elements** — shapes and text (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`), structure (`svg`, `g`,
-  `defs`, `symbol`, `use`, `title`, `desc`), paint servers and masks (`linearGradient`, `radialGradient`, `stop`, `clipPath`, `mask`,
-  `pattern`, `marker`), and `filter` with its `fe*` primitives. Names compare case-insensitively. Anything else — `script`, `style`,
-  `foreignObject`, `iframe`, `image`, `a`, or any name with a namespace prefix such as `x:script` — goes with everything inside it. One left
-  unclosed goes with everything up to the end of its parent, except an unclosed `script` or `style`, which takes everything to the end of the
-  file. An element carrying the same attribute name twice, in any mix of case, goes the same way.
-- **`title` and `desc`** — keep their text and their own admitted attributes; any element inside them goes.
-- **Animation** — `animate`, `animateTransform` and `set` stay only while they animate a presentation or geometry attribute, never a URL.
-- **References** — `href` and `xlink:href` stay only when the first character after any leading spaces, tabs or line breaks is `#`, so a `use`
-  pointing at another file loses its `href`.
-- **Prefixed attributes** — only `xlink:href`, `xml:space` and `xml:lang`. The root `<svg>` may also keep `xmlns` bound to the SVG namespace and
-  `xmlns:xlink` bound to the XLink namespace; every other namespace declaration goes, so no prefix can be rebound below the root.
-- **`url()` in any attribute** — `style`, `fill`, `stroke`, `filter`, `mask`, `clip-path`, `marker-*`, `cursor` or any other attribute stays
-  only when every `url()` in it names a `#fragment`. It is dropped whole if it calls `image()`, `image-set()` or `src()`, which fetch a bare
-  string, or holds a backslash, since a CSS escape can spell any of them.
-- **Values** — each kept value is decoded once and written back double-quoted, with `&`, `<`, `>` and `"` escaped, so no attribute can carry
-  markup. A numeric reference decodes with or without its `;`. A named one decodes only when spelled exactly, semicolon included, as one of
-  `&amp;`, `&AMP;`, `&lt;`, `&LT;`, `&gt;`, `&GT;`, `&quot;`, `&QUOT;`, `&apos;`, `&colon;`, `&Tab;` or `&NewLine;`. Any other `&` followed by
-  a letter drops the attribute, so `aria-label="Tom&Jerry"` is dropped; write `Tom &amp; Jerry`. A value that decodes to a character XML
-  forbids — a NUL or another C0 control besides tab, line feed and carriage return, U+FFFE, U+FFFF, or half a surrogate pair — is dropped too.
-  So is a numeric reference past U+10FFFF.
-- **Text** — references are decoded the same way and written back escaped. An unknown one such as `&nbsp;`, or a numeric one past U+10FFFF,
-  stays as literal text, and a character XML forbids is removed.
-- **Everything else** — `on*` handlers go, and a `javascript:` or `data:text/html` value goes from any other URL-valued attribute.
+The kept references decide what an icon can point at. An `href` or `xlink:href` stays only when it names a `#fragment`, so a `use` that points
+at another file loses its `href`. A `url()` in any attribute stays only when it names a `#fragment` too.
 
 A cursor's root attributes pass the same check before its `viewBox`, `data-cursor-*` values and presentation attributes are read.
 
@@ -484,9 +465,12 @@ await buildAll(config, { minify: true, assetsPath: "src/generated/assets.ts" });
 `root` is required. `configPath` resolves against `root`, and an omitted `configPath` is `config/assets.config.ts`. `env` is the source that
 `env()` and `flag()` read; it defaults to an empty record rather than to `process.env`, so a caller states what the build may see.
 
-**Every path the config reads from comes back absolute, and every path it writes to comes back relative.** A CSS `input`, a bundle `entry`, a copy
+**The paths the config reads from come back absolute, except a mark's and a font subset's `from`.** The mark build resolves its `from` against
+`root`; a font subset's `from` is read as written, so a relative one resolves against the working directory. A CSS `input`, a bundle `entry`, a copy
 or raster `from`, and a local sprite or cursor source are resolved against `root`, so a build run from a subdirectory reads the tree `--root` names
 rather than its own working directory; an already-absolute path — what `forgeUiSpriteSources()` returns — and a remote sprite source are left alone.
+The directories `paths.sourceDir`, `paths.publicDir`, `icons.outDir` and `site.outDir` come back absolute too. An output path inside the asset tree
+— a CSS `output`, a bundle `outdir`, a raster or mark `to` — stays relative to `publicDir`.
 
 Each stage is also exported on its own, taking its own slice of the config rather than the whole config
 ([`ASSET_PIPELINE.md`][ap-2a] §2a). `createAssetsCommands` returns the `forge assets` subtree, for registering inside a CLI of your own.
@@ -532,8 +516,8 @@ response, so such a worker can fetch nothing; serve it from outside the prefix, 
 
 ## Gotchas
 
-**Generated directories are cleaned on every run**, so never keep a hand-authored file beside generated output: `buildJS` empties each `outdir` but
-its hidden files, and `buildCSS` and `buildSprites` remove the files matching their own output stem.
+**Generated directories are cleaned on every run**, so never keep a hand-authored file beside generated output: `buildJS` removes its own bundles'
+outputs and the `chunks/` directory in each `outdir`, and `buildCSS` and `buildSprites` remove the files matching their own output stem.
 
 **`_headers` is written wholesale**, beside `publicDir` and truncated on every build, so a second writer cannot add a rule to it — the generated
 `robots.txt` and `sitemap.xml` included. Icons are revalidated rather than pinned, because their filenames are not content-hashed.
@@ -555,14 +539,16 @@ while a local read is deliberately unrestricted. **A remote read is not**: the b
 
 - [`@y-core/forge/assets`][assets-readme] — the two request-time lookups the generated module calls, and the only asset code a Worker may import
 - [`@y-core/forge/tooling/cli`][cli-readme] — the command framework `createAssetsCommands` builds on
+- [`@y-core/forge/render/pdf`][pdf-fonts] — the font subsets and emitted faces that `fonts.subsets` and `fonts.emit` build
 - [`src/ui/README.md`][ui-readme] — `forgeUiSpriteSources`, `buildCursors` and the rest of the compute half this namespace orchestrates
 - [`ASSET_PIPELINE.md`][ap-1] §1, §2 and §4 — the rulings behind the config, the pipeline and the generated module
 
-[ap-1]: ../../../docs/ASSET_PIPELINE.md#1-assets-config
+[ap-1]: ../../../docs/ASSET_PIPELINE.md#1-declaring-the-assets-config
 [ap-2a]: ../../../docs/ASSET_PIPELINE.md#2a-build-functions--orchestration
 [ap-2b]: ../../../docs/ASSET_PIPELINE.md#2b-hash-and-change-detection
 [ap-4b]: ../../../docs/ASSET_PIPELINE.md#4b-build-and-types-artifacts-are-shape-identical
 [assets-readme]: ../../assets/README.md
 [cli-readme]: ../cli/README.md
+[pdf-fonts]: ../../render/pdf/README.md#choosing-fonts
 [site-readme]: ../../site/README.md
 [ui-readme]: ../../ui/README.md

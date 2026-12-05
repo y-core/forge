@@ -16,12 +16,12 @@ wide, and how tight.
 - §1 Pick sizes that are obviously different: three or four steps with distance between them, and the responsive headline
 - §2 At most two weights: one normal, one heavier, and what forge's primitives already set
 - §2a Before / after — a card heading: three weights and a 2px gap, against the untouched pair
-- §3 Measure: the 45–75 character band `max-w-prose` lands inside
+- §3 Measure targets a readable line: the 45–75 character band `max-w-prose` lands inside
 - §4 Leading runs inverse to size: which leading each size takes, and where forge already sets it
-- §5 Tracking: `tracking-tight` above `text-2xl`, and none at all on body copy
+- §5 Tighten tracking at large sizes: `tracking-tight` above `text-2xl`, and none at all on body copy
 - §6 Numerals that align: why a value without `tabular-nums` jitters, and where `tabular-nums` is owed
 - §6a Before / after — a stat row: a count that shifts sideways on every update
-- §7 Labels: `FIELD_LABEL_CLASSES` through `cn`, and the properties that drift when retyped
+- §7 Labels reuse `FIELD_LABEL_CLASSES`: `FIELD_LABEL_CLASSES` through `cn`, and the properties that drift when retyped
 
 ---
 
@@ -75,7 +75,7 @@ import { Card } from "@y-core/forge/ui/core";
 In the second version, with no classes added, `Card.Title` is `font-semibold` on `--card-foreground` and `Card.Description` is `text-sm` on
 `--muted-foreground`. The weights differ, the colors differ, and the relationship is already correct.
 
-## 3. Measure
+## 3. Measure targets a readable line
 
 <!-- rule:forge-ui-type-measure-target --> `forge-ui-measure-cap` is the Floor that requires _some_ ceiling. This rule sets the aesthetic target
 inside that ceiling. A column much narrower than 45 characters breaks the reading rhythm as badly as a column much wider than 75 loses the eye's
@@ -93,7 +93,7 @@ back across relative to the letterforms.
 | Body copy | `leading-normal` | `FormField.Description` sets `leading-normal` |
 | A paragraph the user reads through | `leading-relaxed` | `Alert.Description` sets `leading-relaxed` |
 
-## 5. Tracking
+## 5. Tighten tracking at large sizes
 
 <!-- rule:forge-ui-type-tracking-large --> Type is spaced for body sizes by default. At large sizes that spacing is slightly too loose; at every
 other size it is correct.
@@ -126,10 +126,10 @@ import { Field } from "@y-core/forge/ui/core";
 </Field>;
 ```
 
-## 7. Labels
+## 7. Labels reuse `FIELD_LABEL_CLASSES`
 
 <!-- rule:forge-ui-type-label-class --> `Label` and `FormField.Label` render `FIELD_LABEL_CLASSES`, so a bespoke element that
-applies the constant reads as the same label. `cn` resolves a conflict in favour of the later class: in the sample, the added color replaces
+applies the constant reads as the same label. `cn` resolves a conflict in favor of the later class: in the sample, the added color replaces
 the constant's own color and every other property stays.
 
 ```tsx

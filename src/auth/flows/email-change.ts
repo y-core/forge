@@ -64,7 +64,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
 
   function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
     return work.catch((error: unknown) => {
-      logger.error("auth.email-change.deliver.failed", { error: serializeError(error) });
+      logger.error("auth.email-change.deliver.failed", { thrown: serializeError(error) });
       return "unavailable";
     });
   }

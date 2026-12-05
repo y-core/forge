@@ -16,6 +16,7 @@ export default defineRules([
     statement:
       "A module shall import another namespace's concrete source file, not its `mod.ts` barrel, outside the exemptions the repository's `docs/` names.",
     detectors: [
+      { kind: "lint", key: "eslint/no-restricted-imports" },
       {
         kind: "rg",
         pattern: String.raw`from "(?:\.\./)+[a-z][\w-]*(?:/[a-z][\w-]*)*/mod(?:\.tsx?)?"`,

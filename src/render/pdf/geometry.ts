@@ -73,7 +73,6 @@ export const CONTACT_SIZE = 8.5;
 export const LETTERHEAD_GAP = 10;
 
 // PDF has no circle primitive; this is the Bézier constant that makes four arcs approximate one.
-// `tooling/assets/mark-build.ts` repeats it: the two may not import each other, and that is worth more.
 export const KAPPA = 0.5523;
 
 /** The resource names the two base-14 faces are addressed by in a content stream. @internal */

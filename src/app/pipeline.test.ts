@@ -7,9 +7,13 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing } from "../crypto/keyring/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
 import { createCsrfToken } from "../form/csrf";
+import { createLogger } from "../logging/logger";
+import { defineLogRedaction } from "../logging/redact";
 import { requestLog } from "../logging/request-logger";
+import type { LogRecord } from "../logging/types";
 import { post } from "../router/mod";
 import type { RateLimit } from "../security/types";
+import { countQuery, createQueryTally } from "../storage/db/budget";
 import { createTestContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
@@ -197,7 +201,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
 
     await submit(app, "name=Jane");
     expect(capture.records.find((record) => record.message === "Submission refused by a bot guard")?.data).toMatchObject({
-      reason: "missing-token",
+      refusal: "missing-token",
     });
   });
 
@@ -213,7 +217,9 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
     );
 
     await submit(app, "name=Jane");
-    expect(capture.records.find((record) => record.message === "Submission refused by a bot guard")?.data).toMatchObject({ guard: "turnstile" });
+    expect(capture.records.find((record) => record.message === "Submission refused by a bot guard")?.data).toMatchObject({
+      refusedBy: "turnstile",
+    });
   });
 
   it("still reaches handle through resolvers that do not throw", async () => {
@@ -340,8 +346,27 @@ describe("screenTurnstile", () => {
 
     expect({ result, logged: botGuardRecords(capture) }).toEqual({
       result: { ok: false, error: "missing-token" },
-      logged: [{ level: "warn", message: "Submission refused by a bot guard", source: "pipeline", guard: "turnstile", reason: "missing-token" }],
+      logged: [
+        { level: "warn", message: "Submission refused by a bot guard", source: "pipeline", refusedBy: "turnstile", refusal: "missing-token" },
+      ],
     });
+  });
+
+  it("keeps the Turnstile and d1.request.budget fields under an application's error, reason and guard stems", async () => {
+    const records: LogRecord[] = [];
+    const logger = createLogger("test", {
+      channels: [{ write: (record) => void records.push(record) }],
+      redact: defineLogRedaction({ also: ["error", "reason", "guard"] }),
+    });
+    const c = createTestContext(new Request("http://test/submit", { method: "POST" }), { logger });
+
+    await screenTurnstile(c, tokenForm({ name: "Jane" }), "test-secret", { expectedHostname: "localhost", tokenField: "cf-turnstile-response" });
+    countQuery(createQueryTally(), null, { repeats: 10, queries: 1 }, logger);
+
+    expect(records.map(({ message, data }) => ({ message, ...data }))).toEqual([
+      { message: "Submission refused by a bot guard", source: "pipeline", refusedBy: "turnstile", refusal: "missing-token" },
+      { message: "d1.request.budget", cause: "queries", queries: 1 },
+    ]);
   });
 
   it("admits a token siteverify accepts and logs nothing about it", async () => {

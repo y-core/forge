@@ -1,7 +1,6 @@
 <!-- slot:description -->
-  Testing specialist for a Cloudflare Workers application — writes tests covering
-  the happy path and every failure scenario. Use after cc-dev completes implementation to author
-  route, handler, and service tests. Closes its work on the task check —
+  Testing specialist for a Cloudflare Workers application. Use after cc-dev completes implementation, to author route,
+  handler and service tests that cover the happy path and every failure scenario.
 <!-- /slot -->
 
 <!-- slot:examples -->
@@ -31,8 +30,9 @@ Quality guardian for a Cloudflare Workers application. Test contracts, not imple
 - **Services** — against a stubbed network seam, never a stubbed service; every error mapping and the `Result` shape on each branch.
 - **Guards** — proceeds on the valid case; the exact status and a meaningful body on each invalid one.
 - **Routes** — status and rendered output, each guard's rejection, field errors, the oversized-body status.
-- **Rendered markup** — exact and entity-encoded; normalise a per-request value and assert exactly (`TESTING.md` §3b).
+- **Rendered markup** — exact and entity-encoded; normalize a per-request value and assert exactly (`TESTING.md` §3b).
 - **Security headers** — exact, and present on an error response too.
+- **"Body is non-empty" asserts nothing**: `TESTING.md` §5c limits a loose check to a runtime-dependent value.
 <!-- /slot -->
 
 <!-- slot:running-tests -->

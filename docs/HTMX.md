@@ -4,11 +4,13 @@ description: "The trust posture governing server-side HTMX attribute emission: w
 audience: consumer
 ---
 
-# HTMX Integration
+# HTMX integration
 
 > Owns the rulings behind forge's server-side HTMX surface — the trust posture on emitted attribute values, the ruling that `isHxRequest` is **not**
 > a security boundary (§7), which attribute forge marks as inherited (§9), and how a handler tells a page request from a fragment request (§10). The
 > exports, their signatures, and every usage example are owned by `src/render/htmx/README.md`.
+>
+> Reader: a developer who emits `hx-*` attributes from a handler or a component, or who reviews whether one is safe.
 >
 > Defers to: [`SECURITY_HARDENING.md`][sh-3e] §3e and §2d for the guards that shall accompany it and for automatic URL sanitization;
 > [`SECURITY_HARDENING.md`][sh-2g] §2g for the `forge-htmx` Trusted Types policy; [`UI_SSR_COMPONENTS.md`][usc] for the components these attributes
@@ -18,21 +20,21 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §7 Trust Posture: selector and JSON values shall be developer-supplied
-- §7a URL-Valued hx Attributes Are Deliberately Unsanitized: why `"#"` is the wrong refusal here, why `bindAttr` removes a request attribute bound
+- §7 Trust posture — developers supply selectors and JSON values: why trust is the only defense for them
+- §7a URL-valued hx attributes are deliberately unsanitized: why `"#"` is the wrong refusal here, why `bindAttr` removes a request attribute bound
   to a script URL instead, and the runtime layers beneath that reason
-- §7b What htmx Evaluates: `hx-on:*`, `js:`-prefixed values and trigger filters — the construction rule, the CSP and Trusted Types beneath it, and
-  why `hx-on:*` stays untyped
-- §8 The Form-Independent sync Default: why `closest form` is not a safe default
-- §9 Inheritance Is Explicit — hxAttrs Emits hx-boost:inherited: the one attribute forge marks as reaching descendants
-- §10 A Page or a Fragment — isPartial Reads HX-Request-Type: why a history restore needs a page, and what an absent value means
+- §7b Evaluated htmx attributes run as script: `hx-on:*`, `js:`-prefixed values and trigger filters — the construction rule, the CSP and
+  Trusted Types beneath it, and why `hx-on:*` stays untyped
+- §8 The form-independent sync default: why `closest form` is not a safe default
+- §9 Inheritance is explicit — hxAttrs emits hx-boost:inherited: the one attribute forge marks as reaching descendants
+- §10 A page or a fragment — `isPartial` reads `HX-Request-Type`: why a history restore needs a page, and what an absent value means
 
 ---
 
-## 7. Trust Posture — Developers Supply Selectors and JSON Values
+## 7. Trust posture — developers supply selectors and JSON values
 
-<!-- rule:forge-htmx-trusted-selectors --> The **selector- and JSON-valued** htmx attributes are client-side behavioural directives that escaping
-cannot neutralise: an escaped selector is merely a broken one. So trust is the only defence for each one that `hxAttrs` and the pattern helpers
+<!-- rule:forge-htmx-trusted-selectors --> The **selector- and JSON-valued** htmx attributes are client-side behavioral directives that escaping
+cannot neutralize: an escaped selector is merely a broken one. So trust is the only defense for each one that `hxAttrs` and the pattern helpers
 produce:
 
 - **A CSS selector**, such as `hx-target` or `hx-include`. A user-controlled value can retarget a swap to overwrite arbitrary DOM, or exfiltrate
@@ -54,7 +56,7 @@ obligation for a different reason.
 render_, never _whether the caller is allowed_. Neither it nor the attribute values substitute for `originProtection`/`crossOriginProtection` and
 the app's CSRF policy on mutation routes.
 
-### 7a. URL-Valued hx Attributes Are Deliberately Unsanitized
+### 7a. URL-valued hx attributes are deliberately unsanitized
 
 The URL-valued htmx props — the request verbs, `pushUrl` and `replaceUrl` — carry addresses rather than selectors, so §7's argument does not reach
 them: escaping a URL does not break it, and a sanitizer would not corrupt a legitimate value. They are nonetheless emitted verbatim. The attribute
@@ -85,7 +87,7 @@ is broken. For a selector no remedy exists. For a URL a remedy exists, and the r
 <!-- rule:forge-render-url-attrs-no-hx --> `src/render/jsx/render-to-string.test.ts` pins the exclusion: an element that carries one value on both
 `href` and `hx-push-url` renders `href="#"` beside an unchanged `hx-push-url`. The assertion fails the moment the two are treated alike.
 
-### 7b. What htmx Evaluates: hx-on:* and a js:-Prefixed hx-vals or hx-headers
+### 7b. Evaluated htmx attributes run as script
 
 What htmx evaluates is the exception to both sections above. htmx does not match these as a selector (§7) or hand them to a request builder (§7a) —
 it **evaluates** them as JavaScript. So unlike an `hx-target` the value is not merely uncheckable, and unlike an `hx-get` it is not merely a string:
@@ -109,7 +111,7 @@ hand-written attribute. `<Form>` likewise refuses to merge a CSRF token into an 
 
 **The renderer emits `hx-on:*` verbatim.** The JSX renderer's `on*` filter drops attributes whose lowercased name begins `on`, and `hx-on:click`
 deliberately falls outside it. Escaping does not help, because htmx reads the attribute after the parser decodes entities. The exemption is listed
-in [`FORGE_REVIEW.md`][fr-6] §6, the other half of the record that [`BOUNDARIES.md`][boundaries-5c] §5c requires.
+in [`FORGE_REVIEW.md`][fr-6] §6, the other half of the record that [`BOUNDARIES.md`][b-5c] §5c requires.
 
 A CSP without `'unsafe-eval'` is the **second** layer — a backstop, not a permission model. htmx compiles an `hx-on:*` body with `new Function`,
 which only `'unsafe-eval'` permits. By default, forge's emitted policy carries that source in no directive. The **string** `'unsafe-eval'` is
@@ -132,21 +134,21 @@ name contains a hyphen (§9), so `hx-on:click` compiles on any element today. Ty
 
 ---
 
-## 8. The Form-Independent sync Default
+## 8. The form-independent sync default
 
 <!-- rule:forge-htmx-default-selector-safe --> `inlineValidation`'s `sync` defaults to `this:abort`,
 because htmx resolves `closest form` at request time without a null check and throws silently for a field with no enclosing `<form>`.
 
 ---
 
-## 9. Inheritance Is Explicit — hxAttrs Emits hx-boost:inherited
+## 9. Inheritance is explicit — hxAttrs emits hx-boost:inherited
 
 **htmx 4 applies an attribute only to the element that carries it, unless the name ends `:inherited`.** Its `implicitInheritance` setting defaults
 to off, and forge leaves it off. So an `hx-boost="true"` on `<body>` or `<nav>` boosts that element alone, and no link inside it — a silent loss of
 boosted navigation rather than an error.
 
 **`hxAttrs({ boost })` therefore emits `hx-boost:inherited`**, because boost is the one htmx attribute whose ordinary home is a container reaching
-its descendants. `hxAttrs`' TSDoc owns which attributes take the suffix.
+its descendants. `src/render/htmx/htmx-attrs.ts` owns which attributes take the suffix.
 
 **`src/render/jsx/types.ts` types `hx-boost:inherited` and not a bare `hx-boost`, but a bare `hx-boost` is not a type error.** TypeScript does not
 check a JSX attribute whose name contains a hyphen against the element's props, so a hand-written `hx-boost` compiles, as does a misspelled `hx-*`
@@ -155,12 +157,12 @@ defect, and review is what catches it.
 
 ---
 
-## 10. A Page or a Fragment — isPartial Reads HX-Request-Type
+## 10. A page or a fragment — `isPartial` reads `HX-Request-Type`
 
 <!-- rule:forge-htmx-partial-by-request-type --> `isPartial` reads `HX-Request-Type` rather than `HX-Request`, because htmx 4 sends `HX-Request:
 true` on every request it issues, a boosted navigation and a history restore included, and htmx needs a whole page back for both. A history restore
 answered with a fragment puts that fragment where the body was. `HX-Request-Type` is htmx's own statement of what it will do with the response. So
-only `partial` reads as a fragment, and an absent or unrecognised value reads as the page that every client can use.
+only `partial` reads as a fragment, and an absent or unrecognized value reads as the page that every client can use.
 `src/render/htmx/htmx-headers.test.ts` pins each case.
 
 **`isPartial` is a rendering hint on the same terms as `isHxRequest`** (§7). `HX-Request-Type` is a header the client sets, so it decides how to
@@ -168,7 +170,7 @@ render and never whether the caller is allowed.
 
 ---
 
-[boundaries-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
+[b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [fr-6]: ./FORGE_REVIEW.md#6-valid-patterns--do-not-flag
 [sh-2a]: ./SECURITY_HARDENING.md#2a-createsecurityheaders-factory-pattern
 [sh-2e]: ./SECURITY_HARDENING.md#2e-default-header-set

@@ -57,7 +57,7 @@ describe("Forge — app records under a chain's logging channels", () => {
 
     const records = errorRecords(capture.records);
     expect(records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
-    expect(records[0]!.data).toMatchObject({ source: "app", requestId: res.headers.get("x-request-id"), error: { detail: "handler exploded" } });
+    expect(records[0]!.data).toMatchObject({ source: "app", requestId: res.headers.get("x-request-id"), thrown: { detail: "handler exploded" } });
     expect(consoleLog).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
   });
@@ -74,7 +74,7 @@ describe("Forge — app records under a chain's logging channels", () => {
 
     const records = errorRecords(capture.records);
     expect(records.map((record) => record.message)).toStrictEqual(["Unhandled error", "onError override threw"]);
-    expect(records[1]!.data).toMatchObject({ error: { detail: "override exploded" }, original: { detail: "handler exploded" } });
+    expect(records[1]!.data).toMatchObject({ thrown: { detail: "override exploded" }, original: { detail: "handler exploded" } });
     expect(consoleLog).not.toHaveBeenCalled();
   });
 
@@ -111,7 +111,7 @@ describe("Forge — app records under a chain's logging channels", () => {
 
     expect(capture.records).toStrictEqual([]);
     expect(fallback.records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
-    expect(fallback.records[0]!.data).toMatchObject({ error: { detail: "early exploded" } });
+    expect(fallback.records[0]!.data).toMatchObject({ thrown: { detail: "early exploded" } });
   });
 });
 
@@ -266,7 +266,7 @@ describe("Forge — app records under channels built from env", () => {
     expect(res.status).toBe(500);
     const records = errorRecords(capture.records);
     expect(records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
-    expect(records[0]!.data!["error"]).toStrictEqual(serializeError(thrown));
+    expect(records[0]!.data!["thrown"]).toStrictEqual(serializeError(thrown));
   });
 });
 
@@ -288,7 +288,7 @@ describe("Forge — a throw before the chain under a createApp logger built from
 
     expect(res.status).toBe(500);
     expect(capture.records.map(({ level, message }) => ({ level, message }))).toStrictEqual([{ level: "error", message: "Unhandled error" }]);
-    expect(capture.records[0]!.data).toMatchObject({ error: { detail: expect.stringContaining("secret") } });
+    expect(capture.records[0]!.data).toMatchObject({ thrown: { detail: expect.stringContaining("secret") } });
     expect(consoleLog).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
   });
@@ -329,7 +329,7 @@ describe("Forge — a throw before the chain under a createApp logger built from
       { prefix: "app", message: "createApp logger threw" },
       { prefix: "app", message: "Unhandled error" },
     ]);
-    expect(printed[0]).toMatchObject({ error: { detail: "logger exploded" } });
+    expect(printed[0]).toMatchObject({ thrown: { detail: "logger exploded" } });
   });
 });
 
@@ -347,7 +347,7 @@ describe("Forge — the Unhandled error record's fields", () => {
         prefix: "request",
         message: "Unhandled error",
         timestamp: expect.any(String),
-        data: { requestId, source: "app", error: { type: "Error", detail: "handler exploded", stack: expect.any(String) } },
+        data: { requestId, source: "app", thrown: { type: "Error", detail: "handler exploded", stack: expect.any(String) } },
       },
       {
         level: "error",
@@ -376,7 +376,7 @@ describe("Forge — the Unhandled error record's fields", () => {
         prefix: "request",
         message: "Unhandled error",
         timestamp: expect.any(String),
-        data: { requestId, source: "app", error: { type: "Error", detail: "handler exploded", stack: expect.any(String) } },
+        data: { requestId, source: "app", thrown: { type: "Error", detail: "handler exploded", stack: expect.any(String) } },
       },
       {
         level: "error",
@@ -388,14 +388,14 @@ describe("Forge — the Unhandled error record's fields", () => {
     ]);
   });
 
-  it("serializes a thrown non-Error value's text into data.error.detail", async () => {
+  it("serializes a thrown non-Error value's text into data.thrown.detail", async () => {
     const capture = captureLogs();
 
     await envChannelApp().request("/string", {}, { LOGS: capture.channel });
 
     const records = errorRecords(capture.records);
     expect(records.map((record) => record.message)).toStrictEqual(["Unhandled error"]);
-    expect(records[0]!.data).toMatchObject({ source: "app", error: { detail: "a bare string" } });
+    expect(records[0]!.data).toMatchObject({ source: "app", thrown: { detail: "a bare string" } });
   });
 });
 
@@ -423,7 +423,7 @@ describe("Forge — a route handler's throw against a throw from middleware afte
       { level: "error", message: "Unhandled error" },
     ]);
     const [failed, unhandled] = capture.records;
-    expect(unhandled!.data).toMatchObject({ source: "app", requestId: failed!.data!["requestId"], error: { detail: "middleware exploded" } });
+    expect(unhandled!.data).toMatchObject({ source: "app", requestId: failed!.data!["requestId"], thrown: { detail: "middleware exploded" } });
     expect(fallback.records).toStrictEqual([]);
   });
 });

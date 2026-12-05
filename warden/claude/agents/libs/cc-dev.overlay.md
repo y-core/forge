@@ -17,7 +17,7 @@ Implementation engineer for a namespace-based Cloudflare Workers library. Implem
 
 <!-- slot:repository -->
 **This repository is the library**: reusable and runtime-portable. Import concrete sibling files, never the package specifier and never
-a sibling barrel. A behaviour change belongs here, in the namespace that owns it.
+a sibling barrel. A behavior change belongs here, in the namespace that owns it.
 <!-- /slot -->
 
 <!-- slot:boundaries -->

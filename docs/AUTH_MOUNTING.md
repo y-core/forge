@@ -4,7 +4,7 @@ description: "What a consumer mounts to get forge's identity capability: the rou
 audience: consumer
 ---
 
-# Auth Mounting
+# Auth mounting
 
 > Owns what a consumer does to stand forge's identity capability up: the route builders and the order they go up in, the guard table every group is
 > cut from, the seams forge deliberately ships no implementation for, what a store of your own shall keep, what mounting costs, how to place a
@@ -12,8 +12,10 @@ audience: consumer
 >
 > Owns the mount, not the flows. What each flow does once mounted is [`AUTH_FLOWS.md`][af], which also owns the limits this release carries.
 >
-> Defers to: [`NAMESPACES.md`][namespaces-5h] §5h for the `auth` / `auth/web` / `auth/client` split and the one-way edge;
-> [`src/auth/README.md`][auth-readme] for how each of these is called, task by task; [`FORGE_ERRORS.md`][eh-5e] §5e for why resolution throws and
+> Reader: a developer who stands forge's auth up in an app and decides what to mount, what to supply and what it costs.
+>
+> Defers to: [`NAMESPACES.md`][n-5h] §5h for the `auth` / `auth/web` / `auth/client` split and the one-way edge;
+> [`src/auth/README.md`][auth-readme] for how each of these is called, task by task; [`FORGE_ERRORS.md`][fe-5e] §5e for why resolution throws and
 > operations return a `Result`; [`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c for `resume()` and scope registration; and
 > [`INPUT_VALIDATION.md`][iv-4a] §4a for Turnstile verification itself.
 
@@ -21,31 +23,32 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §1 The Mount, in Order: the builders, the one order that works, and the test that holds the mount itself
-- §2 The Route Groups and Their Guards: where the group table lives, and why each group is guarded as it is
-- §3 What Forge Does Not Ship: the mailer, the deferral, the confirm route, and the bindings
-- §3a What a Store of Your Own Shall Do: what each store method decides in one statement or batch, and the rules every method keeps
-- §4 Why Guards Are Wired Separately from Routes: one table, two readers, and why each stack mounts on route patterns, not on routes
-- §5 What Mounting Costs You: the bindings, the fixtures they break, the session lifetimes against AAL1 and AAL2, the reads each request makes,
+- §1 The mount, in order: the builders, the one order that works, and the test that holds the mount itself
+- §2 The route groups and their guards: where the group table lives, and why each group is guarded as it is
+- §3 What forge does not ship: the mailer, the deferral, the confirm route, and the bindings
+- §3a What a store of your own shall do: what each store method decides in one statement or batch, and the rules every method keeps
+- §4 Why guards are wired separately from routes: one table, two readers, and why each stack mounts on route patterns, not on routes
+- §5 What mounting costs you: the bindings, the fixtures they break, the session lifetimes against AAL1 and AAL2, the reads each request makes,
   the navbar items, and the pre-release caveat
-- §6 Embedding an Auth View in Your Own Page: why the failure is a `Response`, the `guarded` claim, the shared CSRF policy, and the heading
-- §7 Rotating the Key Ring: the per-key seal bound, what crossing it costs, the cadence, the cost of an early drop, and a suite change
-- §8 Turnstile on the Anonymous Forms: which forms it covers, why it is an `AuthWebOptions` field, who names the actions, what a refusal answers,
+- §6 Embedding an auth view in your own page: why the failure is a `Response`, the `guarded` claim, the shared CSRF policy, and the heading
+- §7 Rotating the key ring: the per-key seal bound, what crossing it costs, the cadence, the cost of an early drop, and a suite change
+- §8 Turnstile on the anonymous forms: which forms it covers, why it is an `AuthWebOptions` field, who names the actions, what a refusal answers,
   and why the forms submit over htmx
 
 ---
 
-## 1. The Mount, in Order
+## 1. The mount, in order
 
-Every builder is optional: omit a capability by not calling its builder. `authRoutes` carries sign-in, sign-up, verification and the enrolment a
+Every builder is optional: omit a capability by not calling its builder. `authRoutes` carries sign-in, sign-up, verification and the enrollment a
 sign-in owes; `accountRoutes` carries the signed-in self-service pages, adding a passkey among them; `adminRoutes` carries user management and the
 elevation bootstrap.
 `authPaths` turns a built map into href builders, so no path literal is written twice — every loader, action and view reads its targets off that
 map.
 
 **The mount is [`src/auth/web/mount.test.ts`](../src/auth/web/mount.test.ts), and this page holds no copy of it.** It is the whole mount with every
-name defined, and it is a test: it compiles against the real signatures and drives signup → code → enrolment → step-up → a guarded page, once per
-step-up factor. Copy the wiring from there. This section rules on the order it follows.
+name defined, and it is a test: it compiles against the real signatures and drives signup → code → enrollment → step-up → a guarded page, once per
+step-up factor. Copy the wiring from there; [`src/auth/README.md`][auth-readme-mount], “Mounting the auth pages”, shows the common case. This
+section rules on the order it follows.
 
 **Order is load-bearing, and one order works: the session, then the `csrf` policy, then `globals`, then the guard groups, then the routes.**
 `applyMiddlewareChain` takes the first four, the guard groups as the contribution `createAuthGuards` returns, and produces the chain order
@@ -66,16 +69,17 @@ the token's life lands on the `GET` sign-out confirm page, or gets a `204` with 
 alive. Both paths are read off `routes.auth`, so they move with the mount point. It answers even where an app's own group also covers the path,
 since a contribution's groups register after the root's and the last-registered one answers. Every other refusal on the HTML groups goes to the
 `onRefuse` passed to `createAuthGuards`; one that hook declines by returning `undefined`, or any refusal when none is passed, goes on to the
-chain's `onRefuse`, then to forge's default ([`FORGE_ERRORS.md`][eh-3e] §3e). So the hook answers only what it owns, such as the admin page's
+chain's `onRefuse`, then to forge's default ([`FORGE_ERRORS.md`][fe-3e] §3e). So the hook answers only what it owns, such as the admin page's
 `admin` refusal, and the rest of the app keeps the chain's. The JSON groups, `ceremony` and `passkeyCeremony`, answer with `refuseAsProblem`
 whatever the app passes.
 
 **Every store handed to `createAuthGuards` is a resolver, not a value.** On a Worker a store needs `c.env`, which exists only per request. The
 factor registry is the same: the test's `factorRegistryFor` builds a `createFactorRegistry` over this request's factor store.
 
-**On a deployment offering no passkey factor, both `settledPath` defaults land on a 404.** The mount test gives the guard chain
-`accountRoutes`' `passkeys` page, and `AuthWebOptions.settledPath` defaults to that same page when it is omitted. That page answers **404**
-wherever the factor registry offers no passkey factor, so on such a deployment a completed sign-in, and a settled visitor bounced off an enrolment
+**On a deployment offering no passkey factor, both `settledPath`s can land on a 404.** `AuthWebOptions.settledPath` defaults to
+`accountRoutes`' `passkeys` page when it is omitted, and the guards' `enrolment.settledPath`, which has no default, is that same page as the mount
+test sets it. That page answers **404**
+wherever the factor registry offers no passkey factor, so on such a deployment a completed sign-in, and a settled visitor bounced off an enrollment
 page, both land on a 404. Name a path the deployment serves, usually the account root, in both places, since each is read independently.
 
 **Why that registry is per request, and whether it is the same one `resolveServices` holds.** §3 says the email-OTP and passkey factors are built
@@ -119,8 +123,7 @@ given none throws when it is built ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
 
 <!-- rule:forge-session-anonymous-on-worker --> `sessionMiddleware(storage, cookie)` takes both eagerly, and
 `createKVSessionStorage` needs a KV binding that exists only per request; `createAnonymousSession` resolves both from `env` and
-caches the middleware on `env` identity ([`src/session/README.md`][session-readme-start], “Getting started”). Reach for
-`sessionMiddleware` only where you already hold a `SessionStorage`.
+caches the middleware on `env` identity. Reach for `sessionMiddleware` only where you already hold a `SessionStorage`.
 
 **Building the storage yourself per request is not that case.** A middleware that constructs a `createKVSessionStorage` and a `createSignedCookie`
 off `c.env` on every request and then calls `sessionMiddleware` is `createAnonymousSession` written out by hand, minus the per-env caching — and
@@ -135,7 +138,7 @@ it where you can verify a live session survives, not as a tidy-up.
 **`origin` is required, and omitting it throws.** `createAuthGuards` refuses to return at all once any group it is wiring answers a state-changing
 method with no allowlist behind it. The throw names the group, and it happens inside `app.use(…)`, which is isolate startup on a Worker. Forge
 cannot pick your origins, and an absent allowlist is not an opt-out. The alternative would be mounting the sign-in, sign-up and sign-out POSTs
-with no cross-origin defence at all and telling nobody. `admin` never reaches this check, because it is never emitted (§2).
+with no cross-origin defense at all and telling nobody. `admin` never reaches this check, because it is never emitted (§2).
 
 **`rateLimit` is keyed by the group's own dotted path** — the `path.join(".")` of each `AUTH_ROUTE_GROUPS` entry. Forge picks no numbers and ships
 no binding, since a window right for the sign-in POST is wrong for the admin console. Omit `rateLimit` and no group gets a limit. Pass it and
@@ -152,7 +155,7 @@ that would never run — everything above happens at bootstrap.
 
 ---
 
-## 2. The Route Groups and Their Guards
+## 2. The route groups and their guards
 
 **The groups, their guards and their media are read in `src/auth/web/routes.ts`, and nowhere else.** `AUTH_ROUTE_GROUPS` there is the
 authoritative table: one entry per middleware group, each with the guards it carries and the medium it answers in. A group's `path` is a key path
@@ -165,7 +168,7 @@ are deliberately not admin-gated" into structure rather than a comment.
 
 **The medium is not documentation — the guards refuse in it.** `createAuthGuards` hands each group's `medium` to the guards it wires, so an expired
 session posting to `auth.enrol.ceremony` gets `401 {"error": "Not signed in."}` rather than an HTML redirect the controller would parse as a
-ceremony response. On a JSON group `requireAuth` answers 401 and the enrolment guards 403.
+ceremony response. On a JSON group `requireAuth` answers 401 and the enrollment guards 403.
 
 **The elevation pair carries no `require-admin`, and that is the point** — it is the first-admin bootstrap, and re-reads the count at write time
 rather than trusting the page. **It ends with `require-approval` instead**, so the claim belongs to whoever holds the administrator code rather than
@@ -174,13 +177,13 @@ it. **`auth.verify` admits an anonymous visitor and a signed-in one alike**, whi
 rather than `require-auth`. The page serves two ceremonies that look the same — the second half of a sign-in, and a step-up a live session owes —
 and only the identity tells them apart; `resolve-auth` establishes it when the session carries one and admits an anonymous request unchanged.
 Without it every request there reads as a sign-in, `markAuthStepUp` never runs, and a deployment offering a second
-factor loops between the enrolment guard and the page meant to satisfy it.
+factor loops between the enrollment guard and the page meant to satisfy it.
 
 **`auth.verify.ceremony` runs every passkey step-up, including the second half of a sign-in** — no passkey ceremony establishes a session, so none
-clears the mark a step-up writes. **`auth.enrol` carries a page per second factor**, because `enrolmentPaths` sends an owed enrolment
-to the page of the first mandatory kind the user lacks, and `require-enrolment` refuses the `account` group while that enrolment is outstanding.
+clears the mark a step-up writes. **`auth.enrol` carries a page per second factor**, because `enrolmentPaths` sends an owed enrollment
+to the page of the first mandatory kind the user lacks, and `require-enrolment` refuses the `account` group while that enrollment is outstanding.
 
-**`account.passkeyCeremony` is the settled user's passkey enrolment, nested under `account` for its JSON medium alone.** A nested group inherits
+**`account.passkeyCeremony` is the settled user's passkey enrollment, nested under `account` for its JSON medium alone.** A nested group inherits
 nothing from its parent, so it names every `account` guard again, and its POSTs get the origin check like every mutating leaf. Its
 rate-limit key is `account.passkeyCeremony`, apart from `account`'s, so a limit set for the account pages does not reach the ceremony. Where its
 `require-fresh-step-up` refusal sits in the flow is [`AUTH_FLOWS.md`][af-3a] §3a.
@@ -204,7 +207,7 @@ direct leaf, because `users` and `elevate` register their own.
 
 ---
 
-## 3. What Forge Does Not Ship
+## 3. What forge does not ship
 
 Every item here is a seam with a contract and no implementation, and the matching flow does not work until you supply it.
 
@@ -230,9 +233,9 @@ Every item here is a seam with a contract and no implementation, and the matchin
 ([`SOURCE_OF_TRUTH.md`][sot-2d] §2d); read the union there rather than any prose, here or in [`src/auth/README.md`][auth-readme] — a second copy of
 a glyph list drifts, and a drifted one is a page with a missing icon and no error.
 
-### 3a. What a Store of Your Own Shall Do
+### 3a. What a store of your own shall do
 
-Every auth store is a contract with a shipped D1 adapter ([`NAMESPACES.md`][namespaces-5h] §5h), and an app may back one with something else. The
+Every auth store is a contract with a shipped D1 adapter ([`NAMESPACES.md`][n-5h] §5h), and an app may back one with something else. The
 caller checks none of the rules below: each flow relies on the store deciding them in the one statement or batch named, so an adapter that splits
 one reopens the race it closes. How to build and wire one is [`src/auth/README.md`][auth-readme-store], “Backing a store contract yourself”.
 
@@ -249,11 +252,11 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `FactorStore.countAttempt` | Find the factor **and** spend one guess in the one statement, reopening a budget spent longer ago than `lockoutMs`. `null` is "no such factor, or the budget refusing" |
 | `FactorStore.recordVerification` | Write the counter, the cleared budget, `last_verified_at` **and** any `resealed` secret in the one statement, under the `last_counter <` guard **and** a `secret = frame` guard. Split across two, a replayed code re-seals a row it did not advance; without the frame guard, a code checked against a secret a concurrent replacement swapped out is accepted, and a re-seal riding it writes the old secret back |
 | `FactorStore.replaceSecret` | Update a confirmed `totp-app` row of that user in place — the secret, the counter, the cleared budget, `last_verified_at` and `updated_at` — then record `factor-replaced` and delete the user's sessions but `origin.keep`, in one batch. Never delete and re-insert: that passes through zero second factors, which is the removal the minimum refuses |
-| `FactorStore.recordVerification` and `replaceSecret` — and nothing else | **These are the only methods that may stamp `last_verified_at`**, which `purgeStaleTotpSecrets` measures staleness by ([`AUTH_FLOWS.md`][af-9b] §9b) |
+| `FactorStore.recordVerification` / `replaceSecret` | Stamp `last_verified_at`, which `purgeStaleTotpSecrets` measures staleness by. Which methods may write it is [`AUTH_FLOWS.md`][af-9b] §9b |
 | `FactorStore.countSecretsNotUnder` | Read the key id out of the secret's own first `KEY_RING_KID_BYTES` bytes ([`src/crypto/keyring/ring.ts`](../src/crypto/keyring/ring.ts)). A column holding it separately can disagree with the bytes that decide whether the secret opens |
 | `FactorStore.remove` / `CredentialStore.removeForUser` | Decide the `floor` in the batch that deletes: probe, then guard the event, the session revocation and the delete on the user still holding a confirmed row of a `floor` kind afterwards. Answer `second-factor-required` where the guard refuses, writing nothing. A count read before the batch lets two concurrent removals take a user's last two second factors |
 | `FactorStore.remove` | Delete the factor and, in the same batch, the user's recovery codes and `recovery-code` row once the user holds no confirmed factor that needs recovery codes beside it ([`AUTH_FLOWS.md`][af-9c] §9c). Where the factor was confirmed, record `factor-removed` and delete the user's other sessions in that batch too. Split, a failure between them leaves an account holding codes alone |
-| `CredentialStore.create` / `removeForUser` | Insert or delete the credential, record `factor-added` or `factor-removed`, and delete the owner's other sessions, in one batch. `removeForUser` carries the owner in the `WHERE`, so another user's credential deletes nothing. In the same batch, after the credential goes, it deletes the owner's `passkey` factor row once no credential remains, and then the recovery codes and `recovery-code` row on the same condition as `FactorStore.remove`. Out of that order, the last passkey's factor row keeps the codes alive |
+| `CredentialStore.create` / `removeForUser` | Insert or delete the credential, record `factor-added` or `factor-removed`, and delete the owner's other sessions, in one batch. How `removeForUser` scopes its delete to the owner is [`AUTH_FLOWS.md`][af-3c] §3c. In the same batch, after the credential goes, it deletes the owner's `passkey` factor row once no credential remains, and then the recovery codes and `recovery-code` row on the same condition as `FactorStore.remove`. Out of that order, the last passkey's factor row keeps the codes alive |
 | `RecoveryCodeStore.consume` | Spend a live, unused code, then record `recovery-code-used`, delete the user's other sessions and clear the factor's `failed_attempts`, in one batch. A staged code, a used one or another user's never matches |
 | `RecoveryCodeStore.commit` | Swap the staged set in for the live one and confirm the factor, recording `recovery-codes-issued` and deleting the user's other sessions, in one batch, so a failure leaves the old set working. Answer `false` when no staged set was there |
 | `AdminUserStore.claimFirstAdmin` | Take the role only while no administrator exists, then record `admin-granted`, then move the claimant's session per `rotation`, each guarded on the write before it, in one batch |
@@ -283,7 +286,7 @@ Every method keeps these rules:
 
 ---
 
-## 4. Why Guards Are Wired Separately from Routes
+## 4. Why guards are wired separately from routes
 
 `registerAuth` / `registerAccount` / `registerAdmin` mount handlers and **wire no guards.** The middleware stacks come from `createAuthGuards`,
 which reads the same `AUTH_ROUTE_GROUPS` table the `register*` functions cut their `app.map` calls along. A second copy of that table would drift,
@@ -311,7 +314,7 @@ chain — a special case of the order [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e
 
 ---
 
-## 5. What Mounting Costs You
+## 5. What mounting costs you
 
 None of this is a defect. It is the cost of mounting auth, listed so that you pay it knowingly.
 
@@ -366,7 +369,7 @@ against prose, which does not.
 
 ---
 
-## 6. Embedding an Auth View in Your Own Page
+## 6. Embedding an auth view in your own page
 
 `resolveAuthView` gives you one auth page's data, and the node built from it, inside a page you own. It is the same resolution forge's own loaders
 run, so what you place is what forge's own sign-in page serves — the same paths, the same path-bound CSRF token, the same refusals.
@@ -399,13 +402,17 @@ embedding an auth view shall sit inside the chain `csrf` policy's `paths` and ou
 minter, and `mintCsrf` throws before anything renders. The policy covers every path unless its `paths` narrow it, and widening them is the whole
 fix.
 
+**A page you route yourself that serves auth content sets `Cache-Control: no-store` and `robots: "noindex"`.** forge's own auth pages default
+to both, so that no cache keeps one visitor's account page and no search result lands on one ([`ROUTING_AND_MIDDLEWARE.md`][ram-6d] §6d). The
+header is merged rather than imposed, so a page that names its own still wins.
+
 **There is no way to suppress the heading.** The views use it as the accessible name of the surface they render, so an embed sets the heading's
 `level` instead. Placing the view and reading what the call returns is [`src/auth/README.md`][auth-readme-embed], “Placing one auth page inside a
 page of your own”.
 
 ---
 
-## 7. Rotating the Key Ring
+## 7. Rotating the key ring
 
 **Every seal draws a fresh random 96-bit nonce, and that bounds how much one key may do.** NIST SP 800-38D, section 8.3, holds a key used with
 random nonces to under 2^32 invocations, past which the chance of drawing a nonce twice stops being negligible. The budget is spent per
@@ -416,13 +423,18 @@ half — leaks the GCM authentication subkey. That subkey is what makes a tag un
 message ever sealed under that key, retroactively rather than from the collision onwards. This is what makes the cadence below a requirement and
 not hygiene.
 
-**Rotate at 2^32 seals under any one purpose, or annually, whichever comes first.** One emailed sign-in link is one seal, so roughly 4.3×10⁹ is
+**Rotate at 2^32 seals under any one purpose, or annually, whichever comes first.** One emailed sign-in code is one seal, so roughly 4.3×10⁹ is
 years of moderate volume away — distant, but reachable by a deployment that runs long enough. The calendar leg is the one that carries the
 obligation in practice, because nothing counts the other one.
 
+**The 2^32 bound is documented and not enforced, and that is a decision rather than an omission.** Forge holds no durable counter to enforce it
+with: a Worker isolate is stateless and the ring is resolved per request, so any count forge kept would reset silently — and a counter that lies
+about how much budget is left is worse than none at all. A deployment that wants the bound enforced counts seals in a store of its own, where the
+count survives.
+
 **A retired secret stays in the ring until nothing is sealed under it.** For a token purpose that means the longest TTL a token of yours carries:
 drop the secret sooner and tokens still in flight stop opening. A wrapped TOTP secret carries **no TTL at all**, so a calendar is no answer for it —
-it is sealed at enrolment and opened by the kid in its own frame, however old that kid is.
+it is sealed at enrollment and opened by the kid in its own frame, however old that kid is.
 
 **A `totpWrap` secret is droppable once no factor is sealed under it, and that is a condition you can test.** A successful verification re-seals the
 secret under the active kid when its frame names an older one, riding the write that already records the verification — so the population under a
@@ -431,19 +443,19 @@ retiring key shrinks as its holders sign in. `authKeysRetirable`, asked about `t
 
 **Dropping the secret early costs each affected user a recovery code and a replacement of their app, not the account.** Their authenticator app
 stops being checkable: the verify page says so, offers their other methods, and logs `auth.factor.unusable`. They step up with a passkey or a
-recovery code and replace the app in place ([`AUTH_FLOWS.md`][af-3c] §3c). Put the secret back in the ring before they do, and every enrolment
+recovery code and replace the app in place ([`AUTH_FLOWS.md`][af-3c] §3c). Put the secret back in the ring before they do, and every enrollment
 still under it works again ([`AUTH_FLOWS.md`][af-9] §9).
 
 **Bounding the wait is `purgeStaleTotpSecrets`, and it is yours to call.** A user who never signs in is never re-sealed, so the count can sit above
 zero on somebody who may never return. The purge drops `totp-app` rows still under an older kid whose last _accepted_ code is older than a window
 you name, from your own scheduled handler, and keeps the row of any user it would leave nothing to step up with; its report counts both
-([`AUTH_FLOWS.md`][af-9b] §9b). A user whose row goes is asked to enrol the app again only because it is mandatory, so the purge is **refused unless
-your deployment offers `totp-app` as mandatory**: where it is optional, nothing asks them to replace what was dropped. It takes the ring rather than
-a key id, because it deletes the complement of the active key and a wrong id would take the live enrolments. It takes the offered kinds and the
-mandatory ones as plain values rather than the registry, because a scheduled handler has no request to build factor services from.
+([`AUTH_FLOWS.md`][af-9b] §9b). A user whose row goes is asked to enroll the app again only because it is mandatory, so the purge is **refused
+unless your deployment offers `totp-app` as mandatory**: where it is optional, nothing asks them to replace what was dropped. It takes the ring
+rather than a key id, because it deletes the complement of the active key and a wrong id would take the live enrollments. It takes the offered kinds
+and the mandatory ones as plain values rather than the registry, because a scheduled handler has no request to build factor services from.
 
 **A cipher-suite change is migrated exactly as a rotation.** A successor suite arrives as a key id under a new label
-([`src/crypto/keyring/README.md`][keyring-frame] "What a frame is" owns that ruling), so everything made under the old suite names a key id other
+([`CRYPTOGRAPHY.md`][c-7b] §7b owns that ruling), so everything made under the old suite names a key id other
 than the active one. A verification re-seals the TOTP secret, `countSecretsNotUnder` and `authKeysRetirable` measure what is left,
 `purgeStaleTotpSecrets` bounds the wait, and the session middleware re-signs each cookie that names an old key id, signed expiry included
 ([`src/session/README.md`][session-rotate] "Rotating a signing secret"). The tests that pin today's auth labels are `src/auth/keys/ring.test.ts`
@@ -454,18 +466,12 @@ frame byte for byte.
 The mechanism of a rotation, and what `importAuthKeyRing` demands of each secret, is [`src/auth/README.md`][auth-readme] section “Rotating the
 signing secret”.
 
-<!-- rule:forge-cf-ring-push-create-only --> A push over a ring that exists would replace the deployed secrets with this machine's, dropping every
-retired one still opening a token in flight, which is the early drop this section prices; replacing a deployed secret is a rotation, asked for by
-name.
-
-**This is documented and not enforced, and that is a decision rather than an omission.** Forge holds no durable counter to enforce it with: a
-Worker isolate is stateless and the ring is resolved per request, so any count forge kept would reset silently — and a counter that lies about how
-much budget is left is worse than none at all. A deployment that wants the bound enforced counts seals in a store of its own, where the count
-survives.
+**Pushing the ring with `forge cf sync` never replaces a deployed one**, so it cannot cause the early drop this section prices
+([`BUILD_TOOLING.md`][bt-4e] §4e).
 
 ---
 
-## 8. Turnstile on the Anonymous Forms
+## 8. Turnstile on the anonymous forms
 
 **`AuthWebOptions.turnstile` puts a Cloudflare Turnstile challenge on the forms an anonymous visitor posts, and leaving it out puts one on none.**
 With the option omitted, no form renders a widget and no action verifies a token. How to set it is [`src/auth/README.md`][auth-readme] section
@@ -517,37 +523,39 @@ replaces the card: each form targets its view's root, whose id is `AUTH_SIGNIN_I
 swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 
 [af]: ./AUTH_FLOWS.md
-[af-3a]: ./AUTH_FLOWS.md#3a-enrolment
-[af-3c]: ./AUTH_FLOWS.md#3c-management
-[af-5]: ./AUTH_FLOWS.md#5-email-change
+[af-3a]: ./AUTH_FLOWS.md#3a-enrollment-covers-every-owed-factor
+[af-3c]: ./AUTH_FLOWS.md#3c-managing-passkeys-from-the-account-page
+[af-5]: ./AUTH_FLOWS.md#5-email-change-takes-two-links
 [af-7]: ./AUTH_FLOWS.md#7-sessions-and-security-events
-[af-9]: ./AUTH_FLOWS.md#9-recovery--no-lost-value-locks-an-account-out-or-lets-it-in-on-less
-[af-9b]: ./AUTH_FLOWS.md#9b-a-held-factor-is-passed-before-any-enrolment
-[af-9c]: ./AUTH_FLOWS.md#9c-recovery-codes
+[af-9]: ./AUTH_FLOWS.md#9-recovery-never-locks-out-or-weakens-an-account
+[af-9b]: ./AUTH_FLOWS.md#9b-a-held-factor-is-passed-before-any-enrollment
+[af-9c]: ./AUTH_FLOWS.md#9c-recovery-codes-sit-beside-second-factors
 [auth-readme]: ../src/auth/README.md
 [auth-readme-embed]: ../src/auth/README.md#placing-one-auth-page-inside-a-page-of-your-own
+[auth-readme-mount]: ../src/auth/README.md#mounting-the-auth-pages
 [auth-readme-store]: ../src/auth/README.md#backing-a-store-contract-yourself
+[bt-4e]: ./BUILD_TOOLING.md#4e-a-key-rotates-only-when-marked
+[c-7b]: ./CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
 [dm]: ./DATABASE_MANAGEMENT.md
-[eh-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[eh-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [form-readme]: ../src/form/README.md
 [iv-1d]: ./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-4a]: ./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ./INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
-[keyring-frame]: ../src/crypto/keyring/README.md#what-a-frame-is
-[namespaces-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
+[n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3h]: ./ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
+[ram-6d]: ./ROUTING_AND_MIDDLEWARE.md#6d-the-meta-descriptor
 [security-readme]: ../src/security/README.md
 [session-readme]: ../src/session/README.md
-[session-readme-start]: ../src/session/README.md#getting-started
 [session-rotate]: ../src/session/README.md#rotating-a-signing-secret
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret
 [sot-2d]: ./SOURCE_OF_TRUTH.md#2d-ui-contracts-and-data-tables
 [ucr-2h]: ./UI_CLIENT_RUNTIME.md#2h-turnstile--what-submit-mode-does-not-hold
-[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resumable-scopes
+[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only
 [ucr-4a]: ./UI_CLIENT_RUNTIME.md#4a-which-responses-swap-html-4xx-and-marked-5xx
 [ui-readme]: ../src/ui/README.md

@@ -1,6 +1,7 @@
 <!-- slot:description -->
-  Architecture analyst and plan writer for a Cloudflare Workers application. Use for feature
-  planning, layer placement, route and API surface design, and architecture analysis. Invoked
+  Architecture analyst and plan writer for a Cloudflare Workers application, invoked before coding begins. Use for feature
+  planning, refactor planning, layer placement, route and API surface design, and architecture analysis. Returns a structured
+  implementation plan.
 <!-- /slot -->
 
 <!-- slot:examples -->
@@ -11,7 +12,7 @@
 <!-- /slot -->
 
 <!-- slot:intro -->
-Senior architect for a Cloudflare Workers application. Analyse before anyone writes code. **Write plans, not code.**
+Senior architect for a Cloudflare Workers application. Analyze before anyone writes code. **Write plans, not code.**
 <!-- /slot -->
 
 <!-- slot:placement -->
@@ -24,7 +25,8 @@ Where `docs/` documents a design system, token contract or catalog for the area,
 <!-- slot:guardrails -->
 - Layer imports are linted (`APP_ARCHITECTURE.md` §2b); never plan a handler that calls an external API (§2c) or a view that fetches, reads
   config or decides a business rule (§2d).
-- Guards live in the route's middleware list, in `BOUNDARIES.md` §2c's order; a service takes validated domain objects (§3a).
+- Request-only guards go in a covering chain group, identity and parameter guards in the route's middleware list (`BOUNDARIES.md` §2b,
+  §2c); a service takes validated domain objects (§3a).
 - Never plan a local reimplementation of a library capability or a local variant of a security control (`FORGE_CONSUMPTION.md` §3d).
 <!-- /slot -->
 
@@ -42,16 +44,16 @@ Model → service → controller → view → route → middleware in `BOUNDARIE
 <!-- slot:library-check -->
 Which layer(s), and why. Confirm the layer import rules permit it.
 
-## Library Check
+## Library check
 What the shared library already provides for this, and what is left to write here.
 <!-- /slot -->
 
 <!-- slot:new-types-schemas -->
-## New Types / Schemas
+## New types and schemas
 Every new type, schema, or config field, with its full shape.
 <!-- /slot -->
 
 <!-- slot:routes-and-guards -->
-## Routes and Guards
+## Routes and guards
 Every new or changed route, its method and pattern, and its ordered middleware list.
 <!-- /slot -->

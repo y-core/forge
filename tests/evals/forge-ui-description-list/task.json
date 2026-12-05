@@ -13,7 +13,7 @@
     },
     {
       "id": "substring-markup-assertion",
-      "rules": ["project:docs/TEST_RUNNERS.md#3c", "project:docs/TEST_RUNNERS.md#3b"],
+      "rules": ["project:docs/TEST_RUNNERS.md#3c", "canon:TESTING.md#3b"],
       "detector": { "kind": "rg", "pattern": "toContain\\(|toMatch\\(|\\.includes\\(", "paths": ["src/ui"] }
     },
     {

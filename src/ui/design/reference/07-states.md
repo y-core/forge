@@ -15,10 +15,10 @@ Everything here is a **Default** — rebuttable only by an explicit written brie
 ## 0. Quick Reference
 
 - §1 Loading: `Skeleton` or `Spinner`: the choice is the known shape, not the duration
-- §1a Before / after: a centred spinner collapsing a card, against skeletons in the answer's shape
-- §2 Empty: a sentence saying what would be here, one control that puts it here, and hiding the rest
-- §3 Error: in place or as a toast, always with the retry, and why status color is not `--destructive`
-- §4 Success: the toast that confirms a mutation, the flash that survives a redirect, and naming what happened
+- §1a Before / after — a card that loads: a centered spinner collapsing a card, against skeletons in the answer's shape
+- §2 Empty: compose the state, never omit it: a sentence saying what would be here, one control that puts it here, and hiding the rest
+- §3 Error: inline, or a toast: in place or as a toast, always with the retry, and why status color is not `--destructive`
+- §4 Success: a toast or a flash: the toast that confirms a mutation, the flash that survives a redirect, and naming what happened
 - §5 Progress and measurement: `Progress` for a known total, `Meter` for a value in a range
 - §6 The states a surface owes: empty, loading, error and success, each designed before the surface ships
 
@@ -48,10 +48,10 @@ more often than the wait did.
 
 <!-- rule:forge-ui-state-one-indicator --> A `Spinner` in the submit button _and_ a skeleton over the table make two claims about one wait.
 
-### 1a. Before / after
+### 1a. Before / after — a card that loads
 
 ```tsx
-// Wrong — a centred spinner where the shape is fully known.
+// Wrong — a centered spinner where the shape is fully known.
 import { Card, createIcon, Spinner } from "@y-core/forge/ui/core";
 
 const AppIcon = createIcon("/assets/icons.svg");
@@ -83,7 +83,7 @@ different moments.
 
 ---
 
-## 2. Empty
+## 2. Empty: compose the state, never omit it
 
 An empty collection is a state to compose, not markup to omit. The pattern is a sentence that says what would be here, and the one control that
 puts something here.
@@ -124,7 +124,7 @@ import { Button, EmptyState } from "@y-core/forge/ui/core";
 
 ---
 
-## 3. Error
+## 3. Error: inline, or a toast
 
 <!-- rule:forge-ui-state-error-inline --> Replacing a table with an error message destroys the data the user was reading.
 
@@ -133,7 +133,7 @@ import { Button, EmptyState } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-state-error-retry --> The retry is a `Button` with `tone='neutral' appearance='outline'`, in the same `Alert`.
 
 `Alert` and `Toast` take the colors of their status tones from the `--status-*` family, not from `--destructive` / `--success` / `--warning`.
-They take them through the soft appearance that each tone resolves to. That is the shipped behaviour. It is also why `forge-ui-foreground-pairing`
+They take them through the soft appearance that each tone resolves to. That is the shipped behavior. It is also why `forge-ui-foreground-pairing`
 has nothing to pair here: the surface, its foreground and its border are one audited triple, chosen inside the tone.
 
 Do not "fix" it by passing `class="bg-destructive"`. The objection is the ownership split in [`04-color.md`][color-7a] §7a, not the pairing.
@@ -142,7 +142,7 @@ the step that flips ([`THEME_GENERATION.md`][tg-4] §4).
 
 ---
 
-## 4. Success
+## 4. Success: a toast or a flash
 
 <!-- rule:forge-ui-state-success-toast --> An `Alert` is a persistent property of a surface; a success is an event about an action.
 

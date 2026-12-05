@@ -109,7 +109,7 @@ async function User({ id }: { id: string }) {
 ```
 
 The renderer awaits any thenable that a component returns, not only the promise of an `async function`, so a component may return a deferred value
-of your own. A subtree with nothing asynchronous in it renders without creating a promise.
+of your own. A subtree with nothing asynchronous in it is rendered without awaiting.
 
 ---
 
@@ -169,8 +169,8 @@ function Icon({ markup }: { markup: SafeHtml }) {
 const icon = rawHtml(await loadVettedIconSprite());
 ```
 
-**Only call `rawHtml` on markup you control.** Request data, database text and anything a user could influence shall reach the renderer as a plain
-string, which is escaped for you. Wrapping untrusted input in `rawHtml` is an XSS hole, and no later step will catch it (`forge-rawhtml-escaped`).
+**Only call `rawHtml` on markup you control.** Pass request data, database text and anything a user could influence as a plain string, and the
+renderer escapes it. Wrapping it in `rawHtml` is an XSS hole that no later step catches ([`FORGE_ERRORS.md`][fe-3c] §3c).
 
 ---
 
@@ -195,13 +195,13 @@ Nothing else imports it, and a project whose `jsxImportSource` is configured nev
 [`UI_SSR_COMPONENTS.md`][usc-1a] §1a's.
 
 **URL-bearing attributes are sanitized for you, and `hx-*` attributes are not.** `href`, `src`, `action` and their kin go through `safeUrl` at
-render time ([`SECURITY_HARDENING.md`][sh-2d] §2d); why no htmx attribute is in that set is [`HTMX.md`][htmx-7a] §7a's.
+render time ([`SECURITY_HARDENING.md`][sh-2d] §2d); why no htmx attribute is in that set is [`HTMX.md`][h-7a] §7a's.
 
 **Spreading a props bag cannot inject an attribute.** A key that is not a well-formed attribute name is dropped rather than emitted, so an untrusted
 key like `" onmouseover"` never reaches the output. The values under trusted keys are still yours to vet.
 
 **An `on*` attribute never renders.** Any attribute whose name starts with `on`, in any case, is dropped, so `onclick` cannot carry script.
-`hx-on:*` is outside that test and renders verbatim ([`HTMX.md`][htmx-7b] §7b).
+`hx-on:*` is outside that test and renders verbatim ([`HTMX.md`][h-7b] §7b).
 
 **A computed tag name is validated.** Rendering an element whose tag is not a legal HTML tag name throws rather than emitting broken markup.
 
@@ -217,14 +217,15 @@ An attribute listed in `ENUMERATED_ATTRS` (`src/render/jsx/render-to-string.ts`)
 - [`src/html/README.md`][html-readme] — `rawHtml`, the escaping primitives and the `SafeHtml` brand this renderer passes through
 - [`src/http/README.md`][http-readme] — the response builders `renderPage` answers through
 - [`src/ui/README.md`][ui-readme] — the SSR component library built on this runtime
-- [`docs/FORGE_ERRORS.md`][eh-3] §3 — the `html` tag and `escapeHtml`, for building HTML outside JSX
+- [`docs/FORGE_ERRORS.md`][fe-3] §3 — the `html` tag and `escapeHtml`, for building HTML outside JSX
 - [`docs/SECURITY_HARDENING.md`][sh-2d] §2d — automatic URL sanitization at render time, and its limits
 - [`docs/UI_SSR_COMPONENTS.md`][usc-1a] §1a — dropped and unsanitized pass-through attributes
 
-[eh-3]: ../../../docs/FORGE_ERRORS.md#3-htmlresponse-html-tag-and-escapehtml
+[fe-3]: ../../../docs/FORGE_ERRORS.md#3-htmlresponse-html-tag-and-escapehtml
+[fe-3c]: ../../../docs/FORGE_ERRORS.md#3c-escapehtml-where-nothing-auto-escapes
+[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [html-readme]: ../../html/README.md
-[htmx-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
-[htmx-7b]: ../../../docs/HTMX.md#7b-what-htmx-evaluates-hx-on-and-a-js-prefixed-hx-vals-or-hx-headers
 [http-readme]: ../../http/README.md
 [sh-2d]: ../../../docs/SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [ui-readme]: ../../ui/README.md

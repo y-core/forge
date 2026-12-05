@@ -10,7 +10,7 @@ function recording(): { logger: ReturnType<typeof createLogger>; records: LogRec
 }
 
 const warned = (records: readonly LogRecord[]) =>
-  records.map((record) => [record.level, record.message, record.data?.reason, record.data?.sql ?? null, record.data?.runs ?? null]);
+  records.map((record) => [record.level, record.message, record.data?.cause, record.data?.sql ?? null, record.data?.runs ?? null]);
 
 describe("countQuery()", () => {
   it("warns once, on the run past `repeats`, naming the statement", () => {

@@ -11,10 +11,14 @@
     "kind": "apps"
   },
   "scripts": {
-    "dev": "forge db migrate && forge cf dev",
+    "dev": "forge assets build all && forge cf dev",
+    "dev:forge": "test -d /src/forge || { echo \"dev:forge: /src/forge is not available — nothing synced\" >&2; exit 0; }; bun run /src/forge/src/tooling/dev/sync.ts",
+    "build:assets": "forge assets build all",
+    "types:assets": "forge verify --only types:assets",
     "fix": "forge verify --fix",
     "lint": "forge verify --only lint",
     "test": "bun test",
+    "test:browser": "playwright test --project=chromium",
     "verify": "forge verify",
     "verify:static": "forge verify --tier static",
     "verify:unit": "forge verify --tier unit",

@@ -3,7 +3,7 @@ title: Color Scale Authoring
 description: "What a scale step means, and how to author twelve for a brand hue so they survive the semantic mapping written against them."
 ---
 
-# Color Scale Authoring
+# Color scale authoring
 
 [`04-color.md`][color] says how a surface picks a pair. This file says where the pairs come from: what a numbered step of the scale means, and what
 it takes to author twelve of them for a brand hue rather than inheriting a shipped scheme's.
@@ -21,10 +21,10 @@ Read it when a brief introduces a brand hue, or when a per-mode value has to cha
 - §1d Overriding a per-mode value on the step: why overriding the semantic token fails silently
 - §2 Authoring a scale for a brand hue: the steps are operands of a mapping already written
 - §2a Author in a space that carries lightness: why every repair is a lightness move
-- §2b Tinting the ends and the middle: a scale that bleaches its ends publishes a grey page
+- §2b Tinting the ends and the middle: a scale that bleaches its ends publishes a gray page
 - §2c How far a scheme leans: the ladder of tint strength the shipped schemes sit on, and the free dial
 - §2d Measuring the authored scale: the pairs `theme-base.css` consumes, and the repair that is not chroma
-- §3 Sources: the texts these two files' values and reasoning rest on
+- §3 Sources of the scheme values: the texts these two files' values and reasoning rest on
 - §3a Radix lightness, Tailwind chroma and hue: numbers taken, not packages, in both directions
 - §3b Re-derived reasoning and claims without an id: the claims read and deliberately not given one
 
@@ -43,8 +43,8 @@ A semantic token does not name a color. It names a **step**, and the step holds 
 ```
 
 A step is a single declaration whichever mode is showing. There is no second block. A `.dark` rule weighs the same 0-1-0 as `:root` and matches the
-same element, so a scheme imported after forge's would beat one half and silently keep the other. The gate fails any `.dark` rule that declares a
-custom property.
+same element, so a scheme imported after forge's would beat one half and silently keep the other. The ruling that keeps every custom property out of
+`.dark` is `forge-theme-dark-one-site`, in [`UI_CLASS_COMPOSITION.md`][ucc-2] §2.
 
 ### 1b. The scale positions and their published roles
 
@@ -107,7 +107,7 @@ right only when it survives that mapping.
 
 The shipped schemes are worked examples of the _shape_: a twelve-step scale, each step declared once, and nothing else. They are not examples of the
 authoring, because each of them sidesteps the hard half the same way. Every step's lightness is Radix's, so no lightness in them was chosen against
-forge's mapping; only the hue was chosen. The example of a scale with _authored_ values is in `src/ui/README.md`, written in `oklch()`.
+forge's mapping; only the hue was chosen.
 
 ### 2a. Author in a space that carries lightness
 
@@ -118,7 +118,7 @@ cannot be expressed. It is then made by eye, and the scale drifts in hue as it d
 ### 2b. Tinting the ends and the middle
 
 <!-- rule:forge-ui-color-ramp-author-endpoint-tint --> A scale that bleaches its ends spends its brand on the steps nobody looks at and publishes a
-grey page.
+gray page.
 
 <!-- rule:forge-ui-color-ramp-author-tinted-neutrals --> The tint is the _only_ thing that separates the shipped schemes from one another:
 `theme-stone.css` is warm, `theme-gray.css` cool and `theme-slate.css` strongly cool, and `theme-neutral.css` sits at no tint at all. Their
@@ -135,7 +135,7 @@ an application replaces. The shipped schemes therefore form a ladder of tint str
 between them.
 
 **How far a scheme leans is a dial, and turning it is free.** A scheme need not take the Tailwind ramp at full strength. `theme-gray.css` scales its
-chroma down, because full-strength Tailwind `gray` reads too blue for a scheme called grey. Across the whole dial from full chroma down to 0.5, no
+chroma down, because full-strength Tailwind `gray` reads too blue for a scheme called gray. Across the whole dial from full chroma down to 0.5, no
 audited ratio moves by more than 0.05. Hue and chroma are free parameters in this construction, because every contrast measurement depends on
 lightness alone and the lightness ramp is shared. Re-tuning a scheme's character therefore costs no re-measurement, and adding a scheme costs no new
 contract row. Each scheme's dial position is `SCHEME_PRESETS` in `src/ui/contracts/theme/theme-contract.ts`, and `color.test.ts` beside it rebuilds
@@ -145,10 +145,10 @@ every shipped scheme file from it.
 
 <!-- rule:forge-ui-color-ramp-author-audit-pairs --> Where a pair misses, the repair is to move the lightness of that one _step_. It is **not** to
 lower the chroma of the scale until the numbers pass. Draining chroma raises contrast for the pair under repair and turns the brand scale back into
-grey everywhere else, which converts a local failure into a global one. `--muted-foreground` on `--muted` is where this bites first, for the reason
+gray everywhere else, which converts a local failure into a global one. `--muted-foreground` on `--muted` is where this bites first, for the reason
 `forge-ui-color-theme-muted-pair` gives.
 
-## 3. Sources
+## 3. Sources of the scheme values
 
 ### 3a. Radix lightness, Tailwind chroma and hue
 
@@ -176,9 +176,9 @@ the same book's account of building a palette before building screens, re-derive
 
 Forge read these claims from that account and deliberately gave them **no** rule id:
 
-- **"Prefer HSL to hex."** Forge's own worked scale in `src/ui/README.md` is `oklch()`. Publishing the preference would have the corpus contradict
-  the example it points readers at. So `forge-ui-color-ramp-author-lightness` (§2a) states what the notation has to _do_, which is to carry
-  lightness as its own coordinate, and lets the example name the form.
+- **"Prefer HSL to hex."** Forge's own scales are written in `oklch()`. Publishing the preference would have the corpus contradict the values it
+  ships. So `forge-ui-color-ramp-author-lightness` (§2a) states what the notation has to _do_, which is to carry lightness as its own coordinate,
+  and leaves the form to the author.
 - **A count of shades per hue.** [`04-color.md`][color-1a] §1a already states it, where the step count is argued for. A second id would be a
   second citation anchor for one sentence.
 - **Rotating hue to keep perceived brightness even as lightness changes.** True, and general color theory: it terminates in no forge token,
@@ -190,3 +190,4 @@ Forge read these claims from that account and deliberately gave them **no** rule
 [color-1c]: ./04-color.md#1c-where-forges-role-mapping-departs-from-radixs
 [floor]: ../floor.md
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
+[ucc-2]: ../../../../docs/UI_CLASS_COMPOSITION.md#2-color-scheme-declaration-contract

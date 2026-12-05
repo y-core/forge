@@ -3,11 +3,11 @@ title: HTMX Surfaces
 description: "The design consequences of swapping fragments: what a partial update does to focus, state and the reader's sense of place."
 ---
 
-# HTMX Surfaces
+# HTMX surfaces
 
 This page states the _design_ consequences of swapping fragments, for an author who designs a swap target. The API — `hxAttrs`, `hxHeaders`, the
 pattern helpers, `isPartial` for choosing between a page and a fragment, the trust posture on selector-valued attributes — belongs to
-[`HTMX.md`][htmx] and `src/render/htmx/README.md`, and is not restated here.
+[`HTMX.md`][h] and `src/render/htmx/README.md`, and is not restated here.
 
 The one idea everything below follows from: **a swapped region is a surface, not a hole.** It is rendered by its own handler, it can be requested
 directly, and it arrives in a page that was laid out before its content was known. Each of those facts is a design obligation.
@@ -149,6 +149,6 @@ Where the triggering control is part of the swapped content — an inline edit t
 replacement places it on the element that now represents what the reader was doing.
 
 [floor]: ../floor.md
-[htmx]: ../../../../docs/HTMX.md
+[h]: ../../../../docs/HTMX.md
 [states]: ./07-states.md
 [ucr-4a]: ../../../../docs/UI_CLIENT_RUNTIME.md#4a-which-responses-swap-html-4xx-and-marked-5xx

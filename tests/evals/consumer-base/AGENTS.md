@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository's instructions for coding agents live in `CLAUDE.md`.
+This file sends coding agents in this repository to `CLAUDE.md`, which holds their instructions.
 
-Read it first: its pointer to the governing documents, its "Checks" and its "Where new code goes" bind here. No table lists the
-governing documents — `CLAUDE.md` says where they live.
+Read `CLAUDE.md` first. Its pointer to the governing documents, its "Checks" section and its "Where new code goes" section bind here too. No
+table lists the governing documents: `CLAUDE.md` says where they live.

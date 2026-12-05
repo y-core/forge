@@ -42,9 +42,10 @@ export async function screenTurnstile<Bindings>(
   // Signal first, so a route that resolves its own still wins.
   const verification = await verifyTurnstile(formData, secretKey, { signal: c.request.signal, ...options });
   if (!verification.ok) {
+    const refusal = verification.error;
     // The refusal is deliberately a validation refusal naming the first declared field, so this
     // line is the only thing separating an unpassable CAPTCHA from a wrong first field.
-    loggerFor(c, "pipeline", fallbackLogger).warn("Submission refused by a bot guard", { guard: "turnstile", reason: verification.error });
+    loggerFor(c, "pipeline", fallbackLogger).warn("Submission refused by a bot guard", { refusedBy: "turnstile", refusal });
   }
   return verification;
 }

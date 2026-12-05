@@ -59,6 +59,11 @@ export async function sealAtRest(ring: KeyRing, binding: AtRestBinding, plaintex
 }
 
 /** Opens a frame `sealAtRest` wrote, answering the key id it was sealed under so a caller can re-seal. @public */
-export function openAtRest(ring: KeyRing, binding: AtRestBinding, frame: Uint8Array<ArrayBuffer>): Promise<Result<AtRestOpened, AtRestRefusal>> {
+export async function openAtRest(
+  ring: KeyRing,
+  binding: AtRestBinding,
+  frame: Uint8Array<ArrayBuffer>,
+): Promise<Result<AtRestOpened, AtRestRefusal>> {
+  await assertAppKeyRing("openAtRest", ring);
   return openAtRestUnder(ring, KEY_RING_DOMAIN, binding, frame);
 }

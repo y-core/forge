@@ -40,10 +40,11 @@ export function resolveD1Client<Bindings = Record<string, unknown>, DB extends D
   opts: D1BindingOptions<Bindings, DB>,
 ): D1Client | null {
   const db = opts.binding(c);
-  if (!db) {
+  if (db === undefined || db === null) {
     if (opts.required === false) return null;
     throw new Error("D1 database binding not available");
   }
+  if (typeof db.prepare !== "function") throw new Error("D1 database binding has the wrong shape");
   const client =
     opts.client?.logger === undefined ? { ...opts.client, logger: warnAndAbove(loggerFor(c, "storage/db", fallbackLogger)) } : opts.client;
   return clientCounting(queryableFor(c as never, db), client, queryTallyFor(c as never));

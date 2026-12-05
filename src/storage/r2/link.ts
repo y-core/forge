@@ -14,9 +14,9 @@ export const signedObjectKey = contextVar<string>("signedObjectKey");
 export function signedObjectLink<Bindings = Record<string, unknown>>(options: SignedObjectLinkOptions<Bindings>): Middleware {
   assertUnwrappedKeyRing("signedObjectLink", options.ring);
   const resolveRing = createKeyRingResolver(options.ring);
-  const refuse = (context: RequestContext, reason: SignedUrlFailure): Response | Promise<Response> => {
-    requestLog.getOptional(context)?.warn("storage.signed-link.refused", { reason });
-    return options.onRefuse ? options.onRefuse(getAppContext<Bindings>(context), reason) : new Response("Forbidden", { status: 403 });
+  const refuse = (context: RequestContext, refusal: SignedUrlFailure): Response | Promise<Response> => {
+    requestLog.getOptional(context)?.warn("storage.signed-link.refused", { refusal });
+    return options.onRefuse ? options.onRefuse(getAppContext<Bindings>(context), refusal) : new Response("Forbidden", { status: 403 });
   };
   return async (context, next) => {
     const ring = await resolveRing(context);

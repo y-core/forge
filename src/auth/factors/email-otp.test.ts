@@ -654,7 +654,7 @@ describe("createEmailOtpFactor — failure logs", () => {
   }
 
   function logged(event: string, error: unknown) {
-    return [{ level: "error", message: event, data: { error: serializeError(error) } }];
+    return [{ level: "error", message: event, data: { thrown: serializeError(error) } }];
   }
 
   it("logs the store error when the address read fails", async () => {

@@ -22,10 +22,10 @@ import { consoleChannel, createLogger } from "@y-core/forge/logging";
 bag. Its first argument, the prefix, labels every record the logger writes.
 
 ```ts
-import { consoleChannel, createLogger, kvLogChannel } from "@y-core/forge/logging";
+import { consoleChannel, createLogger } from "@y-core/forge/logging";
 
 const log = createLogger("billing", {
-  channels: [consoleChannel(), kvLogChannel(c.env.LOGS_KV)],
+  channels: [consoleChannel()],
   bindings: { region: "weur" }, // merged into every record
 });
 
@@ -36,7 +36,7 @@ await log.flush(); // settle the writes already started
 ```
 
 Every record carries `level`, `prefix`, `message`, an ISO `timestamp`, and whatever `data` you passed merged over the logger's `bindings`. Keep the
-message a static, greppable label and put the variable part in fields ([`BOUNDARIES.md`][boundaries-4] §4).
+message a static, greppable label and put the variable part in fields ([`BOUNDARIES.md`][b-4] §4).
 
 `child(bindings)` clones a logger with extra fields, sharing its channels and its pending-write queue. This is how per-request context travels:
 
@@ -55,7 +55,7 @@ A logger writes to every channel in its list, and neither waits for the other. T
 what you watch live, the KV stream what you read back.
 
 Resolve the list from the request context so a missing binding degrades instead of throwing — locally, without `wrangler`, `LOGS_KV` is unbound.
-That fallback is the canonical form and [`STRUCTURED_LOGGING.md`][sl-2d] §2d owns it:
+[`STRUCTURED_LOGGING.md`][sl-2d] §2d rules on that fallback:
 
 ```ts
 import { consoleChannel, kvLogChannel, requestLogger } from "@y-core/forge/logging";
@@ -143,7 +143,7 @@ response is never held up. Handlers read the logger back with `requestLog`.
 Register `requestId()` **before** it, or the `bindings` callback has no id to read ([`STRUCTURED_LOGGING.md`][sl-3c] §3c):
 
 ```ts
-import { consoleChannel, kvLogChannel, parseLogLevel, requestLog, requestLogger } from "@y-core/forge/logging";
+import { consoleChannel, parseLogLevel, requestLog, requestLogger } from "@y-core/forge/logging";
 import { createController, get, route } from "@y-core/forge/router";
 import { requestId, requestIdCtx } from "@y-core/forge/security";
 
@@ -151,7 +151,7 @@ app.use("*", requestId());
 app.use(
   "*",
   requestLogger<AppEnv>({
-    channels: (c) => (c.env.LOGS_KV ? [consoleChannel(), kvLogChannel(c.env.LOGS_KV)] : [consoleChannel()]),
+    channels: () => [consoleChannel()], // or the per-request list from "Sending records to more than one place"
     bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }),
     minLevel: (c) => parseLogLevel(c.env.LOG_LEVEL, "info"),
   }),
@@ -179,8 +179,8 @@ and 422s do not page anyone; the mapping is [`STRUCTURED_LOGGING.md`][sl-4a] §4
 `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
 
 **A 500 persists as two correlated records.** The summary shows `status: 500` and no error detail; the app's error boundary publishes the detail
-separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under `data.error`.
-Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
+separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under
+`data.thrown`. Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
 
 **Forge's own handler records ride the same logger.** `definePage`, `defineAction`, the Turnstile screen and `rateLimit` look up the request logger
 when they log and tag each record with `data.source`. Without `requestLogger` they write to the console
@@ -223,15 +223,17 @@ try {
 
 ## Keeping sensitive data out of logs
 
-The field classes that shall never reach a record, and why console output counts as a retained log exactly as KV does, are
-[`BOUNDARIES.md`][boundaries-4] §4's. **You get most of it by writing nothing.**
+The field classes that are kept out of every record, and why console output counts as a retained log exactly as KV does, are
+[`BOUNDARIES.md`][b-4] §4's. **You get most of it by writing nothing.**
 
 **Every logger redacts every record, on every channel, with no configuration.** A key is matched by normalized substring — lowercased, `_` and `-`
 dropped — so `email`, `emailAddress`, `user_email` and a nested `user.email` are all masked, at any depth, inside arrays and `Map`s too. The masked
-value becomes the fixed literal `"[redacted]"`, never a length-preserving one. The default set carries emails, display names, passwords, keys,
-tokens, secrets, request bodies and credential headers — not the whole of §4a. A bare `name` and a bare `message` are deliberately absent
-([`STRUCTURED_LOGGING.md`][sl-2e] §2e), so an application whose own fields are spelled that way adds them through `also`. Doing so is safe for error
-records: `serializeError` emits `type` and `detail`, so no forge record field collides with either stem.
+value becomes the fixed literal `"[redacted]"`, never a length-preserving one. The default set is `BUILT_IN_STEMS` in `src/logging/redact.ts`, and
+it does not cover the whole of §4a. A bare `name` and a bare `message` are deliberately absent ([`STRUCTURED_LOGGING.md`][sl-2e] §2e), so an
+application whose own fields are spelled that way adds them through `also`. Doing so is safe for error records: `serializeError` emits `type` and
+`detail`, and forge files a serialized error under `thrown`, a refusal's reason and guard under `refusal` and `refusedBy`, and a skip's or
+budget warning's why under `cause`, so no forge record field collides with `name` or `message` — nor with an application's own `error`,
+`reason` or `guard`.
 
 The controls that adjust it are both bare key stems:
 
@@ -284,7 +286,7 @@ function reportFailure(err: Error, userId: string, requestId: string) {
 
 ## Knowing when a log write failed
 
-`flush()` **never rejects**, and that is deliberate: logging describes work and shall not fail the work it describes. The consequence is that
+`flush()` **never rejects**, and that is deliberate: logging describes work, so it never fails the work it describes. The consequence is that
 `onChannelError` is the only thing that ever sees a failed write — the full contract is [`STRUCTURED_LOGGING.md`][sl-2f] §2f's.
 
 A default hook is built in. With no hook configured, a failed write prints a single structured `console.error` line, so a `LOGS_KV` outage shows up
@@ -388,7 +390,7 @@ const channel: LogChannel = {
 ```
 
 **Return a promise that covers every operation the write started**, maintenance included. `flush()` awaits that promise and nothing else, so an
-operation left outside it can be cancelled when the isolate suspends. A rejection reaches `onChannelError` as a failed write, which is how
+operation left outside it can be canceled when the isolate suspends. A rejection reaches `onChannelError` as a failed write, which is how
 `kvLogChannel` reports a failed purge.
 
 `LogRow`, `LogQuery` and `LogReadResult` describe the read side and are exported from `@y-core/forge/logging`, not from `logging/viewer`. A read
@@ -422,10 +424,10 @@ list view degrades, the full record in the value does not.
 ## See also
 
 - [`docs/STRUCTURED_LOGGING.md`][sl] — the rulings behind channels, flushing, `requestLogger` and the viewer
-- [`BOUNDARIES.md`][boundaries-4] §4 — the no-PII rule, the prohibited field classes, and structured fields over interpolation
+- [`BOUNDARIES.md`][b-4] §4 — the no-PII rule, the prohibited field classes, and structured fields over interpolation
 - [`docs/ROUTING_AND_MIDDLEWARE.md`][ram-6] §6 — the shell the viewer renders into
 
-[boundaries-4]: ../../warden/canon/libs/BOUNDARIES.md#4-no-pii-in-logs
+[b-4]: ../../warden/canon/libs/BOUNDARIES.md#4-no-pii-in-logs
 [kv-section]: #persisting-logs-to-kv
 [ram-6]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
 [sl]: ../../docs/STRUCTURED_LOGGING.md

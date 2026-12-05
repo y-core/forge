@@ -361,12 +361,12 @@ describe("rateLimit — a failing binding or key", () => {
           level: "error",
           prefix: "security",
           message: "security.rate-limit.refused",
-          guard: "rate-limit",
+          refusedBy: "rate-limit",
           status: 503,
-          reason: "binding-failed",
+          refusal: "binding-failed",
           routePattern: "/test",
           requestId: null,
-          error: { type: "Error", detail: "rate limiter unreachable", stack: outage.stack },
+          thrown: { type: "Error", detail: "rate limiter unreachable", stack: outage.stack },
         },
       ]);
     });
@@ -389,12 +389,12 @@ describe("rateLimit — a failing binding or key", () => {
         level: "error",
         prefix: "security",
         message: "security.rate-limit.refused",
-        guard: "rate-limit",
+        refusedBy: "rate-limit",
         status: 503,
-        reason: "key-failed",
+        refusal: "key-failed",
         routePattern: "/test",
         requestId: null,
-        error: { type: "Error", detail: "tenant header missing", stack: keyFailure.stack },
+        thrown: { type: "Error", detail: "tenant header missing", stack: keyFailure.stack },
       },
     ]);
   });
@@ -418,7 +418,7 @@ describe("rateLimit — logging through the request's logger", () => {
       level,
       message,
       source: data?.["source"],
-      detail: (data?.["error"] as { detail?: string })?.detail,
+      detail: (data?.["thrown"] as { detail?: string })?.detail,
     }));
 
   it("records a failing binding on the context's request logger at error, writing nothing to the console", async () => {
@@ -473,7 +473,7 @@ describe("rateLimit — logging through the request's logger", () => {
     expect({
       status: res.status,
       limitCalls,
-      logged: capture.records.map(({ level, message, data }) => ({ level, message, reason: data?.["reason"] })),
+      logged: capture.records.map(({ level, message, data }) => ({ level, message, reason: data?.["refusal"] })),
     }).toEqual({ status: 503, limitCalls: 0, logged: [{ level: "error", message: "security.rate-limit.refused", reason: "key-failed" }] });
   });
 });
@@ -529,12 +529,12 @@ describe("rateLimit — every 503 goes through the hook", () => {
             message: "security.rate-limit.refused",
             data: {
               source: "security",
-              guard: "rate-limit",
+              refusedBy: "rate-limit",
               status: 503,
-              reason,
+              refusal: reason,
               routePattern: "/test",
               requestId: null,
-              ...(cause ? { error: { type: "Error", detail: cause.message, stack: cause.stack } } : {}),
+              ...(cause ? { thrown: { type: "Error", detail: cause.message, stack: cause.stack } } : {}),
             },
           },
         ],
@@ -645,7 +645,7 @@ describe("rateLimit — identical 429 lines collapse", () => {
     await app.request("/a", { method: "POST" });
     setSystemTime(new Date(T0 + 1_000));
     await app.request("/a", { method: "POST" });
-    expect(capture.records.map(({ level, data }) => [level, data?.["reason"]])).toEqual([
+    expect(capture.records.map(({ level, data }) => [level, data?.["refusal"]])).toEqual([
       ["error", "binding-absent"],
       ["error", "binding-absent"],
     ]);
@@ -674,7 +674,7 @@ describe("rateLimit — the 429 log line", () => {
         {
           level: "warn",
           message: "security.rate-limit.refused",
-          data: { source: "security", guard: "rate-limit", status: 429, reason: null, routePattern: "/items/:id", requestId: null },
+          data: { source: "security", refusedBy: "rate-limit", status: 429, refusal: null, routePattern: "/items/:id", requestId: null },
         },
       ],
     });

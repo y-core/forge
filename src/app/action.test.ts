@@ -861,7 +861,7 @@ describe("defineAction — bot guards", () => {
     const capture = captureLogs();
     await submit(turnstileApp(undefined, capture), `name=Jane&${TURNSTILE_FIELD_DEFAULT}=solved-token`);
     expect(capture.records.find((record) => record.message === "Submission refused by a bot guard")?.data).toMatchObject({
-      reason: "network-error",
+      refusal: "network-error",
     });
   });
 
@@ -1211,7 +1211,7 @@ describe("defineAction — error reporting", () => {
     expect(record.data?.source).toBe("action");
     expect(record.level).toBe("error");
     expect(record.message).toBe("Action threw");
-    const error = record.data?.error as { type: string; detail: string; stack?: string };
+    const error = record.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
     expect(error.detail).toBe("handle exploded");
     expect(typeof error.stack).toBe("string");
@@ -1259,7 +1259,7 @@ describe("defineAction — error reporting", () => {
     const record = capture.records[0]!;
     expect(record.message).toBe("defineAction onError threw");
     expect(record.level).toBe("error");
-    expect(record.data).toMatchObject({ error: { detail: "hook exploded" }, original: { detail: "handle exploded" } });
+    expect(record.data).toMatchObject({ thrown: { detail: "hook exploded" }, original: { detail: "handle exploded" } });
   });
 });
 

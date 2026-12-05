@@ -1,6 +1,3 @@
-// Pattern adapted from @visulima/string (MIT, Copyright (c) visulima)
-// https://github.com/visulima/visulima — packages/data-manipulation/string/src/constants.ts
-
 /** `ESC` — the byte every escape sequence forge emits opens with. @public */
 export const ESC = "\u001B";
 

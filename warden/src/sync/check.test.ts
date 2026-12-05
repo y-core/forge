@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 
 import { CLAUDE_ROOT } from "../paths";
 import type { Divergence } from "../types";
-import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkTree, MUST_IGNORE } from "./check";
+import { check, checkAgents, checkBoundary, checkFiles, checkGit, checkPlacement, checkShape, checkTree, MUST_IGNORE } from "./check";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -303,12 +303,16 @@ describe("checkBoundary()", () => {
   });
 });
 
+// An agent definition in the AGENT_GUIDE §11 shape, so a check() case reports only the drift it plants.
+const SHAPED_DEV =
+  "---\nname: cc-dev\ndescription: Implements a plan. Not for planning. Examples: implement it.\n---\n\nYou implement.\n\n## Boundaries\n\nNone.\n\n## Return format\n\nFiles.\n";
+
 describe("check()", () => {
   it("runs every tree check, the agent reconciliation and the boundary scan together", () => {
-    const from = tree({ "cc-dev.md": "dev" }, "warden-check-all-from-");
+    const from = tree({ "cc-dev.md": SHAPED_DEV }, "warden-check-all-from-");
     const corpus = tree({ "settings.json": "{}" }, "warden-check-all-files-");
     const repo = gitRepo(
-      { "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": "dev", ".claude/settings.json": "{}" },
+      { "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": SHAPED_DEV, ".claude/settings.json": "{}" },
       "warden-check-all-repo-",
     );
     const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, "warden-check-all-canon-");
@@ -322,8 +326,8 @@ describe("check()", () => {
   });
 
   it("surfaces a boundary violation through the one report a sync --check prints", () => {
-    const from = tree({ "cc-dev.md": "dev" }, "warden-check-b-from-");
-    const repo = gitRepo({ "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": "dev" }, "warden-check-b-repo-");
+    const from = tree({ "cc-dev.md": SHAPED_DEV }, "warden-check-b-from-");
+    const repo = gitRepo({ "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": SHAPED_DEV }, "warden-check-b-repo-");
     const canon = tree({ "shared/AGENT_GUIDE.md": "See [x](./docs/X.md).\n" }, "warden-check-b-canon-");
 
     expect(
@@ -332,9 +336,12 @@ describe("check()", () => {
   });
 
   it("surfaces synced-file and git drift through the same report", () => {
-    const from = tree({ "cc-dev.md": "dev" }, "warden-check-g-from-");
+    const from = tree({ "cc-dev.md": SHAPED_DEV }, "warden-check-g-from-");
     const corpus = tree({ "settings.json": "{}" }, "warden-check-g-files-");
-    const repo = gitRepo({ "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": "dev", ".gitignore": "tmp/\n" }, "warden-check-g-repo-");
+    const repo = gitRepo(
+      { "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": SHAPED_DEV, ".gitignore": "tmp/\n" },
+      "warden-check-g-repo-",
+    );
     const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, "warden-check-g-canon-");
     const plan = {
       trees: [{ tree: ".claude/agents", from: [from] }],
@@ -395,5 +402,69 @@ describe("check()", () => {
         ]),
       );
     });
+  });
+});
+
+describe("checkShape()", () => {
+  const AGENT_DESCRIPTION = 'description: >\n  Implements a plan.\n\n  Not for planning.\n\n  Examples of when to invoke:\n  - "Implement it"\n';
+  const agent = (description: string, body: string) => `---\nname: cc-x\n${description}tools: Read\n---\n\n${body}`;
+  const AGENT_BODY = "Implement the plan.\n\n## Scope\n\nBody.\n\n## Boundaries\n\nBody.\n\n## Return format\n\n```markdown\n## Files\n```\n";
+  const skill = (description: string, body: string) => `---\nname: x\ndescription: >\n  ${description}\n---\n\n${body}`;
+  const details = (files: Record<string, string>) => checkShape(tree(files, "warden-shape-")).map((problem) => problem.detail);
+
+  it("passes an agent and a skill in the shape AGENT_GUIDE sets", () => {
+    expect(
+      details({
+        ".claude/agents/cc-x.md": agent(AGENT_DESCRIPTION, AGENT_BODY),
+        ".claude/skills/x/SKILL.md": skill("Use when a task is done.", "# Hand off\n\n```text\n# not a title\n```\n"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("names each way an agent departs from the shape", () => {
+    expect(
+      details({
+        ".claude/agents/cc-x.md": agent("description: Implements a plan.\n", "# cc-x\n\n## Return format\n\nBody.\n\n## Boundaries\n\nBody.\n"),
+      }),
+    ).toEqual([
+      ".claude/agents/cc-x.md — its description states no role followed by a `Not for` sentence",
+      ".claude/agents/cc-x.md — it carries an H1 — the frontmatter names the agent",
+      ".claude/agents/cc-x.md — no role paragraph opens its body",
+      ".claude/agents/cc-x.md — its return section is not its last section",
+      ".claude/agents/cc-x.md — `## Boundaries` does not come just before its return section",
+    ]);
+  });
+
+  it("names an agent with neither fixed section, and a description with no examples", () => {
+    const description = "description: >\n  Implements a plan.\n\n  Not for planning.\n";
+    expect(details({ ".claude/agents/cc-x.md": agent(description, "Implement the plan.\n\n## Scope\n\nBody.\n") })).toEqual([
+      ".claude/agents/cc-x.md — its description gives no examples after the `Not for` sentence",
+      ".claude/agents/cc-x.md — it has no `## Boundaries` section",
+      ".claude/agents/cc-x.md — it has no `## Return format` or `## Verdict format` section",
+    ]);
+  });
+
+  it("names a skill whose description does not lead with its trigger, and one with two H1s", () => {
+    expect(
+      details({
+        ".claude/skills/a/SKILL.md": skill("Hands work off. Use when a task is done.", "# Hand off\n"),
+        ".claude/skills/b/SKILL.md": skill("Use when a task is done.", "# Hand off\n\n# Again\n"),
+      }),
+    ).toEqual([
+      ".claude/skills/a/SKILL.md — its description does not start `Use when`",
+      ".claude/skills/b/SKILL.md — it carries more than one H1 — a skill has exactly one",
+    ]);
+  });
+});
+
+describe("check() — agent and skill shape", () => {
+  it("fails sync --check on an agent or skill out of shape", () => {
+    const from = tree({ "cc-dev.md": "dev" }, "warden-shape-w-from-");
+    const repo = gitRepo({ "CLAUDE.md": "delegate to cc-dev", ".claude/agents/cc-dev.md": "dev" }, "warden-shape-w-repo-");
+    const canon = tree({ "shared/AGENT_GUIDE.md": "Clean.\n" }, "warden-shape-w-canon-");
+
+    expect(
+      check(repo, { trees: [{ tree: ".claude/agents", from: [from] }], files: [], slug: "forge" }, canon).map((problem) => problem.code),
+    ).toEqual(["shape", "shape", "shape"]);
   });
 });

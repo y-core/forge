@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { resolveAppRoot } from "../cli/app-root";
 import { createCommand } from "../cli/command";
 import { loadConfigModule } from "../cli/config-module";
 import type { Command } from "../cli/types";
@@ -634,18 +635,21 @@ export function defineReleaseConfig(config: Omit<ReleaseCommandConfig, "cwd">): 
 const RELEASE_BIN_FLAGS = {
   ...RELEASE_FLAGS,
   config: { type: "string" as const, description: `Release config module (default: ${DEFAULT_RELEASE_CONFIG}, optional)` },
-  root: { type: "string" as const, description: "Repository working directory (default: the working directory)" },
+  root: {
+    type: "string" as const,
+    description: "Repository working directory (default: the bin's stated root, else derived from forge's install path)",
+  },
 };
 
-/** Builds the `forge release` CLI `Command`, whose config module is optional. @public */
-export function createReleaseBinCommand(): Command<typeof RELEASE_BIN_FLAGS> {
+/** Builds the `forge release` CLI `Command`, run under `--root`, else `root`, else the app forge is installed into; its config module is optional. @public */
+export function createReleaseBinCommand(root?: string): Command<typeof RELEASE_BIN_FLAGS> {
   return createCommand({
     name: "release",
     description: "Bump version, promote the changelog, and create a git tag",
     flags: RELEASE_BIN_FLAGS,
     args: { kind: "range", min: 0, max: 1 },
     async run(args, flags, ctx) {
-      const cwd = flags.root ?? process.cwd();
+      const cwd = resolveAppRoot(flags.root ?? root);
       const loaded = await loadConfigModule<Omit<ReleaseCommandConfig, "cwd">>({
         root: cwd,
         path: flags.config ?? DEFAULT_RELEASE_CONFIG,

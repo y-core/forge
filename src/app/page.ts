@@ -142,11 +142,11 @@ export function definePage<
       if (def.onError) {
         const logger = loggerFor(c, "page", fallbackLogger);
         // The boundary never sees a recovered error, so this is the one record for it.
-        logger.error("Page handler threw", { error: serializeError(error) });
+        logger.error("Page handler threw", { thrown: serializeError(error) });
         try {
           return await def.onError(error, c);
         } catch (hookErr) {
-          logger.error("definePage onError threw", { error: serializeError(hookErr), original: serializeError(error) });
+          logger.error("definePage onError threw", { thrown: serializeError(hookErr), original: serializeError(error) });
         }
       }
       throw error;

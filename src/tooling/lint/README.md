@@ -1,7 +1,7 @@
 ---
 title: The Lint Plugin and Rule Catalogs
 description: "Forge's oxlint plugin of AST-anchored rules, and the modern-CSS catalog the gate reads."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/lint`
@@ -55,13 +55,13 @@ rulings from elsewhere in forge's governance:
 
 | Rule | Ruling or scope |
 | --- | --- |
-| `exact-markup-assertion` | [`TEST_RUNNERS.md`][testing-3e] §3e |
+| `exact-markup-assertion` | [`TEST_RUNNERS.md`][tr-3e] §3e |
 | `sql-explicit-transaction` | [`STORAGE_BINDINGS.md`][sb-1g] §1g, for runtime code |
-| `type-import-external`, `type-import-separation` | The two halves of [`FORGE_STRUCTURE.md`][la-8] §8 |
-| `data-slot-before-spread` | The ordering half of the `data-slot` contract in [`UI_SSR_COMPONENTS.md`][ssr-1c] §1c |
+| `type-import-external`, `type-import-separation` | The two halves of [`FORGE_STRUCTURE.md`][fs-8] §8 |
+| `data-slot-before-spread` | The ordering half of the `data-slot` contract in [`UI_SSR_COMPONENTS.md`][usc-1c] §1c |
 | `suppression-needs-reason` | Every rule, not only the design rules: it asks a live suppression to say why it is one |
 
-`oxlint --type-aware` already fails a stale suppression.
+The gate's `lint:types` row already fails a stale suppression, through `--report-unused-disable-directives-severity error`.
 
 `color-token-only` and `spacing-scale-only` read their vocabularies from `src/tooling/lint/data/design-scale.ts`, a generated file. Regenerate it
 with `bun run gen:design-scale`. If the file drifts from the compiled stylesheet, the gate's `validate-design-scale` step fails.
@@ -78,7 +78,7 @@ Some rules apply to one part of the tree only. To scope a rule to that part, add
 
 Forge's own `.oxlintrc.json` is a worked example of this scoping.
 
-`sql-delete-authorised` is opt-in, and forge does not turn it on for itself. To make every row removal in an app name who authorised it, enable the
+`sql-delete-authorised` is opt-in, and forge does not turn it on for itself. To make every row removal in an app name who authorized it, enable the
 rule over the app's runtime source. Then annotate each `DELETE` on the line before its `sql` fragment:
 
 ```jsonc
@@ -105,7 +105,7 @@ The rule reads past a `WITH` clause to the statement that the clause feeds. An e
 ```
 
 Name the rule rather than suppressing everything: the register rule `forge-suppression-needs-reason` asks for both the rule names and the reason.
-The lint rule checks the reason only, so it reports a bare `oxlint-disable` with no rule names only when that directive also gives no reason. A
+The lint rule reports a directive that names no rule, and separately reports a directive that gives no reason. A
 blanket directive reads as an exemption that nobody can judge later.
 
 ---
@@ -137,33 +137,16 @@ second one minted here. `MODERN_CSS_RULES` holds the minted ids, and `MODERN_CSS
 
 ---
 
-## Working on the plugin inside forge
-
-Forge loads the plugin from its source, `./src/tooling/lint/mod.ts`. A consumer loads the bundle because Node refuses to strip types from a file
-under `node_modules` ([`NAMESPACES.md`][ns-3c] §3c). Forge has no copy of itself under `node_modules`, so a rule edit takes effect with nothing
-regenerated.
-
-`plugin.node.mjs`, the file that a consumer loads, is generated (`forge-node-bundle-generated`). Run `bun run gen:bundles` in the same commit as
-any rule change. If a rule change leaves the bundle stale, the gate's `validate-tooling-lint-plugin-bundle` step re-bundles the source and fails
-on the drift.
-
-**Every import the plugin reaches spells its `.ts` extension** ([`BUILD_TOOLING.md`][bt-2n] §2n). oxlint loads the source through Node's ESM
-resolver, which does not resolve an extensionless specifier; `tsconfig.json` sets `allowImportingTsExtensions` for this reason.
-
----
-
 ## See also
 
 - [`@y-core/forge/tooling/gate`][gate-readme] — `validate-modern-css` and `validate-design-scale`, the steps that read the
   catalog and the generated scale
 - [`UI_DESIGN_GUIDANCE.md`][udg-3] §3, §4 and §5 — the stable rule-id scheme, the anti-drift gate contract, and where a new design rule is written
 
-[bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
+[fs-8]: ../../../docs/FORGE_STRUCTURE.md#8-type-declarations-live-in-typests
 [gate-readme]: ../gate/README.md
-[la-8]: ../../../docs/FORGE_STRUCTURE.md#8-type-declarations-live-in-typests
-[ns-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [sb-1g]: ../../../docs/STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
 [sot-5]: ../../../docs/SOURCE_OF_TRUTH.md#5-the-rule-register
-[ssr-1c]: ../../../docs/UI_SSR_COMPONENTS.md#1c-button-and-the-aschild-invariant
-[testing-3e]: ../../../docs/TEST_RUNNERS.md#3e-forgeexact-markup-assertion--the-enforced-form
+[tr-3e]: ../../../docs/TEST_RUNNERS.md#3e-forgeexact-markup-assertion--the-enforced-form
 [udg-3]: ../../../docs/UI_DESIGN_GUIDANCE.md#3-rule-identifier-scheme
+[usc-1c]: ../../../docs/UI_SSR_COMPONENTS.md#1c-button-and-the-aschild-invariant

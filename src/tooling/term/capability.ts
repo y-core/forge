@@ -1,7 +1,4 @@
 import type { CapabilityInput, ColorLevel } from "./types";
-// Precedence order adapted from @visulima/is-ansi-color-supported (MIT, Copyright (c) visulima),
-// itself after chalk/supports-color (MIT, Copyright (c) Sindre Sorhus)
-// https://github.com/visulima/visulima — packages/terminal/is-ansi-color-supported/src/is-color-supported.server.ts
 
 const NO_COLOR_FLAG = /^-{1,2}(?:no-color|no-colors|color=false|color=never)$/;
 const COLOR_256_FLAG = /^-{1,2}color=256$/;

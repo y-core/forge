@@ -81,7 +81,7 @@ around it:
 
 ```text
 P0  forge-ui-focus-ring        src/routes/settings.tsx:84   Close button sets `outline-none` with no replacement ring — focus is invisible when tabbing.   Add `focus-visible:ring-2 focus-visible:ring-ring`.
-P1  forge-ui-empty-state       src/routes/jobs.tsx:31       Job list renders nothing when the collection is empty on first load.   Add a `Card.Content` line plus a `secondary` Button that starts a job.
+P1  forge-ui-empty-state       src/routes/jobs.tsx:31       Job list renders nothing when the collection is empty on first load.   Render `EmptyState` with an `EmptyState.Description` and one `Button` in `EmptyState.Actions` that starts a job.
 P2  forge-ui-density-gap-scale src/routes/jobs.tsx:47        Row padding is `p-[7px]`.   Use `p-2`.
 P3  <rule-id>                  src/routes/jobs.tsx:12        …   …
 ```

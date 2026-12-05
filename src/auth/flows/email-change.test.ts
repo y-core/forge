@@ -397,7 +397,7 @@ describe("createEmailChangeFlow — delivery", () => {
   const expectedRecord = {
     level: "error",
     message: "auth.email-change.deliver.failed",
-    data: { error: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
+    data: { thrown: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
   };
 
   for (const { name, seed } of [
@@ -492,7 +492,7 @@ describe("createEmailChangeFlow — the notice a completed move sends", () => {
         {
           level: "error",
           message: "auth.security-notice.failed",
-          data: { type: "email-changed", error: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
+          data: { type: "email-changed", thrown: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
         },
       ],
     });

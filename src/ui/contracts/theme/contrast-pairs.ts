@@ -222,7 +222,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   {
     token: "--status-danger-strong-foreground",
-    role: "the text of a failure chip — `Badge tone='destructive'`, rendered at `text-xs`",
+    role: "the text of a filled failure chip one stop in, which no forge component renders",
     step: "--red-11",
     foreground: fixed("--red-11"),
     background: fixed("--status-danger-strong"),
@@ -240,7 +240,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   {
     token: "--status-warning-strong-foreground",
-    role: "the text of a warning chip — `Badge tone='warning'`, rendered at `text-xs`",
+    role: "the text of a filled warning chip one stop in, which no forge component renders",
     step: "--yellow-11",
     foreground: fixed("--yellow-11"),
     background: fixed("--status-warning-strong"),
@@ -258,7 +258,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   {
     token: "--status-success-strong-foreground",
-    role: "the text of a success chip — `Badge tone='success'`, rendered at `text-xs`",
+    role: "the text of a filled success chip one stop in, which no forge component renders",
     step: "--emerald-11",
     foreground: fixed("--emerald-11"),
     background: fixed("--status-success-strong"),
@@ -276,7 +276,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   },
   {
     token: "--status-info-strong-foreground",
-    role: "the text of an informational chip — `Badge tone='info'`, rendered at `text-xs`",
+    role: "the text of a filled informational chip one stop in, which no forge component renders",
     step: "--blue-11",
     foreground: fixed("--blue-11"),
     background: fixed("--status-info-strong"),

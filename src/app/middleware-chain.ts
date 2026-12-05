@@ -344,8 +344,8 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   }
   if (options.before?.length) app.use("*", ...options.before);
   if (options.requestId !== false) app.use("*", requestId({ trustCfHeaders }));
-  if (options.logging) app.use("*", requestLogger<Bindings>(options.logging));
   app.use("*", createSecurityHeaders(options.securityHeaders));
+  if (options.logging) app.use("*", requestLogger<Bindings>(options.logging));
   if (options.bindings) app.use("*", validateBindings(options.bindings));
   if (specs.length > 0) app.use("*", validateBindings(bindingSetSchema(specs)));
   if (session) app.use("*", session, assertSessionSet);

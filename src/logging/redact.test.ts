@@ -94,12 +94,12 @@ describe("an application's `also` over its own `name` and `message` fields", () 
     const thrown = new TypeError("x.y is not a function");
     const policy = defineLogRedaction({ also: ["name", "message"] });
 
-    const result = applyLogRedaction({ name: "Jane Example", message: "hello", error: serializeError(thrown) }, policy);
+    const result = applyLogRedaction({ name: "Jane Example", message: "hello", thrown: serializeError(thrown) }, policy);
 
     expect(result).toStrictEqual({
       name: LOG_REDACTED,
       message: LOG_REDACTED,
-      error: { type: "TypeError", detail: "x.y is not a function", stack: thrown.stack },
+      thrown: { type: "TypeError", detail: "x.y is not a function", stack: thrown.stack },
     });
   });
 });

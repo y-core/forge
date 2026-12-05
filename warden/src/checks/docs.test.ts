@@ -3,7 +3,16 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { checkDocs, findCodeFences, stripFences, validateNoRot } from "./docs";
+import { checkResult } from "../../../src/tooling/gate/finding";
+import { checkDocs as checkEveryDoc, type DocsCheckConfig, findCodeFences, stripFences, validateNoRot } from "./docs";
+import { DOC_STANDARD_LEVELS } from "./docs-style";
+
+// The documentation-standard rules are held by `docs-style.test.ts`; each case here reads only the rules it names.
+function checkDocs(config: DocsCheckConfig) {
+  const result = checkEveryDoc(config);
+  const findings = result.findings.filter((finding) => finding.rule === undefined || !(finding.rule in DOC_STANDARD_LEVELS));
+  return checkResult(findings, result.summary);
+}
 
 const roots: string[] = [];
 afterAll(() => {
@@ -30,7 +39,7 @@ function docWithSub(title: string, body: string): string {
 }
 
 function index(...rows: string[]): string {
-  return `# CLAUDE.md\n\n## Governing Documents\n\n${rows.join("\n")}\n`;
+  return `# CLAUDE.md\n\n## Governing documents\n\n${rows.join("\n")}\n`;
 }
 
 const REGISTER = { "docs/SOURCE_OF_TRUTH.md": doc("Source of Truth", "Each fact and the file that owns it.") };
@@ -49,7 +58,7 @@ describe("checkDocs() — nested document discovery", () => {
     const result = run(root);
 
     expect(result.ok).toBe(true);
-    expect(result.summary).toBe("2 documents verified, 0 warnings.");
+    expect(result.summary).toStartWith("2 documents verified,");
   });
 
   it("does not require a document to be registered anywhere — documents live in known directories, so nothing lists them", () => {
@@ -913,10 +922,10 @@ describe("checkDocs() — extra directories", () => {
 
     const result = checkDocs({ root, packageName: "@y-core/forge", exports: {}, extraDirs: [{ dir: "corpus", numbered: true }] });
 
-    expect(result.findings.map((finding) => finding.message)).toEqual([
-      "unnumbered heading `Verify` — every section needs a citable number",
-      "missing YAML frontmatter",
-      "no `## 0. Quick Reference` — the document has no section map",
+    expect(result.findings.map((finding) => `${finding.level}: ${finding.message}`)).toEqual([
+      "fail: unnumbered heading `Verify` — every section needs a citable number",
+      "fail: missing YAML frontmatter",
+      "fail: no `## 0. Quick Reference` — the document has no section map",
     ]);
   });
 
@@ -1397,5 +1406,69 @@ describe("checkDocs() — chunk ids", () => {
     const root = fixtureRoot(corpus("Cite `dependency:README.md#9`, `canon:CODE_RULES.md` and `canon:<path>#<section>`."));
 
     expect(runIds(root)).toEqual([]);
+  });
+});
+
+describe("checkDocs() — the documentation-standard rules", () => {
+  const standard = (root: string) =>
+    checkEveryDoc({ root, packageName: "@y-core/forge", exports: {} })
+      .findings.filter((finding) => finding.rule !== undefined)
+      .map(({ level, rule, file }) => `${level} ${rule} ${file}`);
+
+  const opened = (title: string, body: string) =>
+    `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n# ${title}\n\n` +
+    `> What it decides.\n>\n> Reader: a developer.\n\n## 0. Quick Reference\n\n- §1 The one rule: what it decides\n\n## 1. The one rule\n\n${body}\n`;
+
+  it("passes a numbered document that opens, cites and heads its sections to the standard", () => {
+    const root = fixtureRoot({
+      ".decisions/TESTING.md": opened("Testing", "See [`TEST_RUNNERS.md`][tr-1] §1.\n\n[tr-1]: ./TEST_RUNNERS.md#1-the-one-rule"),
+      ".decisions/TEST_RUNNERS.md": opened("Test runners", "Body."),
+    });
+
+    expect(standard(root)).toEqual([]);
+  });
+
+  it("fails on a title-case heading, a short title, a bare link, a stray link id and a missing opening", () => {
+    const root = fixtureRoot({
+      ".decisions/TESTING.md": doc("Testing", "### 1a. Runner Rules\n\nSee [here][runners-1].\n\n[runners-1]: ./TEST_RUNNERS.md#1-the-one-rule"),
+      ".decisions/TEST_RUNNERS.md": opened("Test runners", "Body."),
+    });
+
+    const result = checkEveryDoc({ root, packageName: "@y-core/forge", exports: {} });
+
+    expect(result.ok).toBe(false);
+    expect(standard(root)).toEqual([
+      "fail agent-guide-sentence-case-headings .decisions/TESTING.md",
+      "fail agent-guide-descriptive-link-text .decisions/TESTING.md",
+      "fail agent-guide-link-id-initials .decisions/TESTING.md",
+      "fail agent-guide-opening-blockquote .decisions/TESTING.md",
+      "fail agent-guide-heading-length .decisions/TESTING.md",
+      "fail agent-guide-heading-length .decisions/TESTING.md",
+    ]);
+  });
+
+  it("holds a README beside a `mod.ts` to the namespace shape, and one without to the container shape", () => {
+    const readme = "# http\n\nYou need a response.\n\n## Returning a response\n\nBody.\n\n## See also\n\nBody.\n";
+    const root = fixtureRoot({ "src/http/README.md": readme, "src/http/mod.ts": "export {};\n", "src/notes/README.md": readme });
+
+    expect(standard(root)).toEqual(["fail agent-guide-readme-shape src/http/README.md", "fail agent-guide-readme-shape src/http/README.md"]);
+  });
+
+  it("asks no opening blockquote of a numbered extra directory whose own ruling opens each file with a paragraph", () => {
+    const paragraph = `---\ntitle: Floor\ndescription: "One sentence describing what this document governs."\n---\n\n# Floor\n\nWhat the floor holds, for a UI author.\n\n## 0. Quick Reference\n\n- §1 The one rule: what it decides\n\n## 1. The one rule\n\nBody.\n`;
+    const root = fixtureRoot({ "corpus/floor.md": paragraph });
+    const opening = (openingParagraph: boolean) =>
+      checkEveryDoc({ root, packageName: "@y-core/forge", exports: {}, extraDirs: [{ dir: "corpus", numbered: true, openingParagraph }] })
+        .findings.filter((finding) => finding.rule === "agent-guide-opening-blockquote")
+        .map(({ level, file }) => `${level} ${file}`);
+
+    expect(opening(true)).toEqual([]);
+    expect(opening(false)).toEqual(["fail corpus/floor.md"]);
+  });
+
+  it("asks no opening blockquote and no title length of a document that is not numbered", () => {
+    const root = fixtureRoot({ "src/notes/README.md": "# Notes\n\nYou need notes.\n\n## Rules\n\nBody.\n\n## See also\n\nBody.\n" });
+
+    expect(standard(root)).toEqual([]);
   });
 });

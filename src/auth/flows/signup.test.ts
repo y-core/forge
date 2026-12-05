@@ -211,7 +211,7 @@ describe("createSignupFlow — a store failure returned inside the deferred work
           {
             level: "error",
             message: "auth.signup.issue.failed",
-            data: { error: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
+            data: { thrown: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
           },
         ],
       });
@@ -249,7 +249,7 @@ describe("createSignupFlow — an insert that loses a race for the address", () 
         {
           level: "error",
           message: "auth.signup.issue.failed",
-          data: { error: { type: "AuthStoreError", detail: reread.message, stack: reread.stack } },
+          data: { thrown: { type: "AuthStoreError", detail: reread.message, stack: reread.stack } },
         },
       ],
     });
@@ -268,7 +268,7 @@ describe("createSignupFlow — an insert that loses a race for the address", () 
         {
           level: "error",
           message: "auth.signup.issue.failed",
-          data: { error: { type: "AuthStoreError", detail: conflict.message, stack: conflict.stack } },
+          data: { thrown: { type: "AuthStoreError", detail: conflict.message, stack: conflict.stack } },
         },
       ],
     });
@@ -304,7 +304,7 @@ describe("createSignupFlow — a throw inside the deferred work", () => {
         {
           level: "error",
           message: "auth.signup.issue.failed",
-          data: { error: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
+          data: { thrown: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
         },
       ]);
     });

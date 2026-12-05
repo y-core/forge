@@ -30,7 +30,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
 
   function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
     return work.catch((error: unknown) => {
-      logger.error("auth.signin.issue.failed", { error: serializeError(error) });
+      logger.error("auth.signin.issue.failed", { thrown: serializeError(error) });
       return "unavailable";
     });
   }
@@ -38,7 +38,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
   async function issue(email: string, at: number, caller: AuthFactorCaller): Promise<AuthIssueOutcome> {
     const found = await options.users.findByEmailKey(normalizeEmail(email));
     if (!found.ok) {
-      logger.error("auth.signin.issue.failed", { error: serializeError(found.error) });
+      logger.error("auth.signin.issue.failed", { thrown: serializeError(found.error) });
       return "unavailable";
     }
     if (!found.data) return issueAuthDecoy(decoy, at);

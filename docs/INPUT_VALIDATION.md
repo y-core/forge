@@ -1,54 +1,56 @@
 ---
 title: Input Validation
-description: "The valibot facade, form parsing and its byte cap, CSRF protection, Turnstile bot defence, and the validate-at-boundary rule."
+description: "The valibot facade, form parsing and its byte cap, CSRF protection, Turnstile bot defense, and the validate-at-boundary rule."
 audience: consumer
 ---
 
-# Input Validation
+# Input validation
 
-> Owns the validation and form-parsing pipeline: the valibot facade, `defineAction`'s schema contract, body parsing and its byte cap, CSRF, and
-> Turnstile.
+> Owns forge's validation and form-parsing surface: the valibot facade, `defineAction`'s schema contract, body parsing and its byte cap, CSRF,
+> and Turnstile.
 >
-> Defers to: [`FORGE_ERRORS.md`][eh-1c] §1c for `ValidationResult` and §2c for rendering its message list; [`SECURITY_HARDENING.md`][sh] for the
-> transport-layer guards that sit in front of these; [`TEST_RUNNERS.md`][testing-3a] §3a for the HTML-entity assertion rule.
+> Reader: a developer who validates input or protects a form in a forge app, or who reviews how one does.
+>
+> Defers to: [`BOUNDARIES.md`][b-3] §3 for the validate-at-boundary rule and the ordered validation steps this surface implements;
+> [`FORGE_ERRORS.md`][fe-1c] §1c for `ValidationResult` and §2c for rendering its message list; [`SECURITY_HARDENING.md`][sh] for the
+> transport-layer guards that sit in front of these; [`TEST_RUNNERS.md`][tr-3a] §3a for the HTML-entity assertion rule.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 Validation Namespace: the valibot facade and the action pipeline
-- §1a v Namespace — Complete valibot Re-Export: the facade rule, and what the namespace exports beside `v`
-- §1b v.safeParse with abortEarly: the form-validation default, which formatter a caller may read, and `safeCheck` — the one env message an author
-  may vouch for
-- §1d defineAction — The Schema Contract: the only way to reach a handler, what its guards consume, and the failure modes
-- §2 Form Namespace — Body Parsing: FormData in, with a byte cap
-- §2c parseFormData — Body Read with Size Limit: the two-way byte cap and 413
-- §3 CSRF Protection: the app's policy, keys, token minting
-- §3a The CSRF Policy — Guard Mutating Routes: the chain's one policy, what it refuses and with which status, the token's lifetime, and the
+- §1 Validation namespace (valibot facade): the facade and the action pipeline
+- §1a `v` namespace — complete valibot re-export: the facade rule, and what the namespace exports beside `v`
+- §1b `v.safeParse` with `abortEarly`: the form-validation default, which formatter a caller may read, and `safeCheck` — the one env message an
+  author may vouch for
+- §1d `defineAction` — the schema contract: the only way to reach a handler, what its guards consume, and the failure modes
+- §2 Form namespace — body parsing: FormData in, with a byte cap
+- §2c `parseFormData` — body read with size limit: the two-way byte cap and 413
+- §3 CSRF protection — the policy, keys, token minting
+- §3a The CSRF policy — guard mutating routes: the chain's one policy, what it refuses and with which status, the token's lifetime, and the
   required `subject`
-- §3b The CSRF Key Ring: import, rotation and the `csrf` subkey
-- §3c mintCsrf — Token Minting for Form Injection: path scoping
-- §3d createCsrfToken and verifyCsrfToken: the lower-level API
-- §4 Bot Protection: Turnstile
-- §4a verifyTurnstile — Cloudflare Turnstile CAPTCHA: options, `expectedHostname`, and failing closed
-- §4b Guard Refusal Shape and Its Residual Oracle: why a guard answers as a validation failure, and the residual that leaves
-- §5 Config Schemas: startup validation of credentials
-- §5a CsrfConfigSchema: hex key-ring validation
-- §5b TurnstileConfigSchema: site and secret key validation
-- §6 Validate-at-Boundary Rule: pointer to the governance rule that owns it
+- §3b The CSRF key ring — import and rotation: the `csrf` subkey every token is signed under
+- §3c `mintCsrf` — token minting for form injection: path scoping
+- §3d `createCsrfToken` and `verifyCsrfToken` — lower-level API: for a route the policy cannot cover
+- §4 Bot protection — Turnstile
+- §4a `verifyTurnstile` — Cloudflare Turnstile CAPTCHA: options, `expectedHostname`, and failing closed
+- §4b Guard refusal shape and its residual oracle: why a guard answers as a validation failure, and the residual that leaves
+- §5 Config schemas for CSRF and Turnstile: startup validation of credentials
+- §5a `CsrfConfigSchema` — CSRF secret validation: the key ring's length floor at parse
+- §5b `TurnstileConfigSchema` — Turnstile credentials validation: the shape a keys override returns, and the per-request read
 
 ---
 
-## 1. Validation Namespace (valibot facade)
+## 1. Validation namespace (valibot facade)
 
-### 1a. `v` Namespace — Complete valibot Re-Export
+### 1a. `v` namespace — complete valibot re-export
 
-The facade is what keeps the valibot version single-sourced and lets forge bound its surface ([`FORGE_REVIEW.md`][fr-3b] §3b holds the import rule).
+The facade is what keeps the valibot version single-sourced and lets forge bound its surface ([`CODE_RULES.md`][cr-3b] §3b holds the import rule).
 
 **`v` is complete, but it is not alone.** The namespace also ships forge's own schema and issue helpers, and they are named exports sitting _beside_
 `v`, never members of it; `src/validation/mod.ts` is authoritative for the list. `src/validation/README.md` shows the import and a worked schema.
 
-**A helper sits beside `v` only while it carries behaviour the pinned valibot does not.** Where valibot covers the behaviour itself, forge ships no
+**A helper sits beside `v` only while it carries behavior the pinned valibot does not.** Where valibot covers the behavior itself, forge ships no
 second name for it: the unknown-key guarantee in §1d is `v.strictObject`'s own, and nothing wraps it.
 
 ### 1b. `v.safeParse` with `abortEarly`
@@ -63,7 +65,7 @@ each a disclosure: `issue.message` embeds the rejected value, `issue.expected` c
 `issue.input` is the submission itself.
 
 **No forge renderer reproduces `issue.message` on any channel, an operator's included**: a log is no safe home for a rejected value
-([`BOUNDARIES.md`][boundaries-4a] §4a), and the env validator's throw reaches the logger, the KV log channel and the debug `500` body. Env
+([`BOUNDARIES.md`][b-4a] §4a), and the env validator's throw reaches the logger, the KV log channel and the debug `500` body. Env
 validation renders `field: reason` from `issue.type`, a closed vocabulary that carries neither caller text nor schema text.
 
 **`safeCheck` is the one message that survives, and only because its author vouched for it.** Every `v.check` in a schema shares the single issue
@@ -79,7 +81,7 @@ locates it.
 **Omit `abortEarly` only where a response is meant to enumerate every failing field**, as an API's may: a caller can lengthen such a refusal by
 adding fields.
 
-### 1d. `defineAction` — The Schema Contract
+### 1d. `defineAction` — the schema contract
 
 `defineAction` ([`ROUTING_AND_MIDDLEWARE.md`][ram-2e] §2e) reads the body, runs the route's body-content guards, validates against the schema and
 delegates to `handle`; `ActionDefinition` (`src/app/types.ts`) holds the options.
@@ -144,9 +146,9 @@ body-content guard is expressible as middleware. A rate limit keyed by identity 
 
 ---
 
-## 2. Form Namespace — Body Parsing
+## 2. Form namespace — body parsing
 
-### 2c. `parseFormData` — Body Read with Size Limit
+### 2c. `parseFormData` — body read with size limit
 
 `parseFormData` takes the request context and **memoizes the parse per request**, so CSRF verification and the action handler share one body read.
 
@@ -174,19 +176,20 @@ already gone and no cap can serve it — so `parseFormData` throws a distinct wi
 
 ---
 
-## 3. CSRF Protection — the Policy, Keys, Token Minting
+## 3. CSRF protection — the policy, keys, token minting
 
-### 3a. The CSRF Policy — Guard Mutating Routes
+### 3a. The CSRF policy — guard mutating routes
 
 **An app's CSRF protection is its one policy, the chain's `csrf`**, and [`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f owns why there is one and no
 inline verifier. The policy takes `CsrfPolicyOptions`, plus `paths`, `exclude` and `unboundPaths`. Its mint stage publishes a minter
 (`csrfMinterCtx`, reached through `mintCsrf`) on every request the policy covers, mints a path-bound token only when asked, and on a mutation
 arms a check of the submitted token against the key ring resolved from the configured secret. Where that check runs, on which requests,
 and through which hook it refuses are the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e), in the order
-[`BOUNDARIES.md`][boundaries-apps-2c] §2c sets.
+[`BOUNDARIES.md`][b-2c] §2c sets.
 
 The token is read from the `X-CSRF-Token` header, falling back to the `_csrf` form field (`CSRF_FIELD_DEFAULT`; override with `tokenField` /
-`headerName`). **The policy answers `403` when the token is absent, malformed, expired, path-mismatched, subject-mismatched, or badly signed.**
+`headerName`). **The policy answers `403` when the token is absent, malformed, expired, path-mismatched, subject-mismatched, badly signed, or
+signed by a key the ring does not hold;** the `Refusal` type (`src/context/types.ts`) lists every reason.
 
 <!-- rule:forge-csrf-field-name-derived --> `tokenField` renames the field per policy, so a module that spells the default reads a field the policy
 may not write. `csrfFieldCtx` carries the name the policy in force chose ([`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a).
@@ -233,7 +236,7 @@ contact form posts with no session to read. A path there is verified without a s
 The patterns take `app.use`'s syntax and compile when the chain is built, so a malformed one throws at registration. A path that takes a
 mutation with no token at all stays on `exclude` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
-### 3b. The CSRF Key Ring — Import and Rotation
+### 3b. The CSRF key ring — import and rotation
 
 CSRF tokens are signed under a `KeyRing` from `@y-core/forge/crypto/keyring`. Its secrets are hex-encoded strings held to
 [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, comma-joined newest first in one variable. **Build the ring with
@@ -245,21 +248,21 @@ oldest once the token lifetime has elapsed.**
 **Every token is signed under the ring's `csrf` subkey, never a root secret.** A ring shared with R2 signed URLs or at-rest sealing therefore
 shares no key with them.
 
-### 3c. `mintCsrf` — Token Minting for Form Injection
+### 3c. `mintCsrf` — token minting for form injection
 
 **`mintCsrf(c, path)` scopes a token to one action URL** — `c.url.pathname` when the form posts back to where it was rendered — and throws on a
 route the policy installed no minter for (§3a). **Each form render mints its own token:** the token carries the minting request's timestamp and
 subject, so a token cached across requests ages from the first render and fails `subject-mismatch` under another session.
 
-### 3d. `createCsrfToken` and `verifyCsrfToken` — Lower-Level API
+### 3d. `createCsrfToken` and `verifyCsrfToken` — lower-level API
 
 **Use this API only when the chain's policy cannot cover the route** — a custom JSON API with non-standard token transport. It is path-scoped like
-`mintCsrf`, its freshness default is the policy's (§3a), and its `CsrfResult` reason code is never sent to a client ([`FORGE_ERRORS.md`][eh-1c]
+`mintCsrf`, its freshness default is the policy's (§3a), and its `CsrfResult` reason code is never sent to a client ([`FORGE_ERRORS.md`][fe-1c]
 §1c).
 
 ---
 
-## 4. Bot Protection — Turnstile
+## 4. Bot protection — Turnstile
 
 ### 4a. `verifyTurnstile` — Cloudflare Turnstile CAPTCHA
 
@@ -292,9 +295,12 @@ normally there too. Every other build — `wrangler deploy`, and a plain `wrangl
 
 **There is no env var and no option, so nothing the deployed Worker reads can turn it on.** The testing-secret list lives in
 `src/form/turnstile.dev.ts`, which `verifyTurnstile` reaches only through the `#relax/turnstile` import; its default target refuses every testing
-secret, so a deployed bundle holds neither the list nor the skip ([`NAMESPACES.md`][namespaces-5i] §5i). It is the containment the extra origins
+secret, so a deployed bundle holds neither the list nor the skip ([`NAMESPACES.md`][n-5i] §5i). It is the containment the extra origins
 have ([`SECURITY_HARDENING.md`][sh-3f] §3f): a relaxation computed from an env check in the shared path is ruled out, and the build that deploys
 cannot select the module that holds it.
+
+**`TURNSTILE_TEST_KEYS`, the keys a test passes, are exported from `@y-core/forge/testing/form` and from no runtime subpath**, so no production
+Worker can ship them by accident.
 
 **`expectedAction` works only when the widget minted the token with one.** The action rides on the token, so `<Turnstile action='…'>`
 ([`UI_CLIENT_RUNTIME.md`][ucr-2f] §2f) is the other half of this option — set one without the other and every token is either refused or unscoped,
@@ -309,13 +315,13 @@ refused anyway, and `onBotDetected` receives the reason so an app can tell an ou
 
 <!-- rule:forge-turnstile-secret-server-only --> `siteKey` is the client-side half.
 
-### 4b. Guard Refusal Shape and Its Residual Oracle
+### 4b. Guard refusal shape and its residual oracle
 
 **A tripped guard answers in the shape of a validation refusal**, naming a field the schema declares and never the token field the guard consumed,
 so a bot reading only the response cannot tell a Turnstile rejection from a failed field (§1b bounds the same response to one issue).
 
 **The named field is the schema's _first declared_ field, and that is an accepted residual, not a bug.** A caller who knows its own body would have
-validated can still infer that the refusal came from a guard. Closing it means synthesising a plausible per-submission field, which manufactures a
+validated can still infer that the refusal came from a guard. Closing it means synthesizing a plausible per-submission field, which manufactures a
 second, richer signal; forge takes the narrower residual. An app that needs the distinction hidden from a knowledgeable caller supplies
 `onBotDetected` and renders its own response.
 
@@ -326,35 +332,29 @@ is unchanged; only the server-side record is.
 
 ---
 
-## 5. Config Schemas
+## 5. Config schemas for CSRF and Turnstile
 
-### 5a. `CsrfConfigSchema` — CSRF Secret Validation
+### 5a. `CsrfConfigSchema` — CSRF secret validation
 
 It holds a key ring to the length half of [`SECURITY_HARDENING.md`][sh-8] §8 at parse.
 
-<!-- rule:forge-csrf-config-via-store --> `parseKeyRingSecrets` only splits the value, so a raw string skips that check.
+<!-- rule:forge-csrf-config-via-store --> `parseKeyRingSecrets` only splits the value, so a raw string reaches the length check only when
+`importKeyRing` runs: as a `500` on the first request that mints or verifies a token, rather than where the app validates its config.
 
-### 5b. `TurnstileConfigSchema` — Turnstile Credentials Validation
+### 5b. `TurnstileConfigSchema` — Turnstile credentials validation
 
 It is the shape an `AuthTurnstileOptions.keys` override returns. **The default reads each key per request through
 `requiredGroup`, and only where it is used**, so a missing or blank key throws `Invalid environment: <KEY>: missing` and the guarded page or
 submission answers 500 — never an unguarded form.
 
----
-
-## 6. Validate-at-Boundary Rule
-
-See [`BOUNDARIES.md`][boundaries-3] §3 for the validate-at-boundary rule and the ordered validation steps. This document owns only the concrete
-surface each step calls.
-
 [am-8]: ./AUTH_MOUNTING.md#8-turnstile-on-the-anonymous-forms
-[boundaries-3]: ../warden/canon/libs/BOUNDARIES.md#3-validate-at-the-boundary
-[boundaries-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
-[boundaries-apps-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+[b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+[b-3]: ../warden/canon/libs/BOUNDARIES.md#3-validate-at-the-boundary
+[b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
-[eh-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
-[fr-3b]: ./FORGE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
-[namespaces-5i]: ./NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
+[cr-3b]: ../warden/canon/shared/CODE_RULES.md#3b-the-validation-facade
+[fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
+[n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [ram-2b]: ./ROUTING_AND_MIDDLEWARE.md#2b-action-only-routes-with-defineaction
 [ram-2d]: ./ROUTING_AND_MIDDLEWARE.md#2d-the-shared-submission-pipeline
 [ram-2e]: ./ROUTING_AND_MIDDLEWARE.md#2e-a-page-or-action-names-its-route
@@ -366,5 +366,5 @@ surface each step calls.
 [sh-3f]: ./SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret
-[testing-3a]: ./TEST_RUNNERS.md#3a-the-encoding-map
+[tr-3a]: ./TEST_RUNNERS.md#3a-the-encoding-map
 [ucr-2f]: ./UI_CLIENT_RUNTIME.md#2f-turnstile--the-token-its-messages-and-the-theme

@@ -3,7 +3,7 @@ title: Layout and Spacing
 description: "Why most wrong-looking layouts are wrong in their distances rather than their structure, and the spacing scale that relates them."
 ---
 
-# Layout and Spacing
+# Layout and spacing
 
 This file sets the spacing, stacking and width of a forge surface, for an author who lays one out or a reviewer who checks it. Most layouts
 that look wrong are not wrong in structure. They are wrong in the distances between things — gaps picked one at a time, each defensible alone,
@@ -14,10 +14,10 @@ none of them related to any other.
 ## 0. Quick Reference
 
 - §1 The scale is the vocabulary: a small chosen step set, and the 25% test that keeps two steps distinct
-- §2 Ambiguous spacing: more space around a group than within it, at a ratio of at least two
+- §2 Ambiguous spacing hides group boundaries: more space around a group than within it, at a ratio of at least two
 - §2a Worked example — a form: the gaps `FormField.Group` and `FormField.Content` already encode
 - §2b Worked example — a card: `Card`'s section padding, and why content goes in the sections
-- §3 Stacking: at most three layers, and what a deeper pile should be instead
+- §3 Stacking a pile with `Stack`: at most three layers, and what a deeper pile should be instead
 - §4 Width and the measure: which ceiling each kind of region takes, and when none applies
 - §5 Tables and lists: two comparable columns make a table; one value per record makes a list
 - §6 Grouping without borders: proximity, then a muted panel or `Separator`, then a `Card` last
@@ -34,7 +34,7 @@ legality. `forge-ui-spacing-scale-only` is the Floor — no arbitrary values, no
 
 <!-- rule:forge-ui-layout-step-distance -->
 
-## 2. Ambiguous spacing
+## 2. Ambiguous spacing hides group boundaries
 
 <!-- rule:forge-ui-layout-group-gap-ratio --> A group of elements reads as a group when there is more space _around_ it than _within_ it. When the
 two are equal — or worse, inverted — the reader has to parse the content to find the boundaries. That is work the layout was supposed to do.
@@ -112,7 +112,7 @@ each contributes its own 20px of vertical padding. The header's bottom border al
 
 <!-- rule:forge-ui-layout-gap-over-margin -->
 
-## 3. Stacking
+## 3. Stacking a pile with `Stack`
 
 <!-- rule:forge-ui-layout-stack-depth --> A `Stack` layers its children in one cell: the first child is the readable one and the next two peek out
 behind it, fanned towards `placement`. It is for a pile the reader will open — a deck of cards, a bundle of thumbnails — where the offset says
@@ -126,7 +126,7 @@ behind it, fanned towards `placement`. It is for a pile the reader will open —
 | Region | Reach for |
 | --- | --- |
 | A body-copy column | `max-w-prose` |
-| A centred form or settings panel | `max-w-md` to `max-w-xl` |
+| A centered form or settings panel | `max-w-md` to `max-w-xl` |
 | A page's main content column | `max-w-5xl` to `max-w-7xl`, with `mx-auto` |
 | A data table | no ceiling; bound the scroll instead |
 
@@ -193,11 +193,11 @@ is right for a primary content column and wrong for a sidebar, a panel, or anyth
 import { ScrollArea } from "@y-core/forge/ui/core";
 
 <ScrollArea class='h-72'>
-  <ScrollArea.Viewport label='Rows' class='pr-3'>{rows}</ScrollArea.Viewport>
+  <ScrollArea.Viewport label='Rows' class='pe-3'>{rows}</ScrollArea.Viewport>
 </ScrollArea>;
 ```
 
-`ScrollArea.Viewport` keeps the platform's own scrolling and its own scrollbar, so the bound costs nothing in behaviour. Height comes from the scale
+`ScrollArea.Viewport` keeps the platform's own scrolling and its own scrollbar, so the bound costs nothing in behavior. Height comes from the scale
 like every other distance — `forge-ui-spacing-scale-only` applies to `h-*` as much as to `gap-*`, and [`../floor.md`][floor] states when a
 viewport-relative height is legitimate instead.
 

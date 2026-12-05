@@ -154,7 +154,7 @@ export interface CloudflareWorkerStepOptions {
   configFiles?: boolean;
   /** Whether to check the synced `.claude/` trees against the installed corpus. Defaults to `false`. */
   warden?: boolean;
-  /** Application root, needed by the asset-root and design checks. Defaults to `process.cwd()`. */
+  /** Application root every row reads. Defaults to the app forge is installed into, and throws when forge is installed under none. */
   root?: string;
   /** Whether to emit the `forge db` rows: the digests in `static`, the lint and the replay in `runtime`. Defaults to `false`. */
   db?: boolean;

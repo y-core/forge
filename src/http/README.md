@@ -34,7 +34,7 @@ pdfResponse(bytes); // rendered bytes + application/pdf
 The second argument is the status (`200` by default). The third argument is extra headers.
 
 **`pdfResponse` takes bytes and nothing more.** The bytes can come from [`@y-core/forge/render/pdf`][pdf-readme] or from a byte array you built
-yourself. This namespace sees them only as a `BufferSource` ([`NAMESPACES.md`][namespaces-5j] §5j). A download filename is a header, not an option
+yourself. This namespace sees them only as a `BufferSource` ([`NAMESPACES.md`][n-5j] §5j). A download filename is a header, not an option
 of its own: build it with `ContentDisposition` ([Setting a header][header-section]) and pass it through `headers`.
 
 ```ts
@@ -92,9 +92,9 @@ function returnTo(url: URL) {
 | Candidate | Result |
 | --- | --- |
 | `/dashboard?tab=1#top` | `/dashboard?tab=1#top` |
-| `/foo/../bar` | `/bar` — resolved and normalised |
+| `/foo/../bar` | `/bar` — resolved and normalized |
 | `//evil.example`, `/\evil.example` | the fallback — a browser reads both as a host |
-| `/..//evil.example/x` | the fallback — normalisation can open an authority the raw string did not have |
+| `/..//evil.example/x` | the fallback — normalization can open an authority the raw string did not have |
 | `https://evil.example/x`, `javascript:alert(1)` | the fallback |
 | `#top`, `?`, `""`, `null` | the fallback |
 
@@ -147,10 +147,10 @@ const header = await themeCookie.serialize("dark");
 throws on a lone surrogate, because UTF-8 cannot represent it and it would not survive a round trip. `serialize` also throws when the `Set-Cookie`
 header is larger than a browser stores, because the browser would discard it.
 
-**`COOKIE_ATTRIBUTES_DEFAULT` is the shape every framework-set cookie takes:** `Path=/`, `SameSite=Lax`, `HttpOnly` and `Secure`. The signed
+**`COOKIE_ATTRIBUTES_DEFAULT` is the shape every framework-set cookie takes**, and the constant holds its attributes. The signed
 cookie, the flash cookie and the `d1Sessions` bookmark cookie all use it. An unsigned cookie takes its `Path` and `SameSite` and leaves `HttpOnly`
 and `Secure` off, so a theme stays readable from script. A `__Host-` or `__Secure-` name is `Secure` regardless. A `__Host-` name with a
-`domain`, or with a `path` other than `/`, throws ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
+`domain`, or with a `path` other than `/`, throws ([`SECURITY_HARDENING.md`][sh-9a] §9a).
 
 ---
 
@@ -201,22 +201,22 @@ path contains a space, percent-encode it before you pass it in.
 
 ## See also
 
-- [`docs/FORGE_ERRORS.md`][eh] — where a fragment's status goes, and the `htmlResponse` render path
-- [`docs/NAMESPACES.md`][namespaces-5d] §5d — why every HTTP output concern lands here rather than in `@remix-run/headers`, and escaping does not
+- [`docs/FORGE_ERRORS.md`][fe] — where a fragment's status goes, and the `htmlResponse` render path
+- [`docs/NAMESPACES.md`][n-5d] §5d — why every HTTP output concern lands here rather than in `@remix-run/headers`, and escaping does not
 - [`src/html/README.md`][html-readme] — the escaping primitives and the `SafeHtml` type the body builders take
 - [`src/render/htmx/README.md`][htmx-readme] — the status banners and `HX-*` directives a fragment response carries
 - [`src/render/jsx/README.md`][jsx-readme] — `renderPage` and `renderToString`, the usual producers of the bodies these builders send
 - [`src/session/README.md`][session-readme] — signed cookies, preferred over the raw `SetCookie` builder for a value that the server trusts
 
 [cookie-section]: #storing-a-non-sensitive-cookie
-[eh]: ../../docs/FORGE_ERRORS.md
+[fe]: ../../docs/FORGE_ERRORS.md
 [header-section]: #setting-a-header-other-than-content-type
 [html-readme]: ../html/README.md
 [htmx-readme]: ../render/htmx/README.md
 [jsx-readme]: ../render/jsx/README.md
-[namespaces-5d]: ../../docs/NAMESPACES.md#5d-http--responses-headers-and-paths
-[namespaces-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[n-5d]: ../../docs/NAMESPACES.md#5d-http--responses-headers-and-paths
+[n-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
 [pdf-readme]: ../render/pdf/README.md
-[ram-3h]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
 [security-readme]: ../security/README.md
 [session-readme]: ../session/README.md
+[sh-9a]: ../../docs/SECURITY_HARDENING.md#9a-the-session-cookies-attributes-are-fixed

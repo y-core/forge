@@ -575,7 +575,7 @@ describe("registerApproval — presenting the code", () => {
       status: 422,
       error: "Approval failed. Please try again.",
       after: 302,
-      warnings: [["auth.approval.refused", { reason: "mismatch" }]],
+      warnings: [["auth.approval.refused", { refusal: "mismatch" }]],
     });
   });
 

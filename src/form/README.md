@@ -6,8 +6,8 @@ audience: consumer
 
 # `@y-core/forge/form`
 
-A form submission arrives as bytes to cap before reading, a token to verify before trusting, and a body that a schema sees whole. This
-namespace does all three, and each is a separate function so a route composes only what it needs.
+When your route accepts a form, you cap its bytes before reading them, verify its token before trusting it, and hand a schema the whole body.
+This namespace does all three, and each is a separate function, so your route composes only what it needs.
 
 ```ts
 import { mintCsrf, parseFormData, formToObject, verifyTurnstile } from "@y-core/forge/form";
@@ -26,18 +26,23 @@ The CSRF policy goes on the middleware chain once, and the action declares its s
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { fragmentResponse } from "@y-core/forge/http";
+import { createConfig, env } from "@y-core/forge/config";
 import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { CsrfConfigSchema } from "@y-core/forge/form";
+import { fragmentResponse } from "@y-core/forge/http";
 import { renderSuccess } from "@y-core/forge/render/htmx";
 import { formMultilineText, formText, v } from "@y-core/forge/validation";
 
 import { defineAction } from "./handlers"; // createHandlerFactory<Bindings, AppConfig>()
 import { routes } from "./routes";
 
+const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
+const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
+
 applyMiddlewareChain<AppEnv>(app, {
   securityHeaders: {},
   csrf: {
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: false, // path-only tokens; bind to a session wherever one exists — see below
   },
 });
@@ -58,10 +63,13 @@ const contactAction = defineAction(routes.contact, {
 });
 ```
 
-`turnstile: {}` is the whole opt-in: the secret comes from `TURNSTILE_SECRET_KEY`, the token is pinned to the request's own hostname, and
-`CF-Connecting-IP` goes to siteverify when the request carries one. `secretKey` and `verify` override those defaults, `verify` merged over them.
-Render the widget's site key from `readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page and the check read one place. A
-missing or blank key answers 500 naming it.
+Neither the CSRF field nor the Turnstile field appears in `ContactSchema`: a guard that consumed a field is what removes it before validation
+([`INPUT_VALIDATION.md`][iv-1d] §1d). The CSRF secret reaches the ring through `CsrfConfigSchema` in a config store
+([`INPUT_VALIDATION.md`][iv-5a] §5a). Validate the Turnstile keys with `TurnstileConfigSchema` ([`INPUT_VALIDATION.md`][iv-5] §5).
+
+---
+
+## Rendering the token into a form
 
 A form that posts back to its own page renders `await mintCsrf(c, c.url.pathname)` into `<Form csrfToken={…}>` from `@y-core/forge/ui/core`,
 which writes both the hidden `_csrf` input and the `hx-headers` entry htmx submits it on. A form htmx or the browser submits by GET or DELETE gets
@@ -80,16 +88,12 @@ async function contactPage(c) {
 A token is bound to **the path passed to it**, so `c.url.pathname` is the right path only when the form posts back to the page it was rendered
 on. Anything else needs a token minted for its own path — see [Minting a token for another path][mint-section] below.
 
-Neither the CSRF field nor the Turnstile field appears in `ContactSchema`: a guard that consumed a field is what removes it before validation
-([`INPUT_VALIDATION.md`][iv-1d] §1d). Validate the credentials themselves at startup with `CsrfConfigSchema` and `TurnstileConfigSchema`
-([`INPUT_VALIDATION.md`][iv-5] §5).
-
 ---
 
 ## Binding a token to the session
 
 `subject: false` above buys a path-only token, and a path-only token is valid for that path no matter who submits it. Where the app has sessions,
-bind the token to the session id instead with `subject: "session"`:
+bind the token to the session id instead with `subject: "session"`. `csrfRing` is the resolver from [Getting started][getting-started]:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
@@ -103,7 +107,7 @@ applyMiddlewareChain<AppEnv>(app, {
     storage: "cookie",
   }),
   csrf: {
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: "session",
   },
 });
@@ -136,7 +140,7 @@ applyMiddlewareChain<AppEnv>(app, {
     storage: "cookie",
   }),
   csrf: {
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: "session",
     exclude: ["/hooks/*"],
   },
@@ -161,7 +165,7 @@ applyMiddlewareChain<AppEnv>(app, {
     storage: "cookie",
   }),
   csrf: {
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: "session",
     unboundPaths: ["/", "/api/contact"],
   },
@@ -196,7 +200,7 @@ app.use(
 app.use(
   "*",
   csrfMintStage<AppEnv>({
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: (c) => sessionCtx.get(c).id,
   }),
 );
@@ -264,7 +268,7 @@ applyMiddlewareChain<AppEnv>(app, {
     storage: "cookie",
   }),
   csrf: {
-    ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+    ring: csrfRing,
     subject: "session",
   },
   onRefuse: (_c, refusal) => fragmentResponse("<p>That did not go through. Reload the page and try again.</p>", refusal.status),
@@ -274,10 +278,30 @@ applyMiddlewareChain<AppEnv>(app, {
 The hook receives a `Refusal` whose `guard` is `"csrf"`. Its statuses, which hook answers it and its log line are the guard policy table's
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
-**The reason is for routing and logging, never for the response body** — the [Security][security-section] rule below holds for it too.
-
 **`"unbound-subject"` means a `subject` resolver of your own returned nothing**, usually because of registration order — see
-[Binding a token to the session][binding-section]. Every other reason is a `CsrfResult` code.
+[Binding a token to the session][binding-section]. Every other `403` reason is a `CsrfResult` code. An oversized body refuses `413` with
+`too-large`, and an unreadable one `400` with `unreadable-body`.
+
+---
+
+## Signing a token for a JSON API
+
+A route that the chain's policy cannot cover, such as a JSON API that carries its token in its own field, signs and checks tokens itself
+([`INPUT_VALIDATION.md`][iv-3d] §3d). `createCsrfToken` signs a token for one path, and `verifyCsrfToken` answers a `CsrfResult`:
+
+```ts
+import { createCsrfToken, verifyCsrfToken } from "@y-core/forge/form";
+
+const token = await createCsrfToken(ring, "/api/orders", { subject: sessionId });
+
+async function checkOrderToken(submitted: string): Promise<Response | undefined> {
+  const result = await verifyCsrfToken(ring, submitted, "/api/orders", { subject: sessionId });
+  if (!result.ok) return Response.json({ error: "forbidden" }, { status: 403 }); // log result.error, never send it
+}
+```
+
+Pass the same `subject` to both, or verification fails with `subject-mismatch`. The reason in `result.error` is for your log, never the response
+([`FORGE_ERRORS.md`][fe-1c] §1c).
 
 ---
 
@@ -353,6 +377,15 @@ carrying `{ status: 413 }`.
 
 ---
 
+## Turning on Turnstile
+
+`turnstile: {}` on `defineAction` is the whole opt-in: the secret comes from `TURNSTILE_SECRET_KEY`, the token is pinned to the request's own
+hostname, and `CF-Connecting-IP` goes to siteverify when the request carries one. `secretKey` and `verify` override those defaults, `verify`
+merged over them. Render the widget's site key from `readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page and the check
+read one place. A missing or blank key answers 500 naming it.
+
+---
+
 ## Verifying a CAPTCHA outside the pipeline
 
 `verifyTurnstile(formData, secretKey, options)` calls Cloudflare's siteverify API and answers a `GuardResult` — `{ ok: true }`, or `{ ok: false,
@@ -389,28 +422,10 @@ compares them ([`INPUT_VALIDATION.md`][iv-4a] §4a).
 
 ---
 
-## Security
-
-**Never surface `CsrfResult.error` or `TurnstileResult.error` to a client.** The codes are server diagnostics. The CSRF policy answers every
-refusal with a bare status phrase and no body detail unless a refusal hook answers it, and `defineAction` answers a tripped bot guard in the
-shape of an ordinary validation refusal ([`INPUT_VALIDATION.md`][iv-4b] §4b).
-
-**An oversized body is a `413`, never a `403`.**
-
-**`secretKey` is the Turnstile secret, never the site key**; both, like `CSRF_SECRET`, come from bindings ([`SECURITY_HARDENING.md`][sh-8] §8).
-Cloudflare's always-pass testing keys are `TURNSTILE_TEST_KEYS` in `@y-core/forge/testing/form`, kept off every runtime subpath so that no
-production Worker can ship them by accident.
-
-**Origin and Fetch-Metadata checks are not here.** They are transport-layer, and live in [`@y-core/forge/security`][security-readme] — the split is
-[`BOUNDARIES.md`][boundaries-2] §2's.
-
----
-
 ## Gotchas
 
-**A raised `maxBytes` shall be raised in both places.** The CSRF policy parses before the handler does, so the policy's app-wide cap shall be at
-least the largest route's, or the policy rejects first. Forgetting it throws a wiring error that `isFormCapConflict` identifies, not a `413`
-([`INPUT_VALIDATION.md`][iv-2c] §2c).
+**If you raise a route's `maxBytes`, raise the CSRF policy's `maxBytes` to at least the same value.** The policy parses the body first, so
+otherwise every large submission throws a wiring error that `isFormCapConflict` identifies, not a `413` ([`INPUT_VALIDATION.md`][iv-2c] §2c).
 
 **A token is bound to a path, so a token minted for `c.url.pathname` is wrong the moment the form posts elsewhere** — verification fails with
 `path-mismatch`. A token also carries the timestamp and subject of the render that minted it, so one cached across requests ages from that render
@@ -418,6 +433,13 @@ and fails `subject-mismatch` under another session ([`INPUT_VALIDATION.md`][iv-3
 
 **The `ring` resolver runs once per distinct `env` object, not once per request.** The ring is cached against it, so a secret change is picked up
 when a fresh isolate starts rather than mid-life.
+
+**Return no `CsrfResult.error` or `TurnstileResult.error` to a client.** Log it and branch on it; the policy and `defineAction` already answer
+without it ([`FORGE_ERRORS.md`][fe-1c] §1c, [`INPUT_VALIDATION.md`][iv-4b] §4b).
+
+**Pass the Turnstile secret as `secretKey`, never the site key**, and read both, like `CSRF_SECRET`, from bindings
+([`INPUT_VALIDATION.md`][iv-4a] §4a, [`SECURITY_HARDENING.md`][sh-8] §8). For tests, Cloudflare's always-pass keys are `TURNSTILE_TEST_KEYS` in
+`@y-core/forge/testing/form`.
 
 ---
 
@@ -427,26 +449,29 @@ when a fresh isolate starts rather than mid-life.
 - [`docs/ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f — why an app has one CSRF policy and no inline verifier
 - [`src/session/README.md`][session-readme] — the sessions whose id `subject: "session"` binds a token to
 - [`src/app/README.md`][app-readme] — `defineAction` and its options, which is the path most routes take instead of this one
+- [`src/security/README.md`][security-readme] — the origin and Fetch Metadata checks, which are transport-layer and live there
 
 [app-readme]: ../app/README.md
 [binding-section]: #binding-a-token-to-the-session
-[boundaries-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
+[fe-1c]: ../../docs/FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
+[getting-started]: #getting-started
 [iv]: ../../docs/INPUT_VALIDATION.md
 [iv-1d]: ../../docs/INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-2c]: ../../docs/INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
 [iv-3a]: ../../docs/INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
 [iv-3b]: ../../docs/INPUT_VALIDATION.md#3b-the-csrf-key-ring--import-and-rotation
 [iv-3c]: ../../docs/INPUT_VALIDATION.md#3c-mintcsrf--token-minting-for-form-injection
+[iv-3d]: ../../docs/INPUT_VALIDATION.md#3d-createcsrftoken-and-verifycsrftoken--lower-level-api
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ../../docs/INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle
-[iv-5]: ../../docs/INPUT_VALIDATION.md#5-config-schemas
+[iv-5]: ../../docs/INPUT_VALIDATION.md#5-config-schemas-for-csrf-and-turnstile
+[iv-5a]: ../../docs/INPUT_VALIDATION.md#5a-csrfconfigschema--csrf-secret-validation
 [mint-section]: #minting-a-token-for-another-path
 [ram-2b]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2b-action-only-routes-with-defineaction
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [security-readme]: ../security/README.md
-[security-section]: #security
 [session-readme]: ../session/README.md
 [sh-8]: ../../docs/SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret
 [ui-form]: ../ui/README.md#build-a-form

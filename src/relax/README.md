@@ -1,6 +1,6 @@
 ---
 title: Development Relaxations for an App
-description: "Giving an app's own code a development-only behaviour that an armed build turns on and a deploy never bundles."
+description: "Giving an app's own code a development-only behavior that an armed build turns on and a deploy never bundles."
 audience: consumer
 ---
 
@@ -8,7 +8,7 @@ audience: consumer
 
 Some of your own code behaves differently while you develop: a debug banner, a live-reload hash in the CSP, a local tooling origin. This
 namespace tells that code whether the build is armed ([`src/tooling/cf/README.md`][cf-local] lists the armed builds).
-The development behaviour then stays out of every deployed Worker.
+The development behavior then stays out of every deployed Worker.
 
 ```ts
 import { isDevBuildArmed, whenArmed } from "@y-core/forge/relax";
@@ -67,7 +67,7 @@ Run the app with `forge cf dev` ([`src/tooling/cf/README.md`][cf-local]). A depl
 ## Adding another relaxation
 
 Add an export to both files of the pair. Do not add a second alias or a second pair of files: one pair is the list of everything a development
-build loosens ([`NAMESPACES.md`][ns-5i] §5i).
+build loosens ([`BUILD_TOOLING.md`][bt-8a] §8a).
 
 **Annotate each dev export with `typeof` its strict twin.** `bun check` types the code importing `#app/relax` against the `default` target only, so
 a dev export that changed shape would go unnoticed. `validate-dev-boundary` fails a dev export of a strict name that is not a `const` annotated this
@@ -79,7 +79,7 @@ together.
 ## Testing a relaxation
 
 `bun test` resolves `@y-core/forge/relax`, and nothing in a test run arms it, so a test of `src/app/relax.dev.ts` sees the strict answer. To test
-the development behaviour, export the relaxed function by name. Then call it directly:
+the development behavior, export the relaxed function by name. Then call it directly:
 
 ```ts
 // src/app/relax.dev.test.ts
@@ -114,11 +114,14 @@ describe("developmentBanner", () => {
 
 ## See also
 
-- [`docs/NAMESPACES.md`][ns-5i] §5i — why a development relaxation is a module the build selects, and why an app has one alias for it
+- [`docs/NAMESPACES.md`][n-5i] §5i — why a development relaxation is a module the build selects
+- [`docs/BUILD_TOOLING.md`][bt-8] §8 — why an app has one alias for it, and why an armed build is never deployed
 - [`src/tooling/cf/README.md`][cf-local] — running the app under `forge cf dev`
 - [`src/security/README.md`][security-dev] — a dev-only CSP source on the same pair
 
+[bt-8]: ../../docs/BUILD_TOOLING.md#8-an-apps-development-relaxations
+[bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [cf-local]: ../tooling/cf/README.md#running-the-app-locally
 [gate-preset]: ../tooling/gate/README.md#starting-from-a-preset
-[ns-5i]: ../../docs/NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
+[n-5i]: ../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [security-dev]: ../security/README.md#keeping-dev-only-sources-out-of-the-production-policy

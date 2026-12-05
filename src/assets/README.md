@@ -57,7 +57,7 @@ by. The build fills them for that bundle alone:
 import { PRECACHE_URLS, PRECACHE_VERSION } from "@y-core/forge/assets/precache";
 ```
 
-[Building a service-worker bundle][tooling-assets-sw] documents what goes into them, what they hold in any other bundle or test, and a worker
+[Building a service-worker bundle][assets-tooling-sw] documents what goes into them, what they hold in any other bundle or test, and a worker
 that uses both.
 
 ---
@@ -71,10 +71,10 @@ that uses both.
 
 ## See also
 
-- [`@y-core/forge/tooling/assets`][tooling-assets-readme] — authoring `assets.config.ts`, running the build, and the generated module these
+- [`@y-core/forge/tooling/assets`][assets-tooling] — authoring `assets.config.ts`, running the build, and the generated module these
   functions are called from
 - [`ASSET_PIPELINE.md`][ap-3] §3 — the runtime lookup contract as a ruling
 
 [ap-3]: ../../docs/ASSET_PIPELINE.md#3-assets--the-runtime-namespace
-[tooling-assets-readme]: ../tooling/assets/README.md
-[tooling-assets-sw]: ../tooling/assets/README.md#building-a-service-worker-bundle
+[assets-tooling]: ../tooling/assets/README.md
+[assets-tooling-sw]: ../tooling/assets/README.md#building-a-service-worker-bundle

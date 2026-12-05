@@ -15,11 +15,11 @@ from `@y-core/forge/ui/core`.
 
 - §1 The action pyramid is `Button`'s three looks: primary, outline and ghost as three levels of ink
 - §1a Before / after — the three-primary dialog: three filled buttons, and the surface with no opinion
-- §2 De-emphasise before you emphasise: lower the neighbours rather than raise the element
-- §3 Icon-only actions: `shape='icon'` against `shape='square'`, and which size matches which row
+- §2 De-emphasize before you emphasize: lower the neighbors rather than raise the element
+- §3 Square forms for icon-only actions: `shape='icon'` against `shape='square'`, and which size matches which row
 - §4 Severity is a ladder from `neutral` up: what each `tone` claims about a message
 - §5 Labels are a last resort: when a value needs no label, and what to spend when it does
-- §5a Before / after — a labelled detail block: `Label` competing with its value, and the `Field` that does not
+- §5a Before / after — a labeled detail block: `Label` competing with its value, and the `Field` that does not
 - §6 Where the primary action lives: `Card.Footer` for the action, `Card.Action` for the card-level control
 
 ---
@@ -69,17 +69,17 @@ import { Button, Card } from "@y-core/forge/ui/core";
 </Card.Footer>;
 ```
 
-## 2. De-emphasise before you emphasise
+## 2. De-emphasize before you emphasize
 
 <!-- rule:forge-ui-hierarchy-deemphasize-first --> When something does not stand out, the instinct is to make it louder. The cheaper move is to make
-its neighbours quieter. A surface has a fixed budget of attention, so lowering three things raises the fourth for free.
+its neighbors quieter. A surface has a fixed budget of attention, so lowering three things raises the fourth for free.
 
 <!-- rule:forge-ui-hierarchy-badge-outline-first -->
 
 The text-color budget is the Floor rule `forge-ui-text-color-budget`, in [`floor.md`][floor-2f] §2f. `Card.Title` and `Card.Description` are
 already built as the pair it allows, so copy their relationship rather than inventing a new one.
 
-## 3. Icon-only actions
+## 3. Square forms for icon-only actions
 
 <!-- rule:forge-ui-hierarchy-icon-button-size --> The `shape` prop of `Button` offers two square forms. `shape='icon'` is a
 square box that the size scale drives. `shape='square'` is a _relationship_: full width, aspect ratio 1.
@@ -133,7 +133,7 @@ are self-evident values.
 | A real form control | `FormField.Label`, or a `Label` carrying `FIELD_LABEL_CLASSES` |
 | A group heading a sighted user reads from layout | a visually hidden heading, so `forge-ui-heading-order` still holds |
 
-### 5a. Before / after — a labelled detail block
+### 5a. Before / after — a labeled detail block
 
 ```tsx
 import { Card, Label } from "@y-core/forge/ui/core";

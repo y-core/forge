@@ -1,16 +1,18 @@
 ---
 title: Theme Generation Contracts
-description: "The dial model a generated color scheme is produced from, the emission contract, and the contrast-audit data the gate and a customiser both consume."
+description: "The dial model a generated color scheme is produced from, the emission contract, and the contrast-audit data the gate and a customizer both consume."
 audience: consumer
 ---
 
-# Theme Generation Contracts
+# Theme generation contracts
 
 > Owns the shared data a color scheme is _generated_ and _audited_ against: the dials a scheme is produced from, the pipeline that turns them into
-> a scheme file, and the audited pair list the verification gate and a customiser read from one declaration. Forge ships the generator and no
-> customiser page; the demonstrator, forge-starter, carries the customiser that consumes it.
+> a scheme file, and the audited pair list the verification gate and a customizer read from one declaration. Forge ships the generator and no
+> customizer page; the demonstrator, forge-starter, carries the customizer that consumes it.
 >
 > It does not own how a scheme file is _declared_ — that is [`UI_CLASS_COMPOSITION.md`][ucc-2] §2.
+>
+> Reader: a contributor who changes the scheme generator or the contrast audit, or who builds a customizer on them.
 >
 > Defers to: `src/ui/contracts/theme/theme-contract.ts`, `src/ui/contracts/theme/color.ts`, `src/ui/contracts/theme/contrast-pairs.ts` and
 > `src/ui/contracts/theme/contrast-accepted.ts` for every value; `config/steps.config.ts` for the gate's configuration.
@@ -19,63 +21,63 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §1 One Declaration, Three Consumers: why this data sits in `ui/contracts` rather than beside any one reader
-- §1a The Dial Declaration and Its Units: what `DIALS` owns, and the one unit convention a reader cannot derive
-- §1b The Query String Is the Whole State: no storage, and therefore no second pre-paint script
-- §1c Presets: Fitted Aliases, Not a Second Source: input-only parameter, explicit dial wins, and a command rather than a binding
-- §1d Shape Tokens Are Not a Scheme: the non-color tokens, where they are declared, and why a scheme file never carries one
-- §2 Generation Pipeline: from the dials to a complete scheme
-- §2a Dials to Both Families in Both Modes: what `buildTheme` produces and why two representations are kept
-- §2b The OKLab Conversion Has One Home, Two Gamut Policies: who owns the arithmetic, and why the gate clips where the generator reduces chroma
-- §2c Emission Contract: one declaration site per step, and standalone-completeness
-- §2d No Generated Color Reaches Markup: the CSP constraint that forces CSSOM painting
-- §3 Contrast Audit Contract: the pair list forge measures itself against
-- §3a Audited Pairs and Criteria: the declaration the gate consumes, and what a pair records
-- §3b Accepted Exemptions: a mandatory reason, a pinned value, and no third state
-- §3c The Live Readout Reuses the Audit: why `liveRatios` measures the same pairs, and what it cannot measure
-- §3d Focus Rings Read Against Their Surface: the audited row, the fill the gray step fails, and why the choice is per-appearance
-- §4 A Status Hue Holds Its Fill: the accent ramp's shape applied to the status intents
-- §4a One Value Cannot Be Fill and Text: the defect the hold fixes, and what flips instead
-- §4b The Token Set Per Intent: the naming that follows, and the rows the audit gains
-- §4c Success Unifies on Emerald: one hue per intent
+- §1 One declaration, three consumers: why this data sits in `ui/contracts` rather than beside any one reader
+- §1a The dial declaration and its units: what `DIALS` owns, and the one unit convention a reader cannot derive
+- §1b The query string is the whole state: no storage, and therefore no second pre-paint script
+- §1c Presets: fitted aliases, not a second source: input-only parameter, explicit dial wins, and a command rather than a binding
+- §1d Shape tokens are not a scheme: the non-color tokens, where they are declared, and why a scheme file never carries one
+- §2 Building a theme from the dials: from the dials to a complete scheme
+- §2a Dials to both families in both modes: what `buildTheme` produces and why two representations are kept
+- §2b One OKLab conversion, two gamut policies: who owns the arithmetic, and why the gate clips where the generator reduces chroma
+- §2c The emitter meets the declaration contract: one declaration site per step, and standalone-completeness
+- §2d No generated color reaches markup: the CSP constraint that forces CSSOM painting
+- §3 Contrast audit contract: the pair list forge measures itself against
+- §3a Audited pairs and criteria: the declaration the gate consumes, and what a pair records
+- §3b Exemptions are recorded, not omitted: a mandatory reason, a pinned value, and no third state
+- §3c The live readout reuses the audit: why `liveRatios` measures the same pairs, and what it cannot measure
+- §3d Focus rings read against their surface: the audited row, the fill the gray step fails, and why the choice is per-appearance
+- §4 A status hue holds its fill: the accent ramp's shape applied to the status intents
+- §4a One value cannot be fill and text: the defect the hold fixes, and what flips instead
+- §4b The token set per intent: the naming that follows, and the rows the audit gains
+- §4c Success unifies on emerald: one hue per intent
 
 ---
 
-## 1. One Declaration, Three Consumers
+## 1. One declaration, three consumers
 
-The theme data has three readers that cannot see each other: a customiser's Worker-side page, the browser scope that repaints it, and the
-verification gate that runs in neither. Forge ships the gate's reader and neither half of the customiser, which forge-starter carries. A value
+The theme data has three readers that cannot see each other: a customizer's Worker-side page, the browser scope that repaints it, and the
+verification gate that runs in neither. Forge ships the gate's reader and neither half of the customizer, which forge-starter carries. A value
 duplicated across them drifts silently — the page keeps rendering, the browser keeps painting, and only the number a reader is shown becomes wrong.
 
 That is the argument [`STATE_ATTRIBUTES.md`][sa-1] §1 makes for state attributes, applied to a third reader. The data therefore lives in
-`ui/contracts`, which is a leaf namespace ([`NAMESPACES.md`][namespaces-4a] §4a), and the gate reaches it by importing it into
+`ui/contracts`, which is a leaf namespace ([`NAMESPACES.md`][n-4a] §4a), and the gate reaches it by importing it into
 `config/steps.config.ts` rather than by re-declaring it.
 
 **Nothing in this document enumerates a dial, a pair, or a ramp.** The declaring modules named in the blockquote above are authoritative over any
 prose here; [`SOURCE_OF_TRUTH.md`][sot-2d] §2d registers the dial contract and the contrast pairs and exemptions among them.
 
-### 1a. The Dial Declaration and Its Units
+### 1a. The dial declaration and its units
 
-**A dial is declared once, in `DIALS`, and carries everything about itself.** So `dialQuery`, `leverRows` and a customiser's loader, sliders and
+**A dial is declared once, in `DIALS`, and carries everything about itself.** So `dialQuery`, `leverRows` and a customizer's loader, sliders and
 browser scope all read one row, and adding a dial is a data edit rather than a change in each of them.
 
 **One unit convention is not derivable and is therefore stated: a chroma dial carries thousandths.** A dial steps in whole numbers, and
 `buildTheme` divides on the way in. A reader who assumes the dial value is the OKLCh chroma is out by three orders of magnitude, and the scheme
 still renders.
 
-### 1b. The Query String Is the Whole State
+### 1b. The query string is the whole state
 
 **Every dial travels in the query string, so a loader needs nothing else.** Each dial declares its own parameter and `dialQuery` writes all of
 them, an absent or non-finite value as the dial's fallback. A loader that reads the dials from the query string alone needs no storage, no cookie
 and no server-side session. A scheme is therefore a link: sharing one is sharing the URL, and reloading is reproducing it exactly.
 
-**This is why a customiser built on it needs no pre-paint script**: [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b reserves one for state the server cannot
+**This is why a customizer built on it needs no pre-paint script**: [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b reserves one for state the server cannot
 know, and every dial arrives in the request.
 
 **Nothing in the contract navigates.** `dialQuery` returns the equivalent link as a string, so a browser half can repaint in place and _publish_
 that link rather than write it into the address bar — a drag then costs no history entry and no request.
 
-### 1c. Presets: Fitted Aliases, Not a Second Source
+### 1c. Presets: fitted aliases, not a second source
 
 A shipped scheme is reproducible from two gray dials, and a preset is that pair under a name. These properties keep the alias from becoming a second
 source of truth:
@@ -89,7 +91,7 @@ source of truth:
 **The preset values are fitted to the shipped scheme files, not transcribed from them**, and the fit is re-derived against those files by
 `src/ui/contracts/theme/color.test.ts` rather than asserted here.
 
-### 1d. Shape Tokens Are Not a Scheme
+### 1d. Shape tokens are not a scheme
 
 <!-- rule:forge-theme-scheme-no-shape --> The shape tokens — the radii, the control heights, `--border-width` and `--elevation` — are declared once
 in `theme-base.css`, and every component reads them through the bridged utilities (`rounded-field`, `h-control-*`, `border-field` and their kin)
@@ -101,7 +103,7 @@ paints no elevation and `1` is the default. The focus ring is an `inset-ring` ou
 **Why not a scheme file**: the contrast audit walks every `theme-*.css` that is not a declared token file on the assumption that it holds color
 steps and nothing else (§3a), so a radius in one would either be restated by every scheme or hand the audit a token it cannot measure.
 
-**The alternate ships as proof, not as a catalogue.** `shape-compact.css` re-declares exactly those tokens and is imported after `forge.css`,
+**The alternate ships as proof, not as a catalog.** `shape-compact.css` re-declares exactly those tokens and is imported after `forge.css`,
 the same cascade a scheme uses. Its name deliberately does not start with `theme-`, which is the prefix the audit takes as "a scheme".
 
 **`border-field` is an `@utility`, not a theme token.** A `--border-width-*` token would compile to a `border-*` utility, the namespace
@@ -114,16 +116,16 @@ move.
 
 ---
 
-## 2. Generation Pipeline
+## 2. Building a theme from the dials
 
-### 2a. Dials to Both Families in Both Modes
+### 2a. Dials to both families in both modes
 
 `buildTheme` produces both families, in both modes, from the dials alone. The fixed half of a scale is a per-step lightness with a chroma shape over
 it (`src/ui/contracts/theme/color.ts`); the dials supply the hue and the peak chroma the shape is scaled by, which is what makes a scheme a handful
 of dial numbers rather than a written-out palette.
 
 **Each step is kept in two representations, and the second is not redundant.** The OKLCh string is what a scheme file declares
-([`UI_CLASS_COMPOSITION.md`][ucc-2a] §2a); the byte-quantised sRGB value beside it is what the contrast ratios and the preview swatches are computed
+([`UI_CLASS_COMPOSITION.md`][ucc-2a] §2a); the byte-quantized sRGB value beside it is what the contrast ratios and the preview swatches are computed
 in, because that is the color a reader is shown. Deriving one from the other at measurement time would measure a color no display paints.
 
 **Every emitted coordinate is gamut-mapped**, for the same reason: an audited ratio is meant to describe the color that renders. **Its chroma is
@@ -131,7 +133,7 @@ then cut toward zero to the places the file prints, never rounded up, and the sR
 rounded up can leave the gamut it was mapped to, and a browser clips it where the generator would reduce chroma (§2b), so the readout would describe
 a color a byte off what renders.
 
-### 2b. The OKLab Conversion Has One Home, Two Gamut Policies
+### 2b. One OKLab conversion, two gamut policies
 
 **`src/ui/contracts/theme/color.ts` owns the arithmetic** — `oklabToLinearSrgb` and the `srgbGamma` transfer function, both `@public`.
 `src/ui/assets/build/color.ts` and the gate's `src/tooling/gate/checks/color.ts` import them; a third copy is where the three would drift
@@ -153,7 +155,7 @@ clips and a conformance measurement is valid only when it matches what is painte
 terms, so a painted pixel can differ slightly from the gate's figure; a pair that passes only by that margin passes on the model, not on every
 screen.
 
-### 2c. Emission Contract
+### 2c. The emitter meets the declaration contract
 
 **The generator is held to the declaration contract rather than exempted from it.** [`UI_CLASS_COMPOSITION.md`][ucc-2] §2 owns both halves — one
 declaration site per step, and standalone-completeness — and what is local here is how the emitter satisfies them: a step whose two modes agree
@@ -167,7 +169,7 @@ output is one custom property.
 steps alone (§1d) and a block restating the default never shadows it. **The block is written in `theme-base.css`'s own units** — control heights in
 rem, each radius as an offset from `--radius`, which heads the block so the radii follow the previewed corner rather than the app's.
 
-### 2d. No Generated Color Reaches Markup
+### 2d. No generated color reaches markup
 
 **A page showing a generated scheme paints it through CSSOM, never through a rendered `style` attribute** — the same pair `openPopoverAt` runs
 into ([`UI_CLIENT_RUNTIME.md`][ucr-2i] §2i), owned by [`UI_SSR_COMPONENTS.md`][usc-1a] §1a.
@@ -177,9 +179,9 @@ and the _keys_ the painter writes into — `SCALE_ROW_ATTR`, `HEX_ATTR` and `rat
 
 ---
 
-## 3. Contrast Audit Contract
+## 3. Contrast audit contract
 
-### 3a. Audited Pairs and Criteria
+### 3a. Audited pairs and criteria
 
 **Every pair forge measures is declared in one list, and each row records what it is and what binds it** — the token, the role it plays in the
 library, the step it resolves through, each side of the measurement, and the WCAG criterion whose floor applies. The criteria and their floors
@@ -197,7 +199,7 @@ is the check's own — [`SOURCE_OF_TRUTH.md`][sot-2b] §2b names the files, and 
 
 <!-- rule:forge-contrast-refuses-empty --> This keeps a deleted audit from being mistaken for a satisfied one.
 
-### 3b. Accepted Exemptions
+### 3b. Exemptions are recorded, not omitted
 
 A pair the criteria do not bind is **recorded, not omitted**: an exemption row names the token, the step and its pinned value in each mode, the
 worst-case ratio, and the reason no criterion applies.
@@ -211,7 +213,7 @@ These properties make the list a contract rather than a suppression list:
 - **There is no third state.** A token pair is audited or accepted; a pair in neither list is one nobody decided about, which is the outcome both
   lists exist to prevent.
 
-### 3c. The Live Readout Reuses the Audit
+### 3c. The live readout reuses the audit
 
 **`liveRatios` measures the same pairs the gate does**, from the same declaration, so a generated scheme is judged by the criteria forge enforces on
 its own. **Both compare the ratio unrounded** and round only the displayed number, so a pair failing by less than the shown rounding fails on both
@@ -231,7 +233,7 @@ opacity, and `color.test.ts` holds that.
 **The readout's key carries the background as well as the token**, because one token is audited against two backgrounds; a `LiveRatio` carries the
 one text a Worker render and a browser repaint both print.
 
-### 3d. Focus Rings Read Against Their Surface
+### 3d. Focus rings read against their surface
 
 **The audit measures `--ring` against `--muted`**, which is the surface an untoned control's focus ring is read against. `focus-ring` draws the ring
 _inside_ the element ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e), so on a solid fill the ring is read against that fill instead — and the gray step
@@ -244,7 +246,7 @@ is a per-appearance token rather than a step the audit can name.
 
 ---
 
-## 4. A Status Hue Holds Its Fill
+## 4. A status hue holds its fill
 
 **A status hue's solid fill is held across modes; only its text step flips.** `--red-9`, `--blue-9`, `--emerald-9` and `--yellow-9` resolve to one
 palette step in both modes, and the near-white that clears them is written `light-dark(var(--gray-1), var(--gray-12))` — the same shape
@@ -257,12 +259,12 @@ gray ramp's first step in light and last in dark are both near-white.
 A held fill differs between modes by a nudge at most, never by an inversion. A held value is the step that clears its floor in **both** modes when
 the contrast step runs, as `ACCENT_RAMP.dark.lightness[8]` was chosen; this document enumerates none.
 
-### 4a. One Value Cannot Be Fill and Text
+### 4a. One value cannot be fill and text
 
 **One token cannot be both a fill and text across both modes**: a step light enough to read as text on a dark page is, as a fill, a pale slab its
 near-white does not clear. So `--tone` and `--tone-text` resolve to different tokens for every intent, `warning` included.
 
-### 4b. The Token Set Per Intent
+### 4b. The token set per intent
 
 Each intent owns three tokens, mirroring primary:
 
@@ -279,21 +281,21 @@ The audit follows the tokens: the "as text on a page surface" rows measure `--de
 `--warning-text` carries one of its own. No status pair is live-measured — `scalePairs()` keeps only pairs with both sides on a generated scale, and
 every status side is fixed — so the contrast step is the sole detector of a regression here.
 
-### 4c. Success Unifies on Emerald
+### 4c. Success unifies on emerald
 
 Success is one hue: the emerald ramp carries the subtle, strong and border steps alongside the fill and its contrast step, and no green step
 serves a status.
 
-[namespaces-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
+[n-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
 [sa-1]: ./STATE_ATTRIBUTES.md#1-state-attribute-contract
-[sot-2b]: ./SOURCE_OF_TRUTH.md#2b-enforced-rules
+[sot-2b]: ./SOURCE_OF_TRUTH.md#2b-checks-own-the-rules-they-enforce
 [sot-2d]: ./SOURCE_OF_TRUTH.md#2d-ui-contracts-and-data-tables
 [ucc-1e]: ./UI_CLASS_COMPOSITION.md#1e-the-utility-recipe-layer
 [ucc-2]: ./UI_CLASS_COMPOSITION.md#2-color-scheme-declaration-contract
-[ucc-2a]: ./UI_CLASS_COMPOSITION.md#2a-oklch-solids
-[ucc-2c]: ./UI_CLASS_COMPOSITION.md#2c-status-hues-are-forges-brand-fills-are-the-apps
-[ucc-2f]: ./UI_CLASS_COMPOSITION.md#2f-a-reserved-root-where-a-utility-root-carries-two-concerns
+[ucc-2a]: ./UI_CLASS_COMPOSITION.md#2a-oklch-the-space-steps-are-written-in
+[ucc-2c]: ./UI_CLASS_COMPOSITION.md#2c-forge-owns-status-hues-apps-own-fills
+[ucc-2f]: ./UI_CLASS_COMPOSITION.md#2f-a-reserved-root-separates-two-concerns
 [ucr-2b]: ./UI_CLIENT_RUNTIME.md#2b-theme-controller-and-fouc-prevention
 [ucr-2i]: ./UI_CLIENT_RUNTIME.md#2i-openpopoverat--coordinate-placement
-[udg-4b]: ./UI_DESIGN_GUIDANCE.md#4b-enforcement-mechanisms
+[udg-4b]: ./UI_DESIGN_GUIDANCE.md#4b-what-a-rule-reads-picks-its-mechanism
 [usc-1a]: ./UI_SSR_COMPONENTS.md#1a-dropped-and-unsanitized-pass-through-attributes

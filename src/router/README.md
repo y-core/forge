@@ -24,9 +24,7 @@ import { createController, get, post, route, routePaths } from "@y-core/forge/ro
 Describe the routes, bind each name to a handler, then register the pair on the app.
 
 ```ts
-import { consoleChannel, requestLogger } from "@y-core/forge/logging";
 import { createController, get, post, route } from "@y-core/forge/router";
-import { requireFormContentType } from "@y-core/forge/security";
 
 const routes = route({
   home: get("/"),
@@ -35,10 +33,9 @@ const routes = route({
 });
 
 const controller = createController(routes, {
-  middleware: [requestLogger({ channels: () => [consoleChannel()] })], // every action in this controller
   actions: {
     home: homeHandler, // a bare handler
-    save: { middleware: [requireFormContentType()], handler: saveHandler }, // guards for this route only
+    save: { middleware: [requireSignedIn], handler: saveHandler }, // checks that need this route matched
     logs: { middleware: [adminAuth], handler: logsHandler },
   },
 });
@@ -50,6 +47,19 @@ The binding is checked structurally: every route name needs exactly one action, 
 is therefore a type error, not a 404 you find in production. At dispatch the order is controller middleware, then action middleware, then the
 handler.
 [`ROUTING_AND_MIDDLEWARE.md`][ram-1c] §1c sets when global `app.use` middleware may be registered and which routes it wraps.
+
+An action's `middleware` holds only the checks that need the route matched ([`ROUTING_AND_MIDDLEWARE.md`][ram-3c] §3c). A request-shape check
+such as `requireFormContentType()` goes on a guard group's `shape` instead ([§3e][ram-3e]):
+
+```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
+import { requireFormContentType } from "@y-core/forge/security";
+
+applyMiddlewareChain(app, {
+  securityHeaders: {},
+  guards: [{ paths: ["/api/save"], shape: [requireFormContentType()] }],
+});
+```
 
 Each of these ways to write a route definition produces the same `Route`:
 
@@ -172,7 +182,7 @@ up under any concrete filter; `{ method: "ANY" }` is the one exception and selec
 **`app.use` matches on path alone** — dispatch never consults the method — so a filtered list selects paths, not method-and-path pairs. `forMethod`
 closes the gap: it wraps a middleware so that it runs for the given method (or array of methods) and calls `next()` otherwise. Without it, the loop
 above would run on every method those paths serve, `/health` on GET included. `forMethod` reads `context.method`, the same value dispatch matched
-on, so a method override is honoured, and `forMethod("GET", …)` also covers `HEAD`.
+on, so a method override is honored, and `forMethod("GET", …)` also covers `HEAD`.
 
 ---
 
@@ -211,3 +221,5 @@ answers `500`. Its `details` carries the discriminant that tells the two apart, 
 [ram-1d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1d-no-head-verb-export
 [ram-1f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1f-matcher-resource-budgets
 [ram-2e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2e-a-page-or-action-names-its-route
+[ram-3c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3c-route-middleware-array-ordering
+[ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder

@@ -344,6 +344,7 @@ const PLANTS = [
   'expect(href).toBe("/assets/main.3f9a2b1c.css");',
   'import { Resumable } from "../server/mod";',
   "A status colo\u0075r carries no meaning alone.",
+  "// The header is normalised before the match.",
   "app.use(sessionMiddleware(storage, cookie));",
   "  return rawHtml(`<p>${message}</p>`);",
   "  throw new Error(`Invalid environment: ${field}`);",

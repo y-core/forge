@@ -1,45 +1,47 @@
 ---
 title: Asset Pipeline
 description: "The asset pipeline and its config, change detection, the runtime manifest namespace, and the generated assets module the build exists to write."
-audience: internal
+audience: consumer
 ---
 
-# Asset Pipeline
+# Asset pipeline
 
 > Owns the build-time asset surface (`tooling/assets`) and its config, the one runtime namespace the pipeline writes for (`assets`), and the
 > generated module both ends at. Everything under `src/tooling/` runs on a developer's machine, never in a Worker; membership in that container _is_
-> the exemption from the Web-APIs-only rule ([`NAMESPACES.md`][namespaces-4a] §4a).
+> the exemption from the Web-APIs-only rule ([`NAMESPACES.md`][n-4a] §4a).
+>
+> Reader: a contributor who changes the asset build, or a consuming app that configures one and reads the module it writes.
 >
 > Defers to: [`BUILD_TOOLING.md`][bt] for the CLI framework, the verification gate and the release workflow that drive it;
-> [`LIBRARY_ARCHITECTURE.md`][la-1d] §1d for that exemption, and [`FORGE_STRUCTURE.md`][la-3c] §3c for the optional build peer dependencies.
+> [`LIBRARY_ARCHITECTURE.md`][la-1d] §1d for that exemption, and [`FORGE_STRUCTURE.md`][fs-3c] §3c for the optional build peer dependencies.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 Assets Config: declaring and loading the pipeline config
-- §1a defineAssetsConfig — the Typed Entry Point: the canonical entry point, which types and does not validate
-- §1b AssetsConfig Type Shape: who owns the field list, and the one field readers mis-guess
-- §1c loadConfig — Config Resolution: resolving `assets.config.ts` under the root's `config/`, and refusing a missing one
-- §2 tooling/assets Pipeline: the build functions and change detection
-- §2a Build Functions — Orchestration: `buildAll`, the per-stage slice rule, and the absence of globs
-- §2b Hash and Change Detection: opt-in content hashing, and why the state helpers go unused
-- §2c The Namespace Orchestrates Builders and Is Not One: the drives-one/is-one routing rule, and where the compute half went
-- §2d assetInputs Reads What the Build Reads: every input traced from the builders with the build's own options, and why it rejects
-- §3 assets — the Runtime Namespace: resolving logical names to hashed paths
-- §3a createManifest — Content-Hashed Paths: a record and a prefix, not a directory scan
-- §3b createSpriteRegistry — Sprite Sheet URL Lookup: group name to sheet URL, and what it is not
-- §4 Generated Assets Module: the git-ignored artifact the build exists to write
-- §4a The Ordered Stages and the Two Codegen Passes: why codegen straddles `buildJS`
-- §4b Build and Types Artifacts Are Shape-Identical: the header split and the idempotent write
-- §4c The Emitted Glyph Union — the ForgeIcon Seam: the name a consumer spells in type position
-- §4d The Service Worker's Input Record: what a build read for `sw.js`, and the row that holds the worker to it
+- §1 Declaring the assets config: the typed entry point, and how the config is loaded
+- §1a defineAssetsConfig — the typed entry point: the canonical entry point, which types and does not validate
+- §1b AssetsConfig type shape: who owns the field list, and the one field readers mis-guess
+- §1c loadConfig — config resolution: resolving `assets.config.ts` under the root's `config/`, and refusing a missing one
+- §2 `tooling/assets` runs the build pipeline: the build functions and change detection
+- §2a Build functions — orchestration: `buildAll`, the per-stage slice rule, and the absence of globs
+- §2b Hash and change detection: opt-in content hashing, and why the state helpers go unused
+- §2c The namespace orchestrates builders and is not one: the drives-one/is-one routing rule, and where the compute half went
+- §2d assetInputs reads what the build reads: every input traced from the builders with the build's own options, and why it rejects
+- §3 assets — the runtime namespace: resolving logical names to hashed paths
+- §3a createManifest — content-hashed paths: a record and a prefix, not a directory scan
+- §3b createSpriteRegistry — sprite sheet URL lookup: group name to sheet URL, and what it is not
+- §4 Generated assets module: the git-ignored artifact the build exists to write
+- §4a The ordered stages and the two codegen passes: why codegen straddles `buildJS`
+- §4b Build and types artifacts are shape-identical: the header split and the idempotent write
+- §4c The emitted glyph union — the ForgeIcon seam: the name a consumer spells in type position
+- §4d The service Worker's input record: what a build read for `sw.js`, and the row that holds the worker to it
 
 ---
 
-## 1. Assets Config
+## 1. Declaring the assets config
 
-### 1a. defineAssetsConfig — the Typed Entry Point
+### 1a. defineAssetsConfig — the typed entry point
 
 `defineAssetsConfig` is the canonical entry point: `assets.config.ts`, in the app's `config/` directory, default-exports a call to it
 ([`CONFIG_BASELINE.md`][cb-6] §6). `src/tooling/assets/README.md` carries the example.
@@ -51,15 +53,15 @@ point at which a config file can be checked, because nothing imports it before t
 `paths.publicDir` is the single output root, and every artifact lands under it. That includes JS bundles, whose subdirectory is set per bundle
 (`js.bundles[].outdir`) rather than globally. `paths.publicPrefix` is the URL prefix the manifest resolves against (§3a).
 
-### 1b. AssetsConfig Type Shape
+### 1b. AssetsConfig type shape
 
 **The config shape is owned by `src/tooling/assets/types.ts`** — the valibot schemas there _are_ the type, via `InferInput`, and
-`src/tooling/assets/README.md` carries the field-by-field reference. This document enumerates none of it.
+`src/tooling/assets/README.md` teaches the choices a config makes. This document enumerates none of it.
 
 One field is named here because readers reliably guess it wrong: **`sprites` is a record of named groups, and a group lists its files explicitly** —
 `sources[].path` plus `sources[].files` — and **takes no glob** (§2a).
 
-### 1c. loadConfig — Config Resolution
+### 1c. loadConfig — config resolution
 
 **`loadConfig` resolves `configPath` against the `root` it is handed; it does not search.** An omitted path means `assets.config.ts` in that root's
 `config/` directory and nothing more, with no walk up the tree. An absent default is refused, with the path it looked for. A `configPath` naming a
@@ -68,9 +70,9 @@ states the rule this is an instance of.
 
 ---
 
-## 2. tooling/assets Pipeline
+## 2. `tooling/assets` runs the build pipeline
 
-### 2a. Build Functions — Orchestration
+### 2a. Build functions — orchestration
 
 `buildAll` runs every configured stage in the order §4a fixes, then writes the generated module and `_headers`. **Each per-stage function takes its
 own slice of the config, never the whole config**; `src/tooling/assets/pipeline.ts` is the stage sequence and
@@ -91,13 +93,13 @@ a `Cache-Control` that carries both values. `emitHeaders` therefore emits one ru
 `buildAll` is the standard entry for CI and `package.json` scripts. The per-stage functions exist because the CLI exposes each as its own
 subcommand, so a developer can rerun one stage alone.
 
-### 2b. Hash and Change Detection
+### 2b. Hash and change detection
 
 Content hashing (`src/tooling/assets/hash.ts`) is **opt-in with `--minify`**: an unhashed build emits logical
 filenames and the manifest maps each key to itself. Hashes are taken from the _emitted_ file, not its sources, so an output that compiles to
 identical bytes keeps its URL. The `_headers` file that `buildAll` writes claims `immutable` only when hashing was on.
 
-**The `_headers` rule path is `paths.publicPrefix`, not a literal.** `emitHeaders` normalises the prefix exactly as `createManifest` does: it strips
+**The `_headers` rule path is `paths.publicPrefix`, not a literal.** `emitHeaders` normalizes the prefix exactly as `createManifest` does: it strips
 one trailing slash, so `"/"` degrades to `/*`. The build-time cache rule and the runtime manifest URL are the same path, and a disagreement between
 them is invisible. The build stays green, and the only symptom is a cache-miss rate in production.
 
@@ -106,10 +108,10 @@ them is invisible. The build stays green, and the only symptom is a cache-miss r
 The only build state forge writes is the service worker's input record (§4d), which the gate reads and no build consults. What makes a repeat
 build cheap for the one artifact that matters is the skip-if-identical write in §4, not stored hashes.
 
-### 2c. The Namespace Orchestrates Builders and Is Not One
+### 2c. The namespace orchestrates builders and is not one
 
-**`src/tooling/assets` drives external builders; a module that computes the artifact itself does not belong to it.** The stages are shells around
-the Tailwind CLI, esbuild, a font download and a file copy. Each one resolves config, shells out, and reports. That is the whole warrant for the
+**`src/tooling/assets` drives external builders; a module that computes the artifact itself does not belong to it.**
+`src/tooling/assets/pipeline.ts` owns the stages. Each one resolves config, drives its builder, and reports. That is the whole warrant for the
 build-time exemption [`LIBRARY_ARCHITECTURE.md`][la-1d] §1d grants, and [`LIBRARY_ARCHITECTURE.md`][la-1e] §1e states that exemption as
 **reachability**, not as a path glob: no Worker-executed entry point reaches these modules.
 
@@ -122,6 +124,10 @@ namespace. `color.ts` shows this most plainly, because `ui/contracts/theme/color
 §2b). The compute half carries its own `./ui/assets/build` subpath rather than sitting behind `./ui/assets`, so a Node-API import cannot reach a
 consumer who took the parent barrel for runtime-safe.
 
+The PDF engine's two compute modules follow the same rule: `svgToMark`, which converts a letterhead mark, and `postScriptName`, which reads a
+face's `name` table, live under `src/render/pdf/build/` and are imported from `@y-core/forge/render/pdf/build`. `buildMarks` and the font build
+drive them.
+
 `sprites.ts` sits on both sides of the line: `svgToSymbol` and its sanitizer compute, so they live with the rest of the compute half, while
 `buildSprites`, which fetches, hashes, writes and renames, is orchestration and stays in `src/tooling/assets`. Housing them together would make
 `ui/assets/build` and `tooling/assets` import each other at value, where today `ui/assets/build` imports `tooling/assets` for types only.
@@ -129,7 +135,7 @@ consumer who took the parent barrel for runtime-safe.
 **The routing question for anything new: does this drive an external builder, or is it one?** If it drives one, it goes to `src/tooling/assets`. If
 it is one, it goes to the namespace that owns the artifact.
 
-### 2d. assetInputs Reads What the Build Reads
+### 2d. assetInputs reads what the build reads
 
 **`assetInputs(root, assetConfigPath, files)` answers which repository files an asset build reads**, so the gate can tell when what the browser
 loads could have changed. It asks each builder rather than predicting it:
@@ -152,9 +158,9 @@ nothing. The caller then runs the row whole, which is the safe direction for a r
 
 ---
 
-## 3. assets — the Runtime Namespace
+## 3. assets — the runtime namespace
 
-### 3a. createManifest — Content-Hashed Paths
+### 3a. createManifest — content-hashed paths
 
 **`createManifest` reads nothing**: no filesystem and no directory listing. That is what makes it legal in a Worker. The mapping is baked into the
 generated module at build time (§4), and views import that module's `assets` instance rather than construct a manifest.
@@ -162,7 +168,7 @@ generated module at build time (§4), and views import that module's `assets` in
 An unmapped key resolves to itself under the prefix rather than throwing, so a missing entry degrades to a 404 a developer can read
 rather than a 500.
 
-### 3b. createSpriteRegistry — Sprite Sheet URL Lookup
+### 3b. createSpriteRegistry — sprite sheet URL lookup
 
 **`createSpriteRegistry` resolves a sprite _group name_ to that sheet's public URL** and parses no SVG; an unknown group name **throws**, because a
 sprite URL that silently resolves to nothing renders every glyph on the page as an empty `<use>`.
@@ -172,7 +178,7 @@ runtime is `@y-core/forge/ui/assets/glyphs` (`src/ui/README.md`).
 
 ---
 
-## 4. Generated Assets Module
+## 4. Generated assets module
 
 **The build's real product is a TypeScript file.** `buildAll` and `forge assets gen types` both end by writing one module. It carries the manifest
 mapping, one `viewBox` const per sprite group, one bound icon component per group, and the glyph-name union those components are typed on.
@@ -183,7 +189,7 @@ owns how to author against it.
 build, so committing it would put a file no human edits into every diff and would let a stale copy typecheck green against assets absent from the
 current build. A consuming app imports it as `@assets`, which `src/tooling/assets/README.md` sets up.
 
-### 4a. The Ordered Stages and the Two Codegen Passes
+### 4a. The ordered stages and the two codegen passes
 
 **`src/tooling/assets/pipeline.ts` owns the stage sequence** and is authoritative over it. These properties of the order are decisions rather than
 incidents:
@@ -202,10 +208,10 @@ incidents:
 The first pass is why a _clean_ checkout still typechecks: `forge assets gen types` (§4b) writes the same module from the config alone, so
 `bun check` never depends on a toolchain having run.
 
-### 4b. Build and Types Artifacts Are Shape-Identical
+### 4b. Build and types artifacts are shape-identical
 
 `generateAssetsModule` is the one template both entry points go through: `buildAll` with `BUILD_HEADER`, `generateAssetsTypes` with `TYPES_HEADER`
-and a placeholder manifest synthesised from the config.
+and a placeholder manifest synthesized from the config.
 
 <!-- rule:forge-types-artifact-same-shape --> The invariant exists because a typecheck run against the types-only artifact makes a claim about the
 build artifact. A shape difference would let a green typecheck ship against a module the build emits differently. The headers keep a human
@@ -238,7 +244,7 @@ as a `public/` nobody rebuilt, a pruned hashed output or a hand-edited artifact.
 under `publicDir`. A types-only artifact passes a `static` run, because its identity paths deliberately do not exist. It fails every tier above
 `static`, where a green result on an artifact nobody built is the 404 the check exists to prevent.
 
-### 4c. The Emitted Glyph Union — the ForgeIcon Seam
+### 4c. The emitted glyph union — the ForgeIcon seam
 
 Per sprite group, codegen emits a **glyph-name union**, `${Pascal}IconName`, alongside the `*_META` const and the `${Pascal}Icon` component bound
 to it. The union's members are the group's symbol keys with the group's prefix stripped. The union is derived from the same `meta` keys `createIcon`
@@ -247,12 +253,13 @@ narrows its `name` prop against, so the two cannot disagree.
 **It exists to be usable in type position.** `createIcon` already infers the narrow component type at the _value_ site, but a consumer writing a
 props interface (`icon: ForgeIcon<G>`) needs the union as a name it can spell. Without one, the consumer hand-maintains a literal union beside the
 sprite config: a second copy of the glyph list that drifts the first time a glyph is added. `ForgeIcon` declares no default for its parameter, so
-the widening a missing union invites does not compile ([`FORGE_REVIEW.md`][cr-3b] §3b).
+the widening a missing union invites does not compile ([`FORGE_REVIEW.md`][fr-3b] §3b).
 
-<!-- rule:forge-no-generated-assets-import --> Forge's own glyph list is a separate fact with its own owner: `src/ui/assets/glyphs.ts` enumerates it
-as `ForgeUiIconName`, so a component names the glyphs it requires itself.
+<!-- rule:forge-no-generated-assets-import --> Forge's own glyph list is a separate fact with its own owner: `src/ui/assets/glyphs.ts` enumerates
+it, `src/ui/assets/types.ts` derives `ForgeUiIconName` from that list, and `@y-core/forge/ui/assets` publishes both, so a component names the
+glyphs it requires itself.
 
-### 4d. The Service Worker's Input Record
+### 4d. The service Worker's input record
 
 **A build that writes `sw.js` also records what it built it from, in `sw.inputs.json` beside the generated module.** `ServiceWorkerRecord` in
 `src/tooling/assets/types.ts` owns the fields; the record holds:
@@ -290,10 +297,10 @@ becomes an input only through an edit to a file already recorded, which is why t
 
 [bt]: ./BUILD_TOOLING.md
 [bt-2h]: ./BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
-[cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules
-[cr-3b]: ./FORGE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
-[la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-constraint
+[cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
+[fr-3b]: ./FORGE_REVIEW.md#3b-tier-2--pattern-sweep-with-triage
+[fs-3c]: ./FORGE_STRUCTURE.md#3c-peer-dependencies-for-build-tools
+[la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
 [la-1e]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1e-the-build-time-exemption-is-reachability
-[la-3c]: ./FORGE_STRUCTURE.md#3c-peer-dependencies-for-build-tools
-[namespaces-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
-[tg]: ./THEME_GENERATION.md#2b-the-oklab-conversion-has-one-home-two-gamut-policies
+[n-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
+[tg]: ./THEME_GENERATION.md#2b-one-oklab-conversion-two-gamut-policies

@@ -1,13 +1,18 @@
 ---
 title: D1 Database Management
 description: "The `forge db` command tree: migrations composed from declared schema files, applied forward-only with checksums and a schema fingerprint, D1 backups into R2 and their restore, and idempotent seeds."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/db`
 
-`forge db` is how a D1 database gets from a hand-written `schema.sql` to a running database and back again. You edit the desired state; forge
-composes the migration, applies it forward-only, and records what it applied.
+`forge db` takes your D1 database from a hand-written `schema.sql` to a running database and back again. You edit the desired state; forge
+composes the migration, applies it forward-only, and records what it applied. Most use is the command line. To attach the command tree to a CLI
+of your own, import it:
+
+```ts
+import { createDbCommands } from "@y-core/forge/tooling/db";
+```
 
 `migrate`, `seed` and `schema` carry verbs, and a bare group runs its first verb with the same flags: `forge db migrate` is
 `migrate apply`, `forge db seed` is `seed apply`, `forge db schema` is `schema check`.
@@ -64,18 +69,13 @@ forge db migrate                        # run it
 forge db schema check                   # file, snapshot and migrations agree
 ```
 
-**A drop or a rename is refused until you name the plan.** The refusal prints the plan and a digest covering its table, column and view drops and
-its renames; `--allow-destructive` accepts that digest alone, so an approval cannot survive the plan changing underneath it. Once it matches,
-compose writes one approval line per change directly under the header, and every verb that applies the file refuses a change no line approves
-([`DATABASE_MANAGEMENT.md`][dm-9b] §9b):
+**A drop or a rename is refused until you name the plan.** Read the plan the refusal prints, then compose again with the digest it printed:
 
-```sql
--- forge:drops table "legacy_events"
--- forge:drops column "posts"."summary"
--- forge:drops view "post_counts"
--- forge:renames table "users" "accounts"
--- forge:renames column "posts"."body" "content"
+```bash
+forge db migrate compose drop_legacy_events --allow-destructive <digest>
 ```
+
+What the digest covers and the approval lines compose writes are [`DATABASE_MANAGEMENT.md`][dm-9b] §9b's.
 
 **A rename is `--rename old:new` or it is a drop** — `table.old:new` for a column, repeatable, and never inferred.
 
@@ -104,8 +104,8 @@ forge db migrate --to 0004              # stop there, reporting the rest as left
 forge db migrate --dry-run              # what would run
 ```
 
-**Every lint rule is an error and aborts any apply.** After lint, the analysis refuses a drop or rename that the file's own lines do not approve,
-on every target ([`DATABASE_MANAGEMENT.md`][dm-9b] §9b). What each rule matches is [§5][dm-5].
+What each lint rule refuses is [`DATABASE_MANAGEMENT.md`][dm-5] §5. After lint, the analysis refuses a drop or rename that the file's own lines
+do not approve, on every target ([§9b][dm-9b]).
 
 **Rehearsing runs the pending migrations against real rows first.** `--rehearse` loads the newest complete local R2 dump into a scratch database,
 applies there, and reports, then touches the target. `--dump <key>` rehearses against a dump you name instead. Rehearsal is worth its cost for a
@@ -118,6 +118,22 @@ forge db lint                   # the migrations the local database does not hol
 forge db lint --target remote   # the ones the deployed database does not hold yet
 forge db lint --seeds           # the seeds instead
 ```
+
+---
+
+## Typing query rows
+
+`forge db types` writes one row interface per declared table, and a `Tables` map, to `config/db/tables.ts`. Compose writes the same file, so it
+changes with every migration:
+
+```bash
+forge db types            # write config/db/tables.ts from the declared schemas
+forge db types --check    # write nothing; exit non-zero when the file is absent or out of date
+```
+
+Import a table's interface, such as `UsersRow` for `users`, and pass it as the row type of `D1Client.query<T>` or `queryOne<T>`
+([`src/storage/db/README.md`][db-client-readme]). The `types` field of `config/db.config.ts` moves the file
+([Declaring what forge reads](#declaring-what-forge-reads)).
 
 ---
 
@@ -145,22 +161,66 @@ forge db seed reset                     # forget the history; the rows the seeds
 `--only` takes `<dir>:<name>`, or a bare name no two seeds directories share, and `--dir` runs one directory instead of every one
 `config/db.config.ts` names.
 
-**A seed run refuses before anything is written** in each case below. No flag passes any of them.
+**A seed run refuses before anything is written** when a check fails; each refusal names its repair. What the run refuses is
+[`DATABASE_MANAGEMENT.md`][dm-7] §7's, and where a row belongs — migration or seed — is [§7a][dm-7a]. A seed whose file changed since it ran is
+left out and the run exits non-zero; `--rerun` runs it again.
 
-| Condition | Fix |
-| --- | --- |
-| A migration is pending | Run `forge db migrate` first |
-| The schema moved since the last apply certified it | Restore the database |
-| A lint finding | Write each `INSERT` as `OR IGNORE` or `ON CONFLICT` |
-| A seed changes the schema: a `CREATE INDEX`, a `DROP VIEW`, an `ALTER TABLE` | — |
+**To write a seed from rows you hold in memory, call `composeSeedFixture` from a build script.** It has no CLI verb. It proves the rows against
+the declared schema before it writes the file, and what it refuses is [`DATABASE_MANAGEMENT.md`][dm-7b] §7b's:
 
-The run finds a seed that changes the schema because each pending seed first runs on a copy of the target's schema
-([`DATABASE_MANAGEMENT.md`][dm-7a] §7a). A seed whose file changed since it ran is left out and the run exits
-non-zero; `--rerun` runs it again, which is a choice about that seed rather than a way past a check. The contract behind them is
-[`DATABASE_MANAGEMENT.md`][dm-7] §7, and where a row belongs — migration or seed — is [§7a][dm-7a].
+```ts
+import { composeSeedFixture, withDbRun } from "@y-core/forge/tooling/db";
 
-Forge can emit rows you hold in memory as a seed file instead of typed SQL, and proves them against the declared schema before it writes the file
-([`DATABASE_MANAGEMENT.md`][dm-7b] §7b).
+await withDbRun(
+  { target: "local", db: undefined, config: "wrangler.jsonc", env: undefined, root: undefined, json: false, yes: true },
+  undefined,
+  {},
+  (run) =>
+    composeSeedFixture(run, {
+      path: "config/db/seeds/demo-users.sql",
+      tables: ["users"],
+      rows: { users: [{ id: "0192f8a1-b2c3-7d4e-8f00-000000000001", email: "demo@example.com" }] },
+      places: ["local", "standby"],
+    }),
+);
+```
+
+`tables` is the load order, so a table another one references comes first. `withDbRun` is
+[Driving it from your own CLI](#driving-it-from-your-own-cli)'s.
+
+---
+
+## Adding a column that existing rows need a value for
+
+A migration carries schema only, so the data a new column needs arrives in three steps, each released on its own. The running Worker survives each
+step. Why the order is fixed is [`DATABASE_MANAGEMENT.md`][dm-7a] §7a.
+
+1. Declare the column nullable, or with a constant `DEFAULT`, in `schema.sql`. Then compose and apply it:
+
+   ```bash
+   forge db migrate compose add_posts_slug
+   forge db migrate --target remote
+   ```
+
+2. Write the fill as a seed whose first line names every place it runs on, and apply it:
+
+   ```sql
+   -- forge:places local,standby,preview,remote
+   UPDATE posts SET slug = lower(replace(title, ' ', '-')) WHERE slug IS NULL;
+   ```
+
+   ```bash
+   forge db seed apply --target remote
+   ```
+
+3. Once every row holds a value, make the column `NOT NULL` in `schema.sql`. Compose it, and rehearse the rebuild against real rows on a local
+   database before you apply it to the deployed one. `--rehearse` refuses a deployed target:
+
+   ```bash
+   forge db migrate compose tighten_posts_slug
+   forge db migrate --rehearse --target local
+   forge db migrate --target remote
+   ```
 
 ---
 
@@ -226,8 +286,8 @@ forge db backup push backups/<file>.sql           # upload it and its sidecar ba
 ```
 
 Each verb runs in the CLI itself, against the deployed database over the Cloudflare API with `--account-id` and `--api-token`, or against the
-local one through the same `getPlatformProxy` bindings, with no dev session running. Why it works this way is [`DATABASE_BACKUPS.md`][bk-3] §3.
-A Worker lists and reads the same dumps through [`@y-core/forge/storage/backup`][storage-readme].
+local one through the same `getPlatformProxy` bindings, with no dev session running. Why it works this way is [`DATABASE_BACKUPS.md`][db-3] §3.
+A Worker lists and reads the same dumps through [`@y-core/forge/storage/backup`][backup-readme].
 
 ### Choosing where the dumps go
 
@@ -246,7 +306,7 @@ another pair sees other dumps.
 ### Taking a backup
 
 **`forge db backup` prints the dump's key, size, bookmark, migration head and rows per table.** Each value the dump will not reproduce is printed
-as a warning, and the run still exits zero ([`DATABASE_BACKUPS.md`][bk-2] §2). `--json` prints the sidecar alone.
+as a warning, and the run still exits zero ([`DATABASE_BACKUPS.md`][db-2] §2). `--json` prints the sidecar alone.
 
 **`--keep <n>` deletes every dump older than the newest `n` complete ones**, each with its sidecar. Without it every dump is kept; R2's own
 lifecycle rule, set with `forge cf sync lifecycle`, ages them out instead.
@@ -262,7 +322,7 @@ goes into R2 through that endpoint. The cap is `R2_REST_PUT_MAX_BYTES` in `src/t
 **`forge db restore --from <key>` never touches the live database.** Pick the target with `--into`:
 
 - **`--into fresh`**, the default, creates `<database>-restore-<epoch ms>`. It is refused before anything is sent when that name would pass D1's
-  64-character limit; restore into a standby instead.
+  name limit (`D1_NAME_LIMIT`, [`DATABASE_BACKUPS.md`][db-4a] §4a); restore into a standby instead.
 - **`--into standby:<id>`** imports into an existing database that holds no table. Locally it is `standby:<binding>`, a second `d1_databases`
   binding, and the only choice, because local D1 cannot create a database.
 
@@ -274,13 +334,13 @@ at `<prefix>/<database id>/restores/<restored id>.json`, where promotion reads i
 **`forge db promote --target remote --restored <id>` rewrites the binding to the database `restore` created**, once the report under `restores/`
 shows no mismatch and names a dump of this binding's own database. It asks first, prints the command that swaps back, and leaves the deploy to
 you. `--database-id` with `--database-name` points the binding at any database, which is how the swap back runs. Promotion is its own step for the
-reason [`DATABASE_BACKUPS.md`][bk-4] §4 gives.
+reason [`DATABASE_BACKUPS.md`][db-4] §4 gives.
 
 ### When a backup or restore fails
 
 **Run the verb again when the failure says to.** Neither verb resumes a failed run. A backup that failed before its sidecar was written leaves no
 complete dump, and a failed restore leaves a database that is not the live one, so each says to run it again. A backup whose prune past `--keep`
-failed has stored its dump and sidecar: it says so, and the next backup with the same `--keep` prunes again ([`DATABASE_BACKUPS.md`][bk-3b] §3b).
+failed has stored its dump and sidecar: it says so, and the next backup with the same `--keep` prunes again ([`DATABASE_BACKUPS.md`][db-3b] §3b).
 
 ### Copying a dump off Cloudflare
 
@@ -292,10 +352,15 @@ refuses an upload over its cap (`R2_REST_PUT_MAX_BYTES`); push a larger one thro
 
 ### Resetting a local database
 
-**`--expect` is mandatory on `reset`, so that a stale `--target` cannot aim it.** `reset` refuses a resolved target whose name is not the name
-you pass. `reset` also refuses a database holding rows unless a dump in the local R2 bucket, under 24 hours old, still holds the same row
-counts. Take one with `forge db backup`. `--dump` names which dump to rely on, and `--allow-unbacked` skips the check
-([`DATABASE_BACKUPS.md`][bk-5] §5).
+Pass the database's name with `--expect`, and take a dump first when it holds rows:
+
+```bash
+forge db backup
+forge db reset --expect <database>
+```
+
+`--dump` names which dump to rely on, and `--allow-unbacked` skips the check. What `reset` refuses, and how recent the dump shall be
+(`RESET_DUMP_MAX_AGE_MS`), are [`DATABASE_BACKUPS.md`][db-5] §5's.
 
 ---
 
@@ -329,10 +394,10 @@ export default defineDbConfig({
 
 `openTestD1` loads `config/db.config.ts` under node too, and node cannot load this namespace's barrel, so the file imports from `/host`. That
 subpath carries only what a host config needs, `defineDbConfig`, `forgeSchema` and their types, and it is published separately for the reason
-[`docs/NAMESPACES.md`][ns-3c] §3c gives.
+[`docs/NAMESPACES.md`][n-3c] §3c gives.
 
 The default layout keeps everything under `config/db/`: `migrations` defaults to `config/db/migrations`, which is both where migrations are read
-from and where compose writes, and `snapshot` defaults to `config/db/schema.snapshot.json`. An entry in
+from and where compose writes; `snapshot` defaults to `config/db/schema.snapshot.json`, and `types` defaults to `config/db/tables.ts`. An entry in
 `schemas` may be a file or a directory of `.sql` files. Name forge's own schema with `forgeSchema` ([`DATABASE_MANAGEMENT.md`][dm-8] §8).
 
 **Point wrangler at the same directory.** Every `forge db` verb refuses a `d1_databases` entry whose `migrations_dir` is not the directory forge
@@ -359,7 +424,7 @@ Every app runs the same lifecycle, so the scripts are the same in each. Copy the
 | `db:migrate` | `forge db migrate` | Applies pending migrations to the local database |
 | `db:migrate:remote` | `forge db migrate --target remote` | Applies pending migrations to the deployed database, under a bookmark |
 | `deploy` | `forge cf deploy --check && forge db migrate --target remote --yes --account-id "$CLOUDFLARE_ACCOUNT_ID" --api-token "$CLOUDFLARE_API_TOKEN" && forge cf deploy` | Refuses an armed deploy, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
-| `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behaviour |
+| `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behavior |
 | `upload` | `forge cf upload` | Uploads a preview version after the same refusals — the non-production branch deploy command for a team that switched to version uploads |
 | `db:standby` | `forge db standby reset` | Rebuilds the standby database from the migrations and the seeds |
 | `db:backup` | `forge db backup` | Exports the local database through D1's own dumper into R2, beside its sidecar |
@@ -374,7 +439,8 @@ forge db schema check                             # the files agree with each ot
 forge db migrate status --check --target remote   # the database agrees with the files
 ```
 
-To run the first line in the gate, take its rows from `dbSteps()` in `@y-core/forge/tooling/gate`, which adds `forge db lint` beside it, or from
+To run the first line in the gate, take its rows from `dbSteps()` in `@y-core/forge/tooling/gate`, which adds `forge db lint`,
+`forge db schema check --replay` and `forge db types --check` beside it, or from
 `cloudflareWorkerSteps({ db: true })` on the shared Worker table. `dbSteps` in `src/tooling/gate/builders.ts` sets which row runs in which tier.
 
 A Workers Builds build has no terminal, so `--yes` confirms the apply in the `deploy` row; `&&` deploys only when the migrate exits 0, so a
@@ -430,17 +496,17 @@ const outcome = await withDbRun(
 A local verb reaches its database in process, through a binding that holds a workerd child open for as long as the run does. `withDbRun` releases it
 on the way out; a caller that resolves a context itself with `resolveDbContext` owns that release, and a process that skips it never exits.
 
-The barrel publishes one entry point per verb on this pattern, a destructive verb split into a `prepare*` / `execute*` pair around its confirmation.
+The barrel publishes an entry point on this pattern for some verbs — among them `runMigrate`, `checkSchema`, `composeMigration` and
+`runStandbyReset` — with a destructive verb split into a `prepare*` / `execute*` pair around its confirmation, as `prepareReset` and `executeReset`
+are.
 The engine beneath them is `@internal` and reached by file, not from the barrel.
 
 ---
 
 ## Gotchas
 
-**Forge keeps the migration history, not wrangler.** No verb runs `wrangler d1 migrations apply` or writes wrangler's history table. `migrate` and
-`migrate status` are its readers: they read the table an entry's `migrations_table` names, `d1_migrations` by default, and refuse and report a
-migration recorded there that forge never applied. `migrations_dir` and `migrations_pattern` are read only to check they name forge's files. The two
-`_forge_*` tables and what each one catches are [`DATABASE_MANAGEMENT.md`][dm-4] §4.
+**If `wrangler d1 migrations apply` ran against the database, `migrate` refuses.** Forge keeps the migration history
+([`DATABASE_MANAGEMENT.md`][dm-4] §4).
 
 **A `--target remote` run needs a real `database_id`, and both `--account-id` and `--api-token`.** A missing id, or the placeholder, refuses the
 run and points at [`forge cf sync --commit`][cf-readme] rather than guessing. Nothing else authenticates it — not `wrangler login`, not an exported
@@ -468,19 +534,22 @@ unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 
 - [`DATABASE_MANAGEMENT.md`][dm] — every ruling this surface implements
 - [`SCHEMA_COMPOSITION.md`][sc] — what `migrate compose` decides
-- [`DATABASE_BACKUPS.md`][bk] — the dump and its sidecar, the restore ladder, and what reset checks
+- [`DATABASE_BACKUPS.md`][db] — the dump and its sidecar, the restore ladder, and what reset checks
 - [`@y-core/forge/tooling/cli`][cli-readme] — the command framework and the `confirm` prompt every destructive verb asks through
 - [`@y-core/forge/tooling/cf`][cf-readme] — `forge cf sync --commit`, which provisions the `database_id` a `--target remote` run requires
 - [`STORAGE_BINDINGS.md`][sb-1] §1 — the typed D1 client a Worker reads the same database through at runtime
 
-[bk]: ../../../docs/DATABASE_BACKUPS.md
-[bk-2]: ../../../docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry
-[bk-3]: ../../../docs/DATABASE_BACKUPS.md#3-the-cli-runs-the-pipeline-a-transport-per-place
-[bk-3b]: ../../../docs/DATABASE_BACKUPS.md#3b-a-failed-run-is-run-again
-[bk-4]: ../../../docs/DATABASE_BACKUPS.md#4-the-restore-ladder
-[bk-5]: ../../../docs/DATABASE_BACKUPS.md#5-reset-and-rehearse-rely-on-a-local-dump
+[backup-readme]: ../../storage/backup/README.md#listing-backups-from-an-admin-page
 [cf-readme]: ../cf/README.md
 [cli-readme]: ../cli/README.md
+[db]: ../../../docs/DATABASE_BACKUPS.md
+[db-2]: ../../../docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry
+[db-3]: ../../../docs/DATABASE_BACKUPS.md#3-only-the-transport-differs-by-place
+[db-3b]: ../../../docs/DATABASE_BACKUPS.md#3b-a-failed-run-is-run-again
+[db-4]: ../../../docs/DATABASE_BACKUPS.md#4-the-restore-ladder
+[db-4a]: ../../../docs/DATABASE_BACKUPS.md#4a-a-restore-never-targets-the-live-database
+[db-5]: ../../../docs/DATABASE_BACKUPS.md#5-reset-and-rehearse-rely-on-a-local-dump
+[db-client-readme]: ../../storage/db/README.md
 [dm]: ../../../docs/DATABASE_MANAGEMENT.md
 [dm-2]: ../../../docs/DATABASE_MANAGEMENT.md#2-targets-and-homes
 [dm-2a]: ../../../docs/DATABASE_MANAGEMENT.md#2a-standby--a-second-local-database
@@ -497,12 +566,11 @@ unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 [dm-9a]: ../../../docs/DATABASE_MANAGEMENT.md#9a-the-workers-builds-deploy-command
 [dm-9b]: ../../../docs/DATABASE_MANAGEMENT.md#9b-the-migration-contract
 [dm-9c]: ../../../docs/DATABASE_MANAGEMENT.md#9c-recovering-from-a-torn-deploy
-[ns-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
+[n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [sb-1]: ../../../docs/STORAGE_BINDINGS.md#1-storagedb--d1-database-client
 [sc]: ../../../docs/SCHEMA_COMPOSITION.md
 [sc-2]: ../../../docs/SCHEMA_COMPOSITION.md#2-the-desired-state-file
-[sc-3]: ../../../docs/SCHEMA_COMPOSITION.md#3-ownership
+[sc-3]: ../../../docs/SCHEMA_COMPOSITION.md#3-which-schema-file-declares-each-object
 [sc-4]: ../../../docs/SCHEMA_COMPOSITION.md#4-what-compose-emits
-[sc-5]: ../../../docs/SCHEMA_COMPOSITION.md#5-renames
+[sc-5]: ../../../docs/SCHEMA_COMPOSITION.md#5-renames-are-declared-never-inferred
 [sc-6]: ../../../docs/SCHEMA_COMPOSITION.md#6-the-stamp-the-snapshot-and-the-two-checks
-[storage-readme]: ../../storage/README.md#listing-backups-from-an-admin-page

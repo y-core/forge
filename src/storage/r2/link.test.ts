@@ -134,7 +134,7 @@ describe("signedObjectLink", () => {
         expect(res.status).toBe(403);
         expect(await res.text()).toBe("Forbidden");
         expect(reached).toEqual([]);
-        expect(warnings).toEqual([["storage.signed-link.refused", { reason }]]);
+        expect(warnings).toEqual([["storage.signed-link.refused", { refusal: reason }]]);
       });
     }
 
@@ -150,7 +150,7 @@ describe("signedObjectLink", () => {
         setSystemTime();
       }
       expect(reached).toEqual([]);
-      expect(warnings).toEqual([["storage.signed-link.refused", { reason: "expired" }]]);
+      expect(warnings).toEqual([["storage.signed-link.refused", { refusal: "expired" }]]);
     });
 
     it("still refuses with a bare 403 when no request logger is installed", async () => {
@@ -178,7 +178,7 @@ describe("signedObjectLink", () => {
       expect(await res.text()).toBe("gone");
       expect(calls).toEqual([["avatars/43.png", "invalid-signature"]]);
       expect(reached).toEqual([]);
-      expect(warnings).toEqual([["storage.signed-link.refused", { reason: "invalid-signature" }]]);
+      expect(warnings).toEqual([["storage.signed-link.refused", { refusal: "invalid-signature" }]]);
     });
 
     it("awaits an async onRefuse", async () => {

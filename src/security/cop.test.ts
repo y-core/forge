@@ -51,7 +51,7 @@ function loggedOriginApp(opts: OriginProtectionOptions) {
 const originLine = (reason: OriginRefusal) => [
   "warn",
   "security.origin.refused",
-  { source: "security", guard: "origin", status: 403, reason, routePattern: "/test", requestId: null },
+  { source: "security", refusedBy: "origin", status: 403, refusal: reason, routePattern: "/test", requestId: null },
 ];
 
 const REFUSED: { reason: OriginRefusal; init: RequestInit }[] = [
@@ -365,9 +365,9 @@ describe("originProtection middleware", () => {
             level: "warn",
             prefix: "security",
             message: "security.origin.refused",
-            guard: "origin",
+            refusedBy: "origin",
             status: 403,
-            reason: "cross-site",
+            refusal: "cross-site",
             routePattern: "/test",
             requestId: null,
           },

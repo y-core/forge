@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { createRootCommand } from "./root";
+import { execute } from "../cli/execute";
+import { createRootCommand, statedRoot } from "./root";
 
 // `verify`, `release` and `curate` are bare verbs whose object is the repository; `cf` and `assets`
 // are domain nouns under which the verb and object are both named. That split is the tree's whole rule.
@@ -48,5 +49,33 @@ describe("createRootCommand()", () => {
   // needs to be the one forge shipped.
   it("refuses an app command that collides with a first-party name rather than shadowing it", async () => {
     await expect(createRootCommand(project("verify"))).rejects.toThrow('Duplicate command name: "verify"');
+  });
+});
+
+describe("the forge binary's tree", () => {
+  // Built with no argument, exactly as bin.ts builds it: the working directory is never a stated root (BUILD_TOOLING.md §2h).
+  it("refuses `verify` with no --root outside an install, rather than running in the working directory", async () => {
+    const errors: string[] = [];
+    const io = {
+      stdout: () => undefined,
+      stderr: (message: string) => void errors.push(message),
+      exit: (code: number): never => {
+        throw new Error(`exit ${code}`);
+      },
+    };
+
+    await expect(execute(await createRootCommand(), ["verify", "--list"], io)).rejects.toThrow("exit 1");
+    expect(errors.join("\n")).toContain("Cannot determine the application root");
+  });
+});
+
+describe("statedRoot()", () => {
+  it("reads both spellings of --root, so the binary loads the command table from the root the run names", () => {
+    expect(statedRoot(["verify", "--root", "/app"])).toBe("/app");
+    expect(statedRoot(["verify", "--root=/app"])).toBe("/app");
+  });
+
+  it("answers undefined when the run states no root, leaving the install path to derive it", () => {
+    expect(statedRoot(["verify", "--list"])).toBeUndefined();
   });
 });

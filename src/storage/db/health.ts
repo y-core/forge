@@ -104,14 +104,14 @@ export function schemaHealthMonitorFrom<Bindings = Record<string, unknown>>(
     try {
       const db = options.binding(c);
       if (!db) {
-        logger.warn("d1.schema.health.skipped", { reason: "binding absent" });
+        logger.warn("d1.schema.health.skipped", { cause: "binding absent" });
         return;
       }
       try {
         const { state, recorded, actual } = await memo.read(db, c.env, at, true);
         logger[state === "mismatch" || state === "unavailable" ? "warn" : "info"]("d1.schema.health", { state, recorded, actual });
       } catch (error) {
-        logger.warn("d1.schema.health.failed", { error: serializeError(error) });
+        logger.warn("d1.schema.health.failed", { thrown: serializeError(error) });
       }
     } finally {
       await logger.flush();

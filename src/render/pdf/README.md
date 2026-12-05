@@ -6,18 +6,16 @@ audience: consumer
 
 # `@y-core/forge/render/pdf`
 
-This namespace renders a PDF on the server, inside a Worker, with no browser, no headless Chromium and no runtime dependency. It is for a
-developer whose Worker renders a page and who needs a printable copy of it.
+Your Worker renders a page, and you need a printable copy of it. This namespace renders that PDF on the server, inside the Worker, with no
+browser, no headless Chromium and no runtime dependency.
 
 ```ts
 import { createPdfRenderer } from "@y-core/forge/render/pdf";
 ```
 
-It is a child of the `render/` container, which holds one namespace per renderer ([`NAMESPACES.md`][ns-5j] §5j).
-
 ---
 
-## Rendering a document
+## Getting started
 
 `createPdfRenderer` takes the decisions that hold for every document — the page ceiling, the color scheme — and returns a renderer you keep.
 `render` is **async and answers a `Result`**: a document that cannot be rendered comes back as a named error to handle, never an exception to catch.
@@ -31,7 +29,10 @@ const renderer = createPdfRenderer({ maxPages: 8 });
 
 async function download() {
   const rendered = await renderer.render(doc);
-  if (!rendered.ok) return fragmentResponse(renderError(rendered.error.message), 500);
+  if (!rendered.ok) {
+    log.error("pdf render failed", { kind: rendered.error.kind, message: rendered.error.message });
+    return fragmentResponse(renderError("The document could not be produced."), 500);
+  }
 
   return pdfResponse(rendered.data, 200, {
     "content-disposition": new ContentDisposition({ type: "attachment", filename: "declaration.pdf" }).toString(),
@@ -63,6 +64,15 @@ const doc = {
   ],
 };
 ```
+
+The remaining components each do one thing:
+
+- `Spacer` leaves empty vertical room.
+- `Divider` rules a line across the width of its box.
+- `PageBreak` starts a new page, unless the page it is on holds nothing yet.
+- `TickList` sets a list of tick lines, two to a row.
+- `OptionGroup` sets a question and the boxes that answer it.
+- `SignatureRow` sets a row of signature cells, each a label over an answer or a rule to write one on.
 
 **A heading keeps its section with it.** Everything after a `Heading` travels with it to the next page, so the head is never stranded at the foot
 of a page. A section taller than a page breaks across pages.
@@ -146,7 +156,7 @@ createPdfRenderer({ page: { size: "letter", orientation: "landscape", margin: { 
 
 ## Bounding the page count
 
-`maxPages` **bounds pagination itself** ([`NAMESPACES.md`][ns-5j] §5j): the page that would cross the ceiling is never built. A document that
+`maxPages` **bounds pagination itself** ([`NAMESPACES.md`][n-5j] §5j): the page that would cross the ceiling is never built. A document that
 overruns produces no bytes at all, not a truncated file:
 
 ```ts
@@ -204,7 +214,7 @@ Table({
 the foot of a page moves whole. A paragraph that would carry fewer than `widows` lines onto the next page carries more of them. They default to
 `DEFAULT_ORPHANS` and `DEFAULT_WIDOWS`.
 
-**A word wider than its column overflows** rather than being cut mid-word ([`NAMESPACES.md`][ns-5j] §5j). Pass `Text({ breakWord: true })` to let a
+**A word wider than its column overflows** rather than being cut mid-word ([`NAMESPACES.md`][n-5j] §5j). Pass `Text({ breakWord: true })` to let a
 run be cut where a cut is the lesser evil.
 
 ---
@@ -240,7 +250,7 @@ import { createPdfRenderer } from "@y-core/forge/render/pdf";
 createPdfRenderer({ tagged: true, lang: "en-ZA" });
 ```
 
-**`tagged` defaults to on wherever `fonts` carries a face** ([`NAMESPACES.md`][ns-5j] §5j). Name `tagged` to override the default in either
+**`tagged` defaults to on wherever `fonts` carries a face** ([`NAMESPACES.md`][n-5j] §5j). Name `tagged` to override the default in either
 direction.
 
 **The tree follows the components you wrote**: a heading becomes an `H2`, a paragraph a `P`, and a rule an artifact outside the reading order.
@@ -272,7 +282,8 @@ import { Link, Text } from "@y-core/forge/render/pdf";
 </>
 ```
 
-A destination is an address outside the document or a page inside it. In a tagged document a link is **reachable as well as clickable**: its
+A destination is an address outside the document or a page inside it. `LINK_SCHEMES` lists the schemes an address may use, and any other scheme
+refuses the render with kind `"link"`. In a tagged document a link is **reachable as well as clickable**: its
 structure element carries an object reference to its own annotation, and a screen reader follows that reference.
 
 ---
@@ -380,6 +391,8 @@ async function readLetterhead() {
 }
 ```
 
+To convert an SVG outside the asset pipeline, call `svgToMark` from `@y-core/forge/render/pdf/build`, which is what the pipeline runs.
+
 A refusal has kind `"artwork"` and names the malformed field, never its value. **A render checks the mark the same way.** A mark built in code with
 a zero width, a non-finite number, an ink outside 0–1 or an unknown op is refused with kind `"artwork"` before anything is written. So is a
 `markWidth` that is not a positive number.
@@ -460,10 +473,12 @@ if (!logo.ok) throw new Error(logo.error.message);
 <Image image={logo.data} width={120} />;
 ```
 
+A PNG that declares more than `MAX_PDF_IMAGE_PIXELS` pixels is refused unread, before anything is sized from its header.
+
 `Image` fills the width of its box and scales at the image's own aspect ratio unless it is given a height.
 
 **Some inputs are declined by name rather than handled badly:** an interlaced PNG, a progressive JPEG, and any PNG carrying a `tRNS` chunk. An
-interlaced (Adam7) PNG needs a full decode of an input that a caller can re-save in one step. A `tRNS` chunk is color-key transparency, one grey
+interlaced (Adam7) PNG needs a full decode of an input that a caller can re-save in one step. A `tRNS` chunk is color-key transparency, one gray
 level or one RGB triple that the file declares clear. PDF carries transparency only as a soft mask, so re-save such a PNG as RGBA to embed it.
 
 ---
@@ -526,8 +541,8 @@ if (!read.ok) throw new Error(read.error.message);
 const fonts = read.data;
 ```
 
-**Hand every metric over in the face's own units**, never pre-scaled to a 1000-unit em. The engine applies that scale itself, so an adapter that
-also scales shrinks every face whose em is not 1000 units.
+**Hand `bbox`, `ascent` and `descent` over in the face's own units, and `advances` and `kerning` per 1000-unit em**, as `PdfEmbeddedMetrics`
+documents. The engine scales the first three itself, so an adapter that also scales them shrinks every face whose em is not 1000 units.
 
 ### Making a tagged document conform
 
@@ -540,14 +555,14 @@ a failed check.
 its own pair table, never against the Helvetica table. An arbitrary face therefore renders correctly and _reflows_: lines break in different places,
 and a two-page declaration can become three. A face drawn to Helvetica's metrics reflows nowhere.
 
-| Face | Licence | Use it? |
+| Face | License | Use it? |
 | --- | --- | --- |
 | **Arimo** | OFL 1.1 | Yes. Metric-compatible with Arial, which is drawn to Helvetica's metrics across WinAnsi. |
-| Liberation Sans | OFL 1.1 | Yes, under a new name. Its licence names a Reserved Font Name. |
+| Liberation Sans | OFL 1.1 | Yes, under a new name. Its license names a Reserved Font Name. |
 | Nimbus Sans | AFPL/GPL + font exception | No. The exception covers the documents you produce, not the font file that a pack ships. |
 
-Subsetting a face modifies it, so a Reserved Font Name in its licence binds the subset you ship: that licence lets the built face ship only under
-another name. Arimo's licence names no Reserved Font Name, so its subset keeps its name.
+Subsetting a face modifies it, so a Reserved Font Name in its license binds the subset you ship: that license lets the built face ship only under
+another name. Arimo's license names no Reserved Font Name, so its subset keeps its name.
 
 Name the face and the text it covers in `config/assets.config.ts`, then hand the built pack to the renderer:
 
@@ -609,7 +624,7 @@ const doc = { title: "Declaration", content: [Text({ children: "Declaration of i
 is set in says it does, and the kern reaches the page.
 
 **`font` takes a list, and a run falls back per code point.** The faces are tried in order, and the base-14 pair is the last resort. One glyph
-missing from the first face therefore falls back by itself; it does not drag its neighbours with it or fail the document:
+missing from the first face therefore falls back by itself; it does not drag its neighbors with it or fail the document:
 
 ```ts
 import { Text } from "@y-core/forge/render/pdf";
@@ -645,7 +660,7 @@ at once, not only the runs that name a `font`. The label column and the option-g
 and stop meaning what they meant. Pick a face from the metric-compatibility table above, or render the document before and after and compare the
 two by eye.
 
-**A missing italic fails by name; it is never synthesised by shearing the roman.** An oblique stands in for an italic because it is a real face. A
+**A missing italic fails by name; it is never synthesized by shearing the roman.** An oblique stands in for an italic because it is a real face. A
 family that ships neither answers an error rather than setting the roman. In a legal document a sheared roman is a different typeface, not a near
 miss.
 
@@ -674,7 +689,7 @@ embedded face already carries. **`a`** adds the full tagging requirement, so it 
 when the archive you deliver to names it.** Part 3 differs from part 2 only in permitting an embedded file. A part 3 file with nothing attached is
 therefore valid, and renders as its part 2 twin does except for the part it declares.
 
-**A-1 is not admitted** ([`NAMESPACES.md`][ns-5j] §5j): ask for a part 2 or part 3 level.
+**A-1 is not admitted** ([`NAMESPACES.md`][n-5j] §5j): ask for a part 2 or part 3 level.
 
 **The caller supplies the creation date.** `/ID` is derived from the content, so two renders of one document are the same file, and a wall-clock
 date would destroy that. PDF/A requires a creation date, so a render that asks for a level without `info.created` is **refused by name** rather than
@@ -751,7 +766,7 @@ async function readInvoice(bytes: Uint8Array) {
 
 **The read is bounded, because the bytes are hostile until proved otherwise.** Each decoded stream is charged to its own limit and to a total.
 **Entries that name the same embedded stream share one `bytes` array**, so a write through one entry is seen through every other. Pass `limits` to
-tighten or widen any bound. `PdfAttachmentLimits` names each bound and its default. An inflating stream is cancelled at its bound, not finished and
+tighten or widen any bound. `PdfAttachmentLimits` names each bound and its default. An inflating stream is canceled at its bound, not finished and
 then measured.
 
 **The defaults are sized for a Worker isolate's memory limit**, because a read holds several times its input at its peak. A browser that reads
@@ -763,9 +778,19 @@ is a failure too**, not an empty list.
 
 ---
 
-## What the engine does not do
+## Gotchas
 
-The engine takes no HTML and no CSS: a document is composed from components. What else it leaves out of scope is ruled in
-[`NAMESPACES.md`][ns-5j] §5j.
+- **The engine takes no HTML and no CSS.** A document is composed from components. What else it leaves out of scope is ruled in
+  [`NAMESPACES.md`][n-5j] §5j.
 
-[ns-5j]: ../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+---
+
+## See also
+
+- [`docs/NAMESPACES.md`][n-5j] §5j — why `render/pdf` is a child of the `render/` container, and the rulings on what it leaves out
+- [`src/http/README.md`][http-readme] — `pdfResponse`, which sends the rendered bytes
+- [`src/render/README.md`][render-readme] — the other renderers beside this one
+
+[http-readme]: ../../http/README.md
+[n-5j]: ../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[render-readme]: ../README.md

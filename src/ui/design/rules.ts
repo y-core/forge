@@ -13,7 +13,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-catalog-destructive-confirm",
     statement:
-      'Default: a destructive confirmation should be a `Dialog` carrying an `Alert` `tone="destructive"` that names what is lost, with the confirm control labelled with the verb rather than "OK", unless the action is reversible from the same surface within the session — then perform it and report with a `Toast`, since a confirmation on an undoable action trains the user to dismiss confirmations.',
+      'Default: a destructive confirmation should be a `Dialog` carrying an `Alert` `tone="destructive"` that names what is lost, with the confirm control labeled with the verb rather than "OK", unless the action is reversible from the same surface within the session — then perform it and report with a `Toast`, since a confirmation on an undoable action trains the user to dismiss confirmations.',
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -162,7 +162,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-reduced-motion",
     statement:
-      "Every authored motion shall honour `prefers-reduced-motion`, by removing the motion or by replacing a scale or slide with an opacity fade.",
+      "Every authored motion shall honor `prefers-reduced-motion`, by removing the motion or by replacing a scale or slide with an opacity fade.",
     detectors: [{ kind: "lint", key: "forge/reduced-motion" }],
   },
   { id: "forge-ui-empty-state", statement: "Every collection surface shall ship a designed empty state.", detectors: [{ kind: "review" }] },
@@ -249,7 +249,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-hierarchy-deemphasize-first",
     statement:
-      "Default: when an element does not read as prominent enough, an author should lower the weight of its neighbours before raising its own — reach for `appearance='ghost'` over `appearance='outline'`, and a `Badge` with `appearance='outline'` over a filled one — unless a brief sets Variance above forge's ratified default.",
+      "Default: when an element does not read as prominent enough, an author should lower the weight of its neighbors before raising its own — reach for `appearance='ghost'` over `appearance='outline'`, and a `Badge` with `appearance='outline'` over a filled one — unless a brief sets Variance above forge's ratified default.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -345,7 +345,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-layout-measure-container",
     statement:
-      "Default: a content column should carry a `max-w-` ceiling and centre with `mx-auto`, unless the region is a table, a canvas, or a media element whose value comes from filling the space.",
+      "Default: a content column should carry a `max-w-` ceiling and center with `mx-auto`, unless the region is a table, a canvas, or a media element whose value comes from filling the space.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1415,7 +1415,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-htmx-swap-granularity",
     statement:
-      "Default: an author should swap the smallest region that actually changes — unless the change alters the region's relationship to its neighbours, in which case swap the container.",
+      "Default: an author should swap the smallest region that actually changes — unless the change alters the region's relationship to its neighbors, in which case swap the container.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1589,7 +1589,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-marketing-no-invented-proof",
     statement:
-      "Default: a proof element — a metric, a quote, a customer name, an `Avatar` — should render only when the real value is supplied in the brief, and otherwise be omitted entirely rather than filled with a placeholder, unless the brief asks for a wireframe, where each placeholder is labelled as one per `forge-ui-marketing-omit-unfilled-section`.",
+      "Default: a proof element — a metric, a quote, a customer name, an `Avatar` — should render only when the real value is supplied in the brief, and otherwise be omitted entirely rather than filled with a placeholder, unless the brief asks for a wireframe, where each placeholder is labeled as one per `forge-ui-marketing-omit-unfilled-section`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1601,7 +1601,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-marketing-omit-unfilled-section",
     statement:
-      "Default: a section that has no real content yet should be left out of the page rather than rendered with sample content, unless the brief asks for a wireframe, in which case every placeholder is labelled as one in the surrounding copy.",
+      "Default: a section that has no real content yet should be left out of the page rather than rendered with sample content, unless the brief asks for a wireframe, in which case every placeholder is labeled as one in the surrounding copy.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1631,7 +1631,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-review-floor-is-p0",
     statement:
-      "Default: any finding citing a rule id from `floor.md` should be reported at P0, and a brief that requested the violating behaviour itself reported as a finding — unless the cited id turns out not to be a Floor rule, which is a misattribution to correct rather than a severity to negotiate.",
+      "Default: any finding citing a rule id from `floor.md` should be reported at P0, and a brief that requested the violating behavior itself reported as a finding — unless the cited id turns out not to be a Floor rule, which is a misattribution to correct rather than a severity to negotiate.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1727,7 +1727,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-media-icon-enclosure",
     statement:
-      "Default: where a glyph anchors a large slot, the _enclosure_ should grow and the glyph should not — a `size-10` or `size-12` `rounded-full bg-muted` shape with a `size-4` or `size-5` `Icon` centred in it — which is the composition `Avatar` already ships and the trade `Button shape='icon'` makes at 40 pixels around a 16-pixel glyph, unless the slot is a decorative illustration carrying no control and no state.",
+      "Default: where a glyph anchors a large slot, the _enclosure_ should grow and the glyph should not — a `size-10` or `size-12` `rounded-full bg-muted` shape with a `size-4` or `size-5` `Icon` centered in it — which is the composition `Avatar` already ships and the trade `Button shape='icon'` makes at 40 pixels around a 16-pixel glyph, unless the slot is a decorative illustration carrying no control and no state.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1739,7 +1739,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-platform-centering",
     statement:
-      "A stylesheet shall centre a child by declaring `place-items: center` on its container, not with `top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)`.",
+      "A stylesheet shall center a child by declaring `place-items: center` on its container, not with `top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)`.",
     detectors: [{ kind: "step", label: "validate-modern-css" }],
   },
   {
@@ -2037,13 +2037,13 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-tell-opacity-foreground",
     statement:
-      "Default: an author should give supporting text its surface's paired foreground at full opacity — `text-muted-foreground` on `--background` and `--card`, `text-primary-foreground` on `--primary` — and carry hierarchy below that by weight or size rather than by an opacity modifier, unless the fade paints only a disabled state, which `validate-faded-text` exempts.",
+      "Default: an author should not fade a foreground with an opacity modifier such as `text-white/70` to make it read as secondary, the shortcut that breaks `forge-ui-foreground-pairing`, unless the fade paints only a disabled state, which `validate-faded-text` exempts.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-nested-card",
     statement:
-      "Default: an author should separate the inner regions of a `Card` with `Separator` or a borderless `bg-muted` panel, and promote peer objects to siblings of the outer `Card`, rather than nesting a `Card` inside another, unless proximity alone groups the regions, where a `gap` step from the spacing scale separates them with no device at all.",
+      "Default: an author should not group content by nesting a `Card` inside another `Card`, the reflex that breaks `forge-ui-no-nested-card`, unless the outer box is a layout region rather than a `Card`, where the cards inside it are siblings.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2067,7 +2067,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-tell-h-screen",
     statement:
-      "Default: an author should size a full-height shell with `min-h-dvh` rather than `h-screen`, and give a bounded inner region a height from the spacing scale inside a `ScrollArea` per `forge-ui-layout-scroll-area-bound`, unless the shell is meant not to grow past the visible viewport, which takes `h-dvh`.",
+      "Default: an author should not fill the window with `h-screen`, the obvious spelling that breaks `forge-ui-no-h-screen`, unless the shell is meant not to grow past the visible viewport, which takes `h-dvh`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2085,7 +2085,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-tell-heading-skip",
     statement:
-      "Default: an author should take a heading's level from the section's position in the document and its size from a class — `text-sm font-medium` on an `<h3>` satisfies both, and a compound that owns its heading tag takes its `level` prop — rather than changing the tag to change the size, unless the text is no heading at all, as a card's label or an eyebrow is not, which is a styled `<p>` rather than any heading tag.",
+      "Default: an author should not change a heading's tag to change its size, the reflex that breaks `forge-ui-heading-order`, unless the text is no heading at all, as a card's label or an eyebrow is not, which is a styled `<p>` rather than any heading tag.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2115,37 +2115,37 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-tell-invented-metric",
     statement:
-      "Default: an author should render a metric only when the real value is supplied, and omit the element entirely otherwise per `forge-ui-marketing-omit-unfilled-section`, rather than fill the slot with an invented number, unless the brief asks for a wireframe, where the slot holds a placeholder labelled as one.",
+      "Default: an author should not fill a number-sized slot with an invented metric, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the slot holds a placeholder labeled as one.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-placeholder-identity",
     statement:
-      "Default: an author should render the real record, or the empty state `forge-ui-empty-state` requires, with an `Avatar` carrying a real image or real initials through `Avatar.Fallback` per `forge-ui-marketing-avatar-real-person`, rather than a placeholder name, company or address, unless the brief asks for a wireframe, where each placeholder is labelled as one per `forge-ui-marketing-omit-unfilled-section`.",
+      'Default: an author should not fill a name, company or address slot with a placeholder identity such as "John Doe", the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each placeholder is labeled as one per `forge-ui-marketing-omit-unfilled-section`.',
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-invented-testimonial",
     statement:
-      "Default: an author should render a testimonial only against a real quote from a real, named source, per `forge-ui-marketing-no-invented-proof`, and omit the whole section when there is none, unless the brief asks for a wireframe, where the quote is a placeholder labelled as one per `forge-ui-marketing-omit-unfilled-section`.",
+      "Default: an author should not fill a testimonial section with a quote from an invented person, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the quote is a placeholder labeled as one per `forge-ui-marketing-omit-unfilled-section`.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-lorem-ipsum",
     statement:
-      "Default: every text slot should hold real copy or nothing, and a slot with no copy should be removed rather than filled with placeholder filler, unless the brief asks for a wireframe and the placeholder is labelled as one.",
+      "Default: every text slot should hold real copy or nothing, and a slot with no copy should be removed rather than filled with placeholder filler, unless the brief asks for a wireframe and the placeholder is labeled as one.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-emoji-icon",
     statement:
-      "Default: an author should take a glyph from the sprite through `Icon`, or through a `createIcon` binding typed `ForgeIcon<Name>`, both from `@y-core/forge/ui/core`, rather than use an emoji as an icon, unless the emoji is content the user chose, as a reaction or a status they typed is, rather than an icon the interface draws.",
+      "Default: an author should not use an emoji as an icon, the shortcut that breaks `forge-ui-real-icons`, unless the emoji is content the user chose, as a reaction or a status they typed is, rather than an icon the interface draws.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-inline-svg",
     statement:
-      "Default: an author should add a glyph to the app's sprite and reach for it by name through the `createIcon` binding rather than hand-roll an inline SVG for it, unless the SVG is no glyph but a chart or an illustration drawn from data, which no sprite can hold.",
+      "Default: an author should not hand-roll an inline SVG for a glyph, the shortcut that breaks `forge-ui-real-icons`, unless the SVG is no glyph but a chart or an illustration drawn from data, which no sprite can hold.",
     detectors: [{ kind: "guidance" }],
   },
   {

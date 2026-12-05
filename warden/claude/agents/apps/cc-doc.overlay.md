@@ -1,6 +1,6 @@
 <!-- slot:description -->
   Documentation specialist for a Cloudflare Workers application. Use for creating or updating
-  `docs/` docs, CLAUDE.md sections, per-directory README.md files, and TSDoc
+  `docs/` documents, CLAUDE.md sections, per-directory README.md files, and TSDoc
   on exports. Understands the numbered-section format and the canon/docs boundary.
 <!-- /slot -->
 

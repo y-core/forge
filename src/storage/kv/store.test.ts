@@ -262,7 +262,7 @@ describe("createKVStore() logging", () => {
     const res = await store.get("broken");
 
     expect(res.ok).toBe(false);
-    expect(records.map(({ message, data }) => ({ message, data }))).toEqual([{ message: "kv.decode-error", data: { error: "SyntaxError" } }]);
+    expect(records.map(({ message, data }) => ({ message, data }))).toEqual([{ message: "kv.decode-error", data: { thrown: "SyntaxError" } }]);
   });
 
   it("keeps the key and every fragment of the stored value out of the miss and decode-error records", async () => {

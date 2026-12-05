@@ -333,7 +333,7 @@ var REDACTION_OFF = "allow-unredacted-logs";
 function reportChannelError(error) {
   console.error(
     JSON.stringify({
-      error: serializeError(error),
+      thrown: serializeError(error),
       level: "error",
       prefix: "logger",
       message: "log channel write failed",
@@ -448,11 +448,11 @@ function queryTallyFor(c) {
 }
 function countQuery(tally, sql2, budget, logger) {
   tally.queries += 1;
-  if (tally.queries === budget.queries) logger.warn("d1.request.budget", { reason: "queries", queries: tally.queries });
+  if (tally.queries === budget.queries) logger.warn("d1.request.budget", { cause: "queries", queries: tally.queries });
   if (sql2 === null) return;
   const runs = (tally.runs.get(sql2) ?? 0) + 1;
   tally.runs.set(sql2, runs);
-  if (runs === budget.repeats + 1) logger.warn("d1.request.budget", { reason: "repeats", sql: sql2, runs, queries: tally.queries });
+  if (runs === budget.repeats + 1) logger.warn("d1.request.budget", { cause: "repeats", sql: sql2, runs, queries: tally.queries });
 }
 
 // src/storage/db/failure.ts
@@ -850,10 +850,11 @@ function validateD1Binding(name) {
 }
 function resolveD1Client(c, opts) {
   const db = opts.binding(c);
-  if (!db) {
+  if (db === void 0 || db === null) {
     if (opts.required === false) return null;
     throw new Error("D1 database binding not available");
   }
+  if (typeof db.prepare !== "function") throw new Error("D1 database binding has the wrong shape");
   const client = opts.client?.logger === void 0 ? { ...opts.client, logger: warnAndAbove(loggerFor(c, "storage/db", fallbackLogger)) } : opts.client;
   return clientCounting(queryableFor(c, db), client, queryTallyFor(c));
 }
@@ -963,14 +964,14 @@ function schemaHealthMonitorFrom(options, memo) {
     try {
       const db = options.binding(c);
       if (!db) {
-        logger.warn("d1.schema.health.skipped", { reason: "binding absent" });
+        logger.warn("d1.schema.health.skipped", { cause: "binding absent" });
         return;
       }
       try {
         const { state, recorded, actual } = await memo.read(db, c.env, at, true);
         logger[state === "mismatch" || state === "unavailable" ? "warn" : "info"]("d1.schema.health", { state, recorded, actual });
       } catch (error) {
-        logger.warn("d1.schema.health.failed", { error: serializeError(error) });
+        logger.warn("d1.schema.health.failed", { thrown: serializeError(error) });
       }
     } finally {
       await logger.flush();

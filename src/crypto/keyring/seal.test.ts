@@ -146,6 +146,16 @@ describe("sealAtRest and openAtRest — programming errors", () => {
     );
   });
 
+  it("refuses to open under a ring imported under another domain, naming the auth key ring", async () => {
+    const frame = await sealAtRest(await ringOf(SECRET_A), BINDING, PLAINTEXT);
+    const foreign = await importKeyRingUnder("importAuthKeyRing", { keyIdLabel: "y-core/forge/test/kid", subkeyLabel: "y-core/forge/test/v1" }, [
+      SECRET_A,
+    ]);
+    await expect(openAtRest(foreign, BINDING, frame)).rejects.toThrow(
+      `openAtRest: active key id "${foreign.activeKeyId}" is not one importKeyRing derives — use only a ring importKeyRing built, never the auth key ring`,
+    );
+  });
+
   it("refuses a ring whose active key was swapped after importKeyRing built it", async () => {
     const ringA = await ringOf(SECRET_A);
     const swapped: KeyRing = { activeKeyId: ringA.activeKeyId, keys: { [ringA.activeKeyId]: hexToBytes(SECRET_B) } };

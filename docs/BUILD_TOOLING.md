@@ -1,360 +1,263 @@
 ---
 title: Build Tooling
 description: "The dependency-free CLI framework, the published verification gate and its check contract, and the automated release workflow."
-audience: internal
+audience: consumer
 ---
 
-# Build Tooling
+# Build tooling
 
-> Owns forge's developer-facing command surface: the CLI framework (`tooling/cli`), the verification gate (`tooling/gate`), and the release workflow
-> (`tooling/release`). Everything under `src/tooling/` runs on a developer's machine, never in a Worker; membership in that container _is_ the
-> exemption from the Web-APIs-only rule ([`NAMESPACES.md`][namespaces-4a] §4a).
+> Owns forge's developer-facing command surface: the CLI framework (`tooling/cli`), the verification gate (`tooling/gate`), the release workflow
+> (`tooling/release`), Cloudflare reconciliation (`tooling/cf`, §4), terminal output (`tooling/term`, §5) and curation (`tooling/curate`, §6). It
+> also holds the rulings that bind an app's own tooling: where a `tooling` subpath may be imported (§7), the app's development relaxations (§8) and
+> its environment configuration (§9). Everything under `src/tooling/` runs on a developer's machine, never in a Worker; membership in that container
+> _is_ the exemption from the Web-APIs-only rule ([`NAMESPACES.md`][n-4a] §4a).
 >
-> Reader: a contributor changing `src/tooling/`, or a consuming app wiring its gate to the published checks.
+> Reader: a contributor changing `src/tooling/`, or a consuming app that wires its gate to the published checks, reconciles its Worker with `forge
+> cf`, curates a demonstrator, relaxes a rule in development or decides where its environment configuration belongs.
 >
 > Defers to: [`ASSET_PIPELINE.md`][ap] for the asset build these commands drive and the generated module it writes;
-> [`LIBRARY_ARCHITECTURE.md`][la-1d] §1d for that exemption; [`TESTING.md`][canon-testing-6] §6 for the gate's tiers and flags.
+> [`LIBRARY_ARCHITECTURE.md`][la-1d] §1d for that exemption; [`TESTING.md`][t-6] §6 for the gate's tiers and flags.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 tooling/cli Namespace: the dependency-free command framework
-- §1a Commands Are Values: a tree built from data, not registered by side effect
-- §1b Flags Are a Typed Record: two types, inference instead of casts
-- §1c Errors Carry a Kind, Not an Exit Code: why failure is always exit 1
-- §1d CommandBase and Command Are Not Mergeable: the variance that forces two interfaces
-- §2 tooling/gate and tooling/release — Project Tooling: the blessed release path and the published gate
-- §2a createReleaseCommand — Automated Release Workflow: the ordered steps, the refusals, the resume states, and where the commit and tag are cut
-- §2c Git and Manifest Internals: the unpublished helpers the two factories are built from
-- §2d Changelog Promotion — the Unreleased Contract: what release does to `CHANGELOG.md`
-- §2e Changelog Gate Invariants: what is checked before a release, and what deliberately is not
-- §2f createGateCommand — the Published Verification Gate: one runner, one table per project
-- §2g cloudflareWorkerSteps — the Fleet Preset: a step-table factory, not new machinery
-- §2h Roots Are Stated or Derived, Never Discovered: no function walks the disk to find the project
-- §2i Checks Are Functions, Not Scripts: the published validators, the verb vocabulary, and what a drift check compares
-- §2j The Checkout and the Amend Floor: every agent in `/src/forge` on `main`, a commit only on the user's approval, why the settings deny
-  push, clone, stash and config, and the tag floor `forge release` enforces
-- §2k `dev:forge` Is Asked For, Never Automatic: why replacing a consumer's installed forge is a command and not a hook
-- §2l A Forge Release Never Waits on Consumers: why the release gate is `verify:scheduled` alone, and where component coverage is checked
-- §2m The Bun Floor Is the Gate's Bun: why `engines.bun` equals `packageManager`, and what raising it takes
-- §2n A Node-Reached Export Is Declared Under `forge.node`: the one list every bundle, drift row and check is derived from
-- §3 The Compatibility-Flag Posture Every Forge App States: the flags, and why a compatibility date is not a posture
-- §3a What the Check Reads, and Its Trap: why every `env.*` block is judged on its own
+- §1 Decisions behind the `tooling/cli` namespace: the dependency-free command framework
+- §1a Commands are values: a tree built from data, not registered by side effect
+- §1b Flags are a typed record: two types, inference instead of casts
+- §1c Errors carry a kind, not an exit code: why failure is always exit 1
+- §1d CommandBase and command are not mergeable: the variance that forces two interfaces
+- §2 tooling/gate and tooling/release — project tooling: the layering, and what the barrels publish
+- §2a createReleaseCommand — automated release workflow: the guards, the bump, the resume states and the gate record
+- §2c Git and manifest internals: the unpublished helpers the two factories are built from
+- §2d Changelog promotion — the unreleased contract: what release does to `CHANGELOG.md`
+- §2e Changelog gate invariants: what is checked before a release, and what deliberately is not
+- §2f createGateCommand — the published verification gate: one runner, one table per project
+- §2g cloudflareWorkerSteps — the fleet preset: a step-table factory, not new machinery
+- §2h Roots are stated or derived, never discovered: no function walks the disk to find the project
+- §2i Checks are functions, not scripts: the verb vocabulary, the empty-scan guard and what a drift check compares
+- §2j The checkout and the amend floor: one checkout on `main`, the settings deny list, and the tag floor `forge release` enforces
+- §2k `dev:forge` is asked for, never automatic: why replacing a consumer's installed forge is a command and not a hook
+- §2l A forge release never waits on consumers: why the release gate is `verify:scheduled` alone, and where component coverage is checked
+- §2m The Bun floor is the gate's Bun: why `engines.bun` equals `packageManager`
+- §2n A Node-reached export is declared under `forge.node`: the one list every bundle, drift row and check is derived from
+- §3 The compatibility-flag posture every forge app states: the flags, and why a compatibility date is not a posture
+- §3a What the check reads, and its trap: why every `env.*` block is judged on its own
+- §4 Reconciling a Worker with Cloudflare: what `tooling/cf` decides
+- §4a Reports by default, writes on commit: the one switch that permits change, and what a report row claims
+- §4b The verb and object grammar: why `account` and `zone` are the objects
+- §4c The id is the binding's identity: lookup order, naming, and what `--commit` leaves to the app
+- §4d Secrets are never read back or echoed: values, vars and the API token
+- §4e A key rotates only when marked: the markers, the local and remote split, and why a ring is never pushed
+- §4f The zone config is the only source: whole-phase replacement and the lifecycle rule
+- §4g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
+- §4h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
+- §5 Terminal output measured in one place: strings only, threaded color, and the sink
+- §6 Curating a demonstrator into a skeleton: what `tooling/curate` decides
+- §6a Markers are matched on the comment: why, and the markers refused
+- §6b Requirements close in both directions: the closure, cycles, and the import boundary
+- §6c A curation refuses before it writes: the whole-manifest check and the kept bytes
+- §6d Regeneration runs only after a drop: when a feature's `regenerate` runs
+- §7 A tooling subpath is build-time only: which of an app's trees may import one
+- §8 An app's development relaxations: what binds the app, and where forge's hook mechanics live
+- §8a One alias pair holds every relaxation: the `#app/relax` pair and the `typeof` annotation
+- §8b An armed build is never deployed: the condition stays in the child process, and every deploy goes through forge
+- §9 Environment configuration in two layers: generated bindings, written app config, and how a config resolves
+- §9a A guard's configuration is a required group: why a missing guard key fails the request rather than dropping the guard
 
 ---
 
-## 1. tooling/cli Namespace
+## 1. Decisions behind the `tooling/cli` namespace
 
-Signatures, worked examples and the flag-parsing table live in `src/tooling/cli/README.md`. This section carries only the decisions behind them.
+Signatures, examples and flag parsing are [`src/tooling/cli/README.md`][cli-readme]'s. This section holds only the decisions.
 
-### 1a. Commands Are Values
+### 1a. Commands are values
 
-**`createCommand` takes a config object and returns a command; nothing is registered by side effect.** A tree is data a caller holds, so it can be
-built, inspected and driven to completion without a process, which is why forge's own CLIs are covered by ordinary unit tests rather than by
-spawning themselves.
+**`createCommand` takes a config object and returns a command; nothing is registered by side effect.** A tree is data a caller holds, so forge's
+CLIs are unit-tested by driving the tree, not by spawning a process. **A gate or build verb is a published factory, not a script**:
+`createGateCommand` (§2f) and `createReleaseCommand` (§2a) each take a config whose first field is `cwd`, and the `bin.ts` a package script points
+at resolves `cwd` and calls `execute`.
 
-**A gate or build verb is therefore a factory, not a script.** `createReleaseCommand` (§2a) and `createGateCommand` (§2f) each return a command from
-a config whose first field is `cwd`; the `bin.ts` a package script points at resolves `cwd` and calls `execute`. Both ship from
-`@y-core/forge/tooling/gate` — a factory reachable only from a repository's own binding is a script wearing a factory's clothes.
+### 1b. Flags are a typed record
 
-### 1b. Flags Are a Typed Record
+**Flags are a record keyed by long name, typed `"boolean"` or `"string"`**, and `ResolvedFlags<F>` types the handler's argument, so no handler
+casts. A numeric flag is a string the caller validates, which keeps the parser total. **Repeating a flag not marked `multiple: true` is refused**,
+never last-wins, so no typed argument is dropped. A list stays a comma-joined string (`--only lint,typecheck`); `multiple` is for a value that may
+contain a comma.
 
-**Flags are a record keyed by long name, not an array of definitions.** The key _is_ the `--long` form and `short` is a field on the definition, so
-a flag cannot be declared under a name that disagrees with the one that reads it.
+### 1c. Errors carry a kind, not an exit code
 
-**The flag types are `"boolean"` and `"string"`, and `ResolvedFlags<F>` types the handler's argument from the declaration**, so no handler casts and
-a renamed flag fails to typecheck at its reader. **Number parsing is deliberately absent**: a numeric flag is a string the caller validates, which
-keeps the parser total.
+**`CliError` carries a `CliErrorKind` and no exit code.** `execute` catches every error, prints it through `formatError` and exits 1. **Exit status
+is 0 or 1**: anything a code would encode goes in the kind or the message, where a reader and a test see it. A command that needs another code, or
+no `Error:` prefix, calls `process.exit` itself, as the gate does so its summary prints last.
 
-**A repeatable flag is opt-in per definition, and repeating an unmarked one is refused** rather than overwritten last-wins, because silently
-discarding an argument the caller typed is the failure a parser exists to prevent. `multiple: true` opts in, and its type is `ResolvedFlags`'. **A
-comma-joined string stays the default shape for a list** — the gate takes `--only lint,typecheck` and splits it — and `multiple` is for a value that
-may itself contain a comma.
+### 1d. CommandBase and command are not mergeable
 
-### 1c. Errors Carry a Kind, Not an Exit Code
-
-**`new CliError(kind, message)`** — the discriminant is a `CliErrorKind`, and no error carries an exit code. `execute` catches every error, prints
-it to stderr via `formatError`, and exits **1**.
-
-**Exit status is a two-valued contract: 0 is success, 1 is failure.** Anything a numeric code might have encoded belongs in the `kind` or the
-message, where a reader and a test can both see it. A command needing a different code — or needing to exit _without_ the `Error:` prefix — calls
-`process.exit` itself; the gate does that so its summary line is the last thing printed.
-
-### 1d. CommandBase and Command Are Not Mergeable
-
-**`CommandBase` and `Command<F>` are near-identical on purpose and are kept separate**: `run` takes its flags as a parameter, so `Command<F>` is
-invariant in `F` and a tree of differently-flagged commands has no common type. Tree links are `CommandBase`, and the `CallableCommand` cast in
-`execute` is the one place that invariance is discharged.
+**`CommandBase` and `Command<F>` stay separate.** `run` takes its flags as a parameter, so `Command<F>` is invariant in `F` and differently-flagged
+commands share no type. Tree links are `CommandBase`; the `CallableCommand` cast in `execute` is the one place the invariance is discharged.
 
 ---
 
-## 2. tooling/gate and tooling/release — Project Tooling
+## 2. tooling/gate and tooling/release — project tooling
 
-**The two project verbs are two namespaces, and `tooling/release` sits on top of `tooling/gate`.** The gate is the lower layer: besides its own
-command factory, steps and checks, it owns the changelog parser, the semver arithmetic and the barrel parser, because the release workflow and the
-gate's changelog and export-surface checks both read them. The dependency the other way round made the two namespaces name each other at value,
-which `validateNoValueCycles` rejects.
+**`tooling/release` sits on top of `tooling/gate`.** The gate owns the changelog parser, the semver arithmetic and the barrel parser, because the
+release workflow and the gate's checks both read them; the reverse dependency is a value cycle `validateNoValueCycles` rejects. **A barrel publishes
+a symbol only if a consuming app would plausibly call it itself**; what serves only the command factories stays out of `mod.ts` (§2c, §2f). A
+prebuilt-JavaScript subpath is a generated copy its drift check holds to the source ([`NAMESPACES.md`][n-3c] §3c).
 
-**What the barrel publishes is decided by one question: would a consuming app plausibly call this itself?** A symbol that exists only to serve the
-command factories stays out of `mod.ts` — the git and `package.json` helpers (§2c), the gate's formatters (§2f). The test is the _caller_, not
-difficulty or stability.
+### 2a. createReleaseCommand — automated release workflow
 
-**A prebuilt-JavaScript subpath is a generated copy of its source, so nothing is ever added to it by hand** — its drift check fails on the
-difference ([`NAMESPACES.md`][namespaces-3c] §3c).
+**`createReleaseCommand` is the only blessed way to cut a forge release, and it computes every place a version lives**: the tag, `package.json`'s
+`version` and the changelog heading. A hand-typed version is a defect §2e catches. It runs in `src/tooling/release/release.ts`'s order, under one
+rule: every guard, and for a fresh release the gate, comes before the first write. A dry run writes nothing. **It pushes nothing**: it commits and
+tags on the current checkout and prints `git push && git push --tags` as the user's step on the host.
 
-### 2a. createReleaseCommand — Automated Release Workflow
+**A refusal throws a `ReleaseError` and never calls `exit`** (§1c), so a test reaches the guard without mocking a process. Each refusal, and the
+flag that overrides it where one exists, is in [`src/tooling/release/README.md`][release-refusals]; an override defeats exactly one guard. The
+changelog verdict comes after the version is resolved and before `package.json` is written. **`stageFiles` defaults to what the command writes**,
+`package.json` plus `changelogFile` when one is promoted, and **`sectionsFile` is staged on every promoting run whatever `stageFiles` names**,
+because `checkChangelog` refuses a version with no recorded digest.
 
-**`createReleaseCommand` takes a config object, not a program**, with its dependencies injected so the command is testable. Its `release` subcommand
-runs in `src/tooling/release/release.ts`'s order, held to one rule: every guard, and for a fresh release the gate, comes before the first write.
-A dry run writes nothing.
-**It is the only blessed way to cut a forge release**, and **every place a version lives is computed here** — the git tag, the `package.json` field,
-the changelog's version heading. A hand-typed version anywhere is a defect, and §2e is the gate that says so. **It pushes nothing**: it commits the
-release and tags that commit where it runs, and prints `git push && git push --tags` as the user's step on the host, so publishing stays a
-deliberate act.
+**The gate is `gateCommand`, default `DEFAULT_GATE_COMMAND`** (`src/tooling/release/gate.ts`), set in `config/release.config.ts`. It runs before the
+tag because `.github/workflows/release.yml` fires on a pushed tag, where a failure leaves a public tag with no asset. **The bump is the highest any
+commit in `<latest-tag>..HEAD` asks for**: a `major:` subject prefix bumps major, `minor:` minor, otherwise patch. A positional version overrides
+the scan and is rejected unless greater than the current tag.
 
-**`stageFiles` defaults to exactly what the command writes** — `package.json`, plus `changelogFile` when a changelog is promoted — so the bump and
-the promoted section land in one release commit. A project with no changelog stages `package.json` alone, because `commit` runs `git add` and a path
-that does not exist would fail the release. **`sectionsFile` is staged on every run that promotes a changelog, whatever `stageFiles` names**: the
-section manifest is forge's own write, and `checkChangelog` refuses a version with no recorded digest. A run that promotes nothing neither writes
-nor stages it. A tagged release may be missing a section only from the bottom, below the oldest heading.
+**A release is open until its tag exists, and every run re-derives its state from git and the working tree.** The release files are `package.json`,
+`changelogFile` and `sectionsFile`.
 
-**Every refusal is a guard, not a convenience.** [`src/tooling/release/README.md`][release-refusals] lists each with the flag that overrides it,
-where one does; an override defeats exactly one guard, and a malformed changelog has none (§2d). **A refusal `throw`s a `ReleaseError` and never
-calls `exit`** (§1c), so a test reaches the guard without mocking a process. **The changelog verdict comes after the version is resolved and before
-`package.json` is written**, so no mutation precedes a refusal.
-
-**The gate is `gateCommand`, defaulting to `bun run verify`.** A consumer whose script is named otherwise states it in the optional config module of
-`forge release`. Passing `--allow-unverified` on every release instead turns the guard permanently off. **The gate runs here, not only in CI**:
-`.github/workflows/release.yml` fires `on: push: tags`, so a `verify:unit` failure there leaves a public tag with no asset, recoverable only by
-deleting a published tag or burning the version. The branch check runs after the re-tag check and before the first write.
-
-**The bump is the highest one any commit in `<latest-tag>..HEAD` asks for**: a `major:` subject prefix bumps major, `minor:` bumps minor, and a
-range with neither is a patch. The whole range is scanned, not the tip, so a `major:` commit followed by `fix typo` does not ship as a patch. An
-explicit version as the single positional argument overrides the scan, and is rejected unless it is greater than the current tag.
-
-**A release is open until its tag exists, and every run re-derives it from git and the working tree.** Once V is resolved and the ancestry and push
-checks pass, the run places the repository in one of four states. The release files are the ones forge writes: `package.json`, `changelogFile` and
-`sectionsFile`.
-
-| State | Recognised by | The run |
+| State | Recognized by | The run |
 | --- | --- | --- |
 | fresh | Nothing of V is written: `package.json` is not at V, and the changelog has no `[V]` heading | Guards, gate, write, then commit and tag |
 | open | V is written, in the working tree or a commit, and is untagged, and HEAD is not a committed release with nothing changed since | Write what differs, gate, then commit what differs from HEAD and tag |
 | committed | HEAD is forge's release commit for V — its subject, `package.json` at V, only staged paths and every release file — no release file differs from HEAD, and V's tag is absent | Gate unless the record covers it, then tag |
 | tagged | V's tag exists | Reports V as already released and stops; when a reachable remote lacks the tag, names its push as the user's step on the host instead of refusing |
 
-**An open release is rebuilt, not replayed.** `reopenRelease` folds `[V]`'s body back into `[Unreleased]`, merging by `###` subsection without
-dropping a line, and `promoteUnreleased` cuts exactly one `[V]` from the result, so an entry added to either after the write lands in `[V]`.
-`package.json` is the working file with `version` set to V, and the sections file is built from the rebuilt changelog. Only a file whose rebuilt
-content differs is written, before the gate, so the gate runs over the bytes the commit carries. **The date changes only when the content does**: a
-rebuild that reproduces the working changelog under `[V]`'s own date, with `[V]`'s body still matching its recorded digest, keeps the date; one that
-folds in a new entry or finds `[V]`'s body edited takes today's. The run sequence is [`src/tooling/release/README.md`][release-reopen]'s.
+**An open release is rebuilt, not replayed.** `reopenRelease` folds `[V]`'s body back into `[Unreleased]` by `###` subsection, and
+`promoteUnreleased` cuts one `[V]` from the result; only a file that differs is written, before the gate. **The date changes only when the content
+does.** The run sequence is [`src/tooling/release/README.md`][release-reopen]'s.
 
-**The release commit carries only the release files that differ from HEAD**, and when none differ HEAD is tagged with no commit. A staged path
-outside the release files, such as a lockfile named in `stageFiles`, is committed only when the working tree changes it; any other changed path is
-refused as `working-tree-dirty`, and `--allow-dirty` keeps its meaning. An open release still refuses:
+**The release commit carries only the release files that differ from HEAD**; when none differ, HEAD is tagged with no commit. Another staged path is
+committed only when the working tree changes it; any other changed path is `working-tree-dirty`. An open release still refuses:
 
-- **An edit to what shipped**, as `release-partial`: `package.json` changed beyond `version`, or any released section other than `[V]`. Its recovery
-  restores the file with `git show HEAD:./<file>`, which writes nothing to `.git` and overwrites nothing.
-- **A second release before the first is finished**, as `version-mismatch`, naming the version to finish: an untagged version other than the
-  resolved one is written in the working `package.json` or changelog, or committed at HEAD.
-- **A second promotion**, at the lower layer (§2d): `promoteUnreleased` over an existing `[V]`, `reopenRelease` of a `[V]` that is not newest.
+- **`release-partial`**: `package.json` changed beyond `version`, or a released section other than `[V]` changed.
+- **`version-mismatch`**: another untagged version is written in the working tree or committed at HEAD.
+- **A second promotion** (§2d): `promoteUnreleased` over an existing `[V]`, or `reopenRelease` of a `[V]` that is not newest.
 
-**A green gate is recorded, and a later run reruns it unless the record matches.** `forge-release/<tag>.json`, in the repository's git directory
-(`git rev-parse --git-common-dir`), binds the version to the base tree, a hash of each staged file as committed, and the gate command. The base is
-HEAD's tree, or for _committed_ `HEAD^`'s tree with HEAD's blobs. Forge only reads the record, never executes it, and a record it cannot write is
-reported, not refused. A resumed run on the same bytes, such as one that tags a release whose commit landed before the tag failed, reuses it.
+**A green gate is recorded, and a later run reruns it unless the record matches.** `forge-release/<tag>.json` in the git common directory binds the
+version to the base tree, a hash of each staged file and the gate command. Forge only reads the record, never executes it; a record it cannot write
+is reported, not refused.
 
-### 2c. Git and Manifest Internals
+### 2c. Git and manifest internals
 
-**The git and `package.json` helpers in `src/tooling/release/` are unpublished**; they serve the two command factories and nothing else. A consumer
-that needs `git tag` has `git`: what forge publishes is the _policy_ — the ordered, refusing release command — not a thin wrapper it would have to
-reimplement the policy around. `checkExports` enforces the line: an `@public` tag on any of them fails the gate until it is exported or retagged.
+**The git and `package.json` helpers in `src/tooling/release/` are unpublished**: forge publishes the release policy, not a `git` wrapper, and
+`checkExports` fails an `@public` tag on any of them. **Each takes `cwd` first.** **`getCommitsSinceTag` keeps `--oneline`.** A subject-only format
+emits an empty line for an empty subject, which the emptiness filter drops, so a range of such commits would read as nothing to release.
+**`readFileAtRef` returns `null` when the path is absent at the ref**, an answer the release acts on, and throws when git cannot resolve the ref, so
+that never reads as an empty file.
 
-**Every one of them takes `cwd` first**, because a git command with no working directory runs in the directory the process is in.
+### 2d. Changelog promotion — the unreleased contract
 
-**`getCommitsSinceTag` stays on `--oneline` rather than a bare subject format**, and the bump scan strips the abbreviated sha itself. The helper
-answers both what the subjects are and whether the range holds anything; a subject-only format emits an empty line for an empty subject, which the
-emptiness filter drops, so a range of such commits would read as "nothing to release" — the worse failure.
+**`[Unreleased]` is the only section a human edits.** Promotion retitles it, inserts an empty `[Unreleased]` above and appends a link reference
+definition; everything below is byte-for-byte unchanged, so `writeChangelog` normalizes nothing and a missing trailing newline round-trips.
 
-**`readFileAtRef` returns `null` rather than throwing when the path is absent at the ref.** It reads a file out of history with `git show
-<ref>:<path>`, and a file absent at the ref is an answer the release acts on, not a failure. A ref git cannot resolve throws instead, so it never
-reads as an empty file.
-
-### 2d. Changelog Promotion — the Unreleased Contract
-
-**`[Unreleased]` is the staging area, and the only section a human edits.** Release promotes it: the heading is retitled in place, a fresh empty
-`[Unreleased]` is inserted above it, and a link reference definition is appended. Everything below the insertion point is byte-for-byte unchanged,
-which is why a document ending without a newline round-trips exactly, and why `writeChangelog` normalises nothing.
-
-**The version heading grammar is exact, and the separator is an em dash (U+2014).** An en dash or a hyphen is a parse error, not a near miss,
-because the two are indistinguishable in review and only one of them a machine can promote against:
+**A version heading separates version and date with an em dash (U+2014)**; an en dash or a hyphen is a parse error:
 
     ## [0.0.83] — 2026-08-11
 
-**The date is the releaser's local calendar day.** `toISOString()` reads UTC and would stamp tomorrow for an evening release in a positive-offset
-zone; a changelog reader means the day the release happened where it happened.
+**The date is the releaser's local calendar day**, not `toISOString()`'s UTC day. **`[Unreleased]` is empty when it holds only whitespace, `---`
+separators or the `_Nothing yet._` placeholder.** Empty with commits since the tag is a refusal (§2a); `--allow-empty-changelog` overrides it and
+still promotes, so the top heading never falls behind `package.json` (§2e). An unparseable changelog has no override.
 
-**An `[Unreleased]` section is empty when it holds nothing but whitespace, `---` separators, or the literal `_Nothing yet._` placeholder** that
-promotion writes. Empty plus commits since the tag is a refusal (§2a).
-
-`--allow-empty-changelog` is for an entry-free tooling release. **It does not license a malformed document** — an unparseable changelog is a
-separate refusal with no escape, because promotion has nothing to act on. **It still promotes**, so the release ships a permanent `_Nothing yet._`
-entry; skipping promotion would leave the topmost released heading behind `package.json` and fail §2e on the next `bun run verify:scheduled`.
-
-**The link reference definition is best-effort.** Its base URL is `package.json`'s `repository` field, stripped of a `git+` prefix and a `.git`
-suffix. Absent or unusable, the definition is omitted and promotion still succeeds, so a consumer with no known remote can release; a first release
-omits it too, since a compare link to nothing is worse than none.
+**The link reference definition is best-effort**: its base is `package.json`'s `repository` without `git+` or `.git`, and when that is unusable, or
+on a first release, it is omitted.
 
 <!-- rule:forge-release-no-remote-url --> A remote's URL breaks in a clone with a renamed remote, and reading it would put a subprocess on a path
 that is otherwise pure metadata.
 
-**`src/tooling/gate/changelog.ts` returns its failures instead of throwing**, unlike the rest of the namespace, because §2e reports every malformed
-heading in one run and an exception stops at the first. The module is import-free — no clock, no filesystem, no git — so `release.ts` converts a
-returned failure into a `ReleaseError` at its own boundary, and the file I/O lives with the other readers in `src/tooling/release/pkg-json.ts`.
+**`src/tooling/gate/changelog.ts` returns its failures instead of throwing**, so §2e reports every malformed heading in one run; it is import-free,
+and file I/O lives in `src/tooling/release/pkg-json.ts`.
 
-### 2e. Changelog Gate Invariants
+### 2e. Changelog gate invariants
 
-**`CHANGELOG.md` is checked by a `static`-tier gate step** in the table `config/steps.config.ts` owns ([`TEST_RUNNERS.md`][testing-6] §6). It asks
-nothing of `[Unreleased]` beyond its place, so an empty one passes and a work-in-progress commit is never held for an entry, while a drifted heading
-or an edited released section is caught on the run that introduced it. **It imports the parser from `src/tooling/gate/mod.ts`**, the one release
-promotes with: two parsers for one document is the drift the gate exists to catch.
+**`CHANGELOG.md` is checked by a `static`-tier step** ([`TEST_RUNNERS.md`][tr-6] §6) with the parser release promotes with. It asks nothing of
+`[Unreleased]` beyond its place. Failing invariants:
 
-Failing invariants:
-
-- The grammar parses — one `[Unreleased]`, first, and every other entry heading well-formed.
+- The grammar parses: one `[Unreleased]`, first, and every other heading well-formed.
 - No version appears twice, and versions run strictly descending.
-- Dates are non-increasing downward; equal dates are allowed and do occur.
-- **The topmost released heading equals `package.json`'s version** — the drift detector, catching a heading hand-written for a version no tag was
-  cut for.
+- Dates are non-increasing downward; equal dates are allowed.
+- **The topmost released heading equals `package.json`'s version.**
 - Every link reference definition names a heading that exists.
-- **Every released section matches the digest the release recorded for it** in `config/changelog-sections.json`, and no digest outlives its section.
-  `[Unreleased]` is the only section to write in.
-- Every version whose tag exists, from the oldest heading up, still has a section. Only the oldest releases may be trimmed.
+- **Every released section matches its digest in `config/changelog-sections.json`**, and no digest outlives its section.
+- Every version whose tag exists, from the oldest heading up, still has a section; only the oldest releases may be trimmed.
 
-A heading with _no_ link definition is a warning only — promotion writes the definition, and some entries legitimately lack one.
+A heading with no link definition is a warning only. Deliberately unchecked, because the file disproves them: `---` separators between sections,
+version contiguity, and a trailing newline (§2d).
 
-Deliberately not checked, each because the file disproves it: **`---` separators between sections** (consecutive released versions carry none),
-**version contiguity** (a resolved version that never shipped leaves a hole the next compare link spans), and **a trailing newline** (the file has
-none, and promotion round-trips that exactly, §2d).
+### 2f. createGateCommand — the published verification gate
 
-### 2f. createGateCommand — the Published Verification Gate
+**One runner, one table per project.** The runner is published; each repository keeps its own table as its source of truth, forge's in
+`config/steps.config.ts` ([`TESTING.md`][t-6e] §6e). `forge verify` resolves that module (or `--config`), refuses one whose default is not a
+`defineSteps` table, and delegates to `createGateCommand`; the factory stays published for a table built at run time or a gate inside a larger CLI.
 
-**One runner, one table per project.** The runner is published; the table is not. The fleet shares the selection logic, the fail-fast ordering, the
-`requires` probe and the full-log file, while each repository keeps its own steps as its own source of truth — forge's in `config/steps.config.ts`
-([`TESTING.md`][testing-6e] §6e).
+**The tiers are [`TESTING.md`][t-6a] §6a's, and a dependency's absence is answered by the tier, not the table.**
 
-**The bin is the entry point; the factory is the escape hatch.** `forge verify` resolves `config/steps.config.ts` (or `--config`) and delegates to
-`createGateCommand`, refusing a module whose default is not a `defineSteps` table, so a project needs no binding file of its own. The factory stays
-published for what the bin cannot serve — a table assembled at run time, or a gate embedded in a larger CLI.
+A table declares each tier as a key, and `tier()` includes a lower tier's resolved rows in place. `GateTier` derives from the ordered `GATE_TIERS`,
+and an entry of tier `K` may reference only a tier below `K`, so a self or upward reference is a type error. `resolveTiers` refuses the same at run
+time, plus an undeclared tier and a duplicate label, and resolves every tier before any runs.
 
-**The tiers are [`TESTING.md`][testing-6a] §6a's, as one command**; separate verbs would cost a duplicated binding file per repo and a `gate` config
-field. **A dependency's absence is answered by the tier, not the table** ([`TESTING.md`][testing-6e] §6e), which is what lets the design-system
-steps run on every machine that has `tailwindcss`, an optional peer, while a run from `runtime` up never skips them. `--list` words a step's
-dependency per tier: conditional, or required.
+Nothing sorts a tier, so each preset tier above `static` leads with its reference ([`TESTING.md`][t-6c] §6c). **At `runtime`, a row narrows only in
+the tier that declares it**; a row reached through `tier("unit")` runs whole. **`binDir` defaults to `${cwd}/node_modules/.bin`.** **The formatters
+in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide; **`selectSteps` is published** because it is pure.
+There are no step sets, streaming mode or preconditions phase; the flags are [`TESTING.md`][t-6e] §6e's.
 
-**A table declares each tier as a key, and `tier()` includes a lower tier's resolved rows in place**, so what a tier runs is read off the table, not
-computed from a default each builder carries. `GateTier` is derived from the ordered `GATE_TIERS` tuple, and an entry of tier `K` may reference only
-a tier below `K`, so a tier including itself or one above it is a type error. `resolveTiers` refuses the same through a cast or plain JavaScript,
-along with a reference to an undeclared tier and a label one resolved tier holds twice. It resolves every declared tier before any runs, so the
-refusal is the table's whatever `--tier` asked for. Nothing sorts a tier, which is why each preset tier above `static` leads with its reference
-([`TESTING.md`][testing-6c] §6c). **At `runtime`, a row narrows only in the tier that declares it**: the resolver records each row's home tier, and
-a row reached through `tier("unit")` runs whole.
+**The `--reuse` receipt lives in the git directory (`git rev-parse --git-path`)**, because in the working tree it would need every consumer's
+`.gitignore` and would change the tree hash it records. A `--reuse` run answers only from a receipt recorded for the bytes it runs on
+([`TESTING.md`][t-6d] §6d), so a reviewer's baseline rests on the gate's record, never an author's report ([`CODE_REVIEW.md`][cr-1a] §1a).
 
-**`binDir` is a de-hardcoding, not a feature.** It defaults to `${cwd}/node_modules/.bin`, but apps that invoke tools as `bun x oxlint` need a
-different prefix, and one config field is cheaper than a fork of the runner per app. The temp-directory prefix behind the full-log file stays
-hardcoded — configuring it would be surface for nothing.
+### 2g. cloudflareWorkerSteps — the fleet preset
 
-**The formatters in `src/tooling/gate/report.ts` stay unpublished**: publishing them would freeze every gate line's glyphs and wording across the
-fleet and hand the next repository the parts for an alternate runner. **`selectSteps` _is_ published**,
-because it is pure — an app unit-tests its own table against it at zero step cost, as forge's `steps.test.ts` does.
+**A preset is a factory returning an ordinary `StepTiers` table**, used whole or merged with an app's rows by `mergeTiers`. **A complete preset
+declares every tier in `GATE_TIERS`, each above `static` leading with `tier()` naming the one below.** `wardenAppSteps` declares rows only and is
+merged onto a complete preset; merging two complete presets duplicates labels, which the resolver refuses.
 
-**Step sets, an `--inspect`/streaming mode, and a preconditions phase are deliberately absent**; the flags are [`TESTING.md`][testing-6e] §6e's
-table. Narrowing a run means enumerating labels or letting `--affected` read the change; a streamed run is `--list` and then the step's own command.
+**Generation leads judgment.** The `wrangler types` step and the asset-types emitter precede `typecheck`, so stale output surfaces as a type error.
+`validate-service-worker` follows `validate-asset-manifest` and fails a built `sw.js` behind its inputs ([`ASSET_PIPELINE.md`][ap-4d] §4d). **The
+preset generates runtime types only (`--no-include-env`)**, because `Env` is the one `forge cf gen env` commits; it passes `--config` when
+`workerConfig` is set. `validate-generated-types` fails any other wrangler-generated file under `.types/`; a hand-written stub there passes.
 
-**The `--reuse` receipt lives in the git directory, not the working tree.** A working-tree path would need every consumer's `.gitignore` to name it,
-and until one did the receipt would sit inside the tree hash it records, so writing it would invalidate it. `git rev-parse --git-path` keeps it out
-of both. A `--reuse` run answers only from a receipt whose recorded tree is the bytes it runs on ([`TESTING.md`][testing-6d] §6d), so the
-reviewer's baseline rests on the gate's record for what it reads, never on the author's report of a green check ([`CODE_REVIEW.md`][cr-1a] §1a).
-
-### 2g. cloudflareWorkerSteps — the Fleet Preset
-
-**A preset is a factory returning an ordinary `StepTiers` table, not a second kind of table.** It is the app's table, or is merged with the app's
-own rows by `mergeTiers`; an app that outgrows it writes the tiers out by hand and loses nothing, and nothing in the runner knows a preset exists.
-**A complete preset declares all four tiers, each above `static` leading with `tier()` naming the one below**, so a table built from it alone
-resolves every `--tier`. `wardenAppSteps` declares rows only, because it is merged onto a complete one; merging one complete preset onto another
-includes the lower tiers twice, which the resolver refuses as a duplicate label.
-
-**Generation leads judgement**: the `wrangler types` step and the asset-types emitter both write files `typecheck` reads, so they precede it, and a
-stale generated type surfaces as a type error rather than a green run over yesterday's output. **`validate-service-worker` follows
-`validate-asset-manifest`** and fails a built `sw.js` that is behind the files its last build read, so the test row never reads a stale worker; the
-record it reads is [`ASSET_PIPELINE.md`][ap-4d] §4d's.
-
-**The preset generates runtime types only** (`--no-include-env`): the `Env` interface is the one `forge cf gen env` commits in `env.schema.ts`, so
-no second generator describes a binding. `--config` goes on that invocation when `workerConfig` is set, because runtime types follow the config's
-compatibility date and flags. `validate-generated-types` follows it and fails any other wrangler-generated file under `.types/`, which nothing
-regenerates and so would let `typecheck` pass against types older than the config; a stub written by hand there is not wrangler's and passes.
-
-**`validate-env-schema` holds that committed `Env` to the config, in-process.** It renders the module through the renderer the command writes with,
-formatted under the app's own `bun fmt` config, and compares bytes, so `forge verify --only validate-env-schema` is the standalone check and no
-`--check` flag keeps a second entry point in step. Its `fix` writes the render; the row never regenerates ahead of `typecheck`, which would let CI
-pass over a stale committed file. It fails a config that declares no `secrets`, because names read from the gitignored `.dev.vars` would make the
-render differ between machines. It declares no `watches`, since its inputs include optional, possibly untracked paths, which the dead-glob rule
-refuses.
+**`validate-env-schema` renders the env module in-process, formatted under the app's `bun fmt` config, and compares bytes**; its `fix` writes the
+render, and it never regenerates ahead of `typecheck`. It fails a config that declares no `secrets`, because names read from the gitignored
+`.dev.vars` differ between machines, and it declares no `watches`, because its inputs may be untracked.
 
 <!-- rule:forge-env-optional-not-a-var --> An `optional` name is how an app types a var an operator sets in the dashboard, and a top-level `vars`
 entry of the same name is written over that value on every deploy, so `forge cf gen env` refuses the pair and names the var.
 
-**The options are the fleet's actual disagreements, and nothing else.** `assetOut` exists because the emitter writes nothing useful without `--out`;
-`wranglerTypes: false` for an app that supplies its runtime types itself; `envSchema.out` for an app whose schema lives elsewhere. Omitting
-`assetConfig` drops the asset rows — a shorter table, not a step that succeeds vacuously. The `.types/` path is baked in, since nobody varies it
-(§2f).
+**Options exist only for real fleet disagreements**; omitting `assetConfig` drops the asset rows, and `.types/` is fixed. **`presets.test.ts` pins
+every emitted command verbatim**, and asserts the default table declares no `requires`, since one added there binds every app. A row's tier follows
+[`TESTING.md`][t-6c] §6c, and `forge verify --list` prints it.
 
-**`presets.test.ts` pins every emitted command verbatim**, because the contract is "these are the commands the fleet runs", and only a literal
-assertion catches a table that type-checks but names a command no app can run. **A row's tier follows [`TESTING.md`][testing-6c] §6c's lines, and
-`forge verify --list` prints it.** The default table declares no `requires`, so every row runs on any machine with the dependencies installed;
-`presets.test.ts` asserts that absence, since one added there would bind every app at once.
+<!-- rule:forge-gate-markdown-off-formatter --> `bun fmt` pads table cells unconfigurably, so beside `validate-markdown` each `bun run fix` reverses
+the other.
 
-<!-- rule:forge-gate-markdown-off-formatter --> `bun fmt` pads table cells unconfigurably, so beside `validate-markdown` each
-`bun run fix` reverses the other.
+### 2h. Roots are stated or derived, never discovered
 
-### 2h. Roots Are Stated or Derived, Never Discovered
+**No function in `tooling/gate` or `tooling/release` walks the disk to find the project.** A root arrives one of exactly two ways:
 
-**No function in `tooling/gate` or `tooling/release` walks the disk to find out where the project is** — not upward, not by probing for a marker
-file, not at all. A root arrives one of exactly two ways:
+- **Stated.** The caller passes it; forge's own bindings use `ROOT` in `config/paths.ts`, from `import.meta.url`.
+- **Derived.** `installedAppRoot()` returns everything before the first `node_modules` segment of this module's path, reading no directory.
 
-- **Stated.** The caller passes it; forge's own bindings do this from `import.meta.url` (`ROOT` in `config/paths.ts`).
-- **Derived.** `installedAppRoot()` takes this module's own path and returns everything before its first `node_modules` segment — pure string
-  arithmetic, reading no directory. When forge is installed under `<app>/node_modules/…`, that text _is_ `<app>`.
+`resolveAppRoot(explicit?)` is the one entry point: stated wins, derived is the fallback, and with neither **it throws**. **Not `process.cwd()` and
+not a walk-up**: either can land on the wrong tree, and a check walking it reports the same green as one that found nothing wrong. The first
+`node_modules` segment is the app in nested and pnpm store paths. `findAppRoot(modulePath)` is the pure derivation, for tests.
 
-`resolveAppRoot(explicit?)` is the one entry point: stated wins, derived is the fallback, and when neither is available **it throws**.
+**A linked install is stated with `--root`.** A `file:` dependency resolves to the forge checkout's realpath, with no `node_modules` segment, so the
+derivation returns `undefined`. Every `forge assets` command takes `--root`, falling back to `FORGE_APP_ROOT`; an empty value counts as absent.
 
-**Why the refusal rather than a `process.cwd()` default.** A cwd default makes the answer depend on where the command was typed, and the failure is
-not a crash: it is a check that walks a tree containing nothing it recognises and reports the same green as one that walked the right tree and found
-nothing wrong. Every guard in this gate exists to separate those two outcomes.
+### 2i. Checks are functions, not scripts
 
-**Why not a walk-up.** An upward search for `package.json` finds _a_ project — a monorepo package, a `node_modules` entry or a parent checkout all
-answer — and it succeeds, so nothing signals the wrong tree. Deriving from the install path cannot pick a different project, because the path is the
-install.
-
-**The first `node_modules` segment, not the last.** A nested install and a pnpm store path both place the consuming application before the first
-occurrence; every later one names a dependency's root. The derivation is `findAppRoot(modulePath)`, a separate pure function because
-`import.meta.url` cannot be varied from a test.
-
-**A linked install is the case the derivation cannot answer, and `--root` is how the caller states it.** A `file:` dependency installs as symlinks
-into the forge checkout and every runtime resolves `import.meta.url` to the realpath, so this module reports itself under `src/tooling/` with no
-`node_modules` segment, and the derivation correctly returns `undefined`. Every `forge assets` command therefore carries `--root`, falling back to
-`FORGE_APP_ROOT`. An empty value counts as absent, so an exported-but-unset variable cannot resolve every path against `/`. This is the _stated_
-branch, not a third one: reading through the symlink is the walk this section rules out, and would answer for a `file:` dependency of a dependency
-as confidently as for the app.
-
-### 2i. Checks Are Functions, Not Scripts
-
-**Every validator the gate runs is a published `checkX(config)` returning findings.** A validator in a repository-local script directory is
-unreachable through the `exports` map, leaving a consuming app a step table with nothing to put in it.
-
-A check is built in layers, and the **prefix states which one a function is**:
+**Every validator the gate runs is a published `checkX(config)` returning findings**, reachable through the `exports` map. The prefix states the
+layer:
 
 | Prefix | Purity | Shape |
 | --- | --- | --- |
@@ -364,200 +267,327 @@ A check is built in layers, and the **prefix states which one a function is**:
 | `check*` | impure | config → `CheckResult`. Orchestrates the three above. |
 | `format*` | pure | findings → strings. |
 
-`check*` is the only entry point a consumer needs; the rest are the seams that make one assertable without a filesystem or a subprocess.
-`src/tooling/gate/mod.ts` is authoritative over which checks are published, and this document enumerates none of them.
-
-**A check may ship a fixer, and it is a different verb from the check.** `checkX` reports and writes nothing; the `fixX` beside it writes and
-reports nothing, and `--fix` calls it in-process. Only rules a fixer can apply without guessing belong in it — a rule that would have to invent a
-code fence's language or rewrap an author's prose stays report-only in `checkX`.
+`check*` is the consumer's entry point; the rest are test seams. `src/tooling/gate/mod.ts` is authoritative over which checks are published. **A
+fixer is a separate verb**: `checkX` only reports, `fixX` only writes, and `--fix` calls it in-process. A rule a fixer would have to guess at stays
+report-only.
 
 <!-- rule:forge-check-ok-derived --> `checkResult(findings, summary)` computes `ok`, so a check that reports a failure and forgets to flip a flag is
 not expressible.
 
-**`summary` always carries a count, and a check whose scan set is empty fails**, through `scannedNothing`: a visible `0 .tsx files carry every
-pragma` beats a silent green, but it is still a green nobody reads. **The guard reads the raw walk, and returns before any finding accumulates.** A
-post-exclusion count lets an all-exempt tree report zero green beside a wall of stale-exemption failures, and guarding after the work discards what
-the check found, so where the count is only knowable at the end the refusal also requires no findings. **Not every check has a scan set, and a few
-reach zero legitimately** — a single-artifact diff, a Worker with no static assets, an opt-in anchor, a project before its first release — and each
-records that at the branch, where a reader tempted to add a guard is standing.
+**`summary` always carries a count, and an empty scan set fails through `scannedNothing`**, read from the raw walk before exclusions and findings; a
+check that legitimately reaches zero says so at that branch. **A level is `fail` or `warn`**, and only `fail` fails. **A drift check over a
+generated module compares content, not layout**: both sides pass through `bun fmt` and drop the formatter's trailing comma.
 
-**A level is not a scale.** `fail` fails the check; `warn` is reported and does not. A third level invites "does `major` fail the gate?", the
-question a level should answer.
+**Every check takes an explicit `root` (§2h) and every forge-specific allowlist as config**, in the consumer's `config/steps.config.ts`, or a data
+module such as `config/exemptions.ts` ([`CONFIG_BASELINE.md`][cb-6] §6). **Where the tree states a fact, the check derives it and config
+overrides**, because a hand-kept list rots on a rename; an entry that only restates the derivation fails.
 
-**A drift check over a generated module compares content, not layout.** Every `gen:*` script pipes its module through `bun fmt`, so both sides are
-canonicalised before comparison — whitespace removed, and the trailing comma the formatter adds when it expands a literal dropped — and the gate
-never fails on formatting the generator is not responsible for.
+### 2j. The checkout and the amend floor
 
-**Every check takes an explicit `root` (§2h) and every forge-specific allowlist as config**, which keeps it from being forge's script wearing a
-config parameter. **That configuration lives in the consuming repository's `config/steps.config.ts`**, beside the step table that already answers
-"what does this repository's gate do?", so a step is one entry: the builder for the check and the config it runs with. An allowlist too long to read
-inline goes in a data module beside the table, such as `config/exemptions.ts`, named as [`CONFIG_BASELINE.md`][cb-6] §6 names a module
-that holds only data.
-
-**Where the tree already states a fact, the check derives it and the config field is the override.** A hand-kept path list rots silently on a rename
-and puts an entry's reason far from the file it excuses, so a check reads the convention the codebase keeps — a filename, a path segment, an opt-in
-marker — and still accepts every allowlist as config for a consuming app whose tree says otherwise. A derived default is not a forge-specific rule
-smuggled into a published check; a default a consumer cannot displace would be. **An entry that only restates what the check derives fails**, like a
-stale one: an escape nobody can see the need for is one nobody notices going wrong.
-
-### 2j. The Checkout and the Amend Floor
-
-**Forge's sessions and agents work in `/src/forge`, the host repository mounted read-write, on `main`, one handoff at a time**; the flow is
-[`AGENT_WORKFLOW.md`][aw-4b] §4b and [`AGENT_WORKFLOW.md`][aw-5b] §5b's. A task is reviewed in place as `uncommitted`, or as `HEAD~<n>..HEAD` for a
-commit no review has read, the full gate runs on the reviewed tree, and the session commits once the user approves the task, its files and its
-subject. The user pushes to GitHub from the host. A commit message stays bare because the ledger and git already hold the ids and the files.
-
-There are no pull requests. No workflow runs on a branch or a pull request — the release workflow fires only on a pushed `v*` tag — so **forge's
-gate is on checks**: review is the reviewer's verdict on a scope, and the check is the full gate cc-tester runs before the approval. One checkout
-holds one handoff — one task, or a set the user hands over together ([`AGENT_WORKFLOW.md`][aw-4b] §4b) — because a gate run reads every file in the
-tree it runs in ([`TESTING.md`][testing-6d] §6d): two handoffs in it would each be judged on the other's edits.
+**Sessions and agents work in `/src/forge`, on `main`, one handoff at a time**, under [`AGENT_WORKFLOW.md`][aw-4b] §4b and
+[`AGENT_WORKFLOW.md`][aw-5b] §5b. There are no pull requests and no workflow on a branch; the release workflow fires only on a pushed `v*` tag, so
+the check is the full gate `cc-tester` runs before approval. One checkout holds one handoff because a gate run reads every file in the tree
+([`TESTING.md`][t-6d] §6d).
 
 <!-- rule:forge-fleet-settings-deny-push-options -->
-**The fleet settings deny every `git push` an agent runs through Bash, whatever follows it**, because a deny list cannot enumerate every spelling
-of a push. They also deny `git clone`, `git stash`, `git -c`, `--config-env` and `git config`. Git reads a config key in any case, so no rule
-naming `alias.` can hold an alias to a push; denying `-c` and `config` whole is what keeps one from being set. That deny is a backstop to the
-user's push, not a substitute for the session holding the rule. The list stays short of a push in other ways: Claude Code drops `VAR=value`
-assignments before it matches, so an alias set through `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` leaves only `git p` to match. It also reaches
-too far, because `*` spans spaces, so a rule for a word behind `git -C <dir>` also denies that word anywhere later, such as
-`git -C <dir> rev-parse --git-dir` or a commit message holding `push`; run such a command from inside the directory instead. Nothing in the list
-blocks `git commit`.
+**A deny list cannot enumerate every spelling of a push, so the fleet settings deny `git push` whatever follows it**, plus `git clone`, `git stash`,
+`git -c`, `--config-env` and `git config`, so no alias to a push can be set. The deny is a backstop, not a substitute for the session's rule. Its
+gaps: Claude Code drops `VAR=value` before matching, so a `GIT_CONFIG_*` alias leaves only the alias to match. Its overreach: `*` spans spaces, so a
+rule behind `git -C <dir>` also matches a later word, such as `push` in a commit message; run such a command from inside the directory. Nothing
+denies `git commit`.
 
-**The amend floor is `origin/main`.** **Above it, history is private** — a commit the user approved and has not pushed may still be reworded,
-with a new approval. A change to its content is a new handoff ([`AGENT_WORKFLOW.md`][aw-4b] §4b), and a tagged commit is never amended, since the
-tag would stay on the old one. **At or below it, history is published**, and GitHub takes fast-forward pushes only.
+**The amend floor is `origin/main`.** Above it, a commit the user approved and has not pushed may be reworded with a new approval; a content change
+is a new handoff, and a tagged commit is never amended. At or below it, history is published, and GitHub takes fast-forward pushes only. The latest
+tag marks what a consumer has installed ([`FORGE_CONSUMPTION.md`][fc-4c] §4c).
 
-Further below the floor, the latest `git describe --tags --abbrev=0` marks what a consumer has installed ([`FORGE_CONSUMPTION.md`][fc-4c] §4c), and
-rewriting those commits would change what the tag names without changing the version they asked for.
+**`forge release` enforces the tag floor in a preflight before any write.** A previous tag that is not an ancestor of HEAD is `history-rewritten`,
+with no override. A previous tag a reachable remote lacks is `tag-unpushed`, naming `git push origin refs/tags/<tag>` for the user, since
+`getLatestTag` would otherwise build on a tag no consumer has. An unreachable remote is reported, not fatal. Neither is a gate step, so an offline
+`verify:scheduled` never fails for the network. **One commit per approval on `main`**, a review fix included. **Write the `[Unreleased]` entry in
+the commit that earns it**, or `forge release` refuses far from the cause (§2d).
 
-**`forge release` enforces the tag floor rather than trusting it**, in a preflight before anything is written. It refuses a previous tag that is
-not an ancestor of HEAD as `history-rewritten`, and no flag overrides it. It refuses a previous tag that a reachable remote does not carry as
-`tag-unpushed`, naming `git push origin refs/tags/<tag>` as the user's step on the host, because an unpushed tag does not exist for a consumer and
-`getLatestTag` would cut the next release on it regardless. Neither is a gate step. Both are properties of the commit that publishes a release,
-and the release command is where they can still be answered. A network-dependent step would break an offline `verify:scheduled` for a reason
-unrelated to the code. An unreachable remote is reported and non-fatal. The command never pushes: it tags its release commit on `main` and prints
-`git push && git push --tags` for the user.
+### 2k. `dev:forge` is asked for, never automatic
 
-These habits carry the rest:
+**`syncForge` replaces the forge under a consumer's `node_modules` with this checkout, packed as published** (`bun pm pack`, `--ignore-scripts`). A
+consumer runs it as its `dev:forge` script, from `/src/forge`, and it warns and exits 0 when that checkout is absent ([`CONFIG_BASELINE.md`][cb-4]
+§4). **It is not a `postinstall` hook**, because its result disagrees with the lockfile on purpose. A plain `bun i` restores the pinned tag, since
+the sync deletes bun's `.bun-tag` file.
 
-1. **One commit per approval on `main`**, a review finding's fix included, so the log of `main` is the bisect surface; a set handed over together
-   lands as one commit, under the subject [`AGENT_WORKFLOW.md`][aw-4b] §4b sets.
-2. **Never `git stash`.** The settings deny it: a lost stash entry has no handle, and work set aside in the one checkout is the user's call.
-3. **Write the `[Unreleased]` changelog entry in the commit that earns it.** `forge release` refuses an empty `[Unreleased]` once commits exist
-   (§2d), which catches the omission far from the change that caused it.
+### 2l. A forge release never waits on consumers
 
-### 2k. `dev:forge` Is Asked For, Never Automatic
+**`config/release.config.ts` gives `forge release` the gate `verify:scheduled`, which reads nothing outside this checkout**, so no consumer can
+block a forge release. **Component coverage is the demonstrator's check**; to run it ahead of a release, run that spec after `dev:forge` (§2k).
+**`verify:scheduled` holds the cross-engine row, so a release needs both Playwright servers up**; a machine without `playwright-compat` cannot cut a
+release ([`TEST_RUNNERS.md`][tr-1g] §1g).
 
-**`syncForge` replaces the forge under a consumer's `node_modules` with this checkout, packed as it would be published** (`bun pm pack`,
-`--ignore-scripts`); a consumer runs it as its `dev:forge` script, never a `forge` subcommand, to exercise an unreleased change without a tag.
-An app's `dev:forge` syncs from `/src/forge`, the host checkout a workspace mounts, and warns and exits 0 without syncing when that
-checkout is absent ([`CONFIG_BASELINE.md`][cb-4] §4).
+### 2m. The Bun floor is the gate's Bun
 
-**It is deliberately not a `postinstall` hook**, because the result disagrees with the lockfile on purpose. Made automatic, every `bun i` would
-silently swap a published dependency for a working copy. A plain `bun i` restores the pinned tag, since the sync deletes the `.bun-tag` file bun
-reads.
+**`engines.bun`'s floor is `packageManager`'s version**, and `.github/workflows/release.yml` installs that version, so the release gate runs on
+exactly the floor. Raise both in one change; `validate-packaging` fails while they differ.
 
-### 2l. A Forge Release Never Waits on Consumers
+### 2n. A Node-reached export is declared under `forge.node`
 
-**The gate `config/release.config.ts` hands `forge release` is `verify:scheduled`, and it reads nothing outside this checkout.** A consumer depends
-on forge, never the reverse, so a consumer's suite in forge's release gate would let that consumer block a forge release.
-
-**A check that every published component is demonstrated belongs to the demonstrator.** Its own gate runs the coverage spec against the forge it
-installs, so a release publishing a new component turns the demonstrator red on upgrade, and the demo or its excuse lands there. To check ahead of a
-release, the demonstrator runs that spec after `dev:forge` (§2k).
-
-**`verify:scheduled` holds the cross-engine row, so a release needs both Playwright servers up.** At `scheduled` an absent requirement fails, and
-`forge release` refuses to tag a tree its gate has not passed, so a machine without `playwright-compat` cannot cut a release
-([`TEST_RUNNERS.md`][testing-1g] §1g).
-
-### 2m. The Bun Floor Is the Gate's Bun
-
-**`engines.bun`'s floor is `packageManager`'s version**, and `.github/workflows/release.yml` installs that version through `bun-version-file:
-package.json`, so the release gate (§2a) runs on exactly the floor. A lower floor would promise support for a Bun no run has tested. Raising one
-means raising the other in the same change, and `validate-packaging` fails while they differ.
-
-### 2n. A Node-Reached Export Is Declared Under `forge.node`
-
-<!-- rule:forge-lint-plugin-ts-extensions --> **A subpath a Node process imports is listed under `forge.node` in `package.json`, and its export
-points `import` at a generated `<stem>.node.mjs`** beside a `types` naming the `.ts` entry. Node refuses to strip types under `node_modules`, and
-forge's extensionless imports do not resolve under Node ESM, so a `.ts` target there breaks the consumer rather than forge
-([`NAMESPACES.md`][namespaces-3c] §3c).
+**A subpath a Node process imports is listed under `forge.node` in `package.json`, and its export points `import` at a generated `<stem>.node.mjs`**
+with `types` naming the `.ts` entry. Node does not strip types under `node_modules` and does not resolve forge's extensionless imports
+([`NAMESPACES.md`][n-3c] §3c).
 
 <!-- rule:forge-node-bundle-generated --> `bun run gen:bundles` derives each bundle from its `.ts` entry, and a drift step per bundle rebuilds it on
 every gate run and fails on any difference, so a hand edit never outlives the next gate run.
 
-**Everything else is derived from that list.** `nodeBundles` turns each entry into a bundle row — the `validate-<subpath>-bundle` drift check,
-watching the entry's relative-import closure — and `gen:bundles` writes the same rows. `validate-node-exports` fails a listed subpath whose export
-is missing or does not point `import` at a `.mjs`, and an `.mjs` export the list leaves out. `tests/workerd/harness-consumer.workerd.ts` loads every
-listed subpath under node from the packed tarball, its consumer root linking forge's `dependencies` and every package a listed bundle imports,
-derived from the bundles themselves.
+**Everything else derives from that list.** `nodeBundles` turns each entry into a `validate-<subpath>-bundle` drift row, which `gen:bundles` also
+writes. `validate-node-exports` fails a listed subpath whose export does not point `import` at a `.mjs`, and an unlisted `.mjs` export.
+`tests/workerd/harness-consumer.workerd.ts` loads every listed subpath under Node from the packed tarball. An unlisted export still passes: the
+declaration is the claim.
 
 <!-- rule:forge-bundle-no-extensionless-shadow --> Inside `node_modules`, Bun resolves `../validation/mod` to a `mod.mjs`, `mod.js` or `mod.cjs`
 ahead of `mod.ts`, so forge's own modules would load the bundle while their siblings load the source, splitting module state such as `safeCheck`'s
 registry in two. `bundle-shadow.test.ts` installs forge as `dev:forge` does and checks a `safeCheck` message survives `createConfig` under bun.
 
-**A bundle is request-free, by a build condition rather than by convention.** `bundleSource` passes esbuild the `forge-node-bundle` condition, which
-nothing else resolves. Under it, `#request-scope` in `package.json` `imports` picks `src/context/request-scope.node.ts`, which throws
-`RequestFreeBundleError` on any read or write of a request's context; everywhere else, `default` picks `src/context/request-scope.ts`. Creating a
-context key at module load still succeeds, so a bundle loads and its request-free exports answer, and a bundle's own request keys cannot split from
-the source's. The one split left is `validation`'s `safeCheck` registry, which fails closed ([`TEST_RUNNERS.md`][testing-7f] §7f).
+**A bundle is request-free by build condition.** `bundleSource` passes esbuild `forge-node-bundle`, under which `#request-scope` resolves to
+`src/context/request-scope.node.ts`, which throws `RequestFreeBundleError` on any request-context read or write. The one split left is
+`validation`'s `safeCheck` registry, which fails closed ([`TEST_RUNNERS.md`][tr-7f] §7f).
 
-**An export nobody lists still passes.** Nothing infers which exports Node reaches, so the declaration is the claim and the checks hold the export
-map to it.
+<!-- rule:forge-lint-plugin-ts-extensions --> **The lint plugin's source is also loaded by Node unbundled.** Forge's own `.oxlintrc.json` points
+`jsPlugins` at `src/tooling/lint/mod.ts`, and oxlint loads a plugin through Node's ESM resolver, which does not resolve an extensionless specifier.
+Outside `node_modules` Node strips the types, so only the extension stands between the source and a failed load.
 
 ---
 
-## 3. The Compatibility-Flag Posture Every Forge App States
+## 3. The compatibility-flag posture every forge app states
 
 <!-- rule:forge-worker-compat-posture --> `no_nodejs_compat` and `no_nodejs_compat_v2` are the posture: forge targets the pure Workers/V8 surface,
 so a Node built-in is available only where Cloudflare offers it natively, and a dependency reaching for one is refused rather than shimmed. If your
 build refuses `node:path`, this rule refused it. Drop the dependency or use its Workers-native equivalent, rather than adding `nodejs_compat`.
 
-**A compatibility date is not a posture, which is why the flags are stated rather than inferred.** Past wrangler's `NODEJS_COMPAT_DEFAULT_ON_DATE`,
-`nodejs_compat` and `nodejs_compat_v2` are on by default, so an app that refuses Node only because its date predates that acquires the whole Node
-surface the moment somebody bumps it. The two `no_*` flags are accepted and inert before that threshold, so they land at an app's existing date and
-make the later bump safe by construction rather than by memory.
+**A compatibility date is not a posture**: past wrangler's `NODEJS_COMPAT_DEFAULT_ON_DATE` the Node flags are on by default, and the `no_*` flags
+are inert before it, so stating them makes a date bump safe. **`new_module_registry` is adopted for its module semantics**; it changes the class a
+module error is raised as.
 
-**`new_module_registry` is adopted for its module semantics, and no claim is made about speed.** It is an independent opt-in with no default-on date
-of its own. It changes the class a module error is raised as, so a test asserting the old message text is the one thing expected to break when it
-goes on.
+### 3a. What the check reads, and its trap
 
-### 3a. What the Check Reads, and Its Trap
+`checkCompatibility` (`src/tooling/gate/checks/compatibility.ts`) judges **every deployment as wrangler builds it**. An environment's own flag set
+**replaces** the top level's, so each `env.*` block that states one is judged on its own; one that states none shares the top level's verdict. An
+unstated set, a non-list value, an omitted flag and a contradiction are each reported with the line that fixes it; `config.require` overrides the
+set.
 
-`checkCompatibility` (`src/tooling/gate/checks/compatibility.ts`) judges **every deployment as wrangler builds it**. An environment that states a
-flag set of its own **replaces** the top level's wholesale rather than merging into it. A `wrangler.jsonc` correct at the top and wrong in `env.dev`
-therefore deploys a Worker with the Node surface to that environment, so the check judges that block on its own. An environment that states no set
-inherits the top level's and shares its verdict: the top level's findings stand for both, and the summary counts both deployments.
-
-An unstated set, a value that is not a list of names, an omitted flag and a stated contradiction — `nodejs_compat` beside `no_nodejs_compat` — are
-each reported on their own, and each finding carries the literal line that fixes it. `config.require` overrides the set for a project with a
-different posture; forge itself ships the step rather than running it, having no `wrangler.jsonc` of its own.
-
-**Every Worker config an app holds is judged, in the one row.** A local Worker beside the deployed one — a sandbox served by miniflare and never
-deployed, say — still runs code under its own flags, so `config.workerConfigs` lists every file, and `cloudflareWorkerSteps()` adds
-`compatibility.extraWorkerConfigs` to `workerConfig`. Each finding names its file and the summary sums across them. The row's label stays
-`validate-compatibility`, so a second file adds no row to collide with. An isolate loaded through a `worker_loaders` binding takes its date and
-flags from source, not from any config, and this check cannot see it.
+**Every Worker config an app holds is judged, in the one `validate-compatibility` row**: `config.workerConfigs` lists them, and
+`cloudflareWorkerSteps()` adds `compatibility.extraWorkerConfigs` to `workerConfig`. An isolate loaded through a `worker_loaders` binding takes its
+flags from source, which this check cannot see.
 
 ---
 
+## 4. Reconciling a Worker with Cloudflare
+
+`tooling/cf` reconciles a Worker's config with Cloudflare, generates the env schema and runs and deploys the app.
+[`src/tooling/cf/README.md`][cf-readme] teaches each command; §8b holds why no deploy ships an armed Worker.
+
+### 4a. Reports by default, writes on commit
+
+**Every `forge cf sync` verb reports and changes nothing unless `--commit` is given.** `--commit` covers both creating a resource and editing
+`wrangler.jsonc`; no other flag mutates. `--force` without `--commit` is an error. There is no `status` and no `--dry-run`: both would be the
+default.
+
+**A report claims only what it looked at.** `in-sync` means the remote was queried, or the row says why not. `created` and `updated` describe their
+own row only. `Remote` is presence, not success.
+
+### 4b. The verb and object grammar
+
+**The grammar is `cf · verb · object`.** `verify`, `release` and `curate` stay top-level because their object is the repository. **`account` and
+`zone` are the objects because they are Cloudflare's scopes** for both API paths and token permissions. A bare `cf sync` means `cf sync account`.
+
+### 4c. The id is the binding's identity
+
+**A binding is looked up by its configured id first, by name only after.** A resource found by id is neither created nor written back. An R2 bucket
+has no id, so an explicit `bucket_name` plays that role, as `database_name` or `queue` does.
+
+**A var or a secret keeps its local name; a separately created binding is named `PROJECT_BINDINGNAME`**, lowercased and hyphenated where the type
+takes only DNS-shaped names. Each non-word character of the project name becomes `_` first. **`--commit` writes only what it can resolve without
+guessing.** It reports an environment that does not restate its D1 entries and never writes one; it fixes a missing or stale id from the entry's own
+name. It never checks or changes a jurisdiction, never creates a preview database and never changes a Workers Builds deploy command. `BUN_VERSION`,
+from `packageManager`, is the one remote value it overwrites.
+
+### 4d. Secrets are never read back or echoed
+
+**A secret value never reaches a row, a log line or the terminal**, failure details included, because Cloudflare errors can echo the payload.
+Cloudflare never returns a secret's value, so a secret is compared by name only, and its row says so.
+
+**A var is reported, never written**, `--commit` included, because `wrangler deploy` sets it. **A name in both `vars` and `.dev.vars` is never
+pushed**: one name cannot be a `plain_text` var and a `secret_text` secret on one Worker. **The Cloudflare API token is read only from
+`--api-token`, never from `.dev.vars`**, whose marked keys `forge cf sync` pushes.
+
+### 4e. A key rotates only when marked
+
+**Rotation is opt-in per key with `# forge:generate` in `.dev.vars`**, because an overwritten third-party key is gone. Naming an unmarked key
+refuses the whole run before any request. **A remote secret is never kept on the machine**: `--rotate` pushes a generated value without printing or
+storing it, and `--local --rotate` replaces only the development value.
+
+**A key ring, marked `# forge:ring`, rotates by prepending**, because replacement makes everything sealed under old keys unopenable
+([`CRYPTOGRAPHY.md`][c-7c] §7c). A key carrying both markers is refused.
+
+<!-- rule:forge-cf-ring-push-create-only --> A push over a ring that exists would replace the deployed secrets with this machine's, dropping every
+retired secret still opening a token in flight, which is the early drop [`AUTH_MOUNTING.md`][am-7] §7 prices. Cloudflare's copy cannot be read, so
+forge cannot prove that a push keeps the keys every sealed row still needs. For that reason `--commit --rotate` on a ring is refused, `--rotate all`
+without `--local` leaves rings out, and the deployed ring is rotated by hand.
+
+### 4f. The zone config is the only source
+
+**A zone phase's rules are replaced whole** by a `PUT`, so a dashboard rule the site config does not describe does not survive `--commit`. A release
+runs zone sync, then push, then deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the gate catches a forgotten sync. **An R2
+lifecycle sync touches only forge's rule.** The run reads every rule, replaces forge's by its id and writes the others back unchanged.
+
+### 4g. Config edits are surgical or refused
+
+**A write-back to `wrangler.jsonc` is a splice** that keeps comments, blank lines, key order, indentation and line endings byte for byte. An edit a
+splice cannot express is refused, naming what is at risk; `--force` takes a whole-file rewrite and reports what it destroyed. A splice that fails
+its own verification writes nothing, `--force` included. **A Cloudflare Pages config is refused** before any request: forge supports Workers only.
+
+### 4h. The env schema is generated, never assembled
+
+**The env schema is one committed module that `forge cf gen env` writes from `wrangler.jsonc`.** Its header names the regenerating command with
+every non-default flag. §2g holds what the gate checks it against. **Secret names come from `wrangler.jsonc`'s `secrets`, else `.dev.vars`**, as
+`wrangler types` reads them, and a name only a named environment declares is optional. The generator core is `@internal`: `createGenEnvCommand` is
+the one supported entry point.
+
+---
+
+## 5. Terminal output measured in one place
+
+`tooling/term` measures strings and lays out terminal output; [`src/tooling/term/README.md`][term-readme] teaches the calls.
+
+**It returns strings and never writes or throws**, and no other namespace owns a padding expression. **Color is threaded, never ambient**:
+`execute()` resolves one level for stdout and one for stderr, and a renderer takes a `Colorize`, defaulting to none. **It is a sink**:
+`config/namespaces.ts` declares `tooling/term` a leaf, and the namespace-graph step fails any edge out of it.
+
+---
+
+## 6. Curating a demonstrator into a skeleton
+
+`forge curate` copies a demonstrator's working tree without the dropped features, leaving the application a new project starts from.
+[`src/tooling/curate/README.md`][curate-readme] teaches the manifest and the command.
+
+### 6a. Markers are matched on the comment
+
+**A marker is matched on the comment that ends its line, never on the line's content**, so reformatting the code does not break it. A marker
+anywhere else is not a marker. **A marker outside its feature's seams, or naming an undeclared feature, is refused**, since the line would survive
+silently. **A line naming several features is removed only when all are dropped.** Regions do not nest, and an end names its begin's features.
+
+### 6b. Requirements close in both directions
+
+**A kept feature keeps what it requires, and a dropped feature drops what requires it**, so every import in the skeleton resolves. Mutually
+requiring features are one feature, so a cycle is refused. **With `features: true`, the import-boundary row fails a feature's source that imports a
+feature it does not require**, catching at the import the edge a curation would cut unseen.
+
+### 6c. A curation refuses before it writes
+
+**A curation that breaks a rule writes nothing.** The whole manifest is checked whichever features are dropped. A curation writes only into a target
+that is absent or empty, and a copy that fails partway removes what it wrote. **A copy keeps every other byte**: `package.json` scripts are removed
+as lines, and a layout where that misreads the parse is refused.
+
+### 6d. Regeneration runs only after a drop
+
+**A feature's `regenerate` runs only in a copy that keeps that feature and drops at least one other.** A plain copy, a keep-all copy and a copy
+dropping the feature run nothing, because the demonstrator's files are still true for them.
+
+---
+
+## 7. A tooling subpath is build-time only
+
+<!-- rule:forge-tooling-subpath-build-time-only --> A tooling module imports `node:*` built-ins and dev-only packages, which a Worker bundle cannot
+load. Only the build-time trees of an app's layout may reach one ([`CONFIG_BASELINE.md`][cb-1] §1), and `eslint/no-restricted-imports` in
+`src/tooling/config/oxlint.base.json` refuses the import in the rest.
+
+---
+
+## 8. An app's development relaxations
+
+An app loosens a production rule in development only through a module the build selects. This section holds what binds the app;
+[`NAMESPACES.md`][n-5i] §5i holds forge's hook mechanics, and [`src/relax/README.md`][relax-readme] teaches the recipe.
+
+### 8a. One alias pair holds every relaxation
+
+<!-- rule:forge-relax-alias-import --> **An app has one relaxation alias, `#app/relax`, and a new relaxation is an export on its pair**:
+`./src/app/relax.dev.ts` under `forge-dev`, and `./src/app/relax.strict.ts` under `default`. [`APP_ARCHITECTURE.md`][aa-1c] §1c owns the one-pair
+rule. A path import pins the strict file under every condition. A fake binding is still `testing`'s.
+
+<!-- rule:forge-relax-dev-export-typeof --> **Each dev export is a `const` annotated `typeof` its strict twin.** `bun check` reads only the strict
+file, so the annotation alone holds the dev export's shape.
+
+### 8b. An armed build is never deployed
+
+An armed build is one built under the `forge-dev` condition with `__FORGE_DEV__` defined ([`NAMESPACES.md`][n-5i] §5i);
+[`src/tooling/cf/README.md`][cf-local] lists the builds that arm a Worker.
+
+<!-- rule:forge-cf-no-ambient-dev-condition --> **An armed build sets the condition in its child process only, because a deploy inherits an exported
+one.** A shell whose `WRANGLER_BUILD_CONDITIONS` carries `forge-dev` would bundle every development module into each deploy started from it, and so
+would an env file that wrangler loads.
+
+<!-- rule:forge-cf-armed-never-deployed --> **`validate-deploy-unarmed` refuses each way a deploy could ship an armed Worker**, on the `static`
+tier, with no option that removes it; `forge cf build --dev` writes only under `.forge/` and marks what it writes.
+
+<!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
+Each of its deploy commands, which [`src/tooling/cf/README.md`][cf-readme] lists, refuses every setting above, then builds the Worker in a dry run
+and refuses any development module, armed file or armed banner in it before wrangler uploads anything. Wrangler run directly, or through its GitHub
+action, uploads a bundle nothing judged.
+
+**`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
+([`src/tooling/cf/README.md`][cf-builds]) judge committed deploys only, and the fleet settings assume an agent's workspace holds no Cloudflare
+credential; a consumer whose does may add a deny in `settings.local.json`.
+
+---
+
+## 9. Environment configuration in two layers
+
+An app's environment configuration has two layers with different owners. [`src/config/README.md`][config-readme] teaches the calls.
+
+**Bindings and vars are generated from `wrangler.jsonc`, never written by hand.** `forge cf gen env` emits the env schema (§4h), `validateBindings`
+enforces it on the first request, and an `env()` name it does not declare fails the type check.
+
+**App config (site settings, feature flags, service groups) is written through a `config` store** over vars the first layer validated. **A store
+resolves once per distinct `env` object, and a schema failure throws.** The cache is keyed on `env`'s identity, so no first `env` wins. A malformed
+environment is a deployment defect, so it throws rather than returning a `Result` ([`FORGE_ERRORS.md`][fe-5e] §5e). A development-only config change
+goes on the app's `#app/relax` pair, never a switch in `config` (§8a).
+
+### 9a. A guard's configuration is a required group
+
+**A group whose absence removes a guard is a `requiredGroup`; only a group whose absence removes a feature is an `optionalGroup`.** A bot check, a
+signing key and a webhook secret are guards. An optional group gating to `null` registers a route with no guard and no report; a required group
+throws on every request and names the missing key. **A blank value (`""`) is an absent one**; `0` and `false` are values.
+
+---
+
+[aa-1c]: ../warden/canon/apps/APP_ARCHITECTURE.md#1c-development-relaxations-are-modules-the-build-selects
+[am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [ap]: ./ASSET_PIPELINE.md
 [ap-4d]: ./ASSET_PIPELINE.md#4d-the-service-workers-input-record
 [aw-4b]: ../warden/canon/shared/AGENT_WORKFLOW.md#4b-commits-and-the-push
 [aw-5b]: ../warden/canon/shared/AGENT_WORKFLOW.md#5b-a-tasks-path-to-main
-[canon-testing-6]: ../warden/canon/libs/TESTING.md#6-the-verification-gate
+[c-7c]: ./CRYPTOGRAPHY.md#7c-rotation-prepends-and-retirement-waits-for-zero
+[cb-1]: ../warden/canon/apps/CONFIG_BASELINE.md#1-the-tsconfig-base
 [cb-4]: ../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
-[cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules
-[cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-pre-review-preparation
+[cb-6]: ../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
+[cf-builds]: ../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands
+[cf-local]: ../src/tooling/cf/README.md#running-the-app-locally
+[cf-readme]: ../src/tooling/cf/README.md
+[cli-readme]: ../src/tooling/cli/README.md
+[config-readme]: ../src/config/README.md
+[cr-1a]: ../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts
+[curate-readme]: ../src/tooling/curate/README.md
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
-[la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-constraint
-[namespaces-3c]: ./NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
-[namespaces-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
+[fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
+[n-3c]: ./NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
+[n-4a]: ./NAMESPACES.md#4a-leaf-namespace-rules
+[n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
+[ram-7b]: ./ROUTING_AND_MIDDLEWARE.md#7b-the-edge-allow-list-and-its-deploy-order
+[relax-readme]: ../src/relax/README.md
 [release-refusals]: ../src/tooling/release/README.md#getting-past-a-refusal
 [release-reopen]: ../src/tooling/release/README.md#finishing-a-release-over-several-runs
-[testing-1g]: ./TEST_RUNNERS.md#1g-the-cross-engine-subset
-[testing-6]: ./TEST_RUNNERS.md#6-the-verification-gate
-[testing-6a]: ../warden/canon/libs/TESTING.md#6a-one-command-nested-tiers
-[testing-6c]: ../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
-[testing-6d]: ../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run
-[testing-6e]: ../warden/canon/libs/TESTING.md#6e-what-the-runner-promises
-[testing-7f]: ./TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
+[t-6]: ../warden/canon/libs/TESTING.md#6-the-verification-gate
+[t-6a]: ../warden/canon/libs/TESTING.md#6a-one-command-nested-tiers
+[t-6c]: ../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
+[t-6d]: ../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run
+[t-6e]: ../warden/canon/libs/TESTING.md#6e-what-the-runner-promises
+[term-readme]: ../src/tooling/term/README.md
+[tr-1g]: ./TEST_RUNNERS.md#1g-the-cross-engine-subset
+[tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate
+[tr-7f]: ./TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel

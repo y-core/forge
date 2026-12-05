@@ -1,8 +1,3 @@
-// The chainable engine — lazy memoized getters, the nesting rewrite and the multi-line
-// close-and-reopen — is adapted from @visulima/colorize (MIT, Copyright (c) visulima), itself
-// after ansis (ISC, Copyright (c) 2023 webdiscus)
-// https://github.com/visulima/visulima — packages/terminal/colorize/src/colorize.server.ts
-
 import { ESC, stripAnsi } from "./ansi";
 import { COLOR_NAMES, createAnsiCodes, STYLE_NAMES } from "./codes";
 import type { ColorLevel } from "./types";

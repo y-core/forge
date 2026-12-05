@@ -6,8 +6,8 @@ audience: consumer
 
 # `@y-core/forge/result`
 
-An operation that can fail predictably returns its failure as a value instead of throwing it. This namespace gives application developers the
-type for that value and the functions that build it. It uses no platform API, so it behaves the same in a Worker, a test or a build script.
+When your operation can fail predictably, you return its failure as a value instead of throwing it. This namespace gives you the type for that
+value and the functions that build it. It uses no platform API, so it behaves the same in a Worker, a test or a build script.
 
 ```ts
 import { err, ok, result, toError, type GuardResult, type Result, type ValidationResult } from "@y-core/forge/result";
@@ -97,9 +97,10 @@ function readContact(raw: string) {
 
 ---
 
-## Reading the aliases in forge signatures
+## Returning a pass or a reason from a check
 
-Forge's own signatures use these aliases. Each alias narrows `Result` and adds nothing to it, so the `if (!r.ok)` guard is the whole API.
+Forge's own signatures use two aliases, and your code can return them too. Each alias narrows `Result` and adds nothing to it, so the
+`if (!r.ok)` guard is the whole API.
 
 **A check that passes or fails with a reason returns `GuardResult<R>`**, for example an origin, CSRF or Turnstile check. It has no success value.
 A passing check returns `ok()`. A failing check puts the reason on `.error`, usually as a union of string literals.
@@ -117,6 +118,10 @@ function guard(request: Request, allowed: string[]) {
   if (!origin.ok) return new Response("Forbidden", { status: 403 }); // log `origin.error`; never send it
 }
 ```
+
+---
+
+## Returning every failing field from a parser
 
 **Use `ValidationResult<T>` as the return type of your own input-parsing function.** Forge exports the type only, not a function that returns
 one. Its `error` is a `readonly string[]` of formatted field messages, so a UI can show every failing field at once, not one at a time.
@@ -156,6 +161,6 @@ return type shows which one you have.
 - [`src/validation/README.md`][validation-readme] — the schemas and issue formatting a `ValidationResult` of your own is usually built from
 
 [fe]: ../../docs/FORGE_ERRORS.md
-[fe-1a]: ../../docs/FORGE_ERRORS.md#1a-the-unified-result-primitive-okerr-result-and-toerror
+[fe-1a]: ../../docs/FORGE_ERRORS.md#1a-one-result-primitive-and-its-helpers
 [htmx-readme]: ../render/htmx/README.md
 [validation-readme]: ../validation/README.md

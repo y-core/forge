@@ -1,6 +1,3 @@
-// SGR code table and the level-degradation factory adapted from @visulima/colorize
-// (MIT, Copyright (c) visulima), itself after ansis (ISC, Copyright (c) 2023 webdiscus)
-// https://github.com/visulima/visulima — packages/terminal/colorize/src/ansi-codes.ts
 // The RGB conversions are after color-convert (MIT, Copyright (c) Heather Arthur, Josh Junon).
 
 import { ESC } from "./ansi";

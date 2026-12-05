@@ -61,7 +61,7 @@ describe("Forge — constructor", () => {
     const record = records[0]!;
     expect(record.level).toBe("error");
     expect(record.message).toBe("Unhandled error");
-    expect((record.data as { error: { detail: string } }).error.detail).toBe("handler exploded");
+    expect((record.data as { thrown: { detail: string } }).thrown.detail).toBe("handler exploded");
   });
 
   it("leaves the logger silent for a request that succeeds", async () => {
@@ -457,7 +457,7 @@ describe("Forge — the Unhandled error record beside an onError override", () =
     expect({ status: res.status, body: await res.text(), records }).toStrictEqual({
       status,
       body: "override page",
-      records: [{ level: "error", message: "Unhandled error", data: { error: serializeError(thrown) } }],
+      records: [{ level: "error", message: "Unhandled error", data: { thrown: serializeError(thrown) } }],
     });
   });
 
@@ -494,8 +494,8 @@ describe("Forge — the Unhandled error record beside an onError override", () =
       status: 500,
       body: ERROR_PAGE("An unexpected error occurred."),
       records: [
-        { level: "error", message: "Unhandled error", data: { error: serializeError(thrown) } },
-        { level: "error", message: "onError override threw", data: { error: serializeError(overrideThrown), original: serializeError(thrown) } },
+        { level: "error", message: "Unhandled error", data: { thrown: serializeError(thrown) } },
+        { level: "error", message: "onError override threw", data: { thrown: serializeError(overrideThrown), original: serializeError(thrown) } },
       ],
     });
   });
@@ -608,7 +608,7 @@ describe("Forge — the app logger's error-path flush", () => {
 
     expect(res.status).toBe(500);
     expect(records.map((r) => r.message)).toStrictEqual(["Unhandled error"]);
-    expect((records[0]!.data as { error: { detail: string } }).error.detail).toBe("handler exploded");
+    expect((records[0]!.data as { thrown: { detail: string } }).thrown.detail).toBe("handler exploded");
   });
 
   it("covers the onError-override record on the same flush", async () => {
@@ -1025,7 +1025,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
   async function refusal(path: string, rewrite: (c: Parameters<Middleware>[0]) => void) {
     const { app, ran, records } = adminApp(rewrite);
     const res = await app.request(path);
-    const logged = records.map((r) => ({ message: r.message, detail: (r.data?.["error"] as { detail?: string } | undefined)?.detail }));
+    const logged = records.map((r) => ({ message: r.message, detail: (r.data?.["thrown"] as { detail?: string } | undefined)?.detail }));
     return { status: res.status, ran, logged };
   }
 
@@ -1045,7 +1045,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     const app = new Forge(capturingLogger(records));
     setup(app, ran);
     const res = await app.request(path, init);
-    const logged = records.map((r) => ({ message: r.message, detail: (r.data?.["error"] as { detail?: string } | undefined)?.detail }));
+    const logged = records.map((r) => ({ message: r.message, detail: (r.data?.["thrown"] as { detail?: string } | undefined)?.detail }));
     return { status: res.status, body: await res.text(), ran, logged, records };
   }
 

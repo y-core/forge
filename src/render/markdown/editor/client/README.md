@@ -6,9 +6,9 @@ audience: consumer
 
 # `@y-core/forge/render/markdown/editor/client`
 
-This namespace gives a browser page a markdown viewport for one document, and one controller through which the page drives it. Mount the viewport
-on a host element once. Then switch it between editing and viewing, and between raw markdown, styled markdown and your dialect's HTML. Apart
-from a dialect's `theme`, nothing else on the page imports CodeMirror.
+You give a browser page a markdown viewport for one document, and drive it through one controller. Mount the viewport on a host element once.
+Then switch it between editing and viewing, and between raw markdown, styled markdown and your dialect's HTML. Apart from a dialect's `theme`,
+nothing else on the page imports CodeMirror.
 
 ```ts
 import { createAutosave, mountMarkdownViewport } from "@y-core/forge/render/markdown/editor/client";
@@ -20,7 +20,7 @@ under `peerDependencies` in the app that mounts the viewport.
 
 ---
 
-## Mounting a viewport
+## Getting started
 
 Mount the viewport on an empty host. Give it the markdown, the state to open in, an accessible name, the element that scrolls it, and the
 function to call when the text changes. Drive the viewport only through the controller that it returns.
@@ -78,13 +78,9 @@ The viewport keeps each block's spans between passes while its text is unchanged
 
 ## Switching mode and rendering
 
-| Call | Effect |
-| --- | --- |
-| `setMode("edit")` | The reader can type. |
-| `setMode("view")` | The text is read-only. |
-| `setRendering("styled")` | Markdown marks are hidden, except on the lines the cursor touches while editing. |
-| `setRendering("raw")` | Every mark is shown. |
-| `setRendering("html")` | Your dialect's HTML is shown in place of the editor. |
+Call `setMode` to let the reader type (`"edit"`) or to make the text read-only (`"view"`). Call `setRendering` to choose what the reader sees:
+`"styled"` hides the markdown marks except on the lines the cursor touches while editing, `"raw"` shows every mark, and `"html"` shows your
+dialect's HTML in place of the editor.
 
 Every combination shares one editor, which is never re-created, so undo history and the selection survive every switch. Switching never moves
 focus. A call that names the current state does nothing.
@@ -123,15 +119,9 @@ Under Trusted Types, the write goes through a policy named `forge-markdown`, exp
 Enter at the end of a list item starts the next one, numbered on, with the same bullet or delimiter, any `>` and indentation, and `[ ]` after a
 task. Enter on an empty item ends the list. Anywhere else, Enter is a plain line break.
 
-| Key | Writes around the selection |
-| --- | --- |
-| Mod-B | `**` |
-| Mod-I | `*` |
-| Mod-E | a backtick |
-| Mod-K | link brackets |
-
-When a key wraps the selection, it keeps the selection selected, except Mod-K, which selects `url`, ready to type over. If the key's markers already
-surround the selection, the key removes them and keeps the selection selected, Mod-K included. To unwrap a link, select its label, not its `url`.
+Mod-B, Mod-I, Mod-E and Mod-K write `**`, `*`, a backtick or link brackets around the selection. When a key wraps the selection, it keeps the
+selection selected, except Mod-K, which selects `url`, ready to type over. If the key's markers already surround the selection, the key removes
+them and keeps the selection selected, Mod-K included. To unwrap a link, select its label, not its `url`.
 These keys read lists and markers with [the parser the renderer uses][editing], and do nothing in view mode or while an input method is composing.
 
 A task's checkbox ticks the task in an editable viewport wherever the renderer reads a box, and is disabled in a read-only one.
@@ -189,7 +179,7 @@ window.addEventListener("pagehide", () => autosave.flush());
 ```
 
 It saves once the reader pauses for `AUTOSAVE_DEBOUNCE_MS`, and at the latest `AUTOSAVE_MAX_WAIT_MS` after the first unsaved touch. Pass
-`debounceMs` or `maxWaitMs` to change either, and fake `timers` in a test. `dirty()` returns whether a touch is not saved yet.
+`debounceMs` or `maxWaitMs` to change either. `timers` is required; pass fake timers in a test. `dirty()` returns whether a touch is not saved yet.
 
 ## Styling it
 
@@ -210,4 +200,19 @@ autosave.dispose();
 viewport.destroy();
 ```
 
+---
+
+## See also
+
+- [`docs/NAMESPACES.md`][n-5j] §5j — why the viewport sits under `render/markdown` and not `ui`
+- [`docs/SECURITY_HARDENING.md`][sh-2g] §2g — the `forge-markdown` Trusted Types policy the `html` rendering writes through
+- [`docs/FORGE_STRUCTURE.md`][fs-3c] §3c — why this subpath imports its CodeMirror peer statically
+- [`src/render/markdown/README.md`][markdown-readme] — the parser, the renderer and the editing commands the viewport is built on
+- [`src/render/markdown/editor/textarea/client/README.md`][client-readme] — the same editing keys on a plain `<textarea>`, with no CodeMirror
+
+[client-readme]: ../textarea/client/README.md
 [editing]: ../../README.md#editing-markdown-as-it-is-typed
+[fs-3c]: ../../../../../docs/FORGE_STRUCTURE.md#3c-peer-dependencies-for-build-tools
+[markdown-readme]: ../../README.md
+[n-5j]: ../../../../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
+[sh-2g]: ../../../../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy

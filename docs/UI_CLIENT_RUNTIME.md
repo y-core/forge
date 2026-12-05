@@ -4,10 +4,12 @@ description: "The browser-only UI tier: mount controllers, signals, lazy loading
 audience: consumer
 ---
 
-# UI Client Runtime
+# UI client runtime
 
 > Owns the browser-only UI tier — `ui/client` controllers and signals, the `ui/chrome/client` theme registration, and the htmx side-effect import.
 > §5 points to the boundary these exports sit behind, which `rule:forge-client-not-worker-reachable` holds.
+>
+> Reader: a developer who writes or mounts a browser controller, or who reviews what may reach the browser bundle.
 >
 > Defers to: [`UI_SSR_COMPONENTS.md`][usc] for the markup these controllers attach to and for the server half of the binding seam; `package.json`
 > `sideEffects` for which modules are side-effectful; [`SECURITY_HARDENING.md`][sh-2g] §2g for the Trusted Types policy htmx runs under;
@@ -17,32 +19,32 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §2 Mount Controllers: the disposer every controller returns, and what decides which are exported
-- §2a State-Only Islands versus Contract-Bearing Scopes: when to reach for `Resumable`, and when the scope root is hand-rendered
-- §2b Theme Controller and FOUC Prevention: where the theme surface lives, and what earns a pre-paint script
-- §2c The `turnstile` Scope — CAPTCHA Controller: component-scoped, a required search root, and the server as the only enforcement point
-- §2d The Disposer Contract: every controller returns one, and why
-- §2e Turnstile — Loading, Focus, Nonce and Frame: eager or deferred, the focus guard, the nonced script, and the reserved box
-- §2f Turnstile — The Token, Its Messages and the Theme: the action-scoped token, self-healing, the message slots, and the theme re-render
-- §2g Turnstile — Submit Mode Holds the Press: `challenge="submit"`, the bounded hold, and the replay
-- §2h Turnstile — What Submit Mode Does Not Hold: invalid forms, a foreign `hx-trigger`, the last press, and a non-htmx form
-- §2i `openPopoverAt` — Coordinate Placement: the popup with no invoker to anchor to
-- §2j `mountCarouselDots` — Strip-Driven Dot Marker: why it lifts the selected spelling off the row instead of restating it
-- §2k `mountScrollSpy` — Fragment Nav Current Marker: what orders the entries, and what it refuses to emit
-- §2l `mountViewportCollapse` — Width-Driven Disclosure: which state the server renders, and how the user takes over
-- §2m `announce` — The Page's One Voice: channels, the settle, the cancel, and which channels belong to forge
-- §3 Signals and Lazy Loading: client state without a framework
-- §3a Signals — Reactive State: the settled-value guarantee and the rules that hold it up
-- §3b Lazy Loading: the deferred import, and the failure that shall not be silent
-- §3c Resumable Scopes: `registerScope` and `resume`, how a swapped-out scope is disposed, and the inert-click guard
-- §4 htmx Bundle Import: the side-effect entry point, the `forge-htmx` extension, and why htmx's indicator sheet is removed
-- §4a Which Responses Swap: HTML 4xx and Marked 5xx: why a rendered refusal or a marked fragment lands in its target, and nothing else does
-- §4b Why the Entry Listens on `document`: htmx dispatches on `document` for an element a swap removed
-- §5 Never Use `ui/client` in an SSR Context: pointer to the governance rule that owns it
+- §2 Mount controllers are idempotent and disposable: the disposer every controller returns, and what decides which are exported
+- §2a State-only islands versus contract-bearing scopes: when to reach for `Resumable`, and when the scope root is hand-rendered
+- §2b Theme controller and FOUC prevention: where the theme surface lives, and what earns a pre-paint script
+- §2c The `turnstile` scope — CAPTCHA controller: component-scoped, a required search root, and the server as the only enforcement point
+- §2d The disposer contract: every controller returns one, and why
+- §2e Turnstile — loading, focus, nonce and frame: eager or deferred, the focus guard, the nonced script, and the reserved box
+- §2f Turnstile — the token, its messages and the theme: the action-scoped token, self-healing, the message slots, and the theme re-render
+- §2g Turnstile — submit mode holds the press: `challenge="submit"`, the bounded hold, and the replay
+- §2h Turnstile — what submit mode does not hold: invalid forms, a foreign `hx-trigger`, the last press, and a non-htmx form
+- §2i `openPopoverAt` — coordinate placement: the popup with no invoker to anchor to
+- §2j `mountCarouselDots` — strip-driven dot marker: why it lifts the selected spelling off the row instead of restating it
+- §2k `mountScrollSpy` — fragment nav current marker: what orders the entries, and what it refuses to emit
+- §2l `mountViewportCollapse` — width-driven disclosure: which state the server renders, and how the user takes over
+- §2m `announce` — the page's one voice: channels, the settle, the cancel, and which channels belong to forge
+- §3 Signals and lazy loading: client state without a framework
+- §3a Signals — reactive state: the settled-value guarantee and the rules that hold it up
+- §3b `lazy` loads a module on intersection: the deferred import, and the failure that shall not be silent
+- §3c `resume()` hydrates registered scopes only: `registerScope` and `resume`, how a swapped-out scope is disposed, and the inert-click guard
+- §4 htmx bundle import: the side-effect entry point, the `forge-htmx` extension, and why htmx's indicator sheet is removed
+- §4a Which responses swap: HTML 4xx and marked 5xx: why a rendered refusal or a marked fragment lands in its target, and nothing else does
+- §4b Why the entry listens on `document`: htmx dispatches on `document` for an element a swap removed
+- §5 Never use `ui/client` in an SSR context: pointer to the governance rule that owns it
 
 ---
 
-## 2. Mount Controllers
+## 2. Mount controllers are idempotent and disposable
 
 Every mount controller is **idempotent per element and returns a disposer**, so calling one twice is safe and a controller can be torn down (§2d).
 
@@ -53,21 +55,21 @@ them. Being internal without being un-`@public` is what [`NAMESPACE_DESIGN.md`][
 converse. `mountRovingFocus` is public despite backing scopes of its own, because it is a primitive those scopes _call_ rather than a scope's
 `setup`.
 
-### 2a. State-Only Islands versus Contract-Bearing Scopes
+### 2a. State-only islands versus contract-bearing scopes
 
 **`Resumable` is for a state-only island; a contract-bearing scope root is hand-rendered.** That is the rule, not a gap in `Resumable`.
 
 `Resumable`'s props are a closed shape with no rest spread, and the closed shape is the job: the component resumes _state_, stamping `data-scope`
-and serialising `state` for the signals to rehydrate from. A wiring contract is a different mechanism — named attributes a controller reads off the
+and serializing `state` for the signals to rehydrate from. A wiring contract is a different mechanism — named attributes a controller reads off the
 element carrying `data-scope` — and wrapping that element in a `Resumable` moves the attributes off the root the controller reads. A rest spread
 would admit arbitrary attributes to a component whose whole value is its closed shape, and would make two mechanisms that do different jobs look
 interchangeable.
 
 **Reach for `Resumable` when the server hands the browser values to rehydrate; render the scope root by hand when the server hands it a contract to
 act on.** The passkey ceremony is that case — `AuthPasskeyScope` in `src/auth/web/views/passkey-enrol.tsx` stamps `auth`'s `PASSKEY_*` data
-([`NAMESPACES.md`][namespaces-5h] §5h).
+([`NAMESPACES.md`][n-5h] §5h).
 
-### 2b. Theme Controller and FOUC Prevention
+### 2b. Theme controller and FOUC prevention
 
 The theme surface is split across two subpaths, and the split matters. **`@y-core/forge/ui/chrome`** renders on the server: the pre-paint
 `FOUC_SCRIPT` and the `ThemeToggle` markup. **`@y-core/forge/ui/chrome/client`** is a **side-effect module** that registers the `theme` and `navbar`
@@ -100,14 +102,14 @@ need not hold a reference to any forge module. **Where the event is dispatched i
 dispatched on or inside one bar, only that bar does, whether or not the event bubbles and inside an open shadow root too. `src/ui/README.md` owns
 the event's name and payload shape.
 
-**Any script on the page may dispatch it, and that is a ratified fail-open, not a hole** ([`BOUNDARIES.md`][boundaries-5c] §5c). The listeners take
+**Any script on the page may dispatch it, and that is a ratified fail-open, not a hole** ([`BOUNDARIES.md`][b-5c] §5c). The listeners take
 any dispatcher and the payload is unauthenticated, so a forged `navbar:filters` can repaint the bar with any token set. What it cannot do is widen
 what the viewer may reach: `filters` decides which of the **already-delivered** items are painted, and the server put every one of those hrefs in
 the HTML before the event existed. Reaching a destination is the route guard's decision — `requireAuth`, `requireAdmin` — which runs on the server
 and never consults the bar. **The degradation is presentational:** the worst outcome is a navigation bar showing links the viewer's own requests
 will be refused at, which is the same outcome as a stale first paint.
 
-### 2c. The `turnstile` Scope — CAPTCHA Controller
+### 2c. The `turnstile` scope — CAPTCHA controller
 
 **The capability arrives with the component, and there is no way to summon it without one.** `<Turnstile>` stamps `data-scope="turnstile"` and
 `ui/core/client` registers that scope, so `resume()` mounts a controller exactly where the markup rendered one. `mountTurnstile` is therefore **not
@@ -121,9 +123,9 @@ no-ops — reporting — when either is absent from the tree it was given.
 **The server is the only enforcement point, in either mode.** `verifyTurnstile` ([`INPUT_VALIDATION.md`][iv-4a] §4a) fails closed, so nothing the
 controller does may brick a form: a slow, blocked or dead widget degrades the page and never gates it.
 
-Its deliberate behaviours are §2e to §2h.
+Its deliberate behaviors are §2e to §2h.
 
-### 2d. The Disposer Contract
+### 2d. The disposer contract
 
 **Every controller returns a disposer that removes everything it installed, and a scope's `setup` returns it.** `resume()` returns a teardown that
 runs every disposer collected during that resume, so the two halves fit without either side knowing about the other.
@@ -150,7 +152,7 @@ These consequences follow, each the rule rather than a special case:
 - **A throwing disposer is reported and does not stop the rest of teardown.** Teardown iterates every live scope, so one failure shall not silently
   skip the scopes queued behind it.
 
-### 2e. Turnstile — Loading, Focus, Nonce and Frame
+### 2e. Turnstile — loading, focus, nonce and frame
 
 - **The script loads eagerly by default, and each widget may defer it.** The script loads at mount, so a challenge is solved before the reader
   reaches submit. `load="focus"` defers to the first `focusin` within the form, for a form incidental to its page. **There is no third,
@@ -172,7 +174,7 @@ These consequences follow, each the rule rather than a special case:
   message pushes the form down rather than sliding under the widget. The frame uses classes, never a `style` attribute
   ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a).
 
-### 2f. Turnstile — The Token, Its Messages and the Theme
+### 2f. Turnstile — the token, its messages and the theme
 
 - **The token is scoped to the form's own action, and to its own submission.** `action`, `cData` and `responseFieldName` are the widget halves of
   `verifyTurnstile`'s options, and why each pair shall be set together is [`INPUT_VALIDATION.md`][iv-4a] §4a's. A value outside
@@ -190,10 +192,10 @@ These consequences follow, each the rule rather than a special case:
 - **A theme flip re-renders the widget, but never at the cost of a solved token**: once a token is issued the widget keeps its color. It observes
   the `dark` class because `ui/chrome`'s theme signal would be a cross-namespace dependency ([`NAMESPACE_DESIGN.md`][nd-3] §3).
 
-### 2g. Turnstile — Submit Mode Holds the Press
+### 2g. Turnstile — submit mode holds the press
 
 - **When the challenge runs is a second axis, and `challenge="submit"` is the opt-in.** `load` decides when the script is fetched, `challenge` when
-  the challenge runs. The default `"render"` starts the single-use token ageing at mount — right for a short form, wrong for one that outlives the
+  the challenge runs. The default `"render"` starts the single-use token aging at mount — right for a short form, wrong for one that outlives the
   token, where a backgrounded tab can miss the auto-refresh and hand siteverify a `timeout-or-duplicate`. `"submit"` runs exactly one challenge at
   the press, from `htmx:config:request`; it is opt-in because render-time is the prevalent configuration. `appearance` stays an independent axis,
   as Cloudflare treats it; `src/ui/README.md` gives Cloudflare's documented pairing for submit mode.
@@ -208,13 +210,13 @@ These consequences follow, each the rule rather than a special case:
   has collected the body before any hook runs, so the token would have to be patched into it; htmx's own request timeout would race the interactive
   window; and htmx's per-element request queue would break last press wins.
 
-### 2h. Turnstile — What Submit Mode Does Not Hold
+### 2h. Turnstile — what submit mode does not hold
 
 - **An invalid form spends no challenge wherever htmx halts it, and forge runs no validity check of its own.** htmx validates a form before
   `htmx:config:request` fires, so a press it halts never reaches the hold. **On a `novalidate` form, a button-issued submission, or a press whose
   control carries `formnovalidate`, an invalid press therefore spends a challenge** — htmx sends the request either way.
 - **A form whose own `hx-trigger` names some other event is not supported in submit mode.** Its press is held like any other, but the replay issues
-  only a `submit` or a `click`, which that form does not listen for — so the press is never sent. The replay is deliberately not generalised to an
+  only a `submit` or a `click`, which that form does not listen for — so the press is never sent. The replay is deliberately not generalized to an
   arbitrary trigger.
 - **Last press wins, because each replay carries its own submitter, and every dropped press is reported.** A second press displaces the first and
   re-arms the window but rides the challenge in flight, so one press stays one challenge, and the replay carries the second press's control alone —
@@ -226,13 +228,13 @@ These consequences follow, each the rule rather than a special case:
   `htmx:config:request` and has no request to hold, so the controller reports the authoring error and falls back to `challenge="render"` — a
   degraded form, never a dead submit button.
 
-### 2i. `openPopoverAt` — Coordinate Placement
+### 2i. `openPopoverAt` — coordinate placement
 
 **Every other popup in forge is placed by CSS, against its trigger.** An _invoker-opened_ popup's **implicit anchor** is its invoker, which the
 stylesheet's explicit `position-anchor: auto` resolves to — the property's initial value is `normal`, which resolves to none.
 `src/ui/core/menu-anchor.browser.ts` pins the boundary this section depends on: a popup shown by `showPopover()` has no implicit anchor at all. A
 **context menu has no trigger**, so nothing carries the anchor name, every anchored rule resolves to nothing, and the UA's `[popover]` default
-centres the panel — the one position that is always wrong for a context menu.
+centers the panel — the one position that is always wrong for a context menu.
 
 `openPopoverAt` shows the popup with its top-left corner on the point, clamped so the whole box stays on screen. Each of these properties prevents a
 failure:
@@ -243,7 +245,7 @@ failure:
   element's attributes onto its same-id replacement with `setAttribute`, which forge's CSP blocks: `style-src-attr` falls back to a `style-src` with
   no `'unsafe-inline'`. Only what the call wrote is removed — the anchor and origin properties, and a `data-coords` it added — and the attribute
   only once empty, so a caller's own inline styles and a markup `coords` survive.
-- <!-- rule:forge-ui-coords-reset-inset-margin --> **The matching CSS rule resets `inset` and `margin` explicitly**, or the UA default centres the
+- <!-- rule:forge-ui-coords-reset-inset-margin --> **The matching CSS rule resets `inset` and `margin` explicitly**, or the UA default centers the
   panel while the custom properties hold correct values — a failure that looks like a TypeScript bug and is not.
 - **Clamping needs the box, not the point**, so the coordinates are written twice: once before the popup is shown, while it still measures zero, and
   once after. Both writes happen in one task, so the browser paints the corrected position rather than the provisional one.
@@ -261,7 +263,7 @@ scale grows from the corner nearest the point.
 would otherwise land at stale coordinates on the next release, and a show deferred past an htmx swap that removed the element never happens. A popup
 open when its region swaps keeps its placement into the settle, so the caller closes it first.
 
-### 2j. `mountCarouselDots` — Strip-Driven Dot Marker
+### 2j. `mountCarouselDots` — strip-driven dot marker
 
 **`Carousel` is a scroll-snap strip with no script, so the server's `current` dot is a guess that stops being true the moment the reader scrolls.**
 A dot is a fragment link: pressing it moves the strip, but nothing in the platform moves the highlight with it. This controller closes that gap and
@@ -279,7 +281,7 @@ highlight that blinks off on every scroll is worse than one that is briefly stal
 **There is no autoplay, and adding one would need a ruling first.** An unrequested timed advance moves content out from under a reader, which
 [`09-interaction.md`][interaction] does not budget for.
 
-### 2k. `mountScrollSpy` — Fragment Nav Current Marker
+### 2k. `mountScrollSpy` — fragment nav current marker
 
 **A fragment nav has no navigation to hang a current marker off.** An on-page table of contents does not change the URL as the reader scrolls, so
 nothing server-side can say which entry is current — the gap between forge's rule that the current destination is always indicated and a page whose
@@ -300,7 +302,7 @@ does while nothing intersects.
 yields a no-op disposer, and the links are real anchors that navigate on their own. The disposer clears the attribute as well as disconnecting,
 since a marker outliving its observer would show two current sections until the re-mount's first callback.
 
-### 2l. `mountViewportCollapse` — Width-Driven Disclosure
+### 2l. `mountViewportCollapse` — width-driven disclosure
 
 **A `<details>` cannot make its own `open` state depend on viewport width** — no CSS writes that property — so the only question is which state the
 server renders and which side JavaScript corrects. **The server renders open**: with scripting unavailable the navigation is visible, which is the
@@ -323,7 +325,7 @@ It throws when the element is absent or is not a disclosure, naming itself and t
 `MediaQueryList` without `addEventListener`, it warns and returns a no-op disposer, leaving the disclosure as the markup rendered it. The element is
 duck-typed on its `open` property rather than through `instanceof`, for the cross-realm reason `src/ui/README.md`'s controller primitives give.
 
-### 2m. `announce` — The Page's One Voice
+### 2m. `announce` — the page's one voice
 
 **Every announcement goes through `announce()`, into the two regions `<Announcer />` renders** ([`UI_SSR_COMPONENTS.md`][usc-1o] §1o). Separate live
 regions interleave their speech with no order between them, which is why forge's own visual components hand their text over rather than speaking for
@@ -332,7 +334,7 @@ themselves.
 **A channel is a stream in which only the latest message matters.** A message waits `ANNOUNCE_SETTLE_MS` before it is spoken, and a later message on
 the same channel replaces it, so a burst of status text is heard once, as its final state. **An identical consecutive message on a channel is
 skipped unless `repeat` is set** — set it where a second identical message is a new event, as a second failed submission is. **Empty text cancels
-the channel's pending message and forgets its last one**, so a prompt cancelled with Esc and raised again is spoken again.
+the channel's pending message and forgets its last one**, so a prompt canceled with Esc and raised again is spoken again.
 
 **Each message is appended to its region as a node of its own, and removed after `ANNOUNCE_LINGER_MS`.** Two channels settling together both reach
 the screen reader rather than the second overwriting the first before it is read, and a repeat is a new node rather than a rewrite of the old one.
@@ -357,9 +359,9 @@ in.
 
 ---
 
-## 3. Signals and Lazy Loading
+## 3. Signals and lazy loading
 
-### 3a. Signals — Reactive State
+### 3a. Signals — reactive state
 
 **Signals hold lightweight client state that does not justify an htmx round trip** — state that outlives a navigation, or that is
 authoritative, belongs on the server.
@@ -390,7 +392,7 @@ knowable until it happens.
 the next write — carrying them forward would run them on an unrelated caller's stack. **A cycle throws past a per-node run cap**, a backstop rather
 than the first line: an effect that writes the signal it reads is refused by the write rule before the cap could count.
 
-### 3b. Lazy Loading
+### 3b. `lazy` loads a module on intersection
 
 `lazy` defers a dynamic import until the element carrying its `data-ref` **intersects the viewport** — an IntersectionObserver, not an idle
 callback.
@@ -405,7 +407,7 @@ spin loop; the delay is what makes the retry a retry. Re-observing rather than c
 for re-entry instead of loading off-screen. A throw from `init` is reported the same way and stops there, since the load succeeded. The disposer
 clears a pending retry, so a load still in flight when a scope tears down neither re-observes nor runs `init`.
 
-### 3c. Resumable Scopes
+### 3c. `resume()` hydrates registered scopes only
 
 **The eager pass of `resume()` hydrates only the scopes registered by the time it runs**, the side-effect import that registers forge's own
 scopes included ([`UI_SSR_COMPONENTS.md`][usc-2d] §2d).
@@ -473,7 +475,7 @@ listener or a default acts on it. Enter and Space on such an element arrive as t
 
 ---
 
-## 4. htmx Bundle Import
+## 4. htmx bundle import
 
 **`@y-core/forge/ui/client/htmx` is imported for its side effect only, from the client entry.** It loads htmx, registers the `forge-htmx` extension,
 decides which responses swap (§4a), removes htmx's own indicator stylesheet, and wires resumable scopes and the announcer to htmx's events on
@@ -481,7 +483,7 @@ decides which responses swap (§4a), removes htmx's own indicator stylesheet, an
 
 **The `forge-htmx` extension is how htmx meets Trusted Types.** It hands htmx a named pass-through policy for the HTML and script sinks htmx writes
 to, so a CSP that requires Trusted Types can name it, and it refuses a request whose URL is `js:` or `javascript:`, which htmx would otherwise
-evaluate ([`HTMX.md`][htmx-7a] §7a). The CSP recipe, why a pass-through policy is acceptable, the fail-closed path and what enforcement forbids in
+evaluate ([`HTMX.md`][h-7a] §7a). The CSP recipe, why a pass-through policy is acceptable, the fail-closed path and what enforcement forbids in
 markup are [`SECURITY_HARDENING.md`][sh-2g] §2g's.
 
 **htmx's indicator stylesheet is removed because it would outrank forge's.** htmx adopts an unlayered constructed stylesheet for its indicator class
@@ -493,7 +495,7 @@ rules replace it, and also hide an indicator on a page whose script never ran.
 
 <!-- rule:forge-htmx-no-cdn --> This entry point is what pins the version to the forge package.
 
-### 4a. Which Responses Swap: HTML 4xx and Marked 5xx
+### 4a. Which responses swap: HTML 4xx and marked 5xx
 
 **A 4xx `text/html` response swaps into its target, and so does a 5xx carrying `FAILURE_FRAGMENT_HEADER`; no other failure does.** An unmarked 5xx
 never swaps, even when it sends `HX-Reswap`, and a 4xx of any other type swaps nothing and has its text spoken on the `failure` channel (§2m).
@@ -514,7 +516,7 @@ in, either would replace the form or card it answers.
 **An element's `hx-status:` attribute overrides both rules**, because htmx reads it after `htmx:after:request`: `hx-status:403` swaps a 403 whatever
 its type, and `hx-status:5xx` swaps an unmarked 5xx. A handler that answers a swap request with an HTML 4xx owns the body it sends.
 
-### 4b. Why the Entry Listens on `document`
+### 4b. Why the entry listens on `document`
 
 <!-- rule:forge-htmx-listeners-on-document --> htmx dispatches an event on `document` once the element it concerns has left the page. A control that
 swaps itself away — `hx-target="this"` with `hx-swap="outerHTML"` — is detached by the time the swap ends, so its `htmx:finally:swap`, and an
@@ -524,25 +526,25 @@ listener there hears both.
 
 ---
 
-## 5. Never Use `ui/client` in an SSR Context
+## 5. Never use `ui/client` in an SSR context
 
-See [`BOUNDARIES.md`][boundaries-1] §1 for the SSR-versus-browser boundary and why it is kept by import path rather than a runtime check, and
-[`BOUNDARIES.md`][boundaries-1a] §1a and §1b for the tier table and for splitting a component across the boundary. Each forge subpath a tier covers
-is described by its namespace's README ([`NAMESPACES.md`][namespaces-3a] §3a).
+See [`BOUNDARIES.md`][b-1] §1 for the SSR-versus-browser boundary and why it is kept by import path rather than a runtime check, and
+[`BOUNDARIES.md`][b-1a] §1a and §1b for the tier table and for splitting a component across the boundary. Each forge subpath a tier covers
+is described by its namespace's README ([`NAMESPACES.md`][n-3a] §3a).
 
 <!-- rule:forge-ui-server-not-in-browser --> `ui/server` is Worker-only too: its flash signs with a key ring no browser may hold.
 
-[boundaries-1]: ../warden/canon/libs/BOUNDARIES.md#1-ssr-versus-browser--the-hard-runtime-boundary
-[boundaries-1a]: ../warden/canon/libs/BOUNDARIES.md#1a-what-may-be-imported-where
-[boundaries-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
+[b-1]: ../warden/canon/libs/BOUNDARIES.md#1-ssr-versus-browser--the-hard-runtime-boundary
+[b-1a]: ../warden/canon/libs/BOUNDARIES.md#1a-what-may-be-imported-where
+[b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[htmx-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
 [interaction]: ../src/ui/design/reference/09-interaction.md
 [iv-4a]: ./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
-[namespaces-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
-[namespaces-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
+[n-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
+[n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [nd-1c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#1c-what-the-export-gate-proves
-[nd-3]: ../warden/canon/libs/NAMESPACE_DESIGN.md#3-namespace-classification
+[nd-3]: ../warden/canon/libs/NAMESPACE_DESIGN.md#3-classifying-a-namespace-as-leaf-or-integration
 [sh-2a]: ./SECURITY_HARDENING.md#2a-createsecurityheaders-factory-pattern
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-3]: ./SECURITY_HARDENING.md#3-cors-and-origin-protection

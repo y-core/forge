@@ -16,6 +16,11 @@ export default defineRules([
     ],
   },
   {
+    id: "forge-consumption-transitive-dependency",
+    statement: "An application shall not import a package that it reaches only as a transitive dependency of the library.",
+    detectors: [{ kind: "review" }],
+  },
+  {
     id: "forge-consumption-no-codeload",
     statement: "An application shall not pin the library to a `codeload.github.com` URL.",
     detectors: [

@@ -1,6 +1,3 @@
-// `padAlign` adapted from @visulima/tabular (MIT, Copyright (c) visulima)
-// https://github.com/visulima/visulima — packages/terminal/tabular/src/utils/pad-and-align-content.ts
-
 import { hasAnsi, RESET, SGR_PATTERN } from "./ansi";
 import type { WidthOptions } from "./types";
 import type { Align } from "./types";

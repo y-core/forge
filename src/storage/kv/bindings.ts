@@ -16,9 +16,10 @@ export function resolveKVStore<Bindings = Record<string, unknown>, T = unknown, 
   opts: KVBindingOptions<Bindings, T, NS>,
 ): KVStore<T> | null {
   const ns = opts.binding(c);
-  if (!ns) {
+  if (ns === undefined || ns === null) {
     if (opts.required === false) return null;
     throw new Error("KV namespace binding not available");
   }
+  if (typeof ns.get !== "function" || typeof ns.put !== "function") throw new Error("KV namespace binding has the wrong shape");
   return createKVStore<T>(ns, opts.store);
 }

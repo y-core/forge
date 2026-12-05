@@ -43,6 +43,30 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `@y-core/forge/warden`: `weightOf`, `dependencyWeightOf`, `DEPENDENCY_WEIGHT`, `DEPENDENCY_README_WEIGHT` and `INDEXER_VERSION`. **Migration:**
   drop `weight` from any hand-built `SourceDoc` and the version argument from any `build()` call.
 
+- **Forge's own log records spell their invented fields so an application's redaction stems cannot mask them**
+  (`STRUCTURED_LOGGING.md` §2e). Every serialized error forge writes into a record now sits under `thrown`, not `error`: the boundary's
+  `Unhandled error`, `request.failed`, the `definePage`/`defineAction` records, the `auth.*.failed` records, `d1.schema.health.failed` and the
+  channel-error report, and `kv.decode-error` carries the error's name under `thrown`. `security.<guard>.refused` carries its reason under
+  `refusal`, not `reason`, and its guard under `refusedBy`, not `guard`; so do `Submission refused by a bot guard`, and, for the reason alone,
+  `storage.signed-link.refused` and `auth.approval.refused`. `d1.request.budget` and `d1.schema.health.skipped` say why under `cause`, not
+  `reason`. **Migration:** a log query or dashboard that reads `data.error`, `data.reason` or `data.guard` on these records reads `data.thrown`,
+  `data.refusal` (`data.cause` on the two `d1.*` records) or `data.refusedBy`.
+- **The global middleware chain runs the security headers before the request logger**: `requestId`, then the headers, then `requestLogger`, as
+  the apps `BOUNDARIES.md` §2a order states.
+- **`cloudflareWorkerSteps`, `createGateBinCommand`, `createReleaseBinCommand` and `createRootCommand` no longer default the root to
+  `process.cwd()`** (`BUILD_TOOLING.md` §2h), and the `forge` binary hands them no root. The root is `--root`, else the root the factory is
+  handed, else derived from the install path, else a throw. `createRootCommand` reads `config/commands.config.ts` from the root it is handed,
+  else the install path, and skips it with neither. **Migration:** pass `--root` to `forge verify` and `forge release`, or `root` to the
+  factories, where forge is linked rather than installed under `node_modules`.
+- **`openAtRest` throws on the auth key ring**, as every other keyring function does, instead of answering `no-key` or `unopenable`.
+- **The D1, KV and R2 binding resolvers reject a binding of the wrong shape**, such as a string bound to the name, at the boundary
+  (`STORAGE_BINDINGS.md` §4a), instead of failing inside the handler.
+- **`svgToMark`, `svgPathCommands`, `postScriptName` and the `Mark*Data` types move to `@y-core/forge/render/pdf/build`**, the namespace that
+  owns the artifact (`ASSET_PIPELINE.md` §2c). `@y-core/forge/tooling/assets` and `tooling/assets/types` no longer export them. **Migration:**
+  import them from `@y-core/forge/render/pdf/build`.
+- **The consumer lint base refuses `@remix-run/headers`, `@remix-run/fetch-router`, `@remix-run/route-pattern` and `@remix-run/session`**,
+  the packages forge wraps. **Migration:** import from `@y-core/forge/http`, `/router` or `/session` instead.
+
 ### Fixed
 
 - **The synced `cc-doc` agent no longer claims `docs/` is indexed**: documents live in known directories, as `AGENT_GUIDE.md` §1 and §5c state.

@@ -6,19 +6,19 @@ audience: consumer
 
 # `@y-core/forge/testing`
 
-Every suite for a forge app needs the same fixtures: a request context the production accessors accept, storage bindings that behave the way the
-real ones do, a CSRF token that verifies, and a way to turn a component into the string you assert against. This namespace ships them.
-
-Import it from test files only. A fixture that runs under node, or that loads every UI barrel, has its own subpath, named in the section that
-uses it, and is deliberately not re-exported ([`TEST_RUNNERS.md`][testing-7f] §7f).
-
----
-
-## Getting started
+Every suite for your forge app needs the same fixtures: a request context the production accessors accept, storage bindings that behave the way
+the real ones do, a CSRF token that verifies, and a way to turn a component into the string you assert against. This namespace ships them.
 
 ```ts
 import { buildRequest, createTestContext, fakeD1, fakeKV, mintTestCsrfToken, render } from "@y-core/forge/testing";
 ```
+
+Import it from test files only. A fixture that runs under node, or that loads every UI barrel, has its own subpath, named in the section that
+uses it, and is deliberately not re-exported ([`TEST_RUNNERS.md`][tr-7f] §7f).
+
+---
+
+## Getting started
 
 Reach the code under test in one of two ways: dispatch through the app, or build a context. The choice decides which fixtures you need.
 
@@ -71,11 +71,12 @@ expect(capture.records.map((record) => record.message)).toEqual(["admin.viewed"]
 A logger the app builds for itself, such as `createD1Client`'s, takes `capture.logger` through its own `logger` option. `capture.channel` is
 the same sink as a bare `LogChannel`, for `requestLogger({ channels: () => [capture.channel] })`.
 
-Pass `executionCtx` — usually `mockExecutionContext()`, held in a variable — when the assertion is about `waitUntil`.
+Pass `executionCtx` when the assertion is about `waitUntil`: `collectExecutionContext()` keeps each deferred promise in `pending` and awaits
+them through `drain()`. `mockExecutionContext()` drops them, so pass it only when the test ignores deferred work.
 
 `buildRequest` exists so that no test writes `new Request(…)` or hardcodes an origin. A relative path resolves against `http://test`,
-the method is inferred from whether there is a body, and `formData`/`json` set their own content-type. Supply exactly one body helper
-([`TEST_RUNNERS.md`][testing-7d] §7d).
+the method is inferred from whether there is a body, and `formData`/`json` set their own content-type. Supply exactly one body helper. If you
+pass more than one, `formData` wins over `json` and `json` over `body`, and nothing tells you the others were dropped.
 
 `mode` and `credentials` are set only when you pass them, and they are for a suite under Bun only. A service-worker test makes a navigation with
 `buildRequest("/settings", { mode: "navigate" })`, which a browser's `Request` constructor refuses. Bun reports `"include"` for any `credentials`,
@@ -97,8 +98,9 @@ mapHandler(app, "POST", "/settings", { middleware: [requireSignIn], handler: set
 const res = await app.request("/settings", { method: "POST", body: new URLSearchParams({ theme: "dark" }) }, TEST_ENV);
 ```
 
-The action is either a bare handler or a `{ middleware, handler }` object — the same shapes a real controller accepts. When the test is about
-the production registration path itself, register it that way instead ([`TEST_RUNNERS.md`][testing-7e] §7e).
+The action is either a bare handler or a `{ middleware, handler }` object — the same shapes a real controller accepts. Use `mapHandler` for a
+namespace's own unit tests. When the test is about the production registration path itself, build a `route()` map bound through
+`createController` instead ([`TEST_RUNNERS.md`][tr-5a] §5a).
 
 ---
 
@@ -193,7 +195,7 @@ expect(found).toEqual({ ok: true, data: [{ id: 1, email: "ada@example.com" }] })
 expect(db.calls[0]).toEqual({ sql: "SELECT * FROM users WHERE id = ?", params: [1] });
 ```
 
-Its options bag sets the database's behaviour, not its data. `failOn` is how a test reaches an error path: return an `Error` for the statement that
+Its options bag sets the database's behavior, not its data. `failOn` is how a test reaches an error path: return an `Error` for the statement that
 should fail, and `null` for every other. `rowsWritten` is how a write claims to have changed something. The default is zero, which makes a
 `requireRowsWritten()` guard fire, so a test whose batch is meant to commit sets `rowsWritten` to say so.
 
@@ -204,8 +206,8 @@ const db = fakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPDATE") 
 ```
 
 **These fakes refuse what the real binding refuses** — a too-short TTL, a range wholly outside an object, a column the row does not carry. When a
-test fails against one of those, the fake shows what production would do. [`TEST_RUNNERS.md`][testing-7b] §7b has the list and the reasoning, and
-[`TESTING.md`][canon-testing-4] §4 has the standing ban on mock libraries.
+test fails against one of those, the fake shows what production would do. [`TEST_RUNNERS.md`][tr-7b] §7b has the list and the reasoning, and
+[`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
 
 ---
 
@@ -241,7 +243,7 @@ process, which is cheaper than a new handle. Each handle has its own database, s
 and `migrations` point it elsewhere than the current directory's `config/db.config.ts`. The host config is loaded and refused exactly as `forge db`
 loads it.
 
-It runs under node, so the file belongs to the Playwright workerd set, not `bun test` ([`TEST_RUNNERS.md`][testing-7f] §7f). A node spec, and
+It runs under node, so the file belongs to the Playwright workerd set, not `bun test` ([`TEST_RUNNERS.md`][tr-7f] §7f). A node spec, and
 every app module it imports, imports forge only through subpaths node can load. `@y-core/forge/storage/db` is one, so the spec can hand
 `db.binding` to the app's own service built on `createD1Client`. The app's `config/db.config.ts` imports `defineDbConfig` from
 `@y-core/forge/tooling/db/host` ([declaring what forge reads][db-host-config]).
@@ -286,7 +288,7 @@ nothing else. For anything the two do not cover, each step's `detail` is SQLite'
 
 ## Asserting an expiry without waiting for one
 
-`fakeKV` judges every write's expiry against the clock you give it: advance that clock rather than sleep ([`TEST_RUNNERS.md`][testing-7b] §7b).
+`fakeKV` judges every write's expiry against the clock you give it: advance that clock rather than sleep ([`TEST_RUNNERS.md`][tr-7b] §7b).
 
 ```ts
 import { fakeKV } from "@y-core/forge/testing";
@@ -307,7 +309,7 @@ namespace.
 
 ## Seeding an account for an auth test
 
-`fakeAuthD1` is `fakeD1` with forge's auth schema already modelled. State the accounts in domain terms, and it answers the statements of the user,
+`fakeAuthD1` is `fakeD1` with forge's auth schema already modeled. State the accounts in domain terms, and it answers the statements of the user,
 factor and admin stores. It binds each id as the 16 `BLOB` bytes for you. It also holds the challenge, nonce and session rows written to it, so a
 taken challenge is spent, a replayed nonce loses, and a signed-out or revoked session stays gone. Deactivating an account through the admin store
 deletes its session rows, and reactivating it revives none of them. It holds each account's email-change cooldown claim, so a second request inside
@@ -320,10 +322,10 @@ const DB = fakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, facto
 ```
 
 Only `id` and `email` are required. Every other field defaults to the ordinary case — a verified, active, non-admin account with no factors — so
-each field you write is a departure from it. `deactivatedAt` gives the suspended account, and `confirmedAt: null` on a factor gives an enrolment
-that was begun and never finished, which reaches the pending-enrolment and step-up paths.
+each field you write is a departure from it. `deactivatedAt` gives the suspended account, and `confirmedAt: null` on a factor gives an enrollment
+that was begun and never finished, which reaches the pending-enrollment and step-up paths.
 
-It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first; return `null` from it to fall through to the modelled tables.
+It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first; return `null` from it to fall through to the modeled tables.
 
 [`src/auth/README.md`][auth-readme] shows how to mount a full auth app, seed a signed-in session, and make the CSRF round trip through it.
 
@@ -332,7 +334,7 @@ It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first
 ## Posting through CSRF protection
 
 `mintTestCsrfToken` mints a token with the production minter, so a POST test needs no prior GET and nothing is mocked
-([`TESTING.md`][canon-testing-5c] §5c). The secret is a hex string — the same one the app under test is configured with.
+([`TESTING.md`][t-5c] §5c). The secret is a hex string — the same one the app under test is configured with.
 
 ```ts
 import { mintTestCsrfToken } from "@y-core/forge/testing";
@@ -354,7 +356,7 @@ subject — usually the session id — as `{ subject }`. Otherwise verification 
 
 ## Answering an authenticator-app prompt
 
-`totpCodes` reads the `otpauth://` URI that the enrolment page shows. It returns the code an authenticator app would display, by the URI's own
+`totpCodes` reads the `otpauth://` URI that the enrollment page shows. It returns the code an authenticator app would display, by the URI's own
 algorithm, digits and period. It also returns the code for the step before, and both come from one clock reading. A Playwright spec runs under node,
 which strips no types under `node_modules`, so it imports the prebuilt `@y-core/forge/testing/totp` rather than this barrel.
 
@@ -367,7 +369,7 @@ await page.getByLabel("Code from your app").fill(totp.previous);
 await page.getByLabel("Verification code").fill(totp.current);
 ```
 
-Enrol with `previous` and step up with `current`. Forge's authenticator-app factor accepts one step of drift and refuses a step it has already
+Enroll with `previous` and step up with `current`. Forge's authenticator-app factor accepts one step of drift and refuses a step it has already
 seen, so this order passes both prompts without waiting for the clock to move on.
 
 ---
@@ -382,7 +384,7 @@ import { render } from "@y-core/forge/testing";
 expect(await render(<p class="lead">Save & Exit</p>)).toBe('<p class="lead">Save &amp; Exit</p>');
 ```
 
-The entity encoding is the reason to assert the whole string, and `toContain` is banned rather than discouraged. [`TEST_RUNNERS.md`][testing-3c] §3c
+The entity encoding is the reason to assert the whole string, and `toContain` is banned rather than discouraged. [`TEST_RUNNERS.md`][tr-3c] §3c
 owns the shape, including the one whole-element assertion that a `ui/core` component file is allowed.
 
 ---
@@ -390,7 +392,7 @@ owns the shape, including the one whole-element assertion that a `ui/core` compo
 ## Asserting on one element of a page
 
 A page served through `app.request` is too long to `toBe`, and a nonce makes it different on every render. The rule does not relax for that
-([`TESTING.md`][canon-testing-3a] §3a). Cut the element out and assert it whole, so a substring never stands in for the markup.
+([`TESTING.md`][t-3a] §3a). Cut the element out and assert it whole, so a substring never stands in for the markup.
 
 ```ts
 import { attrOf, elementOf, innerOf } from "@y-core/forge/testing";
@@ -443,8 +445,8 @@ throws rather than answering either way.
 ## Running a suite in the real Workers runtime
 
 `@y-core/forge/testing/harness` starts a Worker under wrangler's `createTestHarness` (`wrangler` is an optional peer of forge). Run that suite under
-node — Playwright or `node --test`. Never run it under `bun test`, where the harness answers no request ([`TEST_RUNNERS.md`][testing-1f] §1f). It is
-off the `./testing` barrel, so import it by name ([`TEST_RUNNERS.md`][testing-7f] §7f).
+node — Playwright or `node --test`. Never run it under `bun test`, where the harness answers no request ([`TEST_RUNNERS.md`][tr-1f] §1f). It is
+off the `./testing` barrel, so import it by name ([`TEST_RUNNERS.md`][tr-7f] §7f).
 
 ```ts
 import { serveWorker } from "@y-core/forge/testing/harness";
@@ -529,7 +531,7 @@ nothing else from forge. A shared helper that imports `@y-core/forge/testing` st
 
 `@y-core/forge/testing/snapshot` compares a string against a file on disk and reports the lines on which they disagree. It is node-only: a suite
 imports it by name, references the types shim in the file that imports it, and needs no `exclude` and no `node` entry in its `types` array
-([`TEST_RUNNERS.md`][testing-7f] §7f). It takes a string, so anything that renders to text can use it: a PDF layout description, a generated schema,
+([`TEST_RUNNERS.md`][tr-7f] §7f). It takes a string, so anything that renders to text can use it: a PDF layout description, a generated schema,
 a CLI transcript.
 
 ```ts
@@ -555,13 +557,17 @@ data. An unreadable or unwritable path is a `reason`, with the original `Error` 
 **Assert on the report, not on `ok`.** `expect(outcome.ok).toBe(true)` tells a reviewer only that something differed. The shape above puts the
 differing lines in the failure message.
 
+**Read a report that looks like a rewrite as a possible insertion.** The comparison trims the identical lines at each end and pairs the rest by
+position, so a line inserted next to a changed one reads as rewritten lines rather than as one insertion. The report's header gives both line
+counts, which is how you tell the two apart. Every line in the report is quoted, so a trailing space, a tab or a stray `\r` shows.
+
 ---
 
 ## Checking that every component is demonstrated
 
 `@y-core/forge/testing/coverage` publishes `COVERAGE_COMPONENTS`: every component that forge's UI barrels export, each with a `key` of the form
 `core/Button`. Compare your catalog's own list against it. A component that a forge upgrade adds then fails the test until you demonstrate it
-([`TEST_RUNNERS.md`][testing-7i] §7i).
+([`TEST_RUNNERS.md`][tr-7i] §7i).
 
 ```ts
 import { expect, test } from "bun:test";
@@ -590,7 +596,7 @@ types-only subpaths hold them. One file in `.types/` references both:
 
 `./testing/node` declares the node modules that the fleet's tests call. `./testing/bun` declares `bun:test` and `bun:sqlite`. Both are `declare
 module` only. Keep a local stub for a module that neither declares. A call that neither stub types is a forge change, not a local widening
-([`TEST_RUNNERS.md`][testing-1b] §1b).
+([`TEST_RUNNERS.md`][tr-1b] §1b).
 
 ---
 
@@ -614,25 +620,24 @@ value to survive a round trip through an unmodelled table, hand the code a store
 
 ## See also
 
-- [`docs/TEST_RUNNERS.md`][testing-7] §7 — the rulings behind every fixture here, and why `testing` may import `app` and `render/jsx`
-- [`docs/TEST_RUNNERS.md`][testing-3c] §3c — render once, assert once
+- [`docs/TEST_RUNNERS.md`][tr-7] §7 — the rulings behind every fixture here, and why `testing` may import `app` and `render/jsx`
+- [`docs/TEST_RUNNERS.md`][tr-3c] §3c — render once, assert once
 - [`src/auth/README.md`][auth-readme] — testing an auth mount: sessions, challenges, and the CSRF round trip
 - [`src/storage/README.md`][storage-readme] — the D1, KV and R2 clients these fakes stand in for
-- [`TESTING.md`][canon-testing-4] §4 — fakes over mocks, and the no-mock-library ban
+- [`TESTING.md`][t-4] §4 — fakes over mocks, and the no-mock-library ban
 
 [auth-readme]: ../auth/README.md
-[canon-testing-3a]: ../../warden/canon/libs/TESTING.md#3a-assert-the-escaped-form
-[canon-testing-4]: ../../warden/canon/libs/TESTING.md#4-fakes-over-mocks
-[canon-testing-5c]: ../../warden/canon/libs/TESTING.md#5c-no-mocking-of-security-primitives
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [storage-readme]: ../storage/README.md
-[testing-1b]: ../../docs/TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
-[testing-1f]: ../../docs/TEST_RUNNERS.md#1f-the-workerd-set
-[testing-3c]: ../../docs/TEST_RUNNERS.md#3c-render-once-assert-once
-[testing-7]: ../../docs/TEST_RUNNERS.md#7-testing-namespace-utilities-y-coreforgetesting
-[testing-7b]: ../../docs/TEST_RUNNERS.md#7b-in-memory-fakes--each-refuses-what-the-platform-refuses
-[testing-7d]: ../../docs/TEST_RUNNERS.md#7d-buildrequest--request-builder
-[testing-7e]: ../../docs/TEST_RUNNERS.md#7e-maphandler-and-testaction--single-route-registrar
-[testing-7f]: ../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
-[testing-7i]: ../../docs/TEST_RUNNERS.md#7i-the-expected-coverage-set--y-coreforgetestingcoverage
+[t-3a]: ../../warden/canon/libs/TESTING.md#3a-assert-the-escaped-form
+[t-4]: ../../warden/canon/libs/TESTING.md#4-fakes-over-mocks
+[t-5c]: ../../warden/canon/libs/TESTING.md#5c-no-mocking-of-security-primitives
+[tr-1b]: ../../docs/TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
+[tr-1f]: ../../docs/TEST_RUNNERS.md#1f-the-workerd-set
+[tr-3c]: ../../docs/TEST_RUNNERS.md#3c-render-once-assert-once
+[tr-5a]: ../../docs/TEST_RUNNERS.md#5a-both-pass-and-fail-cases-required
+[tr-7]: ../../docs/TEST_RUNNERS.md#7-testing-namespace-utilities-y-coreforgetesting
+[tr-7b]: ../../docs/TEST_RUNNERS.md#7b-in-memory-fakes--each-refuses-what-the-platform-refuses
+[tr-7f]: ../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
+[tr-7i]: ../../docs/TEST_RUNNERS.md#7i-the-expected-coverage-set--y-coreforgetestingcoverage

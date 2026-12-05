@@ -10,13 +10,13 @@ Hardening at the HTTP layer: which scripts the browser may run, which origins ma
 call this request in the logs — all decided before your handler sees the request. Webhooks are the exception, because they are signed on the way out
 and verified inside the handler that receives them.
 
-This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][boundaries-2] §2).
+This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][b-2] §2).
 
 ```ts
 import { cors, createSecurityHeaders, getNonce, NONCE, originProtection, rateLimit, requestId } from "@y-core/forge/security";
 ```
 
-**CSRF tokens are not here.** Minting and verifying them is `@y-core/forge/form`'s work; the origin guards below are a complementary defence, not a
+**CSRF tokens are not here.** Minting and verifying them is `@y-core/forge/form`'s work; the origin guards below are a complementary defense, not a
 token mechanism. See [Combining the guards against CSRF][sec-anchor].
 
 ---
@@ -35,19 +35,23 @@ app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE] }));
 `createSecurityHeaders` mints a fresh nonce per request, substitutes it wherever the `NONCE` placeholder appears in your directives, and queues the
 whole header set onto the response. Which headers are in that set, and why each default is what it is, are [`SECURITY_HARDENING.md`][sh-2e] §2e's.
 
-**The one ordering rule:** `createSecurityHeaders` runs before anything that reads the nonce. `requestId` may come first.
+Where `createSecurityHeaders` goes relative to `requestId` and to anything that reads the nonce is
+[`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d's.
 
-Everything else is route-scoped. Apply each guard where it belongs and nowhere else:
+Everything else is route-scoped. Compose the chain with `applyMiddlewareChain` (`@y-core/forge/app`), which registers `requestId` and the
+security headers in the canonical order for you ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e) and replaces the two `app.use` lines above. Put a
+mutating route's origin check on a guard group, and register `cors` after the chain:
 
 ```ts
-import { cors, originProtection } from "@y-core/forge/security";
+import { applyMiddlewareChain } from "@y-core/forge/app";
+import { cors, NONCE } from "@y-core/forge/security";
 
+applyMiddlewareChain(app, {
+  securityHeaders: { scriptSrc: ["'self'", NONCE] },
+  guards: [{ paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } }],
+});
 app.use("/api/*", cors({ origins: ["https://app.example.com"] }));
-app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins }));
 ```
-
-To compose the full global chain, prefer `applyMiddlewareChain` (`@y-core/forge/app`): it registers these in the canonical order for
-you ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 ---
 
@@ -82,7 +86,7 @@ function errorPage(): Response {
 ```
 
 `applySecurityHeaders` takes every option `createSecurityHeaders` takes, plus that optional `nonce`, and mints a fresh one when you omit it. The
-app's last-resort `500` already ships baseline-hardened on its own — that path is [`FORGE_ERRORS.md`][eh-5b] §5b's.
+app's last-resort `500` already ships baseline-hardened on its own — that path is [`FORGE_ERRORS.md`][fe-5b] §5b's.
 
 **`getNonce` never throws; it answers `""`.** A forgotten `createSecurityHeaders` registration therefore shows up as scripts silently blocked — the
 empty attribute satisfies no policy, so the script fails closed rather than running unnonced. When a script is not running, check middleware order
@@ -142,7 +146,7 @@ The choice you are making is how much you hand back:
 | --- | --- |
 | `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
 | `UNSAFE_HASHES` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
-| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's `hx-on:*` compilation ([`HTMX.md`][htmx-7b] §7b) |
+| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's `hx-on:*` compilation ([`HTMX.md`][h-7b] §7b) |
 | `UNSAFE_INLINE` | Every inline `<script>` and `<style>` — the whole nonce contract |
 
 The table runs from narrowest to widest. Take the first row that covers your need, never a wider one.
@@ -220,7 +224,7 @@ Keep `reporting` after the promotion, so a regression still reaches you. `truste
 
 ---
 
-## Enforcing Trusted Types on an htmx page
+## Enforcing trusted types on an htmx page
 
 A page that loads `ui/client/htmx` under Trusted Types swaps nothing until `forge-htmx` is on the list. A page that renders `<Turnstile>` also
 needs `forge-turnstile`. Import both names from `ui/contracts`, because `security` does not re-export them:
@@ -245,7 +249,7 @@ What each policy may write, how a missing name fails, and what enforcing Trusted
 
 ## Loosening the policy on one route
 
-Some routes need a source the rest of the app shall not have. A Web Worker script that compiles WebAssembly needs `WASM_UNSAFE_EVAL`, and a page
+Some routes need a source the rest of the app should not have. A Web Worker script that compiles WebAssembly needs `WASM_UNSAFE_EVAL`, and a page
 should not carry it. `createRouteSecurityHeaders` widens the CSP on one route only:
 
 ```ts
@@ -260,7 +264,7 @@ The route's options are laid over the app's by the same rules as `mergeSecurityH
 for it, and the route shares the request's nonce. It takes CSP options only, so `trustedTypes`, `reporting` and `reportOnly` are welcome but
 `hsts`, `referrerPolicy` and the cross-origin policies are not.
 
-**It shall run after `createSecurityHeaders` on the same request.** Otherwise it throws, because it has no app policy to widen. A combination the
+**Register it after `createSecurityHeaders` on the same request.** Otherwise it throws, because it has no app policy to widen. A combination the
 validator refuses, such as `UNSAFE_INLINE` merged onto the default nonce, throws on the route's first request rather than at startup, so request
 the route once in development after you add it.
 
@@ -307,7 +311,7 @@ A deploy bundles the strict file, so the hash never reaches production. The cont
 
 ---
 
-## Shaping Strict-Transport-Security
+## Shaping strict-transport-security
 
 The default is a two-year policy with `includeSubDomains` and `preload`. `hsts` changes any part of it, and `hsts: false` drops the header:
 
@@ -344,7 +348,7 @@ assetSecurityHeaders({ hsts: false });
 
 ---
 
-## Keeping your URLs out of other sites' Referer
+## Keeping your URLs out of other sites' referer
 
 By default a link to another site sends your origin, never the path. When a path itself is private, such as a document id in the URL, send no
 Referer to other sites at all:
@@ -366,26 +370,49 @@ The option only tightens the default, so a value that would leak more is a type 
 Use `originProtection` by default: it applies Fetch Metadata **and** an `Origin`/`Referer` allowlist, exempting safe methods
 (`GET`, `HEAD`, `OPTIONS`, `TRACE`) before either.
 
+Put it on a guard group's `origin`, which runs ahead of the group's CSRF verify:
+
+```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
+
+applyMiddlewareChain(app, {
+  securityHeaders: {},
+  guards: [
+    { paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } },
+    // Or resolve per request, so a config change reaches the guard without a redeploy of the route table:
+    { paths: ["/api/*"], origin: { allowedOrigins: (c) => originsFor(c.env) } },
+  ],
+});
+```
+
+An app with no chain mounts the middleware itself. Mounted with `app.use` after a chain, it runs after every matching group's CSRF verify
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f):
+
 ```ts
 import { originProtection } from "@y-core/forge/security";
 
 app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins }));
-
-// Or resolve per request, so a config change reaches the guard without a redeploy of the route table:
-app.use("/api/*", originProtection<AppEnv>({ allowedOrigins: (c) => originsFor(c.env) }));
 ```
 
 > **List the app's own origin in `allowedOrigins`**, or its own same-origin mutations are refused.
 
 Pass `onRefuse(c, refusal)` to answer a refusal your own way; which hook answers without one, and the log line, are the guard policy table's
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). `refusal.reason` is `cross-site`, `same-site`, `disallowed` or `missing`, for the operator's log
-([`FORGE_ERRORS.md`][eh-3e] §3e).
+([`FORGE_ERRORS.md`][fe-3e] §3e).
 
 ```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
 import { htmlResponse } from "@y-core/forge/http";
-import { originProtection } from "@y-core/forge/security";
 
-app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins, onRefuse: (_c, refusal) => htmlResponse(refusedPage(), refusal.status) }));
+applyMiddlewareChain(app, {
+  securityHeaders: {},
+  guards: [
+    {
+      paths: ["/form/*"],
+      origin: { allowedOrigins: config.allowedOrigins, onRefuse: (_c, refusal) => htmlResponse(refusedPage(), refusal.status) },
+    },
+  ],
+});
 ```
 
 **An endpoint called by a server or a tool, not a browser, is admitted by name: `missing: "allow"`.** An MCP endpoint or a CSP report
@@ -424,18 +451,14 @@ function refuseForeign(request: Request): Response | undefined {
 `.error`. `same-site` is reported apart from `cross-site`, so a handler can tell a sibling subdomain from an unrelated origin.
 
 **A WebSocket route takes the same guard.** A `GET` carrying `Upgrade: websocket` is never exempt, because the handshake opens a cookie-bearing
-channel a foreign page could otherwise hold open. List the guard in the upgrade route's controller entry like any mutating one:
+channel a foreign page could otherwise hold open. Cover the upgrade route with a guard group like any mutating one:
 
 ```ts
-import { createController, get, route } from "@y-core/forge/router";
-import { originProtection } from "@y-core/forge/security";
+import { applyMiddlewareChain } from "@y-core/forge/app";
 
-const routes = route({ live: get("/live") });
-
-createController(routes, {
-  actions: {
-    live: { middleware: [originProtection({ allowedOrigins: config.allowedOrigins })], handler: openLiveSocket },
-  },
+applyMiddlewareChain(app, {
+  securityHeaders: {},
+  guards: [{ paths: ["/live"], origin: { allowedOrigins: config.allowedOrigins } }],
 });
 ```
 
@@ -515,7 +538,7 @@ Declare the binding in `wrangler.jsonc`:
 ]
 ```
 
-`binding` names the binding on `env`, typed as the exported `RateLimit`. Under `applyMiddlewareChain`, the name shall also be a key of the
+`binding` names the binding on `env`, typed as the exported `RateLimit`. Under `applyMiddlewareChain`, also make the name a key of the
 chain's `rateLimits`, the `RATELIMITS` table `forge cf gen env` generates; a name missing from it throws. `methods: ["POST"]` counts only the
 methods listed, and a request by any other passes without spending. An absent binding answers `503`, except under
 [`forge cf dev`][cf-dev], which skips the guard and logs a warning instead. The `429` and `503`s, `Retry-After`, the hook that answers them and
@@ -624,7 +647,7 @@ deriveAllowedOrigins(parseUrl("https://example.com:8443"), { includeWww: true })
 FORGE_DEV_ORIGINS=https://localhost:8787
 ```
 
-Each entry shall be a normalized origin — exactly what a browser puts in an `Origin` header, so no path, no trailing slash, no credentials, no
+Write each entry as a normalized origin — exactly what a browser puts in an `Origin` header, so no path, no trailing slash, no credentials, no
 redundant default port — and `https:` or an `http://localhost` / `http://127.0.0.1` loopback, the same rule the schema applies. Anything else
 throws on the guarded request, so a typo answers 500 rather than quietly admitting nothing. A deployed Worker ignores the binding even when one is
 set, and `deriveAllowedOrigins` never reads it. Under the standard posture none is needed; what the binding may hold, and how the set
@@ -649,7 +672,7 @@ const resolveWebhooks = createWebhookSigningResolver<Env>((env) => ({ secrets: p
 const webhooks = await resolveWebhooks(c);
 ```
 
-**Never call `createWebhookSigning` inside a handler** ([`NAMESPACES.md`][namespaces-5l] §5l). The resolver keeps one signer for each `env`
+**Never call `createWebhookSigning` inside a handler** ([`NAMESPACES.md`][n-5l] §5l). The resolver keeps one signer for each `env`
 object, which every request a Worker isolate serves shares. Calls racing
 on a cold `env` share one build, and a build that throws is retried by the next request rather than cached.
 
@@ -698,7 +721,7 @@ async function receive(request: Request): Promise<Response> {
 **`verify` consumes the request body.** `verified.data.body` is the only copy. Validate the parsed value before trusting its shape — a valid
 signature proves who sent it, not what it contains. Deduplicate on `verified.data.id`.
 
-The reason for a refusal is in `.error`, for your log ([`FORGE_ERRORS.md`][eh-3e] §3e).
+The reason for a refusal is in `.error`, for your log ([`FORGE_ERRORS.md`][fe-3e] §3e).
 
 The defaults are a five-minute skew window (`toleranceSeconds: 300`) and a 1 MiB body (`maxBytes: 1_048_576`); return either from
 the resolver's options to change it. An oversized body is refused from its `Content-Length` before any byte is read, and metered as it streams in
@@ -720,13 +743,13 @@ the resolver builds a fresh signer with the new list.
 
 ## Combining the guards against CSRF
 
-**CSRF defence lives in two places, and this namespace holds only one of them.**
+**CSRF defense lives in two places, and this namespace holds only one of them.**
 
 | Layer | Mechanism | Where |
 | --- | --- | --- |
 | Token-based CSRF | Per-session token mint and verify | `@y-core/forge/form` — `csrfMintStage`, `mintCsrf` |
 | Origin-based CSRF | Fetch Metadata and the origin allowlist | Here — `originProtection`, `crossOriginProtection`, `originGuard` |
-| Content-type defence | Refuse a non-form body on a form route | Here — `requireFormContentType` |
+| Content-type defense | Refuse a non-form body on a form route | Here — `requireFormContentType` |
 
 A typical form route combines all three: `requireFormContentType()`, one origin tier, and the form namespace's CSRF verify. The origin guards
 inspect browser-sent headers and do not substitute for the token ([`SECURITY_HARDENING.md`][sh-3d] §3d).
@@ -746,7 +769,7 @@ lives elsewhere is [`SECURITY_HARDENING.md`][sh-1] §1's list.
 **A pure predicate is not middleware.** `matchOrigin`, `verifyOrigin` and `checkCrossOriginProtection` reach a route only through the factory that
 wraps them.
 
-**A malformed CSP source throws rather than shipping.** Every string source shall be a single CSP source token — non-empty, and free of whitespace,
+**A malformed CSP source throws rather than shipping.** Write every string source as a single CSP source token — non-empty, and free of whitespace,
 `;`, `,` and control characters — because a malformed entry silently breaks the whole policy instead of one directive.
 
 **A handler's own `Content-Security-Policy` can tighten the app's policy, never loosen it.** A CSP your handler sets is sent alongside the app's,
@@ -769,17 +792,18 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [app-readme-bindings]: ../app/README.md#validating-bindings-before-anything-reads-them
 [assets-readme]: ../tooling/assets/README.md
 [assets-serving]: ../tooling/assets/README.md#serving-assets-without-the-worker
-[boundaries-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
+[b-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
-[eh-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[eh-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
+[fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
 [form-readme]: ../form/README.md
+[h-7b]: ../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [html-readme]: ../html/README.md
-[htmx-7b]: ../../docs/HTMX.md#7b-what-htmx-evaluates-hx-on-and-a-js-prefixed-hx-vals-or-hx-headers
 [http-readme]: ../http/README.md
-[namespaces-5l]: ../../docs/NAMESPACES.md#5l-security--webhook-message-authentication-by-local-ruling
+[n-5l]: ../../docs/NAMESPACES.md#5l-security--webhook-message-authentication-by-local-ruling
 [ram-3d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
+[ram-3f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [relax-readme]: ../relax/README.md
 [sec-anchor]: #combining-the-guards-against-csrf
 [security-origins]: #deriving-allowed-origins-from-site_origin

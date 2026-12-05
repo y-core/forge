@@ -186,7 +186,7 @@ describe("a change of one value moves one token of one line", () => {
   });
 });
 
-// The claim `TEST_RUNNERS.md` §7h makes about this pair, held rather than stated: the formatter's
+// The claim `src/testing/README.md` makes about this pair, held rather than stated: the formatter's
 // output is what a fixture commits, and a geometry change arrives as a diff nobody had to write.
 describe("a formatted layout is the text a committed fixture holds", () => {
   // Not `CI`, which this gate never sets: wiring it that way would regenerate a deleted fixture

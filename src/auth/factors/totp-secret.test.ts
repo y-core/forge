@@ -113,6 +113,6 @@ describe("a TOTP frame sealed before the keyring namespace existed", () => {
     const frame = hexToBytes(FIXTURE_FRAME);
     expect(await openAtRest(await importKeyRing([ROOT_A]), binding, frame)).toEqual({ ok: false, error: "no-key" });
     const copied = { activeKeyId: FIXTURE_KID, keys: { [FIXTURE_KID]: hexToBytes(ROOT_A) } };
-    expect(await openAtRest(copied, binding, frame)).toEqual({ ok: false, error: "unopenable" });
+    await expect(openAtRest(copied, binding, frame)).rejects.toThrow(/auth key ring/);
   });
 });

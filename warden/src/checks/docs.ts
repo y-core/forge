@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 
 import { LEDGER_ID, ledgerIdMessage } from "../../../src/tooling/gate/checks/ledger-ids";
 import { githubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
@@ -11,6 +11,16 @@ import { chunkDocument } from "../corpus/chunk";
 import { parseId } from "../corpus/ident";
 import { localSources } from "../corpus/source";
 import { findSubpathCitations, quickReference } from "./docs-parse";
+import {
+  headingCaseFindings,
+  spellingFindings,
+  linkIdFindings,
+  linkTextFindings,
+  openingFindings,
+  type ReadmeKind,
+  readmeShapeFindings,
+  sectionTitleLengthFindings,
+} from "./docs-style";
 
 /** The canon tree a directory's documents are read from. @public */
 export type DocKind = "libs" | "apps" | "shared";
@@ -23,6 +33,8 @@ export interface ExtraDir {
   kind?: DocKind;
   /** Whether its documents are numbered governing prose, held to the full `decisionsDir` format. */
   numbered?: boolean;
+  /** Whether its own governing document rules that a plain purpose paragraph opens each file, in place of the opening blockquote (`AGENT_GUIDE.md` §7a). */
+  openingParagraph?: boolean;
 }
 
 /** A `citableDirs` entry that states the prefix its documents are cited under. @public */
@@ -566,7 +578,17 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   const isNumbered = (file: string): boolean =>
     file.startsWith(`${decisionsDir}/`) || extraDirs.some(({ dir, numbered }) => numbered === true && (file === dir || file.startsWith(`${dir}/`)));
 
+  const opensWithParagraph = (file: string): boolean =>
+    extraDirs.some(({ dir, openingParagraph }) => openingParagraph === true && (file === dir || file.startsWith(`${dir}/`)));
+
   const isStrict = (file: string): boolean => isGoverning(file) || file === rootReadme;
+
+  const readmeKind = (file: string): ReadmeKind | undefined => {
+    if (!file.startsWith(`${sourceDir}/`) || basename(file) !== "README.md") return undefined;
+    const beside = (name: string) => existsSync(resolve(root, dirname(file), name));
+    if (!beside("mod.ts")) return "container";
+    return beside("bin.ts") ? "cli" : "namespace";
+  };
 
   /** Whether a document belongs to a cited tree — written elsewhere, and overwritten here on sync. */
   const isCited = (file: string): boolean =>
@@ -877,12 +899,25 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       else findings.push(fail(`link definition \`[${id}]\` is never used`, { file, line: definition.line }));
     }
 
+    findings.push(
+      ...headingCaseFindings(file, stripped),
+      ...linkTextFindings(file, stripped),
+      ...linkIdFindings(file, definitions),
+      ...spellingFindings(file, stripped),
+    );
+    const readme = readmeKind(file);
+    if (readme !== undefined) findings.push(...readmeShapeFindings(file, source, stripped, readme));
+
     const numbered = isNumbered(file);
     const rules = frontmatterRules(file);
     if (numbered || rules.length > 0) findings.push(...validateFrontmatter(file, source, descriptionMax, rules));
     if (!numbered) continue;
 
-    findings.push(...validatePaths(file, stripped, root));
+    findings.push(
+      ...validatePaths(file, stripped, root),
+      ...(opensWithParagraph(file) ? [] : openingFindings(file, stripped)),
+      ...sectionTitleLengthFindings(file, stripped),
+    );
     if (config.kind !== undefined) findings.push(...inlineDocLinks(file, stripped), ...definitionBlockFindings(file, stripped));
 
     const lineCount = source.split("\n").length;
@@ -891,7 +926,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
 
     const quickRef = blockAfter(stripped, /^## 0\. /);
     if (quickRef === null) {
-      findings.push(warn("no `## 0. Quick Reference` — the document has no section map", { file }));
+      findings.push(fail("no `## 0. Quick Reference` — the document has no section map", { file }));
     } else {
       const listed = new Set([...quickRef.lines.join("\n").matchAll(/§([0-9][A-Za-z0-9]*)/g)].map((match) => match[1]));
       const missing = (parsed.get(file) ?? []).filter((s) => s.number !== "0" && !listed.has(s.number)).map((s) => s.number);

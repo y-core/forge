@@ -109,6 +109,11 @@ export default defineRules([
     detectors: [{ kind: "step", label: "validate-dev-boundary" }],
   },
   {
+    id: "app-architecture-one-relax-alias",
+    statement: "An application shall declare one `imports` alias with a `forge-dev` target, never a second alias or file pair.",
+    detectors: [{ kind: "step", label: "validate-dev-boundary" }],
+  },
+  {
     id: "app-architecture-handler-no-nesting",
     statement: "A controller shall return early once per failure, with no block nested inside another and no `else` after a `return`.",
     detectors: [

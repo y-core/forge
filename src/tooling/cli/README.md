@@ -1,7 +1,7 @@
 ---
 title: The CLI Toolkit
 description: "Typed, hierarchical commands with declared flags, plus the process, PATH, JSONC-editing and scoped-logging primitives forge's own scripts run on."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/cli`
@@ -17,7 +17,7 @@ import { addCommand, createCommand, execute, requireTools, run, scopeLogger } fr
 ```
 
 > **Node.js / Bun only.** `execute` reads `node:process`, and the process primitives use `node:child_process`, `node:fs` and `node:path`. **Do not
-> import this namespace into a Cloudflare Worker or a client bundle** ([`NAMESPACES.md`][ns-5g] §5g).
+> import this namespace into a Cloudflare Worker or a client bundle** ([`NAMESPACES.md`][n-5g] §5g).
 
 > The decisions behind the surface are [`BUILD_TOOLING.md`][bt] §1's.
 
@@ -44,7 +44,6 @@ const wasm = createCommand({
   flags: { profile: { type: "string", short: "p", description: "Cargo profile", default: "release" } },
   run: async (args, flags, ctx) => {
     // flags.profile : string   (has a default → never undefined)
-    // flags.verbose : boolean  (inherited persistent boolean flag)
     const log = scopeLogger("wasm");
     requireTools({ cargo: "install Rust — https://rustup.rs", "wasm-opt": "npm i -g binaryen" });
     log.info(`building with profile=${flags.profile}`);
@@ -64,6 +63,9 @@ forge-build                    # a group command with no handler prints its own 
 forge-build wsam               # Unknown command "wsam" for "forge-build". Did you mean "wasm"?
 ```
 
+**A handler's `flags` type covers the command's own flags only.** The inherited `--verbose` reaches `wasm` at run time, but reading
+`flags.verbose` there does not typecheck. Declare the flag on the command that reads it.
+
 `addCommand(parent, child)` mutates `parent` and throws on a duplicate sibling name, so a tree cannot hold two commands answering to one word. A
 leaf with no `run` is a `missing-command` error; a branch with no `run` prints its help.
 
@@ -76,19 +78,37 @@ The third handler argument is the **context**. It is optional, and a handler tha
 
 ---
 
+## Adding your own commands to `forge`
+
+To add an app's verbs under the `forge` bin, default-export them from `config/commands.config.ts`. `defineCommands` types that export, and
+`forge` attaches each command under its own root after its first-party commands, so `forge seed` runs the command below:
+
+```ts
+// config/commands.config.ts
+import { createCommand, defineCommands } from "@y-core/forge/tooling/cli";
+
+const seed = createCommand({
+  name: "seed",
+  description: "Load the demo fixtures into the local database",
+  args: { kind: "none" },
+  run: () => {
+    console.log("seeded");
+  },
+});
+
+export default defineCommands([seed]);
+```
+
+A command whose name a first-party command already uses throws when `forge` starts, as any duplicate sibling does.
+
+---
+
 ## Declaring flags
 
-A flag's **long name is its key** in the record; `short` is the optional one-letter alias. There is no `long` field. The type you get back is
-inferred, so the shape of the declaration is the whole contract:
-
-| Declaration | `flags.x` resolves to |
-| --- | --- |
-| `{ type: "boolean" }` | `boolean` — `false` when the flag was not passed |
-| `{ type: "string" }` | `string \| undefined` |
-| `{ type: "string", default: "release" }` | `string` |
-| `{ type: "string", required: true }` | `string` — a run that omits it throws `missing-value` |
-| `{ type: "string", multiple: true as const }` | `string[]` — `[]` when the flag was not passed |
-| `{ …, persistent: true }` | inherited by every descendant command |
+A flag's **long name is its key** in the record; `short` is the optional one-letter alias. There is no `long` field. The type a handler reads
+is inferred from the declaration, so choose the declaration by what the handler needs. A boolean flag reads `false` when it was not passed. A
+string flag reads `undefined` unless you give it a `default` or mark it `required`, and a run that omits a `required` flag throws `missing-value`.
+Mark a flag `multiple: true as const` to collect every occurrence into an array, and `persistent: true` to let every descendant command inherit it.
 
 On the command line, the forms the parser accepts:
 
@@ -131,16 +151,9 @@ mismatch throws `invalid-args`, and the error names the command, the rule and th
 Throw a `CliError` from a handler and `execute` prints `Error: <message>` to stderr and exits 1. **The `kind` is the classification, never an exit
 code.** Every failure is exit 1, and a user-facing message never carries a stack trace.
 
-| Kind | Throw it when |
-| --- | --- |
-| `unknown-flag` | An unrecognised flag token was passed. |
-| `missing-value` | A string flag is missing its value, or a `required` flag was omitted. |
-| `invalid-args` | The positional count violates the command's rule, or a confirmation was declined. |
-| `missing-command` | A leaf command has no handler, or a word matched no sub-command. |
-| `external` | A command this tool ran — `wrangler`, say — failed, or answered in a shape it cannot read. |
-
-The framework throws every kind but `external`, which is yours. Any non-`CliError` throw still reaches stderr as `Error: <message>` and still exits
-1, so a thrown `Error` from a spawned tool is never silently swallowed.
+`CliErrorKind` names the kinds. The framework throws every kind but `external`, which is yours: throw it when a program your command ran —
+`wrangler`, say — failed, or answered in a shape your command cannot read. Any non-`CliError` throw still reaches stderr as `Error: <message>` and
+still exits 1, so a thrown `Error` from a spawned tool is never silently swallowed.
 
 ---
 
@@ -274,9 +287,9 @@ const result = applyJsoncEdits(source, [{ path: ["vars", "LOG_LEVEL"], value: "d
 if (!result.ok) console.error(result.error.message); // carries the `path` that failed
 ```
 
-A `path` is object keys and array indices, outermost first. A missing key is **inserted** at the right indent rather than refused. An edit comes
-back as a [`Result`][result-readme] error when it writes a non-primitive or overwrites a whole object or array with a single value. The error
-message renders the path as a reader would point at it, `kv_namespaces[0].id`.
+A `path` is object keys and array indices, outermost first. A missing final key is **inserted** at the right indent. A missing parent key or array
+slot is refused as an error. An edit comes back as a [`Result`][result-readme] error when it writes a non-primitive or overwrites a whole object or
+array with a single value. The error message renders the path as a reader would point at it, `kv_namespaces[0].id`.
 
 `parseJsoncTree` is the span tree beneath `applyJsoncEdits`, and `stripJsonc` yields text that `JSON.parse` accepts. `countComments` gives the
 number a tool reports when a write would have destroyed the comments.
@@ -322,13 +335,6 @@ to `""`.
 
 ---
 
-## Attribution
-
-`tokenize.ts` adopts its token shape, argv-index rule and digit guards from `@visulima/command-line-args` (MIT), itself after `args-tokens` (MIT);
-the file header names the upstream, and [`@y-core/forge/tooling/term`][term-readme] reproduces the MIT text these share.
-
----
-
 ## See also
 
 - [`BUILD_TOOLING.md`][bt-2h] §2h — where a root comes from.
@@ -339,6 +345,6 @@ the file header names the upstream, and [`@y-core/forge/tooling/term`][term-read
 [bt]: ../../../docs/BUILD_TOOLING.md
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [gate-readme]: ../gate/README.md
-[ns-5g]: ../../../docs/NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
+[n-5g]: ../../../docs/NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
 [result-readme]: ../../result/README.md
 [term-readme]: ../term/README.md

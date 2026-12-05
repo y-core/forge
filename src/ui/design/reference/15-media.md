@@ -11,13 +11,13 @@ glyph is a shape whose size is not the size of the box it was put in.
 
 Forge ships no image component and no aspect-ratio primitive. The one image element it owns is `Avatar.Image`:
 `aspect-square size-full object-cover` inside a root that is `overflow-hidden rounded-full bg-muted`. Its prop type makes `alt` required, not
-optional. Every rule in §1 generalises that composition.
+optional. Every rule in §1 generalizes that composition.
 
 ## 0. Quick Reference
 
 - §1 Images on a surface: putting a token surface back under text, and boxing an image you do not control
 - §1a Scrims and treated images: why the pair is token against token again
-- §1b Fixed boxes, clipped corners and `alt`: what `Avatar.Image` already composes, generalised
+- §1b Fixed boxes, clipped corners and `alt`: what `Avatar.Image` already composes, generalized
 - §1c Before / after — a caption over a hero image: contrast the gate cannot compute, and the fix
 - §2 A carousel is the last resort: same-kind media the reader chooses between, never content to read
 - §3 Glyphs at the size they were drawn: `size-4` or `size-5`, and growing the enclosure instead
@@ -39,9 +39,8 @@ is translucent so that the content under it stays visible. That is the one case 
 intermediate shade.
 
 <!-- rule:forge-ui-media-no-text-shadow --> This rule refuses the usual answer elsewhere: a wide shadow with no offset behind the text. Here that
-answer fails for two reasons. It can only be written as an arbitrary `shadow-[…]` value, which `forge-ui-spacing-scale-only` refuses. A large soft
-halo is also the opposite of the tight, low shadow that `forge-ui-depth-soft-shadow` describes. A treated image keeps the decision in the layer that
-caused the problem.
+answer fails because a large soft halo is the opposite of the tight, low shadow that `forge-ui-depth-soft-shadow` describes. A treated image keeps
+the decision in the layer that caused the problem.
 
 ### 1b. Fixed boxes, clipped corners and `alt`
 

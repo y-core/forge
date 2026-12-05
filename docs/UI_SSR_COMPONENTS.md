@@ -4,65 +4,64 @@ description: "The ui/core server-rendered component surface, its attribute pass-
 audience: consumer
 ---
 
-# UI SSR Components
+# UI SSR components
 
 > Owns the server-rendered UI tier: the `ui/core` component contract, the `ui/controls` bound variants, and the server-side half of the
-> signal-binding seam.
+> signal-binding seam. Components produce a forge element tree that `renderToString` (`@y-core/forge/render/jsx`) serializes to `SafeHtml`, through
+> forge's own JSX runtime, which each `.tsx` file names with `/** @jsxImportSource @y-core/forge/render/jsx */`.
+>
+> Reader: a developer who renders forge components on the server, or a contributor who adds one to `ui/core`.
 >
 > Defers to: [`UI_CLASS_COMPOSITION.md`][ucc] for the `cn` / `cva` utilities, the conflict table, the `@utility` recipe layer, and the color-scheme
 > declaration contract; [`UI_CLIENT_RUNTIME.md`][ucr] for everything that runs in the browser and for the hard SSR/client boundary;
 > [`STATE_ATTRIBUTES.md`][sa] for the `data-*` vocabulary a component emits and the sweep that holds it to one declaration; `src/ui/README.md` for
 > the component gallery, props, and worked usage; [`SECURITY_HARDENING.md`][sh-2d] §2d for automatic URL sanitization;
-> [`NAMESPACES.md`][namespaces-5b] §5b for the one-import rule that governs the `ui/core` / `ui/controls` name collision.
->
-> Components produce a forge element tree that `renderToString` (`@y-core/forge/render/jsx`) serializes to `SafeHtml`. The JSX runtime is forge's
-> own — set `/** @jsxImportSource @y-core/forge/render/jsx */` at the top of each `.tsx` file.
+> [`NAMESPACES.md`][n-5b] §5b for the one-import rule that governs the `ui/core` / `ui/controls` name collision.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 ui/core Component Contract: the rules every SSR component obeys
-- §1a Dropped and Unsanitized Pass-Through Attributes: why `style` never arrives, and the one family left unsanitized
+- §1 ui/core component contract: the rules every SSR component obeys
+- §1a Dropped and unsanitized pass-through attributes: why `style` never arrives, and the one family left unsanitized
 - §1c Button and the asChild Invariant: the ratified throw, and the `data-slot` token list
-- §1e Switch and Slider — Painted Native Inputs: the `peer-*` trap, the sanitized readout and who keeps it true, the declined formatter seam
-- §1f Turnstile — Server-Rendered Mount Point: deliberate omission of auto-render
-- §1g Composite Widgets: the markers that make many focusable items one tab stop
-- §1h Overlays and Disclosures: native overlays only; the rulings are §3
-- §1i Native-Input Primitive Decisions: an axis that is not an orientation, a scroll area that hijacks nothing, the bounds content-sizing needs, and
+- §1e Switch and slider — painted native inputs: the `peer-*` trap, the sanitized readout and who keeps it true, the declined formatter seam
+- §1f Turnstile — server-rendered mount point: deliberate omission of auto-render
+- §1g Composite widgets share one tab stop: the markers that make many focusable items one tab stop
+- §1h Overlays and disclosures: native overlays only; the rulings are §3
+- §1i Native-input primitive decisions: an axis that is not an orientation, a scroll area that hijacks nothing, the bounds content-sizing needs, and
   a frame clipped rather than scrolled
-- §1j Derived Ids Are Id Tokens: why a whitespace-bearing `name` or `scope` derives no wiring, why suppressing won, and the reserved item values
-- §1k One Consumption Path, Not Two: JSX as the terminal surface, the `data-scope` route, the rejected Custom Element mirror
-- §1l Chrome Navigation Announces Only What It Implements: the not-a-menubar and not-a-rail-stop rulings
-- §1m The Prop Vocabulary: the ratified props, the ban on `variant`, and the props outside the table
-- §1n Optional Input Props Carry an Explicit `| undefined`: why the union is universal on input types, and what the guard-form spread was hiding
-  from a11y lint
-- §1o Announcer — The One Live Region: where the layout stamps it, and why every other component is visual
-- §2 The Signal-Binding Seam: how SSR markup names a client-side binding
-- §2a The Binding Ownership Boundary: what forge owns in both directions, and what the app supplies
+- §1j Derived ids are id tokens: why a whitespace-bearing `name` or `scope` derives no wiring, why suppressing won, and the reserved item values
+- §1k One consumption path, not two: JSX as the terminal surface, the `data-scope` route, the rejected Custom Element mirror
+- §1l Chrome navigation announces only what it implements: the not-a-menubar and not-a-rail-stop rulings
+- §1m The prop vocabulary: the ratified props, the ban on `variant`, and the props outside the table
+- §1n Optional input props carry an explicit `| undefined`: where the rule lives, and the guard-form spread it retires
+- §1o Announcer — The One Live Region: where the layout stamps it, and where the rule that makes every other component visual lives
+- §2 The signal-binding seam: how SSR markup names a client-side binding
+- §2a The binding ownership boundary: what forge owns in both directions, and what the app supplies
 - §2c ui/controls — Bound Variants: the static barrel, the bespoke case, and the deliberate name collision
-- §2d Scoped Components Require the Client Scope Import: the `resume()` precondition
-- §3 Overlays and Disclosures: the rulings behind every overlay and disclosure component
-- §3a Platform Overlays, Never Re-Created in JavaScript: native popover, `<dialog>` and `<details>`, and why `Tooltip` is `hint`
+- §2d Scoped components require the client scope import: the `resume()` precondition
+- §3 Overlays and disclosures: the rulings behind every overlay and disclosure component
+- §3a Platform overlays, never re-created in JavaScript: native popover, `<dialog>` and `<details>`, and why `Tooltip` is `hint`
 - §3b An Accordion Header Is Not a Heading: the cost accepted, and what a caller does instead
 - §3c Trigger and Close Primitives' sm Button Box: the Floor, `shape="icon"`, and where `asChild` is offered
-- §3d Tooltip Triggers — Naming and the Inert State: `kind="label"`, and `aria-disabled` over `disabled`
-- §3e Stamp Only What the Server Can Keep True: which overlays stamp a scope, and why open state is never stamped
-- §3f A Popup's Side and the Reader's Direction: one value space, `:dir()` selection, and the renderable subset
+- §3d Tooltip triggers — naming and the inert state: `kind="label"`, and `aria-disabled` over `disabled`
+- §3e Stamp only what the server can keep true: which overlays stamp a scope, and why open state is never stamped
+- §3f A popup's side and the reader's direction: one value space, `:dir()` selection, and the renderable subset
 - §3g Popover.Content Is Always Named: the required name and the unforwardable `role`
-- §3h A Derived Reference Needs the Caller's Assertion: `titled`, `triggered`, and the `Tabs.Content` exception
+- §3h A derived reference needs the caller's assertion: `titled`, `triggered`, and the `Tabs.Content` exception
 - §3i Dialog Names, Descriptions and closedby: the caller's name first, `described`, and which surfaces light-dismiss
 - §3j Table Rows and Wide Tables: `selected` paints without announcing, the named scroller, and `pinRows`
 
 ---
 
-## 1. ui/core Component Contract
+## 1. ui/core component contract
 
 <!-- rule:forge-labels-from-contracts --> Forge ships no i18n surface, so a name a consumer cannot reach cannot be translated, and a default spelled
 at its call site is a second home for the string the table exists to hold. `LABEL_DEFAULTS` is `@public` because a translating consumer's only other
 option is re-typing each string in a repository forge's gate cannot see, where it silently stops matching.
 
-**Key a catalogue on the key, never on the English value** — type it `Record<keyof typeof LABEL_DEFAULTS, string>`, so a site forge adds is a
+**Key a catalog on the key, never on the English value** — type it `Record<keyof typeof LABEL_DEFAULTS, string>`, so a site forge adds is a
 compile error rather than a silent miss. `STEP_STATE_LABELS` stays a separate `as const` table because it is indexed by a runtime value, and
 `ui/contracts` is a declared leaf that may not import `StepState`.
 
@@ -81,16 +80,16 @@ moved from forge to the consumer. The obligation is therefore a documented one, 
 the narrow import keeps the barrel from pulling every contract table into the Worker graph (`forge-sibling-barrel-import`,
 `forge-labels-from-contracts`).
 
-### 1a. Dropped and Unsanitized Pass-Through Attributes
+### 1a. Dropped and unsanitized pass-through attributes
 
 **Never pass `style`.** Forge's CSP carries no `style-src 'unsafe-inline'`, so an inline style attribute could never take effect. Use `class` and
 the theme tokens.
 
 The renderer HTML-escapes forwarded values and routes URL-bearing attributes through `safeUrl`, collapsing a `javascript:`-style value to `"#"`.
 **This is automatic; never call it from a component** ([`SECURITY_HARDENING.md`][sh-2d] §2d). htmx selector and JSON attributes are **not**
-sanitized — [`HTMX.md`][htmx-7] §7 owns that trust obligation.
+sanitized — [`HTMX.md`][h-7] §7 owns that trust obligation.
 
-### 1c. Button and the `asChild` Invariant
+### 1c. Button and the `asChild` invariant
 
 **Give `asChild` exactly one JSX element child.** A string, number, fragment, array or empty child is a programming error, and **`Button` throws
 rather than degrading** — a ratified invariant, consistent with [`ERROR_HANDLING.md`][eh-5a] §5a.
@@ -106,9 +105,9 @@ is both: `<Tooltip.Trigger asChild><Menu.Trigger/></Tooltip.Trigger>` renders a 
 matching.
 
 <!-- rule:forge-idref-merged --> Each is an IDREF list, so a caller's ids come first and forge's derived ids follow, each id once, through
-`mergeIdRefs` in `src/ui/core/field.tsx`. Destructure the caller's value out of props and rewrite the attribute in place, as with `data-slot`. Under
-`asChild`, the compound merges the child's value itself before calling `cloneAsChild`, which still overwrites: no other `asChild` compound derives a
-description to lose.
+`mergeIdRefs` in `src/ui/core/utils/id-refs.ts`. Destructure the caller's value out of props and rewrite the attribute in place, as with
+`data-slot`. Under `asChild`, the compound merges the child's value itself before calling `cloneAsChild`, which still overwrites: no other `asChild`
+compound derives a description to lose.
 
 <!-- rule:forge-data-slot-token-select --> The two have identical specificity (0,1,0), so nothing about the cascade shifts; `=` is wrong on a
 composed element. A consumer keying on `[data-slot="…"]` exactly shall make the same change to keep matching one.
@@ -118,7 +117,7 @@ composed element. A consumer keying on `[data-slot="…"]` exactly shall make th
 compound offering `asChild`, which makes it always the outer wrapper.
 
 **Apply the intrinsic-element rules to an intrinsic child, and the anchor rules to anything carrying an `href`** — `cloneAsChild`
-(`src/ui/core/utils/as-child.ts`) owns the normalisation. A non-intrinsic component gets no default `type`, because one rendering an `<input>` would
+(`src/ui/core/utils/as-child.ts`) owns the normalization. A non-intrinsic component gets no default `type`, because one rendering an `<input>` would
 come out `type="button"` and stop being a form control.
 
 **Destructure the inherited `"data-slot"` out of props and rewrite the literal in place** as `data-slot={slotToken("own-token", inherited)}`, own
@@ -131,7 +130,7 @@ element carrying a literal `data-slot` before a spread of a **bare identifier** 
 `{...stateAttrs({ selected })}` is outside the rule: it is built at the call site out of values the component controls, so no caller token can hide
 inside it. It is off for `*.test.tsx` alone, where a probe overrides its own caller token on purpose.
 
-### 1e. Switch and Slider — Painted Native Inputs
+### 1e. Switch and slider — painted native inputs
 
 <!-- rule:forge-ui-peer-from-sibling --> `peer-*` compiles to a general-sibling combinator, so on the thumb, a child of the track, it silently
 matches nothing — the thumb keys off a `data-slot`-anchored descendant selector instead.
@@ -147,7 +146,7 @@ the `data-field`, and `bindControls` paints it from the signal on every input an
 aria-live="off">` — a bare `<output>` is an implicit `status` region that `forge-ui-a11y-one-live-region` reports — and any future formatter seam
 takes the _sanitized_ string.
 
-### 1f. Turnstile — Server-Rendered Mount Point
+### 1f. Turnstile — server-rendered mount point
 
 **`Turnstile` omits Cloudflare's `cf-turnstile` auto-render class deliberately** — the client controller owns rendering, so the widget lifecycle is
 deterministic rather than implicit. The markup is inert without the controller, whose options arrive as `data-` attributes
@@ -157,7 +156,7 @@ deterministic rather than implicit. The markup is inert without the controller, 
 
 **Stamp an option only where it differs from its default**, so a new option is additive rather than a change to every widget's markup.
 
-### 1g. Composite Widgets
+### 1g. Composite widgets share one tab stop
 
 A **composite** is a widget made of many focusable items that behaves as **one tab stop**, and every composite shares one roving-focus controller
 ([`src/ui/README.md`][ui-readme]). **Declare which elements are items in the markup; the controller never guesses.**
@@ -176,12 +175,12 @@ items may be pressed at once, and that is what the client reads to decide whethe
 An unselected `Tabs.Content` is `hidden="until-found"` — the platform's own mechanism, so the initial render is correct with no JavaScript — and
 the controller writes the same value, selecting a panel's tab on `beforematch`; a disabled tab's panel alone becomes a plain `hidden`.
 
-### 1h. Overlays and Disclosures
+### 1h. Overlays and disclosures
 
 **Every overlay is a platform element, never a script re-creation of one; §3a carries the rule.** The rulings that follow from it — the
 trigger box, naming, open state, direction, dialog dismissal and tables — are §3, one subsection each.
 
-### 1i. Native-Input Primitive Decisions
+### 1i. Native-input primitive decisions
 
 **`Switch` takes `labelPlacement` and publishes `data-label-position`** (`before` / `after`) for the label's side of the track. It is not an
 orientation: orientation is the widget's own axis, a switch is always horizontal, and the two would fight the moment a stylesheet matched on either
@@ -199,13 +198,13 @@ bound. `src/ui/core/textarea.tsx` is authoritative over which utilities express 
 the whole grid a pad's width off its cells — permanently, on the first full code typed. `clip` forbids scrolling and clips the same overhang. The y
 axis stays visible because the editor also reaches over the frame's top and bottom border, so the whole frame is its hit target.
 
-### 1j. Derived Ids Are Id Tokens
+### 1j. Derived ids are id tokens
 
 **Derive an id only where it is a single id token.** A field whose `name` — or whose non-blank `scope` — is not one derives no `id`, no `for` and no
 `aria-describedby` at all. HTML forbids ASCII whitespace inside an id and splits every IDREF list on it, so such an id can be _declared_ but never
 _named_: the browser tokenizes the reference into fragments matching nothing, and deriving the same unusable string on both halves does not redeem
-it. The field still renders and its `name` is still passed through; only the wiring is withheld. `src/ui/core/field.tsx` owns the predicates and the
-character set, and is authoritative over any prose restating it.
+it. The field still renders and its `name` is still passed through; only the wiring is withheld. `src/ui/core/field.tsx` owns the id-token
+predicate, and `src/ui/core/utils/id-refs.ts` owns the separator set; both are authoritative over any prose restating them.
 
 <!-- rule:forge-idref-ascii-whitespace --> `\s` also matches U+00A0 and the Unicode spaces, which are legal id characters no parser treats as a
 separator — so splitting an IDREF on one breaks a _resolvable_ id into pieces, manufacturing the dangling reference this rule exists to prevent.
@@ -225,7 +224,7 @@ and round-trips a `value` verbatim. Give any such id a reference and it shall ro
 **An item value that is one of the field's own message suffixes derives no item id.** `description` or `error` would make `${fieldId}-${value}` the
 group's own description or error id, so the item id is suppressed on the same reasoning as a whitespace-bearing value.
 
-### 1k. One Consumption Path, Not Two
+### 1k. One consumption path, not two
 
 **JSX is the only component surface, and that is terminal** — there is no Custom Element mirror and none will be added. A consumer without the forge
 JSX runtime hand-writes the DOM contract instead ([`UI_CLIENT_RUNTIME.md`][ucr-5] §5). That path is supported rather than tolerated, and reaches
@@ -237,13 +236,14 @@ a form-associated element would hand-maintain `setFormValue` and `setValidity` t
 **Rejected — Custom Elements as a second path.** Each of these costs is sufficient alone: the spec's mandated hyphenated name moves the namespace
 out of the import and into every consumer's markup as a vendor prefix; the registry is process-global and early-binding, reintroducing global
 mutable state ([`CODE_RULES.md`][cr-1] §1) plus collision and FOUC failure modes late-binding delegation does not have; and the audience does not
-exist under the no-build-step constraint ([`FORGE_STRUCTURE.md`][la-2] §2), since a consumer able to load the registering module already runs the
-bundler that compiles the JSX. **Form-associated elements for the form controls alone** are rejected for the narrower version of the same reason.
+exist under the no-build-step constraint ([`LIBRARY_ARCHITECTURE.md`][la-1b] §1b), since a consumer able to load the registering module already runs
+the bundler that compiles the JSX. **Form-associated elements for the form controls alone** are rejected for the narrower version of the same
+reason.
 
-### 1l. Chrome Navigation Announces Only What It Implements
+### 1l. Chrome navigation announces only what it implements
 
 <!-- rule:forge-navbar-no-menubar --> **It is a decision rather than an omission.** A menubar owes its triggers a roving tab stop of their own,
-forge ships no menubar controller, and claiming the role without the behaviour announces a keyboard interface that is not there. A bar-level link
+forge ships no menubar controller, and claiming the role without the behavior announces a keyboard interface that is not there. A bar-level link
 stays a plain link for the same reason. **A flyout's title action is likewise not a rail stop**: roving focus queries the whole rail subtree, so
 marking that button would splice flyout content into the rail's arrow-key ring (§1g).
 
@@ -252,11 +252,11 @@ picking one for its type size is what `forge-ui-heading-order` forbids, so the `
 
 <!-- rule:forge-navbar-details-not-drawer --> The two are different overlay kinds: a `Drawer` is a `<dialog>` — top layer, backdrop, inertness, a
 focus trap — and the collapsed nav is a disclosure with none of those, whose open state the platform owns with no script. Rewiring one onto the
-other would turn a no-JS disclosure into a modal that needs `showModal()`, which is a behaviour change rather than an extraction.
+other would turn a no-JS disclosure into a modal that needs `showModal()`, which is a behavior change rather than an extraction.
 
-### 1m. The Prop Vocabulary
+### 1m. The prop vocabulary
 
-**Draw every presentational prop from one vocabulary**, declared in `src/ui/contracts/vocabulary.ts` and `state-attrs.ts` — authoritative over the
+**Draw every presentational prop from one vocabulary**, declared in `src/ui/contracts/vocabulary.ts` and `types.ts` — authoritative over the
 values; `src/ui/README.md` maps prop to component.
 
 <!-- rule:forge-no-variant-prop --> One name answering two questions — which color, and how much emphasis — is what would let `secondary` mean an
@@ -280,42 +280,33 @@ because `Omit` makes a spread carrying a numeric `size` a type error at the call
 **`src/ui/conformance.test.tsx` enforces these rules** by scanning the component namespaces, and it owns the list of exemptions, each with its
 reason — so adding one is visible, not a quiet edit.
 
-### 1n. Optional Input Props Carry an Explicit `| undefined`
+### 1n. Optional input props carry an explicit `| undefined`
 
-**Declare every optional property of a type a consumer passes values into as `name?: T | undefined`** — the whole of `src/render/jsx/types.ts` and
-every `*Props` in `src/ui` (`forge-ui-optional-prop-undefined`). **Keep the bare `?:` for internal data structures and options objects**, the
-distinction `exactOptionalPropertyTypes` is for. **Ask "does a consumer construct a value of this type", not "is it named `*Props`"**: a definition
-object handed to a component — `NavSlot`, `NavMegaMenu`, `ToolbarPopover` — is a consumer input as much as an attribute bag is, and the suffix
-reading lets such a type drift.
+**Declare every optional property of a type a consumer passes values into with an explicit `| undefined`.** The rule,
+`forge-ui-optional-prop-undefined`, its scope and its accessibility reason are [`10-accessibility.md`][accessibility-6] §6's.
 
-**The union is a correctness rule, not a style.** `renderToString` skips a null or undefined attribute value (`src/render/jsx/render-to-string.ts`),
-so absent and `undefined` are the same state at runtime and the flag would guard a distinction the renderer does not have. And without the union a
-caller under the flag writes `{...(x !== undefined ? { "aria-label": x } : {})}` rather than `aria-label={x}` — a spread, which `jsx-a11y` cannot
-see as an attribute, leaving every such site unlinted. `@types/react` writes `className?: string | undefined` for the same reason.
+<!-- rule:forge-no-guard-form-spread --> A guard-form spread, `{...(x !== undefined ? { "aria-label": x } : {})}`, hides the attribute from
+`jsx-a11y`, and widening the declaration costs nothing at runtime: `renderToString` skips an undefined attribute value
+(`src/render/jsx/render-to-string.ts`), so absent and `undefined` are one state. What stays is the **truthiness** spread,
+`{...(open ? { open: true } : {})}`, an omit-when-false HTML semantic.
 
-<!-- rule:forge-no-guard-form-spread --> The spread hides the attribute from `jsx-a11y`, and widening the declaration costs nothing at runtime. What
-stays is the **truthiness** spread, `{...(open ? { open: true } : {})}`, an omit-when-false HTML semantic.
-
-### 1o. `Announcer` — The One Live Region
+### 1o. `Announcer` — the one live region
 
 **Stamp `<Announcer />` once, in the page layout, and render no other live region** (`forge-ui-a11y-one-live-region`). It is a visually hidden
 container holding the page's only live regions, one polite and one assertive, and every announcement reaches them through `announce()`
-([`UI_CLIENT_RUNTIME.md`][ucr-2m] §2m). **It belongs in the first render**, because a region inserted after load is announced unreliably. Forge's
+([`UI_CLIENT_RUNTIME.md`][ucr-2m] §2m). **It belongs in the first render** ([`10-accessibility.md`][accessibility-5a] §5a). Forge's
 `pageShell` cannot stamp it: `app` has no edge to `ui`, and one element does not earn one, so the application's layout stamps it. A page without it
 still renders, and `announce()` warns once and speaks nothing. It is a scope as well, which announces an error already on the page at load, so it
 needs the client import of §2d.
 
-**`Toast.Container`, `FieldError`, `Spinner`, the `Turnstile` messages and the log viewer's `Alert`s are visual, with no live-region role or
-`aria-live`.** A `Toast.Container` is an eager scope that hands the toasts it holds, at load and on insertion, to `announce()`. A `FieldError` is
-reached through its control's `aria-describedby`, and the first one on a failed submission is announced. A `Spinner`'s `sr-only` label is what
-the busy channel speaks. A caller's own `role` still passes through `FieldError` and `Alert`; `forge-ui-a11y-one-live-region` is what refuses one
-that opens a region.
+**Every other component that shows a message is visual**, with no live-region role or `aria-live`. The rule
+`forge-ui-a11y-one-live-region` and how each component reaches `announce()` are [`10-accessibility.md`][accessibility-5a] §5a's.
 
 ---
 
-## 2. The Signal-Binding Seam
+## 2. The signal-binding seam
 
-### 2a. The Binding Ownership Boundary
+### 2a. The binding ownership boundary
 
 **Forge owns the whole binding in both directions; the app supplies the signal record and whatever domain effects it layers on top.** The SSR side
 stamps the field name and the browser side binds it — one delegated listener on the scope root for DOM → signal, one effect per field for signal →
@@ -323,7 +314,7 @@ DOM. **Value parsing and pressed-state reconciliation are forge's, not the app's
 
 **Treat the signal as the state and the DOM as a paint of it.** Nothing is read back out of `aria-pressed`, so a signal-driven repaint restores a
 group after markup that was replaced wholesale — which a design keeping pressed state in the DOM cannot do at all. Each paint is guarded by a
-differs-check, load-bearing rather than an optimisation: assigning `value` mid-drag resets a range input. **Both directions cross an open shadow
+differs-check, load-bearing rather than an optimization: assigning `value` mid-drag resets a range input. **Both directions cross an open shadow
 boundary**, the repaint walking into every open shadow root under the scope root rather than running one flat `querySelectorAll`, which a selector
 cannot make cross. A closed root is stepped over — the same answer the platform gives everywhere else.
 
@@ -333,11 +324,11 @@ markup. Only a split that pinned the type ahead of the signal would limit a butt
 **A `data-field` naming no signal in the record warns rather than throws.** It is a property of the markup rather than of the call, so
 `bindControls` reports it and the rest of the widget keeps working.
 
-### 2c. `ui/controls` — Bound Variants
+### 2c. `ui/controls` — bound variants
 
 **The static `ui/controls` barrel is the only bound-control API — there is no runtime factory to call.** The single-element wrappers come from an
-internal, unexported factory, so their shape is uniform. **`ToggleGroup` comes from the compound factory with its own `.Item`**, because its
-binding lives on `.Item` and stamps an extra `data-value`.
+internal, unexported factory, so their shape is uniform. **Each group compound — `CheckboxGroup`, `RadioGroup` and `ToggleGroup` — comes from the
+compound factory with its own `.Item`**, because its binding lives on `.Item` and stamps an extra `data-value`.
 
 <!-- rule:forge-bound-control-no-data-on --> `bindControls` listens once on the scope root instead, so a bound-control scope shall be `eager: true`,
 which [`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c already requires of any markup carrying no `data-on-*` action of its own.
@@ -346,11 +337,11 @@ which [`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c already requires of any markup carry
 for a controller to maintain and no bespoke runtime to keep in step with `ToggleGroup`'s — which does have one, for the roving focus a checkbox
 group lacks.
 
-The name collision with `ui/core` is intentional; [`NAMESPACES.md`][namespaces-5b] §5b owns the one-barrel import rule it implies.
+The name collision with `ui/core` is intentional; [`NAMESPACES.md`][n-5b] §5b owns the one-barrel import rule it implies.
 
-### 2d. Scoped Components Require the Client Scope Import
+### 2d. Scoped components require the client scope import
 
-Some `ui/core` components render a **resumable scope**, whose behaviour wakes only once the matching scope is registered. **Import
+Some `ui/core` components render a **resumable scope**, whose behavior wakes only once the matching scope is registered. **Import
 `@y-core/forge/ui/core/client` once in the client entry, before calling `resume()`** — it is the side-effect module holding the registrations.
 
 Without it the markup still renders but no handler is registered, so **`resume()` warns on every `data-scope` it finds unregistered. Treat that
@@ -358,24 +349,24 @@ warning as a missing client-entry import or a scope-name typo — never as an ex
 
 ---
 
-## 3. Overlays and Disclosures
+## 3. Overlays and disclosures
 
-### 3a. Platform Overlays, Never Re-Created in JavaScript
+### 3a. Platform overlays, never re-created in JavaScript
 
 <!-- rule:forge-overlay-native --> The top layer, light-dismiss, Escape, exclusive-open and the disclosure toggle are then all the platform's and
 cost nothing. **`<details>` owns open and closed; mirror neither** — style the native `[open]`. `Menu` opens, closes and dismisses with **no
 JavaScript at all**, through invoker commands against a `popover="auto"` popup; the client adds only what ARIA's menu pattern asks for and the
 platform does not supply (§1g). **`Tooltip` is `popover="hint"` deliberately**: `auto` would put it in the platform's exclusive-open stack, so
-opening a tooltip would close an open menu beneath it. `hint` has a light-dismiss stack of its own, which is the behaviour a tooltip wants and the
+opening a tooltip would close an open menu beneath it. `hint` has a light-dismiss stack of its own, which is the behavior a tooltip wants and the
 reason it is not `manual`. `Accordion` is not a composite — each item is its own disclosure and tab stop, as a native `<details>` list is.
 
-### 3b. An `Accordion` Header Is Not a Heading
+### 3b. An `Accordion` header is not a heading
 
 **Accept that an `Accordion` header is not a heading, and do not simulate one.** A native `<summary>` cannot take APG's heading wrapper — a heading
 around the `<details>` encloses the panel, and one inside the `<summary>` is flattened — so `H` navigation skips the accordion, and the cost buys
 everything §3a sets out. **A caller who needs `H` navigation renders their own heading before each `Accordion.Item`**, never inside its trigger.
 
-### 3c. Trigger and Close Primitives' `sm` Button Box
+### 3c. Trigger and close primitives' `sm` button box
 
 **A Trigger or Close primitive carries the `sm` button box.** `Dialog.Trigger`, `Dialog.Close`, `Drawer.Trigger`, `Drawer.Close`, `Popover.Trigger`,
 `Menu.Trigger` and a bare `Tooltip.Trigger` render `buttonBox({ size: "sm" })` — its height, padding and `focus-ring`, with a transparent border and
@@ -388,7 +379,7 @@ unstyled primitive is a button 24px tall, and a box left to every caller is a Fl
 them except `Tooltip.Trigger`, whose `asChild` keeps its child's box: no forge caller needs one, and a child would hand the Floor back to the
 caller's choice of element.
 
-### 3d. Tooltip Triggers — Naming and the Inert State
+### 3d. Tooltip triggers — naming and the inert state
 
 **Name an icon-only trigger with `kind="label"`, never with a description**: it points `aria-labelledby` at the content and emits no description, so
 the tooltip is the name and is read once rather than twice. A label-mode trigger carrying `aria-label` or `aria-labelledby` throws, because
@@ -398,9 +389,9 @@ whichever name wins, the other is silently dead ([`ERROR_HANDLING.md`][eh-5a] §
 never show. `Tooltip.Trigger` converts `disabled` itself, and the runtime cancels the click
 ([`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c).
 
-### 3e. Stamp Only What the Server Can Keep True
+### 3e. Stamp only what the server can keep true
 
-**Stamp no scope on an overlay whose behaviour is wholly the platform's.** `Dialog`, `Accordion` and `Collapsible` ship neither scope nor
+**Stamp no scope on an overlay whose behavior is wholly the platform's.** `Dialog`, `Accordion` and `Collapsible` ship neither scope nor
 controller. The one exception is `Dialog`'s `openModal`: a modal has no markup spelling at all, so `showModal()` has to run on resume, and that prop
 alone stamps the dialog scope and an eager controller. It also suppresses `open`, which would otherwise render the dialog non-modal and make that
 `showModal()` throw. `Menu` and `Tooltip` stamp one because they add a keyboard layer, eager by necessity rather than taste
@@ -412,9 +403,9 @@ platform does not keep in step.
 `"false"`, true at first paint because no popover is server-open, and the eager scope keeps it in step, so without `ui/core/client` it stays
 `"false"`. Forward an initial `open`, which the server genuinely sets.
 
-### 3f. A Popup's Side and the Reader's Direction
+### 3f. A popup's side and the reader's direction
 
-**Keep physical and logical spellings in one value space**: `Side` (`src/ui/contracts/state-attrs.ts`) carries both, because the Worker stamping it
+**Keep physical and logical spellings in one value space**: `Side` (`src/ui/contracts/types.ts`) carries both, because the Worker stamping it
 cannot know the reader's direction, and a separate logical type would let a caller hold a value the attribute cannot express.
 
 **Resolve direction with physical declarations selected by `:dir()`, never with logical CSS** (`src/ui/assets/css/forge-ui.css`):
@@ -425,7 +416,7 @@ RTL subtree in an LTR document gets the LTR answer. `flip-inline` applies after 
 and `Tooltip.Content` take `PhysicalSide`, the named member of `Side` rather than a literal union of their own, so the projection tracks the value
 space it is cut from.
 
-### 3g. `Popover.Content` Is Always Named
+### 3g. `Popover.Content` is always named
 
 <!-- rule:forge-popover-content-named --> `role="dialog"` is `nameFrom: author`, so the type requires `label` or `labelledby` — one of them, not
 neither — and a nameless panel is a compile error rather than an `aria-dialog-name` failure in a consumer's axe run. `role` is not forwardable for
@@ -433,7 +424,7 @@ the matching reason: `Popover.Trigger` emits a fixed `aria-haspopup="dialog"` an
 pair disagreeing. Reach for `Menu.Popup` for a menu-role popup — it brings a trigger that agrees with it. An optional name would leave every
 consumer's panel nameless by default, which is the defect rather than a lesser form of it.
 
-### 3h. A Derived Reference Needs the Caller's Assertion
+### 3h. A derived reference needs the caller's assertion
 
 <!-- rule:forge-derived-reference-asserted --> `Dialog` and `Drawer` take `titled`, and `Menu.Popup` takes `triggered`; each is the caller saying
 the `.Title` or the forge trigger exists, and each is the only route to the `${id}-title` or `${id}-trigger` reference. Every one of these roots is
@@ -451,7 +442,7 @@ thing that reveals it and it renders `hidden` until one selects it. There is no 
 between; the defect the assertion would catch is already a broken tab set, which a reader meets as an unreachable panel rather than as a dangling
 IDREF.
 
-### 3i. Dialog Names, Descriptions and `closedby`
+### 3i. Dialog names, descriptions and `closedby`
 
 **Give a `<dialog>` root the caller's name where there is one, and the derived reference only on their word** (`contracts/dialog-contract.ts`):
 `label` or `labelledby` suppresses the `${id}-title` reference, which would otherwise name a heading they never wrote. **Point a deliberately
@@ -464,7 +455,7 @@ anywhere, so the reader could never type beside it. Every other root renders `cl
 `closedby="closerequest"`** so a stray backdrop click cannot discard the message. A dialog rendered `open` and reopened modal carries no `closedby`,
 so it takes the platform's `closerequest` default.
 
-### 3j. `Table` Rows and Wide Tables
+### 3j. `Table` rows and wide tables
 
 **A `Table.Row`'s `selected` paints and does not announce, and a wide table is a named tab stop.** `aria-selected` is a supported state of role
 `row`, but it is only _meaningful_ inside a `grid` or `treegrid`; a `<tr>` in a plain `<table>` is a `row` in a `table`, which has no selection
@@ -479,12 +470,14 @@ Safari not at all, so a wide table of plain text would otherwise be unscrollable
 parent sized with `height` alone, or a `max-height` set on a grandparent, leaves the wrapper at `max-height: none`: it grows to the table's height,
 never scrolls, and the header scrolls away with the page.
 
+[accessibility-5a]: ../src/ui/design/reference/10-accessibility.md#5a-one-live-region-toast-is-not-one
+[accessibility-6]: ../src/ui/design/reference/10-accessibility.md#6-optional-props-that-accessibility-lint-can-see
 [cr-1]: ../warden/canon/shared/CODE_RULES.md#1-zero-global-state-rule
 [eh-5a]: ../warden/canon/libs/ERROR_HANDLING.md#5a-expected-errors--return-result
 [floor-1f]: ../src/ui/design/floor.md#1f-hit-target-and-reduced-motion
-[htmx-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
-[la-2]: ./FORGE_STRUCTURE.md#2-namespace-dependency-tiers
-[namespaces-5b]: ./NAMESPACES.md#5b-uicore--ssr-components-only
+[h-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
+[la-1b]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1b-runtime-only-library-constraint
+[n-5b]: ./NAMESPACES.md#5b-uicore--ssr-components-only
 [sa]: ./STATE_ATTRIBUTES.md
 [sh-2d]: ./SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [ucc]: ./UI_CLASS_COMPOSITION.md
@@ -492,6 +485,6 @@ never scrolls, and the header scrolls away with the page.
 [ucr]: ./UI_CLIENT_RUNTIME.md
 [ucr-2c]: ./UI_CLIENT_RUNTIME.md#2c-the-turnstile-scope--captcha-controller
 [ucr-2m]: ./UI_CLIENT_RUNTIME.md#2m-announce--the-pages-one-voice
-[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resumable-scopes
+[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only
 [ucr-5]: ./UI_CLIENT_RUNTIME.md#5-never-use-uiclient-in-an-ssr-context
 [ui-readme]: ../src/ui/README.md

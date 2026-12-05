@@ -273,7 +273,7 @@ const TIERS: StepTiers = {
         { dir: "warden/canon/libs", kind: "libs", numbered: true },
         { dir: "warden/canon/apps", kind: "apps", numbered: true },
         { dir: "warden/README.md", kind: "libs" },
-        { dir: "src/ui/design", numbered: true },
+        { dir: "src/ui/design", numbered: true, openingParagraph: true },
       ],
       citableDirs: ["warden/canon/shared", "warden/canon/libs", "warden/canon/apps"],
       agreementDirs: ["warden/canon", "src/ui/design"],

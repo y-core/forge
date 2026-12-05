@@ -82,4 +82,48 @@ export default defineRules([
       "A governing document shall link another document reference-style, with one definition per destination, sorted by id, in one block at the end of the file.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
+  {
+    id: "agent-guide-sentence-case-headings",
+    statement: "A heading shall be written in sentence case, and shall be unique within its file.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-heading-length",
+    statement: "A numbered section's title shall be 3 to 8 words long, its number not counted, `## 0. Quick Reference` excepted.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-link-id-initials",
+    statement:
+      "A reference-link id shall start with its target's filename initials, a lower-case target's name, or a target README's directory name.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-descriptive-link-text",
+    statement: "A link's text shall name what the link leads to, and shall not be `here`, `this page` or a bare URL.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-opening-blockquote",
+    statement:
+      "A numbered governing document shall follow its H1 with a blockquote holding its purpose, then a `Reader:` line, then any `Defers to:` line, in that order.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-readme-shape",
+    statement:
+      "A README shall open with a problem paragraph and an import line, then `## Getting started`, then one section per task, and shall close with `## See also`, a container README routing to its children in place of the import and the start.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-audience-field",
+    statement: "In a library, every `docs/` document and every `README.md` under `src/` shall carry an `audience` of `consumer` or `internal`.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-agent-skill-shape",
+    statement:
+      "An agent definition shall order its body as the role opening, its sections, `## Boundaries` and then `## Return format` or `## Verdict format`, and a skill shall have one H1 and a `description` that starts `Use when`.",
+    detectors: [{ kind: "step", label: "warden" }],
+  },
 ]);

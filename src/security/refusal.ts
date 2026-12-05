@@ -90,13 +90,13 @@ export function createRefusalAnswer<Bindings = Record<string, unknown>>(own?: Re
     if (held !== null) {
       const level = refusal.status >= 500 ? "error" : "warn";
       loggerFor(context, "security", fallbackLogger)[level](`security.${refusal.guard}.refused`, {
-        guard: refusal.guard,
+        refusedBy: refusal.guard,
         status: refusal.status,
-        reason,
+        refusal: reason,
         routePattern,
         requestId: requestIdCtx.getOptional(context) ?? null,
         ...(held > 0 ? { collapsed: held } : {}),
-        ...(cause !== undefined ? { error: serializeError(cause) } : {}),
+        ...(cause !== undefined ? { thrown: serializeError(cause) } : {}),
       });
     }
     const chain = refuseHookCtx.getOptional(context);

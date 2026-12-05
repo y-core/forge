@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
-import { execute } from "../cli/execute";
-import { createRootCommand } from "./root";
+import { argv } from "node:process";
 
-await execute(await createRootCommand());
+import { execute } from "../cli/execute";
+import { createRootCommand, statedRoot } from "./root";
+
+await execute(await createRootCommand(statedRoot(argv.slice(2))));

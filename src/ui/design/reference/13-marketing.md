@@ -3,7 +3,7 @@ title: Marketing Surfaces
 description: "Where a marketing page may depart from forge's product-UI defaults under a written brief, and which Floor rules hold there unchanged."
 ---
 
-# Marketing Surfaces
+# Marketing surfaces
 
 **This file is conditional: it covers forge's secondary target, the marketing page.** Forge's primitives, its dial defaults and every other file in
 this corpus are tuned for product and app UI — surfaces that a user visits repeatedly to finish a task. A landing page is the opposite case. A
@@ -16,7 +16,7 @@ Read this file as a **standing case for a written brief**, in the sense of `docs
 
 ## 0. Quick Reference
 
-- §1 What changes: type steps, vertical rhythm, the hero, the one accent moment
+- §1 What changes on a marketing surface: type steps, vertical rhythm, the hero, the one accent moment
 - §2 Building from existing components: which primitive serves which marketing section
 - §2a Before / after — the hero: a card framing the thesis as one item, against a plain section
 - §3 What does not change: every Floor rule, and the fabrication rule most of all
@@ -24,7 +24,7 @@ Read this file as a **standing case for a written brief**, in the sense of `docs
 
 ---
 
-## 1. What changes
+## 1. What changes on a marketing surface
 
 A Floor rule, `forge-ui-marketing-brief-required` in `floor.md`, decides whether these levers apply at all.
 

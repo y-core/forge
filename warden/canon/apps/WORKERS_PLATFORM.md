@@ -3,49 +3,51 @@ title: Workers Platform
 description: "The V8 isolate model and what module scope may hold, post-response work, rate limiting, deploy safety and secret handling, and static asset serving."
 ---
 
-# Workers Platform
+# Workers platform
 
 > Owns the runtime facts an application designs around: the isolate model, work that outlives a response, rate limiting, deployment safety, and
 > asset serving. These are platform properties, not preferences.
 >
+> Reader: a developer who designs application code that runs on Cloudflare Workers.
+>
 > Defers to: [`CODE_RULES.md`][cr-1] §1 for the zero-global-state rule §1 here justifies; [`APP_ARCHITECTURE.md`][aa-3] §3 for typed config access;
-> [`BOUNDARIES.md`][boundaries-5] §5 for the fail-closed posture §3 depends on; [`AGENT_GUIDE.md`][ag-8a] §8a for the normative words.
+> [`BOUNDARIES.md`][b-5] §5 for the fail-closed posture §3 depends on; [`AGENT_GUIDE.md`][ag-8a] §8a for the normative words.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 The Isolate Model: one isolate, no shared heap, no background threads
-- §1a One Request at a Time, Recycled Isolates: what bleeds between requests
-- §1b Safe and Unsafe Module Scope: the two patterns
-- §1c No Background Threads: the two places async work can live
-- §1d Cold Start Versus Warm Reuse: keep module init cheap and pure
-- §2 Post-Response Work: extending the isolate past the response
-- §2a The waitUntil Pattern: what it is for
-- §2b Errors Do Not Propagate: catching for visibility
-- §2c Cover Every Started Promise: the untracked-branch failure
-- §2d Limits: CPU time, and when to reach for a queue
-- §3 Rate Limiting: the binding, degradation, and key selection
-- §3a The Rate Limit Binding: configuration and the response it produces
-- §3b An Absent Limiter Fails Closed: the 503 everywhere but `forge cf dev`
-- §3c Key Selection: client IP by default, identity after auth
-- §4 Deploy Safety: secrets, parity, and the pre-deploy gate
-- §4a Secrets Are Provisioned, Never Committed: the CLI path
-- §4b Local Development Variables: the gitignored file
-- §4c The Pre-Deploy Gate: what shall pass, and what shall not be skipped
-- §4d Environment Parity: schema validation surfaces misconfiguration early
-- §4e Development Transport Posture: https at every hop, so origins survive the round trip
-- §5 Static Assets: serving files without spending Worker CPU
-- §5a The Public Directory and Build Outputs: what lands where
-- §5b Serve Assets Before the Worker: the routing decision
-- §5c Cache Busting: fingerprinting and the reference it forces
-- §5d Never Serve Files From a Handler: the anti-pattern
+- §1 The isolate model: one isolate, no shared heap, no background threads
+- §1a One request at a time, recycled isolates: what bleeds between requests
+- §1b Safe and unsafe module scope: the two patterns
+- §1c No background threads: the two places async work can live
+- §1d Cold start versus warm reuse: keep module init cheap and pure
+- §2 Work after the response is sent: extending the isolate past the response
+- §2a The `waitUntil` pattern: what it is for
+- §2b Errors do not propagate: catching for visibility
+- §2c Cover every started promise: the untracked-branch failure
+- §2d Limits on post-response work: CPU time, and when to reach for a queue
+- §3 Rate limiting through a platform binding: the binding, degradation, and key selection
+- §3a The rate limit binding: configuration and the response it produces
+- §3b An absent limiter fails closed: the 503 everywhere but `forge cf dev`
+- §3c Choosing the rate-limit key: client IP by default, identity after auth
+- §4 Deploying secrets and config safely: secrets, parity, and the pre-deploy gate
+- §4a Secrets are provisioned, never committed: the CLI path
+- §4b Local development variables: the gitignored file
+- §4c The pre-deploy gate: what shall pass, and what shall not be skipped
+- §4d Environments validate config on first access: schema validation surfaces misconfiguration early
+- §4e Development transport posture: https at every hop, so origins survive the round trip
+- §5 Serving static assets from the edge: serving files without spending Worker CPU
+- §5a The public directory and build outputs: what lands where
+- §5b Serve assets before the Worker: the routing decision
+- §5c Cache busting and asset fingerprints: fingerprinting and the reference it forces
+- §5d Never serve files from a handler: the anti-pattern
 
 ---
 
-## 1. The Isolate Model
+## 1. The isolate model
 
-### 1a. One Request at a Time, Recycled Isolates
+### 1a. One request at a time, recycled isolates
 
 Each request is handled in a V8 isolate. There is no shared heap between concurrent requests, and there are no worker pools — everything inside a
 request handler runs sequentially or through `await` chains.
@@ -54,11 +56,11 @@ request handler runs sequentially or through `await` chains.
 — but a _second_ request may reuse the same isolate and observe whatever the first left behind at module scope. That is the leak: not a race, a
 residue.
 
-### 1b. Safe and Unsafe Module Scope
+### 1b. Safe and unsafe module scope
 
 ```ts
 // SAFE: computed once at cold start, never mutated
-export const securityHeaders = makeSecurityHeaders({/* … */});
+export const securityHeaders = createSecurityHeaders({/* … */});
 export const configStore = createConfig(appConfig, AppConfigSchema);
 export const routes = route({ health: { method: "GET", pattern: "/api/health" } });
 
@@ -72,7 +74,7 @@ accessors ([`APP_ARCHITECTURE.md`][aa-3b] §3b).
 The subtle version is a **cache**. A memo keyed on something request-scoped is per-request mutable state wearing a performance argument; a memo
 keyed on something deployment-scoped — a parsed config, a compiled schema — is a constant computed lazily and is fine.
 
-### 1c. No Background Threads
+### 1c. No background threads
 
 There is no timer-driven background processing, no worker threads, and no process-level concurrency. All async work is one of exactly two things:
 
@@ -81,7 +83,7 @@ There is no timer-driven background processing, no worker threads, and no proces
 
 There is no third option, and code written as though there were one silently loses work.
 
-### 1d. Cold Start Versus Warm Reuse
+### 1d. Cold start versus warm reuse
 
 <!-- rule:workers-platform-pure-module-init --> Module scope runs only on cold start, and every request the isolate later serves inherits what it
 left, so initialization stays cheap and owes nothing to which request came first. The platform refuses I/O at global scope outright; the
@@ -92,9 +94,9 @@ bursty traffic is often.
 
 ---
 
-## 2. Post-Response Work
+## 2. Work after the response is sent
 
-### 2a. The `waitUntil` Pattern
+### 2a. The `waitUntil` pattern
 
 `c.executionCtx.waitUntil(promise)` keeps the isolate alive until the promise settles, _after_ the response is sent. Use it for work that
 finishes before the isolate is recycled but does not block the response.
@@ -102,7 +104,7 @@ finishes before the isolate is recycled but does not block the response.
 Log flushing is the canonical case: the records accumulate during the request and are written afterwards, so storage latency never lands on the
 user's response time.
 
-### 2b. Errors Do Not Propagate
+### 2b. Errors do not propagate
 
 **An error thrown inside a `waitUntil` promise does not reach the HTTP response** — the response has already been sent. An unhandled rejection there
 is silent.
@@ -113,7 +115,7 @@ c.executionCtx.waitUntil(logChannel.flush().catch((err) => console.error("flush 
 
 Wherever the failure is worth knowing about, attach a catch.
 
-### 2c. Cover Every Started Promise
+### 2c. Cover every started promise
 
 <!-- rule:workers-platform-waituntil-covers-work --> A detached branch — a fire-and-forget cleanup, a probabilistic purge — is untracked, and the
 isolate may suspend before it settles.
@@ -121,22 +123,22 @@ isolate may suspend before it settles.
 The failure is load-dependent and therefore ships: under light traffic the isolate lives long enough for the detached work to finish anyway, and the
 bug appears only when it matters.
 
-### 2d. Limits
+### 2d. Limits on post-response work
 
 `waitUntil` work counts against the isolate's CPU budget. Keep post-response work small. Work that is large — a bulk import, a fan-out —
 belongs in a queue or a durable object, not in the tail of a request.
 
 ---
 
-## 3. Rate Limiting
+## 3. Rate limiting through a platform binding
 
-### 3a. The Rate Limit Binding
+### 3a. The rate limit binding
 
 Rate limiting is configured as a platform binding with an explicit limit and period, and the guard that consumes it returns `429` when the window is
 exceeded. **The guard names only the binding, so the limit and period live in the deployment config**: an operational dial, changed without a
 code review.
 
-### 3b. An Absent Limiter Fails Closed
+### 3b. An absent limiter fails closed
 
 **When the rate-limit binding is absent, the guard answers `503`** — in tests, under plain `wrangler dev` and in production alike. The one
 exception is a build armed by `forge cf dev`, where the `#relax/rate-limit` development module skips the guard and logs a warning, so a local run
@@ -146,10 +148,10 @@ without the binding still serves.
 build never resolves is not ([`APP_ARCHITECTURE.md`][aa-1c] §1c). A test that needs the route to answer binds a limiter; a test asserting the
 `503` leaves it out, and [`CODE_REVIEW.md`][cr-6] §6 records that this `503` is not a finding.
 
-### 3c. Key Selection
+### 3c. Choosing the rate-limit key
 
 **The default key is the client IP**, read from the platform's own connecting-IP header. That header is trustworthy only because the request
-provably arrived through the platform edge — the trust boundary [`BOUNDARIES.md`][boundaries-3c] §3c states.
+provably arrived through the platform edge — the trust boundary [`BOUNDARIES.md`][b-3c] §3c states.
 
 **A custom key replaces the client-IP key and escapes its trust posture**, so extend the trusted IP key with `keySuffix` rather than reading the
 connecting-IP header.
@@ -159,9 +161,9 @@ once a request has an authenticated subject, that subject is the honest key.
 
 ---
 
-## 4. Deploy Safety
+## 4. Deploying secrets and config safely
 
-### 4a. Secrets Are Provisioned, Never Committed
+### 4a. Secrets are provisioned, never committed
 
 <!-- rule:workers-platform-no-hardcoded-secret --> Provision secrets through the platform CLI, which encrypts them at rest and injects them into the
 environment at runtime, where they appear alongside ordinary bindings.
@@ -169,7 +171,7 @@ environment at runtime, where they appear alongside ordinary bindings.
 A secret in git is compromised the moment it is pushed and stays compromised after it is deleted, because history retains it. Rotation is the only
 remedy, and it is not a code change.
 
-### 4b. Local Development Variables
+### 4b. Local development variables
 
 Local development reads secrets from a variables file, with obviously non-production values.
 
@@ -179,23 +181,23 @@ rotation is the only remedy.
 **Commit an example file** that lists the required keys with placeholder values, so that a new checkout fails with a missing-key error rather than
 a mysterious one.
 
-### 4c. The Pre-Deploy Gate
+### 4c. The pre-deploy gate
 
-<!-- rule:workers-platform-gate-before-deploy --> A deploy ships whatever tree it is handed, and the gate ([`TESTING.md`][testing-6] §6) is the one
+<!-- rule:workers-platform-gate-before-deploy --> A deploy ships whatever tree it is handed, and the gate ([`TESTING.md`][t-6] §6) is the one
 run that proves that tree whole. Asset builds run before the deploy, not as part of it.
 
 <!-- rule:workers-platform-no-force-deploy --> The build and asset validation exists because a deploy that half-succeeds leaves markup
 pointing at assets that were never uploaded, and the symptom is an unstyled production site.
 
-### 4d. Environment Parity
+### 4d. Environments validate config on first access
 
 **The config schema validates the environment on first access**, so a missing or malformed variable throws a structured error naming the field
 rather than defaulting silently ([`ERROR_HANDLING.md`][eh-5d] §5d).
 
 This is what makes staging worth having: a misconfiguration surfaces as an immediate, legible failure in the first environment it reaches, instead
-of as a subtly wrong behaviour in the last one.
+of as a subtly wrong behavior in the last one.
 
-### 4e. Development Transport Posture
+### 4e. Development transport posture
 
 **Development is https at every hop.** Origin guards compare origins by exact string, so any scheme mismatch between what the browser sends and what
 the app believes its own origin to be rejects every write. The dev server stamps its configured local protocol onto the request URL and onto every
@@ -222,24 +224,24 @@ instead, it is a production allowlist that a typo can widen.
 
 ---
 
-## 5. Static Assets
+## 5. Serving static assets from the edge
 
-### 5a. The Public Directory and Build Outputs
+### 5a. The public directory and build outputs
 
 Stylesheets, client bundles, images, and fonts are emitted into a public directory that the platform uploads and serves from its edge. **The
 directory is build output, not source** — it is generated by the asset pipeline from the application's stylesheet entry and client entry.
 
-### 5b. Serve Assets Before the Worker
+### 5b. Serve assets before the Worker
 
 <!-- rule:workers-platform-assets-before-worker --> Routing an asset request through a handler spends CPU on a file that needs no dynamic logic and
 bypasses edge caching.
 
-### 5c. Cache Busting
+### 5c. Cache busting and asset fingerprints
 
 Where the pipeline does not fingerprint filenames, cache correctness depends on the platform's own asset versioning. **If fingerprinting is added,
 the markup that references the assets shall be updated in the same change**, or the reference 404s after the first deploy.
 
-### 5d. Never Serve Files From a Handler
+### 5d. Never serve files from a handler
 
 <!-- rule:workers-platform-no-public-file-route --> A file-serving route wastes CPU, bypasses the edge cache, and — worse — introduces a
 path-handling surface where directory traversal becomes possible. The asset pipeline has no such surface because it never takes a path from a
@@ -248,10 +250,10 @@ request.
 [aa-1c]: ./APP_ARCHITECTURE.md#1c-development-relaxations-are-modules-the-build-selects
 [aa-3]: ./APP_ARCHITECTURE.md#3-dependency-injection-through-config
 [aa-3b]: ./APP_ARCHITECTURE.md#3b-environment-and-context-type-parameters
-[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words
-[boundaries-3c]: ./BOUNDARIES.md#3c-trust-boundaries-on-inbound-headers
-[boundaries-5]: ./BOUNDARIES.md#5-fail-closed
+[ag-8a]: ../shared/AGENT_GUIDE.md#8a-normative-words-and-their-meanings
+[b-3c]: ./BOUNDARIES.md#3c-trust-boundaries-on-inbound-headers
+[b-5]: ./BOUNDARIES.md#5-security-dependencies-fail-closed
 [cr-1]: ../shared/CODE_RULES.md#1-zero-global-state-rule
 [cr-6]: ./CODE_REVIEW.md#6-valid-patterns--do-not-flag
 [eh-5d]: ./ERROR_HANDLING.md#5d-startup-invariants--config-and-resolvers-throw
-[testing-6]: ./TESTING.md#6-the-verification-gate
+[t-6]: ./TESTING.md#6-the-verification-gate

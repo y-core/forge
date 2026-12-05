@@ -25,7 +25,7 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 
 ## 0. Quick Reference
 
-- §1 `Navbar`: the destinations bar, built from a `NavDefinition` rather than from children
+- §1 `Navbar` for the primary navigation: the destinations bar, built from a `NavDefinition` rather than from children
 - §1a The definition and its item shapes: what each shape is for, and where a `NavGroup` may sit
 - §1b One bar, built from a definition: one per application, two or three sections, destinations only
 - §1c Menus, groups and megamenus: when a dropdown hides the list the reader came to survey
@@ -33,17 +33,17 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 - §1e The rail's box in the layout: width and `shrink-0` on the scope root, and the height chain scrolling needs
 - §1f The collapsed rail's width: 56px, the toggle's edge, and the narrow width as an override over a wide base
 - §1g The collapsed panel below `md`: `collapsedAs="drawer"`, its dismissals, and the containing-block trap
-- §1h Labelling destinations: name a destination for what the user wants, and carry visible text
+- §1h Label destinations in the user's words: name a destination for what the user wants, and carry visible text
 - §1i Indicating the current location: the bar does not know the request, so the app renders the marker
-- §2 `Dock`: three to five equal top-level destinations at phone width, and when it is a `Navbar` instead
-- §3 `Toolbar`: verbs on the object currently open, grouped rather than separated item by item
+- §2 `Dock` for phone-width navigation: three to five equal top-level destinations at phone width, and when it is a `Navbar` instead
+- §3 `Toolbar` for a rail of actions: verbs on the object currently open, grouped rather than separated item by item
 - §4 `Pagination`, and when scrolling is not it: an addressable position, and the lists that need one
-- §5 `Tabs`, and when it is a router in disguise: panels already on the page, never a URL
-- §6 Theme: the published constants, the pre-paint script, and where the toggle lives
+- §5 `Tabs`, unless it is a router: panels already on the page, never a URL
+- §6 Theme contract published as constants: the published constants, the pre-paint script, and where the toggle lives
 
 ---
 
-## 1. `Navbar`
+## 1. `Navbar` for the primary navigation
 
 ### 1a. The definition and its item shapes
 
@@ -68,7 +68,7 @@ fragment, which is what lets one `Navbar` serve as a table of contents for a sin
 would be a group inside a `role="menu"` popup, and keeping it out of `NavItem` makes that a compile error rather than a case the renderer has to
 degrade at runtime.
 
-A group renders as a `<div role="group" aria-labelledby>` labelled by a `<p>` heading, never an `<h2>`, because `Navbar` cannot know which level it
+A group renders as a `<div role="group" aria-labelledby>` labeled by a `<p>` heading, never an `<h2>`, because `Navbar` cannot know which level it
 is nested under (`forge-ui-heading-order`). Its children render as bar links, since visible destinations are the reason to reach for a group.
 
 The bar never takes `role="menubar"` (`forge-navbar-no-menubar`): forge ships no menubar controller, so the role would announce a keyboard
@@ -83,7 +83,7 @@ axis is a `NavSlot` in the first bar more often than it is a second bar.
 <!-- rule:forge-ui-nav-config-driven --> The definition is what gives every item its `data-filter` marker, its generated menu ids, and its correct
 first paint from `activeFilters`.
 
-<!-- rule:forge-ui-nav-section-count --> Sibling sections spread across the bar, so two reads as ends and three as ends-plus-centre. A fourth has no
+<!-- rule:forge-ui-nav-section-count --> Sibling sections spread across the bar, so two reads as ends and three as ends-plus-center. A fourth has no
 spatial meaning left to claim.
 
 ### 1c. Menus, groups and megamenus
@@ -153,7 +153,7 @@ import { Navbar } from "@y-core/forge/ui/chrome";
 import { Resumable } from "@y-core/forge/ui/server";
 
 <div class='flex min-h-dvh'>
-  <Resumable name='app-rail' class='w-64 shrink-0 border-r border-border has-[[data-slot~=navbar]:not([open])]:w-14'>
+  <Resumable name='app-rail' class='w-64 shrink-0 border-e border-border has-[[data-slot~=navbar]:not([open])]:w-14'>
     <Navbar config={rail} resolveHref={routes.url} icon={AppIcon} collapsible='always' defaultOpen />
   </Resumable>
   <main class='flex-1 min-w-0'>…</main>
@@ -200,9 +200,9 @@ The slide itself depends on the closed `<details>`'s content being rendered, whi
 `[data-slot~="navbar"]::details-content { content-visibility: visible }`. An engine without `::details-content` shows the panel without animating it
 — it still overlays correctly, and it is the same dependency the desktop bar already has.
 
-### 1h. Labelling destinations
+### 1h. Label destinations in the user's words
 
-<!-- rule:forge-ui-nav-user-labels --> A `NavLink` labelled "Invoices" beats one labelled "Billing service"; "Team" beats "Identity". The label is
+<!-- rule:forge-ui-nav-user-labels --> A `NavLink` labeled "Invoices" beats one labeled "Billing service"; "Team" beats "Identity". The label is
 the whole affordance, so it is where the naming work goes.
 
 <!-- rule:forge-ui-nav-text-labels --> Icon-only bar items depend on recognition the user does not have on their first visit, and each one then
@@ -258,13 +258,13 @@ Which `aria-current` value a link takes is Floor: `forge-ui-nav-current-in-page`
 
 ---
 
-## 2. `Dock`
+## 2. `Dock` for phone-width navigation
 
 <!-- rule:forge-ui-nav-dock-when --> A `Dock` is the phone-width primary navigation: a fixed bottom bar of three to five top-level destinations of
 equal weight, each a glyph over a one-word label. It hides from the `hideAbove` breakpoint up — `md` by default, or `lg` — and the `Navbar` takes
 over there, so the two are never visible at once; `hideAbove="never"` keeps it at every width.
 
-## 3. `Toolbar`
+## 3. `Toolbar` for a rail of actions
 
 The chrome `Toolbar` renders a rail from a `ToolbarDefinition`: `groups`, each a `ToolbarGroup` of `ToolbarItem`s, where an item is a
 `ToolbarAction`, a `ToolbarPopover`, a `ToolbarSeparator` or a `ToolbarSlot`. A separator is emitted automatically between sibling groups.
@@ -287,7 +287,7 @@ to a known row is the task.
 `Carousel.Dots` is `Pagination` by anchor — each dot is an `href="#slide-id"` — so the same addressability argument applies: a slide the reader can
 link to, and return to, is a slide worth paging; a strip with no stable slides is a feed, which has no position for a dot to mark.
 
-## 5. `Tabs`, and when it is a router in disguise
+## 5. `Tabs`, unless it is a router
 
 <!-- rule:forge-ui-nav-tabs-loaded --> `Tabs` renders a tablist plus panels; an unselected `Tabs.Content` is `hidden="until-found"`, so the first
 render is correct with no JavaScript and find-in-page reaches every panel — once `mountTabs` runs, a match selects its panel's tab.
@@ -311,7 +311,7 @@ How a set behaves before `mountTabs` runs is in [`../../README.md`][readme-tabs]
 
 ---
 
-## 6. Theme
+## 6. Theme contract published as constants
 
 `@y-core/forge/ui/chrome` publishes the theme contract as constants so that no consumer restates it:
 

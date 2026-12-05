@@ -94,7 +94,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
   }
 
   function unavailable(event: string, error: unknown): Result<never, AuthFactorReason> {
-    logger.error(event, { error: serializeError(error) });
+    logger.error(event, { thrown: serializeError(error) });
     return err("unavailable");
   }
 

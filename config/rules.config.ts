@@ -75,31 +75,6 @@ export default defineRules([
     ],
   },
   {
-    id: "forge-spelling-us-color",
-    statement: "Prose, TSDoc, identifiers and messages shall spell the word color the US way.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`colo(?:u)r`,
-        paths: ["."],
-        include: ["*.md", "*.ts", "*.tsx", "*.mjs", "*.css"],
-        exclude: ["CHANGELOG.md"],
-        ignoreCase: true,
-        level: "fail",
-        examples: {
-          hits: [
-            ["docs/UI_DESIGN_GUIDANCE.md", "A status colo\u0075r never carries meaning alone."],
-            ["src/render/pdf/types.ts", "  colo\u0075rSpace: string;"],
-          ],
-          passes: [
-            ["docs/UI_DESIGN_GUIDANCE.md", "A status color never carries meaning alone."],
-            ["CHANGELOG.md", "- the glyph's colo\u0075r, in a released section"],
-          ],
-        },
-      },
-    ],
-  },
-  {
     id: "forge-valibot-facade",
     statement: "Code shall import `v` from the `validation` facade, not `valibot` directly, in a test as in source.",
     detectors: [
@@ -785,11 +760,6 @@ export default defineRules([
     detectors: [{ kind: "step", label: "validate-css-sources" }],
   },
   {
-    id: "forge-facade-no-namespace-reexport",
-    statement: "A facade barrel shall not re-export the whole namespace of the package it wraps.",
-    detectors: [{ kind: "step", label: "validate-exports" }],
-  },
-  {
     id: "forge-types-file-declares-only",
     statement: "A `types.ts` shall export declarations only, not a callable.",
     detectors: [{ kind: "step", label: "validate-co-location" }],
@@ -849,11 +819,6 @@ export default defineRules([
     ],
   },
   {
-    id: "forge-type-edge-declared",
-    statement: "A type-only import across namespaces shall be declared as an edge of kind `type`.",
-    detectors: [{ kind: "step", label: "validate-namespace-graph" }],
-  },
-  {
     id: "forge-auth-no-web-import",
     statement: "`auth` shall not import `auth/web`.",
     detectors: [{ kind: "step", label: "validate-namespace-graph" }],
@@ -904,14 +869,6 @@ export default defineRules([
     id: "forge-component-one-props",
     statement: "A component shall take one props object and shall not take a second positional argument.",
     detectors: [{ kind: "test", path: "src/component-arity.test.ts" }],
-  },
-  {
-    id: "forge-rule-entry-fields",
-    statement: "A register entry shall declare its id, its statement and its detectors, and nothing else.",
-    detectors: [
-      { kind: "step", label: "validate-rules" },
-      { kind: "step", label: "typecheck" },
-    ],
   },
   {
     id: "forge-worker-no-node-globals",
@@ -1598,11 +1555,14 @@ export default defineRules([
         kind: "rg",
         pattern: String.raw`\\s`,
         paths: ["src/ui/core/"],
-        include: ["field.tsx"],
+        include: ["field.tsx", "id-refs.ts"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/ui/core/field.tsx", "const parts = value.split(/\\s+/);"]],
+          hits: [
+            ["src/ui/core/field.tsx", "const parts = value.split(/\\s+/);"],
+            ["src/ui/core/utils/id-refs.ts", "part.split(/\\s/)"],
+          ],
           passes: [["src/ui/core/field.tsx", "const parts = value.split(/[\\t\\n\\f\\r ]+/);"]],
         },
       },

@@ -13,8 +13,7 @@ forge-owned helpers beside it. Import `v` from here, never from `valibot` ([`COD
 import { describeValidationIssue, formMultilineText, formText, v, type ValidationResult } from "@y-core/forge/validation";
 ```
 
-**What is not prefixed is not valibot.** Every name exported beside `v` is forge's own, and never inside it. Everything under `v`, `v.strictObject`
-included, is valibot's.
+**Only what is under `v.` is valibot.** Every other name this namespace exports is forge's own, and never inside `v`.
 
 ---
 

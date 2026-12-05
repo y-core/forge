@@ -713,7 +713,7 @@ describe("authRequestServices address", () => {
     const { factors } = await authRequestServices(servicesOver(adaD1(), options))(request(undefined, capture.logger));
 
     const refused = await factors.primary.createChallenge(STRANGER_ID, AT, CALLER);
-    const records = capture.records.map(({ message, data }) => [message, (data?.error as { type: string } | undefined)?.type]);
+    const records = capture.records.map(({ message, data }) => [message, (data?.thrown as { type: string } | undefined)?.type]);
 
     expect([refused, sent, records]).toEqual([{ ok: false, error: "unavailable" }, [], [["auth.email-otp.address.failed", "AuthStoreError"]]]);
   });

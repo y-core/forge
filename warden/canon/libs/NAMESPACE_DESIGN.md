@@ -3,10 +3,12 @@ title: Namespace Design
 description: "Barrel discipline and the export-star ban, the no-sibling-barrel rule, leaf-versus-integration classification, naming conventions, and when to add a namespace."
 ---
 
-# Namespace Design
+# Namespace design
 
 > Owns barrel discipline, the import guard that prevents cycles, the leaf/integration classification, the exported-symbol naming convention, and the
 > criteria for adding a namespace. Each namespace's README, beside its barrel, says what it does, and no document restates it.
+>
+> Reader: a contributor who adds an export, a barrel or a namespace to the library, or who reviews where one went.
 >
 > Defers to: [`LIBRARY_ARCHITECTURE.md`][la] for the facade and runtime-only principles these rules serve; [`CODE_RULES.md`][cr] for the coding
 > rules inside a namespace; `package.json` `exports` for the subpath names themselves.
@@ -15,33 +17,33 @@ description: "Barrel discipline and the export-star ban, the no-sibling-barrel r
 
 ## 0. Quick Reference
 
-- §1 Barrel Rules and Export Discipline: one barrel per namespace, named exports only
-- §1a Barrel Convention: the rules a barrel obeys
-- §1b Export Star Ban: why all three spellings are rejected
-- §1c What the Export Gate Proves: read the check, not a prose copy
-- §2 No-Sibling-Barrel Import Rule: the guard against circular dependencies
-- §2a The Import Guard: a lint rule, with named exemptions
-- §2b Why Sibling Barrels Are Forbidden: the cycle it prevents
-- §2c Granting an Exemption: the conditions a barrel meets to earn one
-- §3 Namespace Classification: the leaf/integration split
-- §3a Leaf Namespace Rules: zero cross-namespace imports
-- §3b Integration Namespace Rules: every edge declared, and what the graph gate proves
-- §3c Foundational Primitives: the closed set below the split
-- §3d A Directory Is a Namespace Only With a Subpath: classify by published surface
-- §3e Duplication Across a Leaf Boundary: an accepted cost, not an oversight
-- §4 Exported Symbol Naming Convention: verbs and type suffixes
-- §4a Factory and Accessor Verbs: the value-constructor exception to the verb rule
-- §4b Option and Shape Type Suffixes: `*Config`, `*Options`, `*Definition`, `*Descriptor`
-- §5 When to Add a New Namespace: criteria and checklist
-- §5a Criteria for a New Namespace: the tests a new namespace passes
-- §5b Checklist Before Merge: what holds before a new namespace merges
-- §5c Extraction Triggers: when an existing namespace has outgrown its concern
+- §1 Barrel rules and export discipline: one barrel per namespace, named exports only
+- §1a One `mod.ts` barrel per namespace: the rules a barrel obeys
+- §1b Export star ban: why all three spellings are rejected
+- §1c What the export gate proves: read the check, not a prose copy
+- §2 No-sibling-barrel import rule: the guard against circular dependencies
+- §2a The import guard: a lint rule, with named exemptions
+- §2b Why sibling barrels are forbidden: the cycle it prevents
+- §2c Granting an exemption: the conditions a barrel meets to earn one
+- §3 Classifying a namespace as leaf or integration: the leaf/integration split
+- §3a Leaf namespace rules: zero cross-namespace imports
+- §3b Integration namespace rules: every edge declared, and what the graph gate proves
+- §3c Foundational primitives any namespace imports: the closed set below the split
+- §3d Directories without a subpath are not namespaces: classify by published surface
+- §3e Duplication across a leaf boundary: an accepted cost, not an oversight
+- §4 Exported symbol naming convention: verbs and type suffixes
+- §4a Factory and accessor verbs: the value-constructor exception to the verb rule
+- §4b Option and shape type suffixes: `*Config`, `*Options`, `*Definition`, `*Descriptor`
+- §5 When to add a new namespace: criteria and checklist
+- §5a Criteria for a new namespace: the tests a new namespace passes
+- §5b Checklist before merge: what holds before a new namespace merges
+- §5c Countable triggers for extracting a namespace: when an existing namespace has outgrown its concern
 
 ---
 
-## 1. Barrel Rules and Export Discipline
+## 1. Barrel rules and export discipline
 
-### 1a. Barrel Convention
+### 1a. One `mod.ts` barrel per namespace
 
 Every namespace has exactly one barrel — a single `mod.ts` at the namespace root — and it is the only file listed in `package.json` `exports` for
 that subpath. All public API flows through it.
@@ -53,7 +55,7 @@ that subpath. All public API flows through it.
 The barrel is the namespace's published surface, not a convenience index for shorter import paths — that is what a barrel means inside an
 _application_, and the inversion is the most common mistake carried in from application work.
 
-### 1b. Export Star Ban
+### 1b. Export star ban
 
 **`export * from "./foo"` is banned**: it leaks internal symbols, risks circular dependencies, and makes the public API ungreppable.
 
@@ -67,7 +69,7 @@ _application_, and the inversion is the most common mistake carried in from appl
 
 The type-only form cannot create a runtime cycle, but the other harms still apply: name the types.
 
-### 1c. What the Export Gate Proves
+### 1c. What the export gate proves
 
 `checkExports`, the `validate-exports` step, owns §1a–§1b's enforcement and its passes; read the check, not a prose copy that will disagree with it.
 
@@ -76,14 +78,14 @@ never merely by existing.
 
 ---
 
-## 2. No-Sibling-Barrel Import Rule
+## 2. No-sibling-barrel import rule
 
-### 2a. The Import Guard
+### 2a. The import guard
 
 <!-- rule:namespace-design-no-sibling-barrel --> A lint rule holds the guard, so it cannot erode one reviewed diff at a time, and its exemptions are
 named in a list rather than inferred from a pattern (§2c): a barrel that slips past it costs a cycle neither file names (§2b).
 
-### 2b. Why Sibling Barrels Are Forbidden
+### 2b. Why sibling barrels are forbidden
 
 When one namespace imports another's barrel, any later import in _that_ barrel which reaches back creates a cycle neither file names. **Importing
 the concrete file makes the dependency explicit and bounded**: it names one module, and a reviewer sees exactly what was taken.
@@ -91,7 +93,7 @@ the concrete file makes the dependency explicit and bounded**: it names one modu
 Inside a library the barrel is the _published surface_, so consuming it from within makes a namespace depend on its own export map — the inverse of
 an application's rule.
 
-### 2c. Granting an Exemption
+### 2c. Granting an exemption
 
 An exemption is warranted only where the barrel _is_ the abstraction — a facade whose whole point is that every consumer takes the same single
 symbol from it, or a sealed-internal utility module several namespaces need.
@@ -101,9 +103,9 @@ to import everywhere. The repository's `docs/` documents name the current exempt
 
 ---
 
-## 3. Namespace Classification
+## 3. Classifying a namespace as leaf or integration
 
-### 3a. Leaf Namespace Rules
+### 3a. Leaf namespace rules
 
 A namespace is **leaf** when it imports only from its own directory, external packages, Web APIs, and the foundational primitives of §3c — **zero
 other cross-namespace imports.**
@@ -111,7 +113,7 @@ other cross-namespace imports.**
 **Which namespaces are leaf is declared in a config file, not in prose**, because a second copy of a graph is indistinguishable from an amendment
 once the two disagree; prose keeps only _why_ a classification holds.
 
-### 3b. Integration Namespace Rules
+### 3b. Integration namespace rules
 
 A namespace is **integration** when it composes across namespaces. **Every edge is declared as source, target, and kind**; an undeclared
 cross-namespace import is a defect, and so is a declared edge no source file makes. Imports of §3c primitives are not edges and are not declared.
@@ -130,7 +132,7 @@ every edge is type-only is integration all the same.
 **A type-only edge is what lets two namespaces name each other**: the pair is legal exactly while one direction stays type-only, since a value
 import closes a real cycle.
 
-### 3c. Foundational Primitives
+### 3c. Foundational primitives any namespace imports
 
 A small, **closed** set of namespaces sits below the leaf/integration split: any namespace may import them without that import counting as a
 layering violation.
@@ -141,24 +143,24 @@ choice each consumer made, and none of them did.
 <!-- rule:namespace-design-closed-primitives --> Closure is the property to re-check before admitting a member: a primitive that imported a leaf
 would put every consumer of the primitive behind that leaf.
 
-### 3d. A Directory Is a Namespace Only With a Subpath
+### 3d. Directories without a subpath are not namespaces
 
 <!-- rule:namespace-design-subpath-namespace --> A subdirectory with no export entry is part of its parent namespace, and its imports are the
 _parent's_ edges. Classifying by directory reports namespaces the package does not have and edges nobody can import.
 
-### 3e. Duplication Across a Leaf Boundary
+### 3e. Duplication across a leaf boundary
 
 **Duplicated markup or constants across a leaf boundary are an accepted cost, not an oversight**, where sharing a literal would add an edge the
 graph rejects.
 
 The test is what the copies couple to: two class strings resolving through one design token drift only in appearance, while copies that encode a
-_behaviour_ drift in what the code does, so the accepted cost does not cover them and a behaviour crosses the boundary as a declared edge.
+_behavior_ drift in what the code does, so the accepted cost does not cover them and a behavior crosses the boundary as a declared edge.
 
 ---
 
-## 4. Exported Symbol Naming Convention
+## 4. Exported symbol naming convention
 
-### 4a. Factory and Accessor Verbs
+### 4a. Factory and accessor verbs
 
 `CODE_RULES.md` §1d owns the verbs — `create*` for a factory, `resolve*` for a request-time accessor, `define*` for a declarative
 configuration object. This section adds only the exception class a layered namespace tree needs.
@@ -167,14 +169,14 @@ Value constructors are the one documented class of exception — a pair like `ok
 them would make every call site worse. An exception is recorded in [`ERROR_HANDLING.md`][eh-1a] §1a or in the owning `docs/` doc; a name with no
 record breaks the `create*` rule of `CODE_RULES.md` §1d.
 
-### 4b. Option and Shape Type Suffixes
+### 4b. Option and shape type suffixes
 
 Exported option and shape types take a suffix chosen by what the type _is_:
 
 | Suffix | Meaning | Examples |
 | --- | --- | --- |
 | `*Config` | Validated or resolved **data shape**, typically schema-backed | `MailerConfig`, `CacheConfig` |
-| `*Options` | **Behaviour configuration** passed to a factory or middleware | `RetryOptions`, `CompressionOptions` |
+| `*Options` | **Behavior configuration** passed to a factory or middleware | `RetryOptions`, `CompressionOptions` |
 | `*Definition` | **Declarative handler or component shape** consumed by a builder | `EndpointDefinition`, `WidgetDefinition` |
 | `*Descriptor` / `*Def` | Fine-grained declarative **member shapes** within a definition | `ColumnDescriptor`, `SlotDef` |
 
@@ -183,9 +185,9 @@ system cannot catch.
 
 ---
 
-## 5. When to Add a New Namespace
+## 5. When to add a new namespace
 
-### 5a. Criteria for a New Namespace
+### 5a. Criteria for a new namespace
 
 Add a namespace when **all** of these hold:
 
@@ -196,18 +198,18 @@ Add a namespace when **all** of these hold:
 
 The third test decides most cases: a feature that would turn a leaf into an integration namespace does not belong in that leaf.
 
-### 5b. Checklist Before Merge
+### 5b. Checklist before merge
 
 - [ ] Reusable across multiple applications — otherwise it stays in application code
 - [ ] Uses only Web APIs ([`LIBRARY_ARCHITECTURE.md`][la-1d] §1d)
-- [ ] Has independent, co-located tests ([`TESTING.md`][testing-2a] §2a)
+- [ ] Has independent, co-located tests ([`TESTING.md`][t-2a] §2a)
 - [ ] Barrel written with named exports only (§1a)
 - [ ] Added to `package.json` `exports`, or registered on the sealed-internal allowlist
 - [ ] Classified leaf or integration in the graph config, with every edge declared (§3a, §3b)
 - [ ] The export and graph gate steps pass
 - [ ] Any governing document it gains lives in `docs/` — no register lists it (`AGENT_GUIDE.md` §5c)
 
-### 5c. Extraction Triggers
+### 5c. Countable triggers for extracting a namespace
 
 A namespace has outgrown its concern when it crosses a **countable** threshold, one stated before the namespace reaches it. These shapes recur:
 
@@ -220,5 +222,5 @@ trigger means the threshold was stated in the wrong unit — fix the threshold r
 [cr]: ../shared/CODE_RULES.md
 [eh-1a]: ./ERROR_HANDLING.md#1a-the-unified-result-primitive
 [la]: ./LIBRARY_ARCHITECTURE.md
-[la-1d]: ./LIBRARY_ARCHITECTURE.md#1d-web-apis-only-constraint
-[testing-2a]: ./TESTING.md#2a-which-files-get-a-test-and-the-naming-convention
+[la-1d]: ./LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
+[t-2a]: ./TESTING.md#2a-test-file-selection-and-naming

@@ -7,7 +7,7 @@ import type { AuthSecurityNotices, AuthSecurityNoticesOptions } from "./types";
 /** Defers delivery of one security notice to `to`, logging a failed one as `auth.security-notice.failed` and never throwing. @internal */
 export function deliverAuthSecurityNotice(options: AuthSecurityNoticesOptions, to: string, notice: AuthSecurityNotice): void {
   const logger = options.logger ?? createLogger("auth/flows");
-  const failed = (error: unknown): void => logger.error("auth.security-notice.failed", { type: notice.type, error: serializeError(error) });
+  const failed = (error: unknown): void => logger.error("auth.security-notice.failed", { type: notice.type, thrown: serializeError(error) });
   const delivered = Promise.resolve()
     .then(() => options.notifier.send({ to, kind: "security-event", notice }, AbortSignal.timeout(AUTH_NOTIFY_TIMEOUT_MS)))
     .then((sent) => (sent.ok ? undefined : failed(sent.error)), failed);

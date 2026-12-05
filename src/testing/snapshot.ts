@@ -1,5 +1,5 @@
 // The second file that reaches Node rather than Web APIs. Why that is legal, and what it costs the
-// barrel and a consumer's type program: `docs/TEST_RUNNERS.md` §7h.
+// barrel and a consumer's type program: `docs/TEST_RUNNERS.md` §7f.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 

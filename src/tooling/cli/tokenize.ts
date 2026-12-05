@@ -1,8 +1,4 @@
 import type { ArgToken } from "./types";
-// Token shape, the argv-index rule and the digit guards are adopted from
-// @visulima/command-line-args (MIT, Copyright (c) visulima), itself after args-tokens
-// (MIT, Copyright (c) 2025 kazuya kawaguchi)
-// https://github.com/visulima/visulima — packages/terminal/command-line-args/src/tokenizer.ts
 
 const DIGITS = /^[0-9]$/;
 

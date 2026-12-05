@@ -8,7 +8,7 @@ description: "Labels, help text, validation timing and error placement — what 
 This reference sets how a forge form chooses its field primitives, wires its ids and places its errors, for an author who builds a form. Every
 rule here is a **Default**, which only an explicit written brief may rebut. The Floor rules it cites are not rebuttable.
 
-A form is where craft is easily skipped, because every part of it already works: an unlabelled input still submits. The rules below cover the
+A form is where craft is easily skipped, because every part of it already works: an unlabeled input still submits. The rules below cover the
 parts that do not announce their absence.
 
 ---
@@ -18,10 +18,10 @@ parts that do not announce their absence.
 - §1 Which field primitive: `FormField`, `Field`, the group primitives and `OtpInput`, and what separates them
 - §2 `Toggle`, `Switch` and `ToggleGroup`: the two-state controls, picked by what the value means
 - §3 Never hand-write the wiring: the id helpers, the `field` descriptor, and when a `scope` is owed
-- §3a Before / after: a dangling IDREF from hand-written ids, against one derived `name`
+- §3a Before / after — hand-written field ids: a dangling IDREF from hand-written ids, against one derived `name`
 - §4 `ui/core` bases versus `ui/controls` bound variants: which barrel a control comes from, and why never both
-- §5 Error UX: where the message renders, when validation runs, and the invalid triple
-- §6 Form-level composition: challenge placement, one primary, and which set to mark
+- §5 Showing form errors and their summary: where the message renders, when validation runs, and the invalid triple
+- §6 Placing form-level parts like `Turnstile`: challenge placement, one primary, and which set to mark
 
 ---
 
@@ -32,7 +32,7 @@ These primitives look interchangeable and are not.
 | Given | Choose | Why |
 | --- | --- | --- |
 | A control that is validated, can be wrong, and has a server-side `name` | `FormField` | A `<fieldset>` whose members and the control's `field` descriptor derive `id` / `for` / `aria-describedby` / `aria-invalid` from one shared `name` |
-| A settings row — a labelled control with no validation and no error | `Field` | A layout row whose caption names the one control it wraps through `aria-labelledby`; no fieldset and no error slot |
+| A settings row — a labeled control with no validation and no error | `Field` | A layout row whose caption names the one control it wraps through `aria-labelledby`; no fieldset and no error slot |
 | Several checkboxes or radios answering one question | `CheckboxGroup` / `RadioGroup` | Real `<input type="checkbox">` / `<input type="radio">`; radio grouping and roving focus are the platform's |
 | A one-time code the reader types or pastes | `OtpInput` inside `FormField` | One `<input autocomplete="one-time-code">` painted as cells; the value is the platform's, not assembled |
 | A `<label>` you place yourself, beside a control you have already wired | `Label` | A real `<label for>` with a `required` marker and nothing else — no row, no fieldset, no id derivation |
@@ -60,7 +60,7 @@ All three are two-state controls, and all three submit. What separates them is w
 | --- | --- | --- |
 | An on/off setting | `Switch` | `<input type="checkbox" role="switch">` — it has a `name` and a value |
 | A mode the reader presses on and off | `Toggle` | A `<label>` around a native checkbox, styled through `:has(:checked)` |
-| One choice out of a small visible set | `ToggleGroup` | A `<fieldset>` of pressed buttons; `type` picks single or multiple |
+| One choice out of a small visible set | `ToggleGroup` | A `<fieldset>` of labels over native radios (`type="single"`) or checkboxes (`type="multiple"`) |
 
 The Floor rule `forge-ui-form-toggle-by-submission`, in [`floor.md`][floor], decides which of them a value takes.
 
@@ -84,7 +84,7 @@ second label points at the first control.
 
 The Floor rule `forge-ui-form-scope-consistent`, in [`floor.md`][floor], holds the control and every compound member to one `scope`.
 
-### 3a. Before / after
+### 3a. Before / after — hand-written field ids
 
 ```tsx
 // Wrong — ids written by hand in three places.
@@ -143,7 +143,7 @@ bound, the control loses its label.
 
 ---
 
-## 5. Error UX
+## 5. Showing form errors and their summary
 
 The Floor rule `forge-ui-form-error-inline`, in [`floor.md`][floor], decides where a field's error renders.
 
@@ -158,7 +158,7 @@ The Floor rule `forge-ui-form-invalid-triple`, in [`floor.md`][floor], decides h
 ```tsx
 import { FormField, Input } from "@y-core/forge/ui/core";
 
-// Wrong — invalid signalled by a class alone.
+// Wrong — invalid signaled by a class alone.
 <FormField class='border-destructive'>
   <FormField.Label name='card'>Card number</FormField.Label>
   <Input name='card' />
@@ -186,7 +186,7 @@ const error = "That card number is not valid.";
 
 ---
 
-## 6. Form-level composition
+## 6. Placing form-level parts like `Turnstile`
 
 <!-- rule:forge-ui-form-turnstile-placement --> The `Turnstile` widget goes inside the form so that the token input Cloudflare injects is
 submitted with it. It goes above submit so that a challenge, when it appears, does not push away the button the user is reaching for.
@@ -195,7 +195,8 @@ The widget loads eagerly, which is right for a form the page exists for. With `l
 suits a form that is incidental to its page — a footer contact form, a demo — where loading eagerly issues a challenge to every reader who scrolls
 past rather than to the ones who submit.
 
-<!-- rule:forge-ui-form-one-primary --> Cancel and secondary paths take `secondary` or `ghost`.
+<!-- rule:forge-ui-form-one-primary --> The look a cancel or secondary path takes is [`01-hierarchy.md`][hierarchy-1] §1's
+(`forge-ui-hierarchy-secondary-alternative`, `forge-ui-hierarchy-ghost-remainder`).
 
 ```tsx
 import { Button, Form, Turnstile } from "@y-core/forge/ui/core";
@@ -211,3 +212,4 @@ import { Button, Form, Turnstile } from "@y-core/forge/ui/core";
 optional, mark the required ones.
 
 [floor]: ../floor.md
+[hierarchy-1]: ./01-hierarchy.md#1-the-action-pyramid-is-buttons-three-looks

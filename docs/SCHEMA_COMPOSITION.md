@@ -4,33 +4,35 @@ description: "How a declared schema becomes a migration: the desired-state files
 audience: consumer
 ---
 
-# Schema Composition
+# Schema composition
 
 > Owns what `forge db migrate compose` decides on a consumer's behalf: where a desired-state file is looked for, which file declares which
 > object, when a change is altered in place and when it is rebuilt through a copy, how a rename is spelled, what a composed file's stamp and the
 > checked-in snapshot each hold, what the two file-only checks catch, and what compose refuses to write.
 >
+> Reader: a developer who declares a schema and composes migrations from it, or who reviews a composed migration.
+>
 > Defers to: `DATABASE_MANAGEMENT.md` for the places a migration is applied to, the companion tables, the lint rules, seeds, backups and the CI
-> gate; [`src/tooling/db/README.md`][db-readme] for the command tree, every flag and every export; [`NAMESPACES.md`][namespaces-5g] §5g for why this
+> gate; [`src/tooling/db/README.md`][db-readme] for the command tree, every flag and every export; [`NAMESPACES.md`][n-5g] §5g for why this
 > surface is a `tooling` namespace.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 How a Migration Is Composed: the desired-state files, the one sequence the app composes, and the real SQLite in the loop
-- §2 The Desired-State File: where it is looked for, and a directory of files
-- §3 Ownership: which file declares which object, what nothing declares, and how a drop names the file that declared it
-- §4 What Compose Emits: alter in place, or rebuild through a copy — why a rebuild takes every referencing table with it, the proof over one seeded
+- §1 How a migration is composed: the desired-state files, the one sequence the app composes, and the real SQLite in the loop
+- §2 The desired-state file: where it is looked for, and a directory of files
+- §3 Which schema file declares each object: which file declares which object, what nothing declares, and how a drop names the file that declared it
+- §4 What compose emits: alter in place, or rebuild through a copy — why a rebuild takes every referencing table with it, the proof over one seeded
   row per table, a rebuild that depends on particular values warned, and a drop approved by digest, not by flag
-- §5 Renames: `--rename`, explicit and never inferred
-- §6 The Stamp, the Snapshot and the Two Checks: what a composed file carries, what `schema.snapshot.json` holds, how a library upgrade is caught,
+- §5 Renames are declared, never inferred: the `--rename` flag, and why it is transient
+- §6 The stamp, the snapshot and the two checks: what a composed file carries, what `schema.snapshot.json` holds, how a library upgrade is caught,
   and the merge procedure with `compose --restamp`
-- §7 The Scratch Cache: where compose runs, what it caches, and what it never reads
+- §7 The scratch cache: where compose runs, what it caches, and what it never reads
 
 ---
 
-## 1. How a Migration Is Composed
+## 1. How a migration is composed
 
 **Each declared file states its schema once, as DDL, and the app generates every migration from all of them together.** A desired file is the source
 of truth a reader opens to learn what the schema is; a migration is the mechanical step from the migrations before it to what those files declare.
@@ -52,7 +54,7 @@ identifier **unless SQLite may read it as a string literal**, in which case it i
 token that names no column of that table is a literal, and in a view or trigger body every quoted token is, because the columns it could name belong
 to other tables. A quoted keyword — `"unique" TEXT` — is a column, not a constraint.
 
-## 2. The Desired-State File
+## 2. The desired-state file
 
 Every desired-state file is an entry in the host config's `schemas` ([`DATABASE_MANAGEMENT.md`][dm-8] §8), loaded in the order it is written: a
 path relative to the root, or a package specifier resolved through that package's exports. A library's file is an entry like the app's own,
@@ -70,7 +72,7 @@ case that seems to want one, and it is the case that least survives it: the decl
 of however the accumulated migrations left it. `compose --dry-run` is the proof that the hand-written file matches; the steps are the README's
 [Writing a migration][db-readme-write].
 
-## 3. Ownership
+## 3. Which schema file declares each object
 
 Ownership decides **which desired file declares which object**, and nothing else — the app composes every file either way. A name held by more than
 one declared schema is refused, naming both **by path**; an index or trigger belongs with its table — a view names none — so an app index on
@@ -107,7 +109,7 @@ mentions it.
 A declared object may be written schema-qualified — `CREATE TABLE main.users` — and is read under its last segment, `users`, which is the name
 SQLite itself records. A `REFERENCES` clause takes a bare table name: SQLite rejects a qualified one outright, so none can reach the replay.
 
-## 4. What Compose Emits
+## 4. What compose emits
 
 A table is **created** from the desired file's own `CREATE TABLE` text and **dropped** with `IF EXISTS`. A table is **altered in place** when all
 of these hold:
@@ -162,23 +164,21 @@ the column, after the plan; it is advisory, and the file is written. The proof a
 **Identifier case is not a change**: SQLite resolves `Email` and `email` as one name and so does every comparison compose makes, so a schema
 differing only in an identifier's case composes nothing. Renaming for real is `--rename` (§5).
 
-Every composed file opens with `PRAGMA defer_foreign_keys = true;`. A file that creates or changes an index ends with `PRAGMA optimize;`, which
-refreshes the planner's statistics in `sqlite_stat1`; that table is outside the schema fingerprint, and a backup carries it but compares no row
-count of it. Every emitted statement is one that the linter (`DATABASE_MANAGEMENT.md` §5) accepts. The rebuild's `DROP TABLE` has no `IF EXISTS`,
-because the table was read a statement earlier.
+Every composed file's body opens with `PRAGMA defer_foreign_keys = true;`. A file that creates or changes an index ends with `PRAGMA optimize;`,
+which refreshes the planner's statistics in `sqlite_stat1`; that table is outside the schema fingerprint, and a backup carries it but compares no
+row count of it. Every emitted statement is one that the linter (`DATABASE_MANAGEMENT.md` §5) accepts. The rebuild's `DROP TABLE` has no
+`IF EXISTS`, because the table was read a statement earlier.
 
 **A drop or a rename is refused until it is allowed.** A table drop or a column drop is destructive, and a view drop or a rename breaks what the
-Worker still deployed reads; compose prints the plan and stops with a digest of it, and `--allow-destructive <digest>` on the next
-run says that plan, and no other, was read: if the plan has changed since — a schema edit, a snapshot change, a library upgrade — the digest does
-not match and compose refuses again with the current one. The digest covers the plan, the reason lines §3 prints _and_ the approval lines, so an
-approval carries to that plan for that cause and no other. Once it matches, compose writes one `-- forge:drops` or `-- forge:renames` line per
-change directly under the header, inside the body the stamp covers, and every verb that applies the file pairs those lines with what the file does
-([`DATABASE_MANAGEMENT.md`][dm-9b] §9b).
+Worker still deployed reads. Compose prints the plan and stops with a digest of it, and `--allow-destructive <digest>` on the next run approves
+that plan alone. Once it matches, compose writes one `-- forge:drops` or `-- forge:renames` line per change directly under the header, inside the
+body the stamp covers. What the digest covers, and how every verb that applies the file pairs those lines with what it does, are
+[`DATABASE_MANAGEMENT.md`][dm-9b] §9b's.
 
 A `NOT NULL` column with no `DEFAULT` on a table that already exists is refused outright, whichever route would add it — give it a constant default,
 or add it nullable, fill it with a seed, and make it `NOT NULL` in a later compose ([`DATABASE_MANAGEMENT.md`][dm-7a] §7a).
 
-## 5. Renames
+## 5. Renames are declared, never inferred
 
 A rename is never inferred from a diff; a dropped-and-added pair is exactly that. `--rename old:new` renames a table and `--rename table.old:new` a
 column, each repeatable, and each is transient by construction: once the migration is written the old name is gone from the baseline, and a repeat
@@ -186,7 +186,7 @@ of the flag is refused with "already renamed, so drop the flag". The rename runs
 trigger, view and `REFERENCES` that names the old name, and the diff is taken from there; the emitted file starts with the `ALTER TABLE … RENAME`
 statements. A rename needs `--allow-destructive <digest>` as a drop does, and compose writes it as a `-- forge:renames` line under the header (§4).
 
-## 6. The Stamp, the Snapshot and the Two Checks
+## 6. The stamp, the snapshot and the two checks
 
 A composed migration opens with its provenance:
 
@@ -239,7 +239,7 @@ one on disk — the files before it include the other branch's. `forge db migrat
 **Restamp proves nothing about a file against the new baseline**, so it is the repair for a file already applied, where the alternative is a
 history that can never be applied again, and for no other file.
 
-## 7. The Scratch Cache
+## 7. The scratch cache
 
 Compose runs entirely in `.forge/scratch/compose/`, from a copy of the run's config forced to `local`, so `--target remote` can never aim it at
 Cloudflare. A side is the load and one batch of introspection reads, both through the in-process D1 handle, and the **model** is cached, never
@@ -261,4 +261,4 @@ target is touched ([`DATABASE_MANAGEMENT.md`][dm-9b] §9b).
 [dm-7a]: ./DATABASE_MANAGEMENT.md#7a-migration-or-seed
 [dm-8]: ./DATABASE_MANAGEMENT.md#8-every-position-is-declared
 [dm-9b]: ./DATABASE_MANAGEMENT.md#9b-the-migration-contract
-[namespaces-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs
+[n-5g]: ./NAMESPACES.md#5g-tooling--where-a-developer-facing-tool-belongs

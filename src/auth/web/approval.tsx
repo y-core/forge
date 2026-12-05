@@ -107,7 +107,7 @@ async function submitPrompt<Bindings>(c: AppContext<Bindings>, approval: Approva
   const parsed = await readAuthSubmission(c, approvalSchema(), check);
   // One refusal for both: telling a failed challenge from a wrong code tells a script which one to solve.
   if (!parsed.ok || !timingSafeEqual(parsed.data.code, expected)) {
-    requestLog.getOptional(c)?.warn("auth.approval.refused", { reason: parsed.ok ? "mismatch" : "submission" });
+    requestLog.getOptional(c)?.warn("auth.approval.refused", { refusal: parsed.ok ? "mismatch" : "submission" });
     if (!parsed.ok && parsed.error.cause === "too-large") return renderPrompt(c, approval, parsed.error.message, parsed.error.status);
     return renderPrompt(c, approval, APPROVAL_REFUSED, 422);
   }

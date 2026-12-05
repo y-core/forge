@@ -48,7 +48,7 @@ export function crossEngineProjects(compat: CompatConnect | undefined, use: Proj
   ];
 }
 
-/** The workerd project over `tests/workerd/**\/*.workerd.ts`, one spec at a time, since each serves its own Worker. @public */
+/** The workerd project over `tests/workerd/**\/*.workerd.ts`: a file's tests run one at a time in one worker and share its Worker, and files run side by side. @public */
 export function workerdProject(fields: ProjectFields = {}): BrowserProject {
   return { name: PROJECTS.workerd, testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false, ...fields };
 }

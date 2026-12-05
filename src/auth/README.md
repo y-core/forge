@@ -6,8 +6,13 @@ audience: consumer
 
 # `@y-core/forge/auth`
 
-Identity for a Workers app: who a visitor is, which credential proves it, and what their session may then do. Sign-in, passkeys, an authenticator
-app, address changes and an administrative console are all here — a domain you can call directly, and a set of pages you can mount over it.
+Your Workers app needs to know who a visitor is, which credential proves it, and what their session may then do. This namespace gives you
+sign-in, passkeys, an authenticator app, address changes and an administrative console: a domain you can call directly, and a set of pages you
+can mount over it.
+
+```ts
+import { importAuthKeyRing } from "@y-core/forge/auth";
+```
 
 Which subpath you reach for is decided by what you are building:
 
@@ -17,10 +22,8 @@ Which subpath you reach for is decided by what you are building:
 | `@y-core/forge/auth/web` | mounting pages, guarding routes, or replacing forge's markup |
 | `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony or of `signoutClearsSiteData` — a side-effect import, and `onPasskeyPrf` for a page that derives a key from a passkey |
 
-The edge runs one way, from `auth/web` to `auth` ([`NAMESPACES.md`][namespaces-5h] §5h).
-
-**Standing the capability up is [`AUTH_MOUNTING.md`][am]** — the one order that works (§1), the route groups and their guards (§2) and the seams you
-supply (§3). **What each flow then does is [`AUTH_FLOWS.md`][af].** This README teaches the calls.
+`auth/web` imports `auth`, never the other way round ([`NAMESPACES.md`][n-5h] §5h). The order you mount in, the route groups and the
+seams you supply are [`AUTH_MOUNTING.md`][am] §1 to §3, and what each flow then does is [`AUTH_FLOWS.md`][af].
 
 ---
 
@@ -32,11 +35,12 @@ binding off `c.env`. `authRequestServices` builds all of it from one D1 client a
 ```ts
 import { importAuthKeyRing } from "@y-core/forge/auth";
 import { authRequestServices } from "@y-core/forge/auth/web";
+import { parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
 import { createD1Client } from "@y-core/forge/storage/db";
 
 // Module scope: each call holds its own per-request memo, so build it once per option set.
 const resolveServices = authRequestServices<Env>({
-  auth: { ring: (env) => importAuthKeyRing([env.AUTH_SECRET]) },
+  auth: { ring: (env) => importAuthKeyRing(parseKeyRingSecrets(env.AUTH_KEY_RING)) },
   db: (c) => createD1Client(c.env.DB),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
@@ -48,13 +52,13 @@ const resolveServices = authRequestServices<Env>({
 });
 ```
 
-Hand `resolveServices` to `AuthWebOptions.resolveServices` and mount the route builders as [`AUTH_MOUNTING.md`][am-1] §1 lays them out.
+Hand `resolveServices` to `AuthWebOptions.resolveServices` and mount the pages as [Mounting the auth pages](#mounting-the-auth-pages) shows.
 However many guards, loaders and actions ask for it, it builds each request's services once.
 
 The seams with no default are `notifier` (next section), `defer` and `confirmUrl`. Pass `executionCtx.waitUntil` or an equivalent as `defer`; never
 run the work inline. `confirmUrl` names the confirm route you mount yourself ([`AUTH_MOUNTING.md`][am-3] §3).
 
-**`secondFactors` lists what a user may enrol after the emailed code**, in the order the pages list them and owed factors are enrolled in.
+**`secondFactors` lists what a user may enroll after the emailed code**, in the order the pages list them and owed factors are enrolled in.
 Any entry brings recovery codes with it. Leave it out and every sign-in is the emailed code alone. Where the host or the env varies, `rpId`,
 `rpName`, `origin` and `issuer` also take a function of the request. An invalid `rpName` or `issuer` throws where it is
 read. The next section is what each `requirement` demands.
@@ -68,21 +72,92 @@ signed in. Both go through the one store it builds per request, so one lifetime 
 absoluteLifetimeMs, idleTimeoutMs }` once; which values reach AAL2 is [`AUTH_MOUNTING.md`][am-5] §5.
 
 Every store is built over the one client `db` returns, and one `FactorStore` is handed to the registry, the `enrolments` and every second factor.
-The account pages read all of a user's factors from `enrolments` in one read. If you compose `AuthRequestServices` yourself instead, keep that:
-a factor service whose rows live in a store of its own shows there as not enrolled.
+The account pages read all of a user's factors from `enrolments` in one read. `authRequestServices` is the supported way to build the services:
+the store and flow constructors it calls are exported, and their TSDoc is their only documentation.
 
 **Back the session with `storage: "cookie"`.** A signed-in identity lives in D1, so the session only carries that row's token beside the visitor's
 own state. Give the cookie a `maxAge` of at least the session's absolute lifetime — `createAnonymousSession`'s default `maxAge` passes, and the
 chain throws at registration on one shorter or unset. [`AUTH_MOUNTING.md`][am-1] §1 has why, and what shortening the idle bound owes the visitor.
 
 **An unusable key ring rejects the services rather than answering a `Result`**: resolving a binding throws, and operating on a resolved store
-answers a `Result` ([`FORGE_ERRORS.md`][eh-5e] §5e).
+answers a `Result` ([`FORGE_ERRORS.md`][fe-5e] §5e).
+
+---
+
+## Mounting the auth pages
+
+Build each route map once, turn the maps into href builders with `authPaths`, put the guards into the middleware chain, then register the pages.
+This is the common case; [`src/auth/web/mount.test.ts`](./web/mount.test.ts) is the whole mount, driven end to end:
+
+```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
+import {
+  accountRoutes,
+  adminRoutes,
+  authEnrolmentPaths,
+  authPaths,
+  authRoutes,
+  createAuthGuards,
+  registerAccount,
+  registerAdmin,
+  registerAuth,
+  type AuthWebOptions,
+} from "@y-core/forge/auth/web";
+import { createConfig, env } from "@y-core/forge/config";
+import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { CsrfConfigSchema } from "@y-core/forge/form";
+import { createAnonymousSession } from "@y-core/forge/session";
+
+const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
+const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
+
+const authMap = authRoutes("/auth");
+const accountMap = accountRoutes("/account");
+const adminMap = adminRoutes("/admin");
+const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+
+const options: AuthWebOptions<Env> = { resolveServices, paths, icon };
+
+applyMiddlewareChain<Env>(app, {
+  securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
+  session: createAnonymousSession<Env>({ ring: (env) => importKeyRing(parseKeyRingSecrets(env.SESSION_SECRET)), storage: "cookie" }),
+  csrf: { ring: csrfRing, subject: "session" },
+  contributions: [
+    createAuthGuards<Env>({
+      routes: { auth: authMap, account: accountMap, admin: adminMap },
+      auth: { services: resolveServices, signinPath: paths.auth.signin() },
+      enrolment: {
+        factors: async (c) => (await resolveServices(c)).factors,
+        enrolmentPaths: authEnrolmentPaths(paths.auth),
+        stepUpPath: paths.auth.verify.show(),
+        settledPath: paths.account.passkeys(),
+      },
+      origin: { allowedOrigins: ["https://example.com"] },
+    }),
+  ],
+});
+
+registerAuth(app, authMap, options);
+registerAccount(app, accountMap, options);
+registerAdmin(app, adminMap, options);
+```
+
+**Leave out a builder to leave out its pages.** Each of `authRoutes`, `accountRoutes` and `adminRoutes` is optional, and its `register*` call
+goes with it. Why the chain comes before the routes, and the one order that works, is [`AUTH_MOUNTING.md`][am-1] §1.
+
+**Name a `settledPath` your deployment serves.** The passkeys page answers 404 where no passkey factor is offered (see
+[Choosing which factors a deployment offers](#choosing-which-factors-a-deployment-offers)).
+
+**The `register*` calls map one loader and one action factory per page**: the `load*` loaders, the `create*Actions` factories and the
+`auth*Schema` schemas their actions parse with, all exported from `@y-core/forge/auth/web`. Their TSDoc is their only documentation. To put a
+shipped page inside a page of your own, use `resolveAuthView`
+([Placing one auth page inside a page of your own](#placing-one-auth-page-inside-a-page-of-your-own)).
 
 ---
 
 ## Choosing which factors a deployment offers
 
-The emailed code is the way in, and is all `primary` takes. `second` is the policy: which second factors a user may enrol, whether each one is
+The emailed code is the way in, and is all `primary` takes. `second` is the policy: which second factors a user may enroll, whether each one is
 mandatory or optional, and the recovery codes beside them. A deployment that signs in by emailed code, makes everyone hold an authenticator
 app, and lets them add passkeys as well looks like this:
 
@@ -102,13 +177,13 @@ const factors = createFactorRegistry(enrolments, {
 ```
 
 **Each `requirement` is the choice you are making: what the deployment demands of every user for that second factor.** `"mandatory"` demands that
-every user hold that kind, and enrol it before they reach anything else; `"optional"` demands nothing, lets them add it if they want it, and asks
+every user hold that kind, and enroll it before they reach anything else; `"optional"` demands nothing, lets them add it if they want it, and asks
 for it at sign-in once they have. There is no "any one of these" and no per-role requirement — [`AUTH_FLOWS.md`][af-2a] §2a is the ruling.
 Consequences worth knowing before you pick:
 
 - **A mandatory factor cannot be removed once it is the user's last of its kind.** The `totp` page offers replacing the app in place instead,
   and the `passkeys` page asks for another passkey first ([`AUTH_FLOWS.md`][af-3c] §3c). An optional factor can always be removed.
-- **Optional factors are added from the account pages**, so mount `accountRoutes`. Only a mandatory factor sends anyone to the enrolment pages.
+- **Optional factors are added from the account pages**, so mount `accountRoutes`. Only a mandatory factor sends anyone to the enrollment pages.
 - **`offered` order is the order owed factors are enrolled in**, and the listing order on the verify page and the account pages. Two
   mandatory kinds are enrolled one after the other, never chosen between.
 - **Sign-up tells the visitor a second factor follows** wherever any offered factor is mandatory.
@@ -234,14 +309,18 @@ SHA-256 of the signed-in session's token, which a factor change spares when it s
 
 **A resolution that is not `satisfied` is a success, not a refusal** — a page to visit rather than a 4xx, and [`AUTH_FLOWS.md`][af-2c] §2c is
 where each one sends the visitor. **An `enrolment-required` with a non-empty `stepUpKinds` goes to step-up first**, or a mailbox alone is enough to
-enrol ([`AUTH_FLOWS.md`][af-9b] §9b). `requestStepUp` and `stepUp` run the second factor for a session that is already signed in.
+enroll ([`AUTH_FLOWS.md`][af-9b] §9b). `requestStepUp` and `stepUp` run the second factor for a session that is already signed in.
 
 **Pass every sign-in refusal through `redactSigninReason` before it reaches a page.** It folds `AuthSigninReason` into the notices a
-visitor may be shown; the unredacted reason is for your logs and your branching ([`AUTH_FLOWS.md`][af-2b] §2b, [`FORGE_ERRORS.md`][eh-1c] §1c).
-No other reason has a redactor; see [Security](#security).
+visitor may be shown; the unredacted reason is for your logs and your branching ([`AUTH_FLOWS.md`][af-2b] §2b, [`FORGE_ERRORS.md`][fe-1c] §1c).
+No other reason has a redactor, so render none of them.
 
 Signup is one call — `services.signup.request(email, at, caller)` — and answers the same `AuthFlowChallenge` whether the address is new or already
 registered ([`AUTH_FLOWS.md`][af-1] §1).
+
+**The WebAuthn functions `@y-core/forge/auth` exports are the passkey factor's building blocks**: the `createPasskey*Options` builders, the
+`verifyPasskey*` checks, `verifyAuthData` and `verifyClientData`. This README teaches no passkey ceremony outside the factor, and their TSDoc is
+their only documentation.
 
 ---
 
@@ -324,14 +403,19 @@ secret. Define one per deployment at module scope, then hand that same value to 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import { createAuthGuards, defineApproval, registerApproval, requireApproval } from "@y-core/forge/auth/web";
+import { createConfig, env } from "@y-core/forge/config";
 import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { CsrfConfigSchema } from "@y-core/forge/form";
+
+const csrfConfig = createConfig({ secret: env("CSRF_SECRET") }, CsrfConfigSchema);
+const csrfRing = (bindings: object) => importKeyRing(parseKeyRingSecrets(csrfConfig.get(bindings).secret));
 
 const approval = defineApproval<Env>({
   path: "/approve",
   code: (c) => c.env.ADMIN_APPROVAL_CODE,
   origin: { allowedOrigins: ["https://app.example"] },
   rateLimit: { binding: "APPROVAL_LIMITER" },
-  ring: (env) => importKeyRing(parseKeyRingSecrets(env.CSRF_SECRET)),
+  ring: csrfRing,
 });
 
 const authGuards = createAuthGuards<Env>({ ...guardOptions, approval });
@@ -354,7 +438,7 @@ visitor presents the code and then confirms the claim. If you leave `approval` o
 `createAdminElevateActions` and `loadAdminElevate` also answer 404 on a route you mount yourself unless `requireApproval` runs ahead of them. Any
 group of your own can also list `require-approval`, and it does not need `require-auth` before it.
 
-**Decide the window and the bot defence when you define the approval.** `ttlMs` is how long a presented code holds; leave it out and the window is
+**Decide the window and the bot defense when you define the approval.** `ttlMs` is how long a presented code holds; leave it out and the window is
 `APPROVAL_TTL_MS`. `rateLimit` shall be given, because the prompt is open to anyone and answers guesses at a shared code; forge picks no numbers.
 Pass `turnstile: {}` to challenge it: it reads its keys and pins its token as `AuthWebOptions.turnstile` does, and takes the same `keys` and
 `verify` overrides, but no `flows`. `view` replaces the prompt's markup with your own component, which receives `ApprovalViewProps`.
@@ -373,19 +457,11 @@ than the sign-in, so on a group without `require-auth` it holds until `ttlMs` ru
 
 `createAuthGuards` builds the stack for every group in one call and is what a mount uses (`AUTH_ROUTE_GROUPS` is the table it cuts them from, and
 [`AUTH_MOUNTING.md`][am-2] §2 says why each group is guarded as it is). How its `rateLimit` keys each group is [`AUTH_MOUNTING.md`][am-1] §1's. The
-guard primitives are exported for a page you route yourself:
+guard primitives, `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`, are
+exported from `@y-core/forge/auth/web` for a page you route yourself; each one's TSDoc says whom it admits.
 
-| Guard | Admits |
-| --- | --- |
-| `resolveAuth` | Everyone. It establishes the identity where the session carries one and refuses nothing — including a session that still owes a step-up |
-| `requireAuth` | A signed-in, non-deactivated visitor who owes no step-up, including one owed before an enrolment. It is what puts the identity on `authCtx` |
-| `requireAdmin` | An administrator. Anyone else is refused `403` through the refusal hook, and it throws if `requireAuth` did not run first |
-| `requireEnrolment` | A visitor who owes no factor. An owed enrolment or step-up is a redirect; an unreadable factor store is a 503 |
-| `requirePendingEnrolment` | **Only** a visitor who owes an enrolment, so an owed step-up cannot be enrolled around — nor a held recovery code skipped |
-| `requireFreshStepUp` | Every safe method, and a state-changing one only behind a recent step-up, whether or not the user holds a second factor |
-
-Order is the contract: every guard below `requireAuth` in that table reads the identity it establishes, so a wrong order fails on the first
-request rather than at construction.
+**Mount `requireAuth` before any other guard except `resolveAuth`.** It puts the identity on `authCtx`, and every guard after it reads that
+identity, so a wrong order fails on the first request rather than at construction.
 
 **Answer a non-administrator with a page by passing `onRefuse`.** It receives the request and a `Refusal` whose `guard` is `"admin"`. On your own
 route, hand it to the guard:
@@ -397,8 +473,8 @@ import { htmlResponse } from "@y-core/forge/http";
 requireAdmin({ onRefuse: (c, refusal) => htmlResponse(renderAdminOnlyPage(c), refusal.status) });
 ```
 
-On a mount, pass it as `onRefuse` to `createAuthGuards`. Every HTML group's origin, rate-limit and CSRF refusals reach it too, so answer the
-`admin` refusal and return `undefined` for the rest, which passes each on to the chain's `onRefuse`, else forge's plain-text default:
+On a mount, pass it as `onRefuse` to `createAuthGuards`, answer the `admin` refusal, and return `undefined` for the rest. Which refusals
+reach that hook, and where a declined one goes, is [`AUTH_MOUNTING.md`][am-1] §1:
 
 ```ts
 import { createAuthGuards } from "@y-core/forge/auth/web";
@@ -421,13 +497,12 @@ identity while the step-up is still owed. Put anything that renders member data 
 visitor by name, or a page whose anonymous and signed-in renders differ. A page mixing the two needs `requireAuth` on the half that is not public,
 or its own check of `authCtx.get(c).stepUpAt`.
 
-**`requireFreshStepUp` is on unless you turn it off**, and `freshStepUpMaxAgeMs` is its window: omit it for `AUTH_FRESH_STEP_UP_MS`, or pass
-`null`, which is the only opt-out. A user holding no second factor is held to it too, and re-proves with an emailed code from the verify page; the
-code that signed them in counts as that proof for the window. Recovery codes are issued against the same window, and under `null` still need a
-step-up in the session ([`AUTH_FLOWS.md`][af-9c] §9c).
+**Set the step-up window with `freshStepUpMaxAgeMs`, or pass `null` to turn `requireFreshStepUp` off.** The default window, and whom the
+guard asks, are [`AUTH_MOUNTING.md`][am-2] §2. Recovery codes are issued against the same window, and under `null` still need a step-up in the
+session ([`AUTH_FLOWS.md`][af-9c] §9c).
 
-**A guard refuses in the medium its group answers in.** Pass `medium: "json"` and `requireAuth` answers `401 {"error": …}` and the enrolment
-guards `403 {"error": …}` instead of redirecting — which is what a browser controller posting a ceremony step can read.
+**Pass `medium: "json"` to a guard on a route that a browser controller posts to**, so that it refuses in JSON rather than by redirect. What each
+guard answers in that medium is [`AUTH_MOUNTING.md`][am-2] §2.
 
 **An htmx request is redirected by navigation, not by a 3xx.** Every redirect auth sends — a guard's refusal, or an auth page's or action's
 redirect — answers an htmx request with a 204 carrying `HX-Redirect`, so htmx loads the page rather than swapping it into the target. Your htmx
@@ -600,7 +675,7 @@ if (!events.ok) throw events.error;
 ```
 
 Each row names the event, the factor it concerned, the date, and says "by an administrator" where one made it. It never shows a session id or
-an administrator's id. The labels are forge's, so a new `AuthSecurityEventType` arrives labelled. The view does not page: pass the page you read.
+an administrator's id. The labels are forge's, so a new `AuthSecurityEventType` arrives labeled. The view does not page: pass the page you read.
 Its root carries `AUTH_SECURITY_EVENT_LIST_ID`.
 
 ---
@@ -631,17 +706,9 @@ Some shipped views take props an override shall supply as well: `PasskeyEnrolVie
 `AdminUserEditView` needs `self`, and `TotpEnrolView` needs `codeDigits` and `codePeriodSeconds` — read off the factor, never hard-coded.
 
 **Some views update themselves in place.** Their htmx forms swap the action's answer, which is the whole view re-rendered, over the view's root
-with `outerHTML`. The root carries an id exported from `@y-core/forge/auth/web`:
-
-| View | Pages | Root id |
-| --- | --- | --- |
-| `PasskeyListView` | `accountPasskeys`, `accountPasskey` | `AUTH_PASSKEY_LIST_ID` |
-| `PasskeyEditView` | `accountPasskeyEdit` | `AUTH_PASSKEY_EDIT_ID` |
-| `TotpEnrolView` | `enrolTotp`, `accountTotp` | `AUTH_TOTP_ID` |
-| `AdminUserEditView` | `adminUser` | `AUTH_ADMIN_USER_EDIT_ID` |
-
-The action answers with your override when you have one, so an override of one of these pages that submits by htmx does the same: it puts the id
-on its own root and targets it.
+with `outerHTML`. `PasskeyListView`, `PasskeyEditView`, `TotpEnrolView` and `AdminUserEditView` do, and each root id is a constant exported from
+`@y-core/forge/auth/web` beside its view, such as `AUTH_PASSKEY_LIST_ID`. The action answers with your override when you have one, so an
+override of one of these pages that submits by htmx does the same: it puts the id on its own root and targets it.
 
 ```tsx
 import { AUTH_PASSKEY_LIST_ID, type PasskeyListViewProps } from "@y-core/forge/auth/web";
@@ -746,7 +813,7 @@ The controller speaks each outcome through `announce()`, so **the page needs `<A
 refusal interrupts, a success does not. Without one the ceremony still works and says nothing to a screen reader.
 
 When you render a ceremony root yourself, take every attribute name and default from the `PASSKEY_*` constants in `@y-core/forge/auth`
-([`NAMESPACES.md`][namespaces-5h] §5h).
+([`NAMESPACES.md`][n-5h] §5h).
 
 **A token per endpoint, never one shared** — the app's CSRF policy binds a token to a path, and a ceremony spans two ([`AUTH_FLOWS.md`][af-3] §3).
 
@@ -805,7 +872,7 @@ branching, never for a client.
 
 **A token's first byte is a version that marks its frame layout, and the tag covers it.** `decodeAuthToken` refuses any other version as
 `unsupported-version`. The byte names no algorithm: the key id after it does, as every key id on a ring does
-([`src/crypto/keyring/README.md`][keyring-frame] "What a frame is"). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
+([`CRYPTOGRAPHY.md`][c-7b] §7b). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
 token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "authKeyId — the known answer" pins the key id.
 
 **Every `AuthTokenPurpose` is taken, and `identity` in particular is not a spare** — it is the email-change purpose. A new use needs a
@@ -930,9 +997,9 @@ What a user sees when a key, a device or their codes go missing, and their way b
 is noticing a lost key, and resetting an account nothing else can reach.
 
 **Treat `auth.factor.unusable` as a key to put back.** The verify page logs it at warn, with the factor's `kind`, when an authenticator-app
-secret will not open under the ring — in practice, a secret dropped from the ring while enrolments were still sealed under it. It is written
+secret will not open under the ring — in practice, a secret dropped from the ring while enrollments were still sealed under it. It is written
 through `requestLog`, so it reaches your logs only where `requestLogger` from `@y-core/forge/logging` is mounted. Append the dropped secret to the
-end of the ring, keeping the active one first, and every enrolment still under it works again, with nobody re-enrolling.
+end of the ring, keeping the active one first, and every enrollment still under it works again, with nobody re-enrolling.
 
 **Reset an account only for a user who has nothing left to step up with.** Once every second factor and every recovery code is gone, only an
 administrator can let them back in. A user who lost their authenticator app but can still step up replaces it themselves
@@ -1033,17 +1100,17 @@ constant beside the `second` offering your request-time registry uses: the kinds
 `"mandatory"`.
 
 **`purged` counts the rows it deleted, and `kept` the stale rows it left** because their owner holds no other second factor and no unused
-recovery code — deleting those would let a mailbox enrol a new one ([`AUTH_FLOWS.md`][af-9b] §9b). A later run purges a kept row once its owner
+recovery code — deleting those would let a mailbox enroll a new one ([`AUTH_FLOWS.md`][af-9b] §9b). A later run purges a kept row once its owner
 holds either, and their next accepted code re-seals it under the active key. **It takes the ring, not a key id**
 ([`AUTH_MOUNTING.md`][am-7] §7); a ring whose `activeKeyId` is not the shape `importAuthKeyRing` derives is refused before any statement runs.
 
-The window is measured from `last_verified_at` — the moment a code was last _accepted_ — or from enrolment for a row that never had one. Not from
+The window is measured from `last_verified_at` — the moment a code was last _accepted_ — or from enrollment for a row that never had one. Not from
 `updated_at`: a spent guess moves that too, so a user whose app drifted and who keeps trying wrong codes would hold their own row outside the window
 indefinitely, and they are exactly who this is for. `idleForMs` is held between a day and a year. **It throws unless `totp-app` is offered
 and mandatory**, for the reason [`AUTH_MOUNTING.md`][am-7] §7 gives, and on a kind listed twice or one that is
 not a second factor.
 
-**Backfill `last_verified_at` when you add the column, or the first purge drops standing enrolments.** A row that predates the column reads NULL,
+**Backfill `last_verified_at` when you add the column, or the first purge drops standing enrollments.** A row that predates the column reads NULL,
 the window falls back to `created_at`, and every confirmed factor not re-sealed since the rotation is old enough to delete. Run this once, in the
 migration that adds the column:
 
@@ -1061,18 +1128,13 @@ Whether the key is droppable at all is `authKeysRetirable(factors, "totp-app", r
 
 ## Backing a store contract yourself
 
-Every store is a contract with a shipped D1 adapter ([`NAMESPACES.md`][namespaces-5h] §5h). To back one with something else, implement the
+Every store is a contract with a shipped D1 adapter ([`NAMESPACES.md`][n-5h] §5h). To back one with something else, implement the
 contract. **Its methods carry rules the caller does none of**: what each method's statement shall decide, and the rules every method keeps, are
 [`AUTH_MOUNTING.md`][am-3a] §3a. Read them before you write the first statement.
 
-`AuthStoreError` carries `code`, `operation`, and `constraint` where the backend named an index. Branch on `code`:
-
-| `code` | Meaning |
-| --- | --- |
-| `conflict` | A uniqueness violation the caller can act on |
-| `invalid` | The caller's own value was refused. Rendering it as an outage tells a visitor the deployment is down when their address was too long |
-| `reference` | A foreign key refused the write: a row still points at the one deleted, or an insert names an owner that is not there |
-| `unavailable` | Everything else |
+`AuthStoreError` carries `code`, `operation`, and `constraint` where the backend named an index. Branch on `code`, an `AuthStoreErrorCode`.
+**Answer `invalid` as the visitor's mistake, not as an outage**: it means the caller's own value was refused, such as an address that is too
+long.
 
 ---
 
@@ -1089,11 +1151,11 @@ import { fakeAuthD1 } from "@y-core/forge/testing";
 const env = { DB: fakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, factors: [{ kind: "passkey" }] }]) };
 ```
 
-An enrolment is confirmed by default; `confirmedAt: null` gives the unconfirmed row that makes a user owe an enrolment, which is how the
-pending-enrolment and step-up paths are reached. A statement the fake does not model answers no rows, so a test needing a challenge to survive a
+An enrollment is confirmed by default; `confirmedAt: null` gives the unconfirmed row that makes a user owe an enrollment, which is how the
+pending-enrollment and step-up paths are reached. A statement the fake does not model answers no rows, so a test needing a challenge to survive a
 round trip hands the ceremony a `ChallengeStore` of its own.
 
-**Build a UUID with `uuidToBytes` from [`@y-core/forge/storage/db`][storage-readme], not from `crypto`.** `fakeAuthD1` converts for you, so you
+**Build a UUID with `uuidToBytes` from [`@y-core/forge/storage/db`][db-readme], not from `crypto`.** `fakeAuthD1` converts for you, so you
 need it only when asserting against a bound parameter.
 
 **A signed-in session is built, not faked.** Mount the same `createAnonymousSession` the app mounts, then sign the user in from a middleware
@@ -1130,7 +1192,7 @@ passkey ceremony takes, even in an app with no passkeys. Without it nothing fail
 Cache Storage and the service workers survive it for the next person at the machine.
 
 **It is off by default** because it wipes the whole origin, including anything the app has not yet synced: warn about unsynced work before the form
-posts. The header is honoured only over HTTPS and on `localhost`, and the endpoint is under the auth prefix, so it carries the same CSRF and origin
+posts. The header is honored only over HTTPS and on `localhost`, and the endpoint is under the auth prefix, so it carries the same CSRF and origin
 protection as every other auth `POST`.
 
 ---
@@ -1139,17 +1201,13 @@ protection as every other auth `POST`.
 
 A sign-out form carries a CSRF token minted when the page rendered, and the app's CSRF policy refuses a token older than its `maxAgeMs`,
 `CSRF_MAX_AGE_MS_DEFAULT` by default. Without recovery, a sign-out pressed on a page left open that long answers `403` and the session stays signed
-in. `createAuthGuards` recovers it itself, whatever `onRefuse` it is passed: a sign-out `POST` refused for its token answers a `303` to
-`auth.signoutConfirm()`, or a `204` with `HX-Redirect` under htmx. That page carries a fresh token, and its button signs out.
+in. **Under `createAuthGuards` you add nothing**: it sends the refused sign-out to the confirm page, `auth.signoutConfirm()`, whose fresh token
+signs out. How it recovers, and where every other refusal on its groups goes, is [`AUTH_MOUNTING.md`][am-1] §1.
 
 **A refused token never ends the session.** Only the confirm page's own `POST` does, so a cross-site sign-out attempt lands the visitor on a page
 that changes nothing.
 
-**Every other refusal on those groups goes to `createAuthGuards`' `onRefuse`**, and one it declines, or every one when none is passed, to the
-chain's `onRefuse`, then forge's plain-text default. A CSRF `"unbound-subject"` is among them, since it means the session middleware is missing.
-To answer refusals your own way, see [Answering a refusal yourself][form-readme-refusal]. **The JSON groups, `ceremony` and `passkeyCeremony`,
-ignore the hook** and answer every origin, rate-limit and CSRF refusal with `refuseAsProblem()`, the RFC 9457 `application/problem+json` a
-ceremony client can parse.
+To answer the other refusals your own way, see [Answering a refusal yourself][form-readme-refusal].
 
 **Where a sign-out route sits outside `createAuthGuards`, put the same recovery in a hook with `authCsrfRefusal`.** It answers a CSRF-refused
 sign-out `POST` and declines everything else, so chain your own answer after it:
@@ -1219,39 +1277,6 @@ that form is guarded. A replacement whose forms swap a refusal into the view the
 
 ---
 
-## Security
-
-**Never render a reason a flow or a store hands back.** Pass a sign-in reason through `redactSigninReason` at the rendering boundary.
-`AuthEmailChangeReason`, `AuthFactorReason`, `AuthTokenReason`, `AccessTokenReason` and `AuthStoreError` have no equivalent — they are for logs and
-branching only ([`FORGE_ERRORS.md`][eh-1c] §1c).
-
-**A session ends at its absolute lifetime or once it goes unused for its idle bound, and revoking a session deletes its row.** The bounds, their
-defaults and the settings that reach AAL2 are [`AUTH_MOUNTING.md`][am-5] §5. Which changes delete a user's other rows, and which delete all of
-them, is [`AUTH_FLOWS.md`][af-3c] §3c and §7. Deleting the row is how a change reaches sessions on devices this request cannot see, whichever
-session storage you chose. The row is keyed by the SHA-256 of the token the cookie carries, never the token, so a read of the table or a
-backup of it opens no session. Under D1 read replication a revocation can lag on another device ([`AUTH_FLOWS.md`][af-8] §8).
-
-**An attempt budget is `auth`'s D1 counter on codes and passwords** — for the emailed code, guesses counted within `guessWindowMs`, which a
-new code does not reset. **A rate limit, the Workers binding `rateLimit` spends, is a different control, and forge ships no numbers for
-it** ([`AUTH_FLOWS.md`][af-8] §8).
-
-**A spent attempt budget the visitor is told about answers `429`.** A step-up refused for too many attempts re-renders the verify page and its
-failure panel at `429`, with `Retry-After` set from the factor's `attemptWindowMs` where it reports one. The primary sign-in folds the throttle into
-"that did not match" and keeps that notice's `422`, so the status says nothing about whether the address has an account
-([`AUTH_FLOWS.md`][af-2b] §2b).
-
-**A credential this runtime cannot verify is never advertised.** `AUTH_SUPPORTED_ALGORITHMS` is the default set. COSE `-8` (Ed25519) and the
-ML-DSA ids `-48`, `-49` and `-50` are opt-in through `algorithms`, each behind a probe that throws at resolution rather than at the first
-sign-in. ML-DSA needs the compatibility flag `webcrypto_modern_algorithms` ([`CRYPTOGRAPHY.md`][cryptography-5] §5).
-
-**Forge's own auth pages default to `Cache-Control: no-store`** and carry `robots: "noindex"`. The header is merged rather than imposed, so a page
-naming its own still wins; a page you route yourself shall set both.
-
-**Pass CSRF as the chain's `csrf` policy.** The chain mints after the session, which the subject resolver reads. The chain order that gets this
-right is [`AUTH_MOUNTING.md`][am-1] §1's.
-
----
-
 ## Gotchas
 
 **Every store method is total, including on input you never validated.** An id that is not a canonical UUID answers what that method calls no
@@ -1266,36 +1291,46 @@ is the one shape with no in-band answer of that kind, so a malformed owner id co
 **`AuthFactorService` is a union discriminated on `enrolment`, at the top level.** Write `if (service.enrolment === "explicit")` to reach
 `beginEnrolment` and `completeEnrolment`.
 
+**If you route a page that serves auth content yourself, set `Cache-Control: no-store` and `robots: "noindex"` on it.** Forge's own auth pages
+default to both ([`AUTH_MOUNTING.md`][am-6] §6).
+
+**An attempt budget is not a rate limit.** The budget is `auth`'s D1 counter on emailed codes, authenticator-app codes and recovery
+codes, and forge ships no rate-limit numbers for
+the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §8).
+
+**Pass CSRF as the chain's `csrf` policy**, in the order [`AUTH_MOUNTING.md`][am-1] §1 gives.
+
 ---
 
 ## See also
 
 - [`docs/AUTH_MOUNTING.md`][am] — the mount: the builders, the order, the guard table, the seams forge does not ship, and embedding one view
 - [`docs/AUTH_FLOWS.md`][af] — every flow end to end, and its limits
-- [`docs/NAMESPACES.md`][namespaces-5h] §5h — the rule binding every `auth` subpath, and why identity is not `security`'s
-- [`warden/canon/libs/BOUNDARIES.md`][boundaries-2c] §2c — why identity is application-layer, and what that buys in testability
+- [`docs/NAMESPACES.md`][n-5h] §5h — the rule binding every `auth` subpath, and why identity is not `security`'s
+- [`warden/canon/libs/BOUNDARIES.md`][b-2c] §2c — why identity is application-layer, and what that buys in testability
 - [`src/session/README.md`][session-readme] — the session the identity rides on, and the cookie under it
 - [`src/form/README.md`][form-readme] — the CSRF policy, and the token every auth mutation carries
-- [`src/storage/README.md`][storage-readme] — the `D1Client` every adapter is built over, and the UUIDv7 set
+- [`src/storage/db/README.md`][db-readme] — the `D1Client` every adapter is built over, and the UUIDv7 set
 - [`src/crypto/README.md`][crypto-readme] — the `crypto` container, and the key ring this namespace signs and seals under
-- [`docs/CRYPTOGRAPHY.md`][cryptography-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
+- [`docs/AUTH_FLOWS.md`][af-7] §7 — how a session ends and is revoked, and why its row holds only a hash of the token
+- [`docs/CRYPTOGRAPHY.md`][c-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
 
 [af]: ../../docs/AUTH_FLOWS.md
-[af-1]: ../../docs/AUTH_FLOWS.md#1-signup
+[af-1]: ../../docs/AUTH_FLOWS.md#1-sign-up-challenges-an-address-never-refuses-it
 [af-10]: ../../docs/AUTH_FLOWS.md#10-personal-access-tokens
 [af-2a]: ../../docs/AUTH_FLOWS.md#2a-what-each-requirement-demands
 [af-2b]: ../../docs/AUTH_FLOWS.md#2b-what-the-visitor-is-told
 [af-2c]: ../../docs/AUTH_FLOWS.md#2c-where-a-resolution-sends-the-visitor
-[af-3]: ../../docs/AUTH_FLOWS.md#3-passkeys
-[af-3c]: ../../docs/AUTH_FLOWS.md#3c-management
+[af-3]: ../../docs/AUTH_FLOWS.md#3-passkey-ceremonies-take-two-endpoints
+[af-3c]: ../../docs/AUTH_FLOWS.md#3c-managing-passkeys-from-the-account-page
 [af-3d]: ../../docs/AUTH_FLOWS.md#3d-prf-output-stays-in-the-page
-[af-5]: ../../docs/AUTH_FLOWS.md#5-email-change
-[af-6]: ../../docs/AUTH_FLOWS.md#6-admin-management
+[af-5]: ../../docs/AUTH_FLOWS.md#5-email-change-takes-two-links
+[af-6]: ../../docs/AUTH_FLOWS.md#6-administrators-manage-accounts-under-guards
 [af-7]: ../../docs/AUTH_FLOWS.md#7-sessions-and-security-events
 [af-8]: ../../docs/AUTH_FLOWS.md#8-limits-in-this-release
-[af-9]: ../../docs/AUTH_FLOWS.md#9-recovery--no-lost-value-locks-an-account-out-or-lets-it-in-on-less
-[af-9b]: ../../docs/AUTH_FLOWS.md#9b-a-held-factor-is-passed-before-any-enrolment
-[af-9c]: ../../docs/AUTH_FLOWS.md#9c-recovery-codes
+[af-9]: ../../docs/AUTH_FLOWS.md#9-recovery-never-locks-out-or-weakens-an-account
+[af-9b]: ../../docs/AUTH_FLOWS.md#9b-a-held-factor-is-passed-before-any-enrollment
+[af-9c]: ../../docs/AUTH_FLOWS.md#9c-recovery-codes-sit-beside-second-factors
 [af-9e]: ../../docs/AUTH_FLOWS.md#9e-the-administrators-reset-is-the-last-resort
 [am]: ../../docs/AUTH_MOUNTING.md
 [am-1]: ../../docs/AUTH_MOUNTING.md#1-the-mount-in-order
@@ -1306,25 +1341,26 @@ is the one shape with no in-band answer of that kind, so a malformed owner id co
 [am-6]: ../../docs/AUTH_MOUNTING.md#6-embedding-an-auth-view-in-your-own-page
 [am-7]: ../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
 [am-8]: ../../docs/AUTH_MOUNTING.md#8-turnstile-on-the-anonymous-forms
-[boundaries-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
+[b-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
+[c-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
+[c-7b]: ../../docs/CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [crypto-readme]: ../crypto/README.md
-[cryptography-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
+[db-readme]: ../storage/db/README.md
 [dm]: ../../docs/DATABASE_MANAGEMENT.md
 [dm-5]: ../../docs/DATABASE_MANAGEMENT.md#5-the-migration-lint-rules
-[eh-1c]: ../../docs/FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
-[eh-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fe-1c]: ../../docs/FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
+[fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [form-readme]: ../form/README.md
 [form-readme-refusal]: ../form/README.md#answering-a-refusal-yourself
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
-[keyring-frame]: ../crypto/keyring/README.md#what-a-frame-is
 [keyring-readme]: ../crypto/keyring/README.md
-[namespaces-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
+[n-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-6]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
 [session-readme]: ../session/README.md
 [sh-4e]: ../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-8]: ../../docs/SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret
-[storage-readme]: ../storage/README.md
 [ucr-2a]: ../../docs/UI_CLIENT_RUNTIME.md#2a-state-only-islands-versus-contract-bearing-scopes

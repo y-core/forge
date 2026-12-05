@@ -1,0 +1,200 @@
+---
+title: R2 object store
+description: "Store, serve and hand out signed links to objects in an R2 bucket, with every call answering a `Result`."
+audience: consumer
+---
+
+# `@y-core/forge/storage/r2`
+
+You store files a Worker receives or produces — uploads, reports, images — in an R2 bucket and serve them back without exposing the bucket. The
+store validates each key, infers a safe content type, serves an object as a ready `Response`, and answers each call with a `Result`.
+
+```ts
+import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+```
+
+---
+
+## Getting started
+
+Validate the binding once at app level and resolve the store in each handler, exactly as for KV
+([`src/storage/kv/README.md`][kv-start]):
+
+```ts
+import { resolveObjectStore, validateR2Binding } from "@y-core/forge/storage/r2";
+
+app.use("*", validateR2Binding("ASSETS"));
+
+const assets = resolveObjectStore<Bindings>(c, { binding: (c) => c.env.ASSETS, store: { prefix: "uploads" } })!;
+```
+
+To run without the bucket in development, pass `required: false` as [`src/storage/kv/README.md`][kv-dev] shows for KV.
+
+---
+
+## Storing and serving files from R2
+
+`createObjectStore` takes an `ObjectStorageBackend`, not a bucket; `r2Backend` adapts one. Serving is built in, so a download route is two calls.
+
+```ts
+import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+
+const assets = createObjectStore(r2Backend(c.env.ASSETS), { prefix: "uploads" });
+
+async function uploadAndServe() {
+  const put = await assets.put("avatars/42.png", imageBytes, { contentType: "image/png" });
+  if (!put.ok) return new Response("Upload failed", { status: 503 });
+
+  const served = await assets.serveObject(c.request, "avatars/42.png", { cacheControl: "public, max-age=3600" });
+  return served.ok ? served.data : new Response("Unavailable", { status: 503 });
+}
+```
+
+A key that starts with `/` or carries a `.` or `..` segment is rejected, and reaches the caller as `{ ok: false, error }` like any other failure —
+so an untrusted key goes to the store, never straight to the backend.
+
+**When `contentType` is omitted, `put` infers it from the key's extension** — **except for the extensions a browser would execute**
+(`ACTIVE_CONTENT_EXTENSIONS`), which infer `application/octet-stream` because a key is routinely a filename someone else chose
+([`STORAGE_BINDINGS.md`][sb-3b] §3b). Pass an explicit `contentType` for an asset you trust, and it is used unchanged.
+
+**Pass `sha256` to have R2 check the body before it stores it.** Give the digest you expect, as a hex string or as raw bytes; a body that does
+not match is refused, nothing is written, and `put` returns `{ ok: false, error }`:
+
+```ts
+const put = await assets.put("reports/q3.pdf", pdfBytes, { contentType: "application/pdf", sha256: expectedDigestHex });
+```
+
+This covers a single `put` only. R2's multipart upload accepts no checksum for a part, and a completed multipart object carries no SHA-256.
+
+**A stored active type is neutralized on the way out too.** `serveObject` serves any object whose stored `Content-Type` is active as
+`Content-Disposition: attachment` under `Content-Security-Policy: sandbox`, unless you passed a `contentDisposition` of your own — so an app that
+deliberately stored `image/svg+xml` still cannot have it rendered as a document on its own origin by a direct navigation. The rest of that posture,
+and the statuses and headers `serveObject` produces, are [`STORAGE_BINDINGS.md`][sb-3b] §3b's.
+
+The free `serveObject(backend, request, key, options?)` is the same machinery without the `Result` wrapper — a bare `Response`:
+
+```ts
+import { r2Backend, serveObject } from "@y-core/forge/storage/r2";
+
+const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, key, { contentDisposition: "attachment" });
+```
+
+---
+
+## Reading, listing and deleting objects
+
+`get` answers the object with its body, `head` answers its metadata alone, and each answers `null` for a key that holds nothing. `list` takes a
+`prefix` relative to the store's own and strips the store's prefix from every key it returns. `delete` takes one key or an array of keys.
+
+```ts
+import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+
+const assets = createObjectStore(r2Backend(c.env.ASSETS), { prefix: "uploads" });
+
+const avatar = await assets.get("avatars/42.png"); // ObjectBody | null
+if (avatar.ok && avatar.data) console.log(await avatar.data.text());
+
+const meta = await assets.head("avatars/42.png"); // StoredObject | null, no body
+const page = await assets.list({ prefix: "avatars/", limit: 100 }); // { objects, truncated, cursor? }
+if (page.ok) await assets.delete(page.data.objects.map((object) => object.key));
+```
+
+The keys `list` returns are the keys you wrote, so they go straight back into `get` or `delete`. Every key passes the same check as `put`.
+
+---
+
+## Handing out a temporary download link
+
+A signed URL delegates GET access to one object for a fixed window without exposing the bucket. The ring's secret is a binding of its own,
+checked by `KeyRingSecretSchema` as a field of the env schema you hand to `validateBindings` or `validateEnv`
+([Validating bindings before anything reads them][app-bindings]).
+
+```ts
+import { importKeyRing, KeyRingSecretSchema, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { createSignedObjectUrl, r2Backend, serveObject, verifySignedObjectUrl } from "@y-core/forge/storage/r2";
+import { v } from "@y-core/forge/validation";
+
+const EnvSchema = v.object({ SIGNED_URL_KEY_RING: KeyRingSecretSchema /* , …the rest of your bindings */ });
+
+const ring = await importKeyRing(parseKeyRingSecrets(c.env.SIGNED_URL_KEY_RING)); // a secret binding — never a literal
+
+const url = await createSignedObjectUrl(ring, c.request.url, "avatars/42.png", { expiresInSeconds: 600 });
+
+// On the receiving route:
+async function receive() {
+  const verdict = await verifySignedObjectUrl(ring, c.request.url);
+  if (!verdict.ok) return new Response("Forbidden", { status: 403 }); // log verdict.error; do not echo it
+  return serveObject(r2Backend(c.env.ASSETS), c.request, verdict.data);
+}
+```
+
+`expiresInSeconds` takes its default from [`signing.ts`](signing.ts) and shall be a whole number of seconds from 1 up to
+`MAX_SIGNED_URL_LIFETIME`, or signing throws. The refusal reasons, what the HMAC covers, the order the checks run in, and why the reason belongs in
+your logs rather than in the response are [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
+
+To guard a whole download route, mount `signedObjectLink` in front of it. It verifies the request URL, refuses a bad link with a bare 403 and
+logs the reason, and hands the handler the verified key through `signedObjectKey`. Pass `onRefuse` to answer a refusal another way.
+
+```ts
+import { importKeyRing, parseKeyRingSecrets } from "@y-core/forge/crypto/keyring";
+import { r2Backend, serveObject, signedObjectKey, signedObjectLink } from "@y-core/forge/storage/r2";
+
+app.use("/download/*", signedObjectLink<Bindings>({ ring: (env) => importKeyRing(parseKeyRingSecrets(env.SIGNED_URL_KEY_RING)) }));
+// In the handler:
+const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
+```
+
+**Signed URLs sign under a secret of their own** ([`STORAGE_BINDINGS.md`][sb-3c] §3c): reusing the CSRF secret would tie the two rotations together.
+The ring signs under a `signed-url` subkey, and both functions throw on the auth key ring.
+
+---
+
+## Rotating the signed-URL secret
+
+Prepend the new secret to the ring variable, comma-joined, and deploy:
+
+```bash
+SIGNED_URL_KEY_RING=9c1e…,ab3f…
+```
+
+Links minted after the deploy carry the new secret's key id; links already handed out keep verifying against the old one.
+
+**Remove the old secret only once `MAX_SIGNED_URL_LIFETIME` has passed since the deploy.** No link outlives that, so nothing still
+valid depends on the old secret. Remove it earlier and every unexpired link it signed answers `"unknown-key"`.
+
+**A leaked secret is removed at once, not after the wait.** Every link it signed dies with it — that is the point, and the price. Re-issue the
+links you still need under the new secret. The retention rule is [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
+
+---
+
+## Testing against a fake bucket
+
+`fakeR2` from `@y-core/forge/testing` stands in for the bucket the way `fakeKV` stands in for a namespace
+([`src/storage/kv/README.md`][kv-test]):
+
+```ts
+import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+import { fakeR2 } from "@y-core/forge/testing";
+
+const store = createObjectStore(r2Backend(fakeR2({ "uploads/a.txt": "hello" })));
+```
+
+Seed it with the full stored key: a store with `prefix: "uploads"` keeps `a.txt` at `uploads/a.txt`.
+
+---
+
+## See also
+
+- [`docs/STORAGE_BINDINGS.md`][sb] §3 — the rulings on the object store: serving, active content types and signed URLs
+- [`src/crypto/keyring/README.md`][keyring-readme] — the key ring a signed URL signs under
+- [`src/storage/README.md`][storage-readme] — the D1, KV and backup clients beside this one
+
+[app-bindings]: ../../app/README.md#validating-bindings-before-anything-reads-them
+[keyring-readme]: ../../crypto/keyring/README.md
+[kv-dev]: ../kv/README.md#running-without-a-binding-in-development
+[kv-start]: ../kv/README.md#getting-started
+[kv-test]: ../kv/README.md#testing-against-a-fake-namespace
+[sb]: ../../../docs/STORAGE_BINDINGS.md
+[sb-3b]: ../../../docs/STORAGE_BINDINGS.md#3b-serveobject--direct-response-from-a-backend
+[sb-3c]: ../../../docs/STORAGE_BINDINGS.md#3c-signed-urls-for-secure-object-access
+[storage-readme]: ../README.md

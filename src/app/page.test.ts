@@ -1249,7 +1249,7 @@ describe("definePage — error reporting", () => {
     expect(record.data?.source).toBe("page");
     expect(record.level).toBe("error");
     expect(record.message).toBe("Page handler threw");
-    const error = record.data?.error as { type: string; detail: string; stack?: string };
+    const error = record.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
     expect(error.detail).toBe("view exploded");
     expect(typeof error.stack).toBe("string");
@@ -1275,7 +1275,7 @@ describe("definePage — error reporting", () => {
 
     const attribution = capture.records.find((r) => r.message === "definePage onError threw")!;
     expect(attribution.level).toBe("error");
-    expect(attribution.data).toMatchObject({ error: { detail: "hook exploded" }, original: { detail: "view exploded" } });
+    expect(attribution.data).toMatchObject({ thrown: { detail: "hook exploded" }, original: { detail: "view exploded" } });
     expect(capture.records.some((r) => r.message === "Unhandled error")).toBe(true);
   });
 });

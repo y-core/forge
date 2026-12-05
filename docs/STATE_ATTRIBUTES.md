@@ -4,11 +4,13 @@ description: "The data-* vocabulary a forge element emits: the state hooks both 
 audience: consumer
 ---
 
-# State and Presentational Attributes
+# State and presentational attributes
 
 > Owns every `data-*` attribute a forge element emits and the declarations they are drawn from: the state hooks in
 > `src/ui/contracts/state-attrs.ts`, the presentational enums and the island payload in `src/ui/contracts/`, the `data-slot` token, and the
 > conformance sweep that fails when an element emits a name no declaration carries.
+>
+> Reader: a contributor who adds a `data-*` attribute to a forge element, or a developer who styles or scripts against one.
 >
 > Defers to: [`UI_SSR_COMPONENTS.md`][usc-1m] §1m for the prop vocabulary the presentational attributes mirror, and
 > [`UI_CLASS_COMPOSITION.md`][ucc-1a] §1a and §1e for class precedence and the recipe layer; [`UI_CLIENT_RUNTIME.md`][ucr-3c] §3c for the
@@ -18,19 +20,19 @@ audience: consumer
 
 ## 0. Quick Reference
 
-- §1 State Attribute Contract: one declaration that two tiers agree on
-- §1a Presence, Not Value: why `data-selected` and never `data-selected="true"`
-- §1b ARIA States Are Not Styling Hooks: why both are emitted
-- §1c The Caller Is Authoritative: class precedence and state precedence as one rule
-- §1d Busy Is Server-Stamped; Requests Are Not: the writers, and what stays htmx's
-- §2 Presentational Attributes Are Declared Too: the enum half of the vocabulary, and the frozen-hook technique it keeps
-- §3 Island Payload Is Not a State Enum: why the serialized state carries its own attribute name
-- §4 The Sweep Is Closed-World: the inverted assertion, the stateful probe, and the independent override expectation
-- §5 The `data-slot` Token: the addressable root, and the wrapper splits that are declared rather than silent
+- §1 State attribute contract: one declaration that two tiers agree on
+- §1a Presence, not value: why `data-selected` and never `data-selected="true"`
+- §1b ARIA states are not styling hooks: why both are emitted
+- §1c The caller is authoritative: class precedence and state precedence as one rule
+- §1d Busy is server-stamped; requests are not: the writers, and what stays htmx's
+- §2 Presentational attributes are declared too: the enum half of the vocabulary, and the frozen-hook technique it keeps
+- §3 Island payload is not a state enum: why the serialized state carries its own attribute name
+- §4 The sweep is closed-world: the inverted assertion, the stateful probe, and the independent override expectation
+- §5 The `data-slot` token: the addressable root, and the wrapper splits that are declared rather than silent
 
 ---
 
-## 1. State Attribute Contract
+## 1. State attribute contract
 
 **State attributes are the styling hooks CSS matches on, declared once in `src/ui/contracts/state-attrs.ts`, which both tiers import.** The server
 component and the browser controller write them in two places that cannot see each other, and drift between them is silent: the selector stops
@@ -47,7 +49,7 @@ styles against a rule that can never match. A hook describing a state no selecto
 **`data-selected` is not `data-checked`.** ARIA models tab selection as `aria-selected`, not `aria-checked`, so reusing `data-checked` would
 announce a tab as a radio. Calling it structural rather than a state would be false, because it is a state a stylesheet reacts to.
 
-### 1a. Presence, Not Value
+### 1a. Presence, not value
 
 <!-- rule:forge-state-presence-empty --> `[data-selected]` is a cheaper and a more honest selector, and a false state emits nothing at all. The
 declaration marks the few valued attributes as such: they carry a choice rather than a flag. `data-state` is the valued state a component computes
@@ -56,7 +58,7 @@ from its own enum, and it is never a serialized payload (§3).
 **A state the platform already exposes is not in the table** ([`UI_SSR_COMPONENTS.md`][usc-3e] §3e); republishing it as a `data-` flag would be a
 second copy of a fact forge does not own.
 
-### 1b. ARIA States Are Not Styling Hooks
+### 1b. ARIA states are not styling hooks
 
 **A component emits both** — `aria-pressed="true"` beside `data-pressed` — and that duplication is deliberate. `aria-*` keeps its `"true"` /
 `"false"` string form because WAI-ARIA requires it. The `data-` hook beside it exists so that **CSS never has to read ARIA**: a stylesheet matching
@@ -70,7 +72,7 @@ a tab and `aria-current` on a carousel dot.
 <!-- rule:forge-client-repaint-pinned --> Two pieces of code write the two halves, so a repaint that drifts on one half alone passes any test that
 reads only the other.
 
-**The pairing is a licence to emit the hook, not to emit it unreconciled**: a `data-` attribute no controller updates and no stylesheet reads is
+**The pairing is a license to emit the hook, not to emit it unreconciled**: a `data-` attribute no controller updates and no stylesheet reads is
 deleted rather than kept for symmetry, which is why `Toggle` and `ToggleGroup.Item` emit no `data-pressed`.
 
 **`aria-orientation` is emitted on both axes, including the role's default**, where the design reference omits the default value. An attribute
@@ -78,13 +80,13 @@ present exactly when a caller passed a non-default is one a test has to assert t
 `Slider` is the exception: it renders a native `<input type="range">`, which is horizontal without the attribute, so it emits
 `aria-orientation` only on the vertical axis.
 
-### 1c. The Caller Is Authoritative
+### 1c. The caller is authoritative
 
 <!-- rule:forge-state-attrs-before-caller-props --> **The caller is authoritative over both the class list and the state attributes** — the same
 principle as class precedence ([`UI_CLASS_COMPOSITION.md`][ucc-1a] §1a) on a different mechanism, which `src/ui/conformance.test.tsx` asserts for
 every participating component.
 
-### 1d. Busy Is Server-Stamped; Requests Are Not
+### 1d. Busy is server-stamped; requests are not
 
 **A busy component emits `data-busy` beside `aria-busy="true"`**, for §1b's reason on a second mechanism: `state-busy`
 ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e) is what paints it, and a rule reading `[aria-busy="true"]` would key the paint off an accessibility
@@ -100,7 +102,7 @@ stamp only what it can keep true ([`UI_SSR_COMPONENTS.md`][usc-3e] §3e); the ru
 
 ---
 
-## 2. Presentational Attributes Are Declared Too
+## 2. Presentational attributes are declared too
 
 <!-- rule:forge-attr-vocabulary-via-helper --> The enum half of the vocabulary — the styling hooks that carry a _choice_ rather than a flag,
 `data-tone` and `data-size` among them — is declared beside the state half. A string literal in the component that emits one recreates the problem
@@ -113,7 +115,7 @@ drawn from the ratified vocabulary becomes an attribute drawn from the same name
 <!-- rule:forge-attr-table-no-dynamic-key --> **The frozen-hook technique from `state-attrs.ts` carries over unchanged**: a runtime member access on
 the declaration table retains the whole table in every consumer bundle, so the attribute names are reached as frozen module-scope constants.
 
-## 3. Island Payload Is Not a State Enum
+## 3. Island payload is not a state enum
 
 <!-- rule:forge-island-state-attr --> One shared name would carry two grammars — a component's enum and a JSON object — that the reading code cannot
 tell apart: `hydrateState` throws unless the value parses to a JSON object, so a component spreading `...rest` onto an element that also carries an
@@ -122,7 +124,7 @@ enum would make `resume()` throw from markup that type-checks.
 **The split is by name, not by a parse-and-guess**, because a tolerant reader would swallow a corrupt payload, the failure `resume()`
 exists to report.
 
-## 4. The Sweep Is Closed-World
+## 4. The sweep is closed-world
 
 **The sweeps assert that every `data-*` a forge element emits is declared** — in the state table, in §2's presentational set, or in the wiring
 vocabulary, which carries its reason beside each name. They never filter the rendered attributes to the declared set first, because that would make
@@ -150,7 +152,7 @@ never sees.
 input equals itself; the override case states the caller's value literally, so a change to the declaration cannot silently rewrite what the test
 demands.
 
-## 5. The `data-slot` Token
+## 5. The `data-slot` token
 
 **Every forge element a caller may need to reach carries a `data-slot`, and a root composes its own token with an inherited one rather than
 hardcoding it** — `slotToken(own, inherited)`, so a component nested inside another stays addressable as both (`forge-data-slot-merged`).
@@ -165,6 +167,6 @@ its placement in the tree, and the sweep's table is already the record.
 
 [ucc-1a]: ./UI_CLASS_COMPOSITION.md#1a-conflict-resolution-the-fail-open-boundary-and-the-memo
 [ucc-1e]: ./UI_CLASS_COMPOSITION.md#1e-the-utility-recipe-layer
-[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resumable-scopes
+[ucr-3c]: ./UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only
 [usc-1m]: ./UI_SSR_COMPONENTS.md#1m-the-prop-vocabulary
 [usc-3e]: ./UI_SSR_COMPONENTS.md#3e-stamp-only-what-the-server-can-keep-true

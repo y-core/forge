@@ -131,6 +131,27 @@ returns the typed env.
 
 ---
 
+## Answering a refusal from your own guard
+
+A guard of your own can answer through the hook the chain declared, so its refusal takes the same medium as forge's guards. When
+`applyMiddlewareChain` is given an `onRefuse`, it publishes the hook on `refuseHookCtx` for every request
+([`src/app/README.md`][app-readme]). Read it with `getOptional`, and keep your own answer for a chain that declared none:
+
+```ts
+import { getAppContext, type Middleware, type Refusal, refuseHookCtx } from "@y-core/forge/context";
+
+const requireStaff: Middleware = async (context, next) => {
+  if (isStaff(context)) return next();
+  const refusal: Refusal = { guard: "admin", status: 403 };
+  const answer = await refuseHookCtx.getOptional(context)?.(getAppContext(context), refusal);
+  return answer ?? new Response("Forbidden", { status: 403 });
+};
+```
+
+The hook may decline with `undefined`, so the fallback answer is not optional.
+
+---
+
 ## Building a value once per env
 
 `memoizePerEnv(compute)` turns `(env) => T` into `(c) => Promise<T>` that computes once for each `env` object. Every request that one Worker
@@ -176,7 +197,7 @@ rejected value.
 [config-readme]: ../config/README.md
 [fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [logging-readme]: ../logging/README.md
-[ram-4]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4-context-namespace
+[ram-4]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4-context-is-a-public-subpath
 [ram-4a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor
 [ram-5d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#5d-the-appcontext-surface
 [sb]: ../../docs/STORAGE_BINDINGS.md

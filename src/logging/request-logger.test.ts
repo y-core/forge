@@ -231,7 +231,7 @@ describe("requestLogger — per-request summary record", () => {
     const detail = records[0]!;
     expect(detail.level).toBe("error");
     expect(detail.message).toBe("Unhandled error");
-    const error = detail.data?.error as { type: string; detail: string; stack?: string };
+    const error = detail.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
     expect(error.detail).toBe("handler exploded");
     expect(typeof error.stack).toBe("string");
@@ -269,7 +269,7 @@ describe("requestLogger — per-request summary record", () => {
     expect(records.map((r) => r.message)).toStrictEqual(["request.failed", "Unhandled error"]);
     const rec = records[0]!;
     expect(rec.level).toBe("error");
-    const error = rec.data?.error as { type: string; detail: string; stack?: string };
+    const error = rec.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
     expect(error.detail).toBe("middleware exploded");
     expect(typeof error.stack).toBe("string");
@@ -393,7 +393,7 @@ describe("requestLogger — a failing channel never changes the request outcome"
 
     expect(res.status).toBe(500);
     const detail = records.find((r) => r.message === "Unhandled error");
-    expect((detail?.data?.error as { detail: string } | undefined)?.detail).toBe("middleware exploded");
+    expect((detail?.data?.thrown as { detail: string } | undefined)?.detail).toBe("middleware exploded");
   });
 });
 
@@ -417,13 +417,13 @@ describe("requestLogger — persisted error detail", () => {
 
     await app.request("/boom");
 
-    const live = records[0]!.data?.error as { type: string; detail: string; stack?: string };
+    const live = records[0]!.data?.thrown as { type: string; detail: string; stack?: string };
     expect(typeof live.stack).toBe("string");
 
-    const stored = persisted.map((raw) => JSON.parse(raw) as { message: string; data?: { error?: Record<string, unknown> } });
+    const stored = persisted.map((raw) => JSON.parse(raw) as { message: string; data?: { thrown?: Record<string, unknown> } });
     const storedDetail = stored.find((r) => r.message === "Unhandled error");
     expect(storedDetail).toBeDefined();
-    expect(storedDetail?.data?.error).toStrictEqual({ type: "Error", detail: "handler exploded" });
+    expect(storedDetail?.data?.thrown).toStrictEqual({ type: "Error", detail: "handler exploded" });
   });
 });
 
@@ -570,11 +570,11 @@ describe("requestLogger — onChannelError", () => {
     expect(await res.text()).toBe("ok");
     expect(capturedErrors).toHaveLength(2);
     const report = JSON.parse(capturedErrors[0]!);
-    expect(Object.keys(report)).toStrictEqual(["error", "level", "prefix", "message", "timestamp"]);
+    expect(Object.keys(report)).toStrictEqual(["thrown", "level", "prefix", "message", "timestamp"]);
     expect(report.message).toBe("log channel write failed");
     expect(report.prefix).toBe("logger");
     expect(report.level).toBe("error");
-    expect(report.error).toStrictEqual({ type: "Error", detail: "kv down", stack: boom.stack });
+    expect(report.thrown).toStrictEqual({ type: "Error", detail: "kv down", stack: boom.stack });
   });
 });
 
@@ -638,12 +638,12 @@ describe("requestLogger — the real consoleChannel on a cyclic data payload, re
 
     expect(capturedErrors).toHaveLength(1);
     const report = JSON.parse(capturedErrors[0]!);
-    expect(Object.keys(report)).toStrictEqual(["error", "level", "prefix", "message", "timestamp"]);
+    expect(Object.keys(report)).toStrictEqual(["thrown", "level", "prefix", "message", "timestamp"]);
     expect(report.message).toBe("log channel write failed");
     expect(report.prefix).toBe("logger");
     expect(report.level).toBe("error");
-    expect(report.error.type).toBe(expected.type);
-    expect(report.error.detail).toBe(expected.detail);
+    expect(report.thrown.type).toBe(expected.type);
+    expect(report.thrown.detail).toBe(expected.detail);
   });
 
   it("the summary record still reaches the log stream, so the request is not lost from the record", async () => {

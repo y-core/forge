@@ -55,21 +55,21 @@
   },
   "scripts": {
     "eval": "bun run src/tooling/dev/eval/bin.ts",
-    "fix": "bun run src/tooling/root/bin.ts verify --fix",
+    "fix": "bun run src/tooling/root/bin.ts verify --root . --fix",
     "gen:bundles": "bun run src/tooling/gate/checks/bundle.ts",
     "gen:d1-baseline": "bun run src/tooling/dev/d1-baseline.ts && bun fmt --no-script src/tooling/db/backup/baseline-dump.fixture.ts",
     "gen:icc": "bun run src/tooling/gate/checks/icc-profile.ts && bun fmt --no-script src/render/pdf/icc.ts",
     "gen:class-groups": "bun run src/tooling/gate/checks/class-groups.ts && bun fmt --no-script src/ui/core/utils/class-groups.ts",
     "gen:design-scale": "bun run src/tooling/gate/checks/design-scale.ts && bun fmt --no-script src/tooling/lint/data/design-scale.ts",
-    "lint": "bun run src/tooling/root/bin.ts verify --only lint",
-    "release": "bun run src/tooling/root/bin.ts release",
+    "lint": "bun run src/tooling/root/bin.ts verify --root . --only lint:types",
+    "release": "bun run src/tooling/root/bin.ts release --root .",
     "test": "bun test",
     "test:browser": "playwright test --project=chromium",
     "test:workerd": "playwright test --project=workerd",
-    "verify": "bun run src/tooling/root/bin.ts verify",
-    "verify:static": "bun run src/tooling/root/bin.ts verify --tier static",
-    "verify:unit": "bun run src/tooling/root/bin.ts verify --tier unit",
-    "verify:scheduled": "bun run src/tooling/root/bin.ts verify --tier scheduled",
+    "verify": "bun run src/tooling/root/bin.ts verify --root .",
+    "verify:static": "bun run src/tooling/root/bin.ts verify --root . --tier static",
+    "verify:unit": "bun run src/tooling/root/bin.ts verify --root . --tier unit",
+    "verify:scheduled": "bun run src/tooling/root/bin.ts verify --root . --tier scheduled",
     "prepublishOnly": "bun run verify:scheduled"
   },
   "sideEffects": [
@@ -297,6 +297,10 @@
     "./render/pdf/audit": {
       "types": "./src/render/pdf/audit/mod.ts",
       "import": "./src/render/pdf/audit/mod.ts"
+    },
+    "./render/pdf/build": {
+      "types": "./src/render/pdf/build/mod.ts",
+      "import": "./src/render/pdf/build/mod.ts"
     },
     "./render/pdf/fonts": {
       "types": "./src/render/pdf/fonts/mod.ts",

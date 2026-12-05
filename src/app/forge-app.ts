@@ -359,7 +359,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     // for. Checked before the override so a consumer's page is not built for a gone request.
     if (context.request.signal.aborted) return new Response(null, { status: 499 });
     const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
-    log.error("Unhandled error", { error: serializeError(err) });
+    log.error("Unhandled error", { thrown: serializeError(err) });
     const res = await this._renderError(err, context, log);
     // Nothing else covers the core: `requestLogger`'s `finally` has already run on the guard-throw path,
     // and the fallback logger has no middleware to flush it at all.
@@ -379,7 +379,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       return this._logger(env);
     } catch (err) {
       const log = createLogger("app");
-      log.error("createApp logger threw", { error: serializeError(err) });
+      log.error("createApp logger threw", { thrown: serializeError(err) });
       return log;
     }
   }
@@ -389,7 +389,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       try {
         return await this._onError(err, context);
       } catch (overrideErr) {
-        log.error("onError override threw", { error: serializeError(overrideErr), original: serializeError(err) });
+        log.error("onError override threw", { thrown: serializeError(overrideErr), original: serializeError(err) });
       }
     }
     // Only ever echoed, never generated here: an id exists only where `requestId` middleware ran.

@@ -6,6 +6,7 @@ import { CONTRAST_PAIRS, CRITERION } from "../../ui/contracts/theme/contrast-pai
 import { loadWranglerConfig } from "../cf/config/parse";
 import { defaultEnvFlags, regenerateCommand, renderEnvSchema } from "../cf/gen/cf-env-command";
 import { declaresSecrets } from "../cf/gen/cf-env-gen";
+import { resolveAppRoot } from "../cli/app-root";
 import { loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import { captureStreams } from "../cli/proc";
@@ -176,7 +177,7 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
   const sources = options.sources ?? ["src/", "tests/"];
   const tests = options.tests ?? ["tests/"];
   const assetOut = options.assetOut ?? ".forge/assets.ts";
-  const root = options.root ?? process.cwd();
+  const root = resolveAppRoot(options.root);
 
   const steps: Step[] = [];
 

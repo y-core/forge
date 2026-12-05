@@ -10,29 +10,29 @@ surface. Everything here is Tier 2 — a written brief may rebut any of it. A br
 (`forge-ui-focus-ring`, `forge-ui-hit-target`, `forge-ui-reduced-motion`); see [`../floor.md`][floor].
 
 The through-line: **forge already implements the interaction models.** Almost every rule below is "call the controller forge ships" rather than
-"write this behaviour".
+"write this behavior".
 
 ---
 
 ## 0. Quick Reference
 
-- §1 Focus: one ring, one token, drawn inside the control, and the `focus-visible` variant
+- §1 Focus: the ring and the target: one ring, one token, drawn inside the control, and the `focus-visible` variant
 - §1a The ring token and where it is drawn: why `--ring` is a solid step, and the outset exception
 - §1b `focus-visible`, never bare `focus`: the ring that flashes on every mouse press
 - §1c Fixing an undersized target: move up the size scale rather than padding a smaller control
-- §2 Keyboard: adopt the shipped composite models rather than writing a second one
+- §2 Adopt forge's composite keyboard models: adopt the shipped composite models rather than writing a second one
 - §2a `mountRovingFocus` and the radio exception: what the controller supplies, and where the platform already does
 - §2b The initial tab stop: `ACTIVE_COMPOSITE_ITEM`, and why `Toolbar` does not derive it
 - §2c Listbox shapes and registered scopes: where focus lives during the interaction, and who mounts the controller
 - §3 Disabled, read-only, hidden: three ways to withhold a control, and what each one tells the reader
-- §4 Motion: one moment per interaction, at the ratified motion dial
+- §4 Motion as response, never performance: one moment per interaction, at the ratified motion dial
 - §4a Declarative entry and exit: `starting:`, `transition-discrete`, and keeping a popover in the top layer
 - §4b Popups and trigger state: no bare `display` utility, and reading the popup's state with `:has()`
 - §4c Duration and animatable properties: under 200ms in, shorter out, `transform` and `opacity` only
 
 ---
 
-## 1. Focus
+## 1. Focus: the ring and the target
 
 ### 1a. The ring token and where it is drawn
 
@@ -44,7 +44,7 @@ indicator is non-text contrast under WCAG 1.4.11 and has a 3:1 floor of its own,
 [`16-platform.md`][platform] excludes ring, border and outline tokens from the derived form it otherwise asks for.
 
 **Forge's own controls draw that ring _inside_ the element**, through the `focus-ring` utility. An outer ring is wrong on any control that shares an
-edge with a neighbour — inside a `Join` it cuts the group's silhouette in two — and it is not something a caller can correct from the call site.
+edge with a neighbor — inside a `Join` it cuts the group's silhouette in two — and it is not something a caller can correct from the call site.
 
 Inset, the ring is read against the element's **own** surface rather than the page, and `--ring` is a gray step that all but vanishes against
 `--primary` and `--destructive` in light. So a solid fill rings in the same foreground it paints its own label with — already audited at 4.5:1
@@ -53,7 +53,7 @@ floors are `CONTRAST_PAIRS` and `CRITERION` in `src/ui/contracts/theme/contrast-
 in `src/ui/core/utils/tone.ts`.
 
 There is one exception, `focus-ring-outset`: a control whose box **is** its content has no interior to spend two pixels of. An inline `Link`'s ring
-would cross its own glyphs and a 16px checkbox or radio would lose the indicator to it — and neither shares an edge with a neighbour, which is what
+would cross its own glyphs and a 16px checkbox or radio would lose the indicator to it — and neither shares an edge with a neighbor, which is what
 the inset default exists for. `Switch` is the same exception, spelled `peer-focus-visible:` because its track is the input's sibling.
 
 Your own elements carry no tone tokens, so the rule's default classes, `focus-visible:ring-2 focus-visible:ring-ring`, stay the right choice for
@@ -62,7 +62,7 @@ them. Use `focus-ring` when you are composing forge's controls.
 ### 1b. `focus-visible`, never bare `focus`
 
 <!-- rule:forge-ui-interaction-focus-visible --> `focus` fires on a mouse click too, so a ring flashes on every button press and trains the reader
-to ignore it. `focus-visible` is the browser's own judgement about whether the user is navigating by keyboard, and it is a better judgement than any
+to ignore it. `focus-visible` is the browser's own judgment about whether the user is navigating by keyboard, and it is a better judgment than any
 heuristic written at the call site.
 
 The one exception is WebKit, which does not count an arrow- or script-focused radio as `:focus-visible`, so a chip built on a visually hidden
@@ -79,7 +79,7 @@ controls whose boxes disagree by two or three pixels each — visible as a ragge
 ```tsx
 import { Button } from "@y-core/forge/ui/core";
 
-// Wrong — a hand-built box that is neither on the scale nor the same height as its neighbours.
+// Wrong — a hand-built box that is neither on the scale nor the same height as its neighbors.
 <button class="rounded-md px-2.5 py-1.5 text-sm focus:outline-none">Retry</button>;
 
 // Costs: a ragged control row, a focus ring that flashes on mouse clicks, and a target under the floor.
@@ -90,7 +90,7 @@ import { Button } from "@y-core/forge/ui/core";
 
 ---
 
-## 2. Keyboard
+## 2. Adopt forge's composite keyboard models
 
 Forge ships the composite keyboard models. The rule is to adopt them. The reason is not effort: two models on one page make the arrow keys mean
 different things, depending on where the reader is.
@@ -178,7 +178,7 @@ revealed by `focus-within`.
 
 ---
 
-## 4. Motion
+## 4. Motion as response, never performance
 
 Forge ratifies a restrained motion dial for app UI ([`UI_DESIGN_GUIDANCE.md`][udg-8] §8). That setting is what the rules below encode:
 movement that reads as the interface _responding_, and never as the interface performing.

@@ -1,18 +1,16 @@
 ---
 name: warden-review
 description: >
-  Reviews code against this repository's governing corpus — the blocking invariants, the tiered
-  detection commands, the severity calibration and the known-correct patterns that the canon's
-  CODE_REVIEW.md owns — and reports findings that cite the section each rule came from. Use when
-  the user asks for a review of code — a diff, a commit or a range, a branch, a path, or the whole
-  codebase — or a check before committing, or asks whether a change is secure, production-ready or
-  architecturally sound. Takes an optional scope — a commit, a range, a branch, a path, or
-  "everything" — and defaults to the uncommitted working tree.
+  Use when the user asks for a review of code — a diff, a commit or a range, a branch, a path, or the whole codebase — or for a check
+  before committing, or asks whether a change is secure, production-ready or architecturally sound. Reviews the code against this
+  repository's governing corpus — the blocking invariants, the tiered detection commands, the severity calibration and the known-correct
+  patterns that the canon's CODE_REVIEW.md owns — and reports findings that cite the section each rule came from. Takes an optional scope —
+  a commit, a range, a branch, a path, or "everything" — and defaults to the uncommitted working tree.
 argument-hint: "[commit|range|branch|path|everything]"
 disallowed-tools: Edit, Write
 ---
 
-# Warden Review
+# Warden review
 
 Run a code review held to the governing corpus rather than to general taste. The reader is the agent that runs the review. This file routes
 and restates no rule (`AGENT_GUIDE.md` §8).
@@ -41,7 +39,7 @@ Take the scope from the request. Default to the **uncommitted working tree** whe
    receipt the gate wrote for these exact bytes, never from a report that a check was green (`AGENT_WORKFLOW.md` §4, `TESTING.md` §6). The full gate
    is not part of a review.
 3. **Work the tiers in order.** §3a is gated. §3b is one `warden check` run over the scope (`--diff <ref>` or `--files <a,b>`, with `--root` when
-   the tree under review is not the current directory); read each hit against the triage it carries. §3c is judgement. Do not re-inspect by
+   the tree under review is not the current directory); read each hit against the triage it carries. §3c is judgment. Do not re-inspect by
    hand a rule the gate already proves.
 4. **Verify before reporting** (§5). Try to disprove each finding, and keep it only if that fails. Classify each finding per §4. Before you
    report anything that looks wrong, check §6: it lists correct patterns that look wrong.

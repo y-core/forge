@@ -1,4 +1,4 @@
-// HTML's ASCII whitespace set, deliberately not JS `\s`: U+00A0 and the Unicode spaces are legal id
+// HTML's ASCII whitespace set, deliberately not JavaScript's whitespace class: U+00A0 and the Unicode spaces are legal id
 // characters that no parser treats as a token separator.
 /** ASCII whitespace, which separates the ids in an IDREF list. @internal */
 export const IDREF_SEPARATOR: RegExp = /[\t\n\f\r ]/;

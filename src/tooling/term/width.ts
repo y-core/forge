@@ -1,6 +1,3 @@
-// Range tables and the OSC 8 rule transcribed from @visulima/string (MIT, Copyright (c) visulima)
-// https://github.com/visulima/visulima — packages/data-manipulation/string/src/get-string-truncated-width.ts
-
 import { ANSI_PATTERN, CSI, ESC, hasAnsi, RESET } from "./ansi";
 import type { TruncateOptions, TruncateResult, WidthOptions } from "./types";
 

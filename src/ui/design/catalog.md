@@ -3,7 +3,7 @@ title: Component Catalog
 description: "Which component to reach for, for which job — every rule a rebuttable default, with floor ids cited rather than restated."
 ---
 
-# Component Catalog
+# Component catalog
 
 This file says which component to reach for first, for each job a builder names. It is for anyone composing a forge UI surface. The Floor
 (`floor.md`) says what you may never do; this file holds rebuttable defaults, and cites Floor ids rather than restating them.
@@ -12,29 +12,29 @@ This file says which component to reach for first, for each job a builder names.
 
 ## 0. Quick Reference
 
-- §1 Job → Component: the routing table, keyed by the job as a builder would say it
-- §1a Actions, Status and Notification: buttons, badges, alerts, toasts, flashes
-- §1b Overlays and Disclosure: dialogs, popovers, menus, tooltips, drawers, tabs, accordions
-- §1c Containers and Separation: cards, separators, scroll areas, joins, stacks
-- §1d Waiting, Progress and Identity: skeletons, spinners, progress, meters, avatars
-- §1e Forms and Input: which control takes which kind of value
-- §1f Data Display and Navigation: tables, empty states, stats, links, breadcrumbs, pagination
-- §1g The Application Shell: navbar, dock, toolbar, theme toggle, bound controls
-- §2 Choosing Between Near Neighbours: the close pairs, and the test that separates each
-- §2a Actions and Confirmation: one primary per surface, and when a confirmation earns its dialog
-- §2b Waiting and Notification: skeleton against spinner, alert against toast
-- §2c Overlays and Disclosure: the lightest overlay the job survives, and tabs against accordion
-- §2d Choosing an Input Control: option count, the field wrapper, and which barrel to import from
-- §2e Containers and Bounded Regions: when a card earns its elevation, when a scroll region does
-- §3 Wrong Tool → Right Tool: the common wrong substitutions, and what decides each
+- §1 Which component each job takes: the routing table, keyed by the job as a builder would say it
+- §1a Actions, status and notification: buttons, badges, alerts, toasts, flashes
+- §1b Overlays and disclosure: dialogs, popovers, menus, tooltips, drawers, tabs, accordions
+- §1c Containers and separation: cards, separators, scroll areas, joins, stacks
+- §1d Waiting, progress and identity: skeletons, spinners, progress, meters, avatars
+- §1e Forms and input: which control takes which kind of value
+- §1f Data display and navigation: tables, empty states, stats, links, breadcrumbs, pagination
+- §1g The application shell: navbar, dock, toolbar, theme toggle, bound controls
+- §2 Choosing between near neighbors: the close pairs, and the test that separates each
+- §2a Actions and confirmation: one primary per surface, and when a confirmation earns its dialog
+- §2b Waiting and notification: skeleton against spinner, alert against toast
+- §2c Overlays and disclosure: the lightest overlay the job survives, and tabs against accordion
+- §2d Choosing an input control: option count, the field wrapper, and which barrel to import from
+- §2e Containers and bounded regions: when a card earns its elevation, when a scroll region does
+- §3 Wrong tool → right tool: the common wrong substitutions, and what decides each
 
 ---
 
-## 1. Job → Component
+## 1. Which component each job takes
 
 Every import names a subpath; the `ui` namespace publishes no bare barrel of its own.
 
-### 1a. Actions, Status and Notification
+### 1a. Actions, status and notification
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Show a record's liveness as a colored dot | `Status` (needs a `label`) | `@y-core/forge/ui/core` |
 | Hang a count or a dot off the corner of a control | `Indicator` (`.Item` takes `placement`) | `@y-core/forge/ui/core` |
 
-### 1b. Overlays and Disclosure
+### 1b. Overlays and disclosure
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Hide one optional block behind a disclosure | `Collapsible` | `@y-core/forge/ui/core` |
 | Open a panel from an edge, blocking the page behind it | `Drawer` (`side`) | `@y-core/forge/ui/core` |
 
-### 1c. Containers and Separation
+### 1c. Containers and separation
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Layer cards in one cell so the pile reads as one thing | `Stack` | `@y-core/forge/ui/core` |
 | Let the platform scroll a snapping strip of media | `Carousel` (`.Item`, `.Dots`) | `@y-core/forge/ui/core` |
 
-### 1d. Waiting, Progress and Identity
+### 1d. Waiting, progress and identity
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Represent a person or account | `Avatar` (`.Fallback`) | `@y-core/forge/ui/core` |
 | Draw a sprite glyph | `Icon` / `createIcon` / `ForgeIcon<Name>` | `@y-core/forge/ui/core` |
 
-### 1e. Forms and Input
+### 1e. Forms and input
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Take a file from the user | `FileInput` | `@y-core/forge/ui/core` |
 | Challenge a submission that reaches a real cost | `Turnstile` | `@y-core/forge/ui/core` |
 
-### 1f. Data Display and Navigation
+### 1f. Data display and navigation
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Narrow a list to one facet, with no script | `Filter` | `@y-core/forge/ui/core` |
 | Name a keyboard shortcut in prose | `Kbd` | `@y-core/forge/ui/core` |
 
-### 1g. The Application Shell
+### 1g. The application shell
 
 | The job | Reach for | Subpath |
 | --- | --- | --- |
@@ -131,40 +131,40 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Give a phone-width app its primary destinations | `Dock` | `@y-core/forge/ui/chrome` |
 | Group actions that act on the current view | `Toolbar` | `@y-core/forge/ui/chrome` |
 | Let the user choose light, dark, or system | `ThemeToggle` | `@y-core/forge/ui/chrome` |
-| Bind a control to a client signal | `Input` `Select` `Slider` `Switch` `Textarea` `ToggleGroup` | `@y-core/forge/ui/controls` |
+| Bind a control to a client signal | the bound twin of the control; `src/ui/controls/mod.ts` lists them | `@y-core/forge/ui/controls` |
 
 `Toolbar` also exists in `@y-core/forge/ui/core` as the generic roving-focus row. The chrome one is the application shell's; reach for the core one
 when you are building a control strip inside a surface rather than around it.
 
 ---
 
-## 2. Choosing Between Near Neighbours
+## 2. Choosing between near neighbors
 
 Each pair below is one a reader can arrive at from either side. The rule states the default. Where a sentence follows the marker, it is the
 test that separates the two.
 
-### 2a. Actions and Confirmation
+### 2a. Actions and confirmation
 
 <!-- rule:forge-ui-catalog-action-pyramid --> The outline and ghost appearances _are_ the pyramid: a second primary button on the
 same surface asserts two first actions, and the user reads neither as first.
 
 <!-- rule:forge-ui-catalog-destructive-confirm -->
 
-### 2b. Waiting and Notification
+### 2b. Waiting and notification
 
 <!-- rule:forge-ui-catalog-skeleton-over-spinner --> A `Skeleton` holds the layout, so the load does not end in a reflow.
 
 <!-- rule:forge-ui-catalog-alert-vs-toast --> The test is dismissal: a `Toast` can leave before it is read, so only a result that is safe
 to miss belongs in one.
 
-### 2c. Overlays and Disclosure
+### 2c. Overlays and disclosure
 
 <!-- rule:forge-ui-catalog-overlay-weight --> `Dialog` takes the top layer and the user's whole attention; spending that on a two-field form is what
 makes an app feel heavy.
 
 <!-- rule:forge-ui-catalog-tabs-vs-accordion -->
 
-### 2d. Choosing an Input Control
+### 2d. Choosing an input control
 
 <!-- rule:forge-ui-catalog-choice-count -->
 
@@ -179,7 +179,7 @@ the chevron goes, and the control fills its wrapper rather than taking a token h
 <!-- rule:forge-ui-catalog-bound-controls --> The two barrels publish the same names deliberately; the `ui/controls` variant adds `bind` and
 pre-spreads the resumable-scope attributes. A module needing both variants of a name aliases the second, per `forge-ui-form-one-barrel`.
 
-### 2e. Containers and Bounded Regions
+### 2e. Containers and bounded regions
 
 <!-- rule:forge-ui-catalog-container-card --> A `Card` is an elevation, and an elevation with nothing to elevate is the shape that
 `forge-ui-no-nested-card` refuses one level down.
@@ -188,7 +188,7 @@ pre-spreads the resumable-scope attributes. A module needing both variants of a 
 
 ---
 
-## 3. Wrong Tool → Right Tool
+## 3. Wrong tool → right tool
 
 | Reached for | When it belongs | Reach for instead |
 | --- | --- | --- |

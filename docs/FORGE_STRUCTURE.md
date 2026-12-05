@@ -1,90 +1,65 @@
 ---
 title: Forge Structure
-description: "Forge's structure: no build step, TypeScript config, peer build tools, CSS scanning, facades, pre-1.0 breaks, types.ts, fixtures."
+description: "Forge's own structural rulings: the TypeScript program, optional build peers, CSS source scanning, thin facades, no pre-1.0 shims, and where types and fixtures live."
 audience: internal
 ---
 
-# Forge Structure
+# Forge structure
 
-> Owns forge's structural principles — how it is layered, why it ships raw TypeScript, and the constraints that keep it portable across Workers
-> runtimes.
+> Owns how forge applies the canon's structural principles to its own source: what the TypeScript program lets source and tooling see, how the
+> optional build peers are reached, where CSS source scanning stops, which facades are thin pass-throughs, why no pre-1.0 release ships a
+> compatibility shim, and where types, test fixtures and stylesheet comments go.
 >
-> Defers to: [`NAMESPACES.md`][namespaces-4] §4 for the leaf/integration classification; [`CODE_RULES.md`][cr] for the coding rules;
-> `tsconfig.json` for the compiler configuration.
+> Reader: a contributor who changes forge's TypeScript program, its build peers, a facade, an exported type or a stylesheet.
+>
+> Defers to: [`LIBRARY_ARCHITECTURE.md`][la] for the structural principles themselves — facade over dependencies, runtime-only, demand
+> composition and the Workers runtime model; [`NAMESPACES.md`][n-4] §4 for the leaf/integration classification; [`CODE_RULES.md`][cr] for
+> the coding rules; [`TEST_RUNNERS.md`][tr-6] §6 for the gate that never builds the library; `tsconfig.json` for the compiler configuration.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 Core Architectural Principles: the structural commitments
-- §2 Namespace Dependency Tiers: pointer to the owning classification
-- §3 Runtime-Only Library Constraints: what shipping raw TS requires
-- §3a No Build Step in the Gate: the library is always consumed as source
-- §3b TypeScript Configuration Constraints: what source and test files see
-- §3c Peer Dependencies for Build Tools: the build tools are optional, and a peer-only subpath may import its peer statically
-- §3d CSS Source Scanning Stops at `ui/`: automatic detection off, an opt-in namespace's `sources.css`, and what the gate checks
-- §4 Facade Pattern Implementation: how a facade namespace is written
-- §4a Re-export Rules for Facade Namespaces: expose what consumers need
-- §4b Breaking the Facade: the sanctioned way to add an export
-- §5 Demand Composition in Practice: assembly at the consumer
-- §6 Cloudflare Workers Runtime Model: the module-scope constraints
-- §7 Pre-1.0 API Evolution: no shim, no compatibility path, and how a breaking change ships instead
-- §8 Type Declarations Live in `types.ts`: one per directory, and what the exported surface owes a reader
-- §8a A Type Is Imported on Its Own Line: why an inline `type` specifier is not the same statement
-- §8b What Enforces It: the plugin rules, and why neither ships with the toolchain
-- §9 A Test-Only Module Is Named `*.fixture.ts`: the one spelling that keeps it out of the tarball
-- §9a What Enforces It: the packaging gate, and the checks that read the same suffix
-- §10 Stylesheets Take the Source Comment Forms: forge's `.css` is judged as its TypeScript is, and a stylesheet comment's one prose form
-- §10a What Enforces It: the budget step's stylesheet lexer, the banner check, and the test that keeps `.css` scanned
+- §3 Runtime-only library constraints: what shipping raw TS requires
+- §3b TypeScript configuration constraints: what source and test files see
+- §3c Peer dependencies for build tools: the build tools are optional, and a peer-only subpath may import its peer statically
+- §3d CSS source scanning stops at `ui/`: automatic detection off, an opt-in namespace's `sources.css`, and what the gate checks
+- §4 Facade pattern implementation: how a facade namespace is written
+- §4a Re-export rules for facade namespaces: where the rules live, and which of forge's facades are thin pass-throughs
+- §7 Pre-1.0 API evolution: no shim, no compatibility path, and how a breaking change ships instead
+- §8 Type declarations live in `types.ts`: one per directory, and what the exported surface owes a reader
+- §8a A type is imported on its own line: why an inline `type` specifier is not the same statement
+- §8b What enforces it: the plugin rules, and the stock rule beside the separation half
+- §9 A test-only module is named `*.fixture.ts`: the one spelling that keeps it out of the tarball
+- §9a What enforces it: the packaging gate, and the checks that read the same suffix
+- §10 Stylesheets take the source comment forms: forge's `.css` is judged as its TypeScript is, and a stylesheet comment's one prose form
+- §10a What enforces it: the budget step's stylesheet lexer, the banner check, and the test that keeps `.css` scanned
 
 ---
 
-## 1. Core Architectural Principles
+## 3. Runtime-only library constraints
 
-See [`LIBRARY_ARCHITECTURE.md`][la-1] §1 for the structural principles — facade over dependencies, runtime-only, demand composition,
-Web-APIs-only — and [`LIBRARY_ARCHITECTURE.md`][la-1e] §1e for why the build-time exemption is reachability rather than a path glob. What forge
-wraps, and which of its namespaces are wholly build-time, are in §3 and §4 below.
+### 3b. TypeScript configuration constraints
 
----
+`tsconfig.json` owns the `lib` and `types` configuration. The decision it encodes: **no `@types/*` is auto-included.** A Node or Bun global in
+Worker source is refused by lint instead, and test files reach `bun:test` through a hand-written stub instead of a package.
+[`TEST_RUNNERS.md`][tr-1b] §1b owns both rules and their reasons.
 
-## 2. Namespace Dependency Tiers
+Which of an app's trees may import a `tooling` subpath is ruled in [`BUILD_TOOLING.md`][bt-7] §7.
 
-See [`NAMESPACE_DESIGN.md`][nd-3] §3 for the leaf/integration split. forge's membership is declared in `config/namespaces.ts` and explained in
-[`NAMESPACES.md`][namespaces-4] §4.
+### 3c. Peer dependencies for build tools
 
----
+The packages the `tooling/assets` pipeline needs are optional peer dependencies, as [`LIBRARY_ARCHITECTURE.md`][la-3c] §3c sets;
+`package.json`'s `peerDependenciesMeta` lists them.
 
-## 3. Runtime-Only Library Constraints
-
-### 3a. No Build Step in the Gate
-
-<!-- rule:forge-gate-no-build-step --> [`TEST_RUNNERS.md`][testing-6] §6 owns the gate.
-
-### 3b. TypeScript Configuration Constraints
-
-`tsconfig.json` owns the `lib` and `types` configuration. The decision it encodes: **no `@types/*` is auto-included, and source files see the
-standard Web-API libs and nothing else**, so a Node or Bun global is a type error rather than a portability bug found at deploy time. Test files
-reach `bun:test` through a hand-written stub instead of a package — [`TEST_RUNNERS.md`][testing-1b] §1b owns that rule and the reason.
-
-<!-- rule:forge-tooling-subpath-build-time-only --> The same program keeps the `tooling` subpaths out of Worker source and specs. A tooling module
-imports `node:*` built-ins and dev-only packages, which the Web-API program cannot type and a Worker bundle cannot load. `config/`, `scripts/` and
-`playwright.config.ts` sit outside `tsconfig.json`'s `include` so that they may, and `src/tooling/config/oxlint.base.json` refuses the import
-everywhere else.
-
-### 3c. Peer Dependencies for Build Tools
-
-The packages the `tooling/assets` pipeline needs are **optional peer dependencies** (`package.json`'s `peerDependenciesMeta`). None is in the main
-dependency tree — only apps that build assets need them, and none is ever imported by runtime source, so none reaches a Worker bundle.
-
-<!-- rule:forge-optional-peer-dynamic --> **An optional peer is reached lazily or it is not optional**: `src/tooling/assets/peers.ts` is the one
-door, and a static import in a module the barrel re-exports makes the package required for every app that reads an asset config.
+<!-- rule:forge-optional-peer-dynamic --> **An optional peer is reached lazily or it is not optional**: `src/tooling/assets/peers.ts` is the asset
+pipeline's one door, and a static import in a module the barrel re-exports makes the package required for every app that reads an asset config.
 
 **A subpath that exists only to use a peer may import it statically**: an app importing `@y-core/forge/render/markdown/editor/client` has chosen
 CodeMirror, so a lazy door would only defer the requirement to the first mount. The exemption is the subpath, never a module a wider barrel
 re-exports; `peerSubpaths` in `config/steps.config.ts` lists them, and `validate-packaging` follows every other subpath's static imports.
 
-**A tool the pipeline shells out to is a peer dependency, declared** — `tailwindcss` as much as `esbuild` and `sharp` — because an undeclared
-requirement surfaces as a `command not found` mid-build where `bun install` should have warned.
+**`tailwindcss` is declared as a peer, although the pipeline only shells out to it** ([`LIBRARY_ARCHITECTURE.md`][la-3c] §3c).
 
 <!-- rule:forge-peer-file-resolved --> The subsetter's `.wasm` lives inside `harfbuzzjs`, and a literal `node_modules/harfbuzzjs/dist/…` assumes
 both a flat install and a process started at the project root; `peerFile()` uses `import.meta.resolve`, so the lookup runs from forge's own module
@@ -93,7 +68,7 @@ and follows the install wherever it landed.
 Declaring `tailwindcss` also makes Tailwind's default theme CSS readable to the contrast audit (`src/tooling/gate/checks/contrast.ts`), which
 resolves the status hues rather than pinning a measurement of them — a consequence of the declaration, not its justification.
 
-### 3d. CSS Source Scanning Stops at `ui/`
+### 3d. CSS source scanning stops at `ui/`
 
 See [`LIBRARY_ARCHITECTURE.md`][la-3d] §3d for why a scanner never reaches `node_modules`, why the source paths are written relative to the
 stylesheet, why the scope stops at the component tier, and what an opt-in namespace owes instead. Here the scanner is Tailwind, the stylesheet is
@@ -118,49 +93,24 @@ directory that resolves outside `src/ui/`. A class-declaring file outside `ui/` 
 
 ---
 
-## 4. Facade Pattern Implementation
+## 4. Facade pattern implementation
 
-### 4a. Re-export Rules for Facade Namespaces
+### 4a. Re-export rules for facade namespaces
 
-When a namespace wraps a third-party package:
-
-- **Export only what consumers need.**
-- **Name exports by forge convention**, not the third party's naming quirks.
-
-<!-- rule:forge-facade-no-namespace-reexport --> `src/validation/mod.ts` reaches valibot only through `v`, beside forge's own helpers, rather than
-spreading the raw valibot surface across the barrel.
+The re-export rules are [`LIBRARY_ARCHITECTURE.md`][la-4a] §4a's, and a thin pass-through is ruled on in [`LIBRARY_ARCHITECTURE.md`][la-4b] §4b.
+`src/validation/mod.ts` reaches valibot only through `v`, beside forge's own helpers, rather than spreading the raw valibot surface across the
+barrel.
 
 These facades are deliberately **thin pass-throughs**:
 
-- **`router`** re-exports the fetch-router and route-pattern engine verbatim; its only forge-authored surface is the `routePaths` / `RouteFilter`
-  introspection pair.
+- **`router`** re-exports the fetch-router and route-pattern engine verbatim; its forge-authored surface is what `src/router/filter.ts` and
+  `src/router/types.ts` export.
 - **`http/headers`** is a **pure re-export** of `@remix-run/headers` — the typed header classes and their `*Init` types, with no forge-authored
   logic.
 
-**Both still obey the facade rule**: consumers import from `@y-core/forge/{router,http}`, never from `@remix-run/*`.
-
-### 4b. Breaking the Facade
-
-See [`LIBRARY_ARCHITECTURE.md`][la-4c] §4c for the procedure and the ban on reaching into `node_modules`. Here the barrel to add the export to is
-the namespace's `mod.ts`, and the gate step that answers is `validate-exports`.
-
 ---
 
-## 5. Demand Composition in Practice
-
-See [`LIBRARY_ARCHITECTURE.md`][la-5] §5 for demand composition at the consumer and the ban on namespace aggregators. Each subpath an app composes
-from is described by its namespace's README ([`NAMESPACES.md`][namespaces-3a] §3a).
-
----
-
-## 6. Cloudflare Workers Runtime Model
-
-See [`LIBRARY_ARCHITECTURE.md`][la-6] §6 for the isolate model, the module-scope prohibitions, and the rule that a `waitUntil` promise shall cover
-every piece of work its function started. Runtime background and worked examples are in `src/app/README.md`.
-
----
-
-## 7. Pre-1.0 API Evolution
+## 7. Pre-1.0 API evolution
 
 <!-- rule:forge-no-deprecation-shim --> **Before v1.0.0, forge ships no backward-compatible path.** A renamed export is renamed; a removed one is
 removed; a changed signature changes. There is no alias left behind, no `@deprecated` re-export, and no dual code path that accepts both the old
@@ -179,7 +129,7 @@ migration path is open on its own merits. Until then, the absence of shims is wh
 
 ---
 
-## 8. Type Declarations Live in `types.ts`
+## 8. Type declarations live in `types.ts`
 
 <!-- rule:forge-type-import-external --> The declaration is the shape; the file beside it is one of the places the shape is used. Putting the shape
 in the file that happens to use it first makes it findable only from that reference, so a reader who has the name and not the reference has nowhere
@@ -194,9 +144,9 @@ file can reach is the file's own business, and moving it would widen the directo
 moved declaration is written in terms of: it follows the declaration, because that is now where it is used.
 
 <!-- rule:forge-types-file-declares-only --> The co-location check reserves the name: a `types.ts` needs no co-located test, and the same check
-fails one that grows a callable export ([`TEST_RUNNERS.md`][testing-2] §2).
+fails one that grows a callable export ([`TEST_RUNNERS.md`][tr-2] §2).
 
-### 8a. A Type Is Imported on Its Own Line
+### 8a. A type is imported on its own line
 
 <!-- rule:forge-type-import-separation --> The two forms side by side:
 
@@ -212,20 +162,22 @@ import type { EnvMapping } from "./types";
 The point is the import block read on its own: a value import is a module this file pulls into the bundle, and a type import is erased. Mixing the
 two into one statement means every reader asking what a file costs at runtime has to read the specifiers rather than the statements.
 
-### 8b. What Enforces It
+### 8b. What enforces it
 
 **Forge's own plugin carries the rules** — `forge/type-import-external` and `forge/type-import-separation`, scoped in `.oxlintrc.json`.
 
 **A file that is itself a published subpath is its own `types.ts`**: `src/testing/snapshot.ts` and `src/testing/harness.ts` are
-`@y-core/forge/testing/snapshot` and `@y-core/forge/testing/harness`, off the `./testing` barrel ([`TEST_RUNNERS.md`][testing-7f] §7f), and moving
+`@y-core/forge/testing/snapshot` and `@y-core/forge/testing/harness`, off the `./testing` barrel ([`TEST_RUNNERS.md`][tr-7f] §7f), and moving
 their types into `src/testing/types.ts` would put them on it. The exemption is one `overrides` entry naming the files.
 
-Neither half is off the shelf: `bun fmt` judges no structure, and oxlint's `typescript/consistent-type-imports` accepts the inline specifier this
-rule forbids, so the rule is the lint plugin's ([`BUILD_TOOLING.md`][bt-1] §1).
+**The placement half is not off the shelf**: `bun fmt` judges no structure, so `forge/type-import-external` is the lint plugin's
+([`BUILD_TOOLING.md`][bt-1] §1). The separation half has a stock equivalent, `import/consistent-type-specifier-style` with `prefer-top-level`, which
+the shipped base enables. Forge keeps its own rule beside it because its finding carries the register id and the reason the import block is read
+alone (§8a).
 
 ---
 
-## 9. A Test-Only Module Is Named `*.fixture.ts`
+## 9. A test-only module is named `*.fixture.ts`
 
 **A module that exists only for tests carries `.fixture` before its extension** — `escape.fixture.ts`, `dom.fixture.ts`. The suffix is the
 whole convention: a reader knows from the name that nothing a consumer imports reaches it, and the tarball excludes the class rather than the file.
@@ -238,7 +190,7 @@ has to be remembered when a fixture is added.
 module a subpath reaches — and `validate-packaging` (§9a) fails it in either direction: a module the tarball carries that only a test reaches,
 and a fixture a published subpath reaches.
 
-### 9a. What Enforces It
+### 9a. What enforces it
 
 **`validate-packaging` computes reachability and names the rename.** It walks `src/`, resolves every relative specifier — `import(…)` included —
 from each target of the `exports` and `imports` maps and each `bin` script, and fails any module the tarball carries that only a test reaches. Its
@@ -256,7 +208,7 @@ that exempts a test file takes the same exemption in its own terms:
 
 ---
 
-## 10. Stylesheets Take the Source Comment Forms
+## 10. Stylesheets take the source comment forms
 
 **Forge holds its own `.css` to the forms of [`CODE_RULES.md`][cr-5a] §5a.** The canon writes that comment budget for TypeScript; this is
 forge's local extension of it to stylesheets.
@@ -270,7 +222,7 @@ block comment. A stylesheet exports no symbol, so it has no TSDoc form, and a he
 **Everything [`CODE_RULES.md`][cr-5b] §5b forbids is forbidden here too** — banners, a file index, history, counts, commented-out rules, and usage
 that belongs in a README.
 
-### 10a. What Enforces It
+### 10a. What enforces it
 
 **`validate-comment-budget` walks `.css` beside `.ts` and `.tsx`.** `isBudgetedSource` picks the files, and under `coverTracked` the step fails a
 tracked file its sources leave out.
@@ -281,22 +233,20 @@ tracked file its sources leave out.
 
 **A block comment that opens on a rule — a run of separator or box-drawing characters — is a banner**, and the step fails it whatever its length.
 
-[bt-1]: ./BUILD_TOOLING.md#1-toolingcli-namespace
+[bt-1]: ./BUILD_TOOLING.md#1-decisions-behind-the-toolingcli-namespace
 [bt-2a]: ./BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
+[bt-7]: ./BUILD_TOOLING.md#7-a-tooling-subpath-is-build-time-only
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-5a]: ../warden/canon/shared/CODE_RULES.md#5a-the-entire-permitted-budget
-[cr-5b]: ../warden/canon/shared/CODE_RULES.md#5b-forbidden-outright
+[cr-5b]: ../warden/canon/shared/CODE_RULES.md#5b-comments-forbidden-in-every-touched-file
 [fc-4c]: ../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library
-[la-1]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1-core-architectural-principles
-[la-1e]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1e-the-build-time-exemption-is-reachability
+[la]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md
+[la-3c]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#3c-optional-peer-dependencies-for-build-tools
 [la-3d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#3d-asset-scanning-stops-at-the-component-tier
-[la-4c]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4c-breaking-the-facade
-[la-5]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#5-demand-composition-in-practice
-[la-6]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#6-cloudflare-workers-runtime-model
-[namespaces-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
-[namespaces-4]: ./NAMESPACES.md#4-namespace-classification
-[nd-3]: ../warden/canon/libs/NAMESPACE_DESIGN.md#3-namespace-classification
-[testing-1b]: ./TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
-[testing-2]: ./TEST_RUNNERS.md#2-co-located-test-files
-[testing-6]: ./TEST_RUNNERS.md#6-the-verification-gate
-[testing-7f]: ./TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
+[la-4a]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4a-re-export-rules-for-facade-namespaces
+[la-4b]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#4b-thin-pass-through-facades
+[n-4]: ./NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration
+[tr-1b]: ./TEST_RUNNERS.md#1b-custom-buntest-stub--no-bun-types
+[tr-2]: ./TEST_RUNNERS.md#2-co-located-test-files
+[tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate
+[tr-7f]: ./TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel

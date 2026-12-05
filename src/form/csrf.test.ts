@@ -1147,7 +1147,7 @@ describe("csrfMintStage — the refusal log", () => {
         {
           level: "warn",
           message: "security.csrf.refused",
-          data: { source: "security", guard: "csrf", status: 403, reason: "subject-mismatch", routePattern: "/items/:id", requestId: id },
+          data: { source: "security", refusedBy: "csrf", status: 403, refusal: "subject-mismatch", routePattern: "/items/:id", requestId: id },
         },
       ],
     });

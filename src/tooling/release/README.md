@@ -1,7 +1,7 @@
 ---
 title: The Release Workflow
 description: "Resolves the next version from git history, promotes the changelog, commits and tags."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/release`
@@ -153,8 +153,9 @@ export default defineReleaseConfig({ stageFiles: ["package.json", "CHANGELOG.md"
 **`stageFiles` replaces the derived list rather than adding to it**, so name the changelog yourself if you still want it staged. The one file it
 does not replace is `sectionsFile`: the section manifest is forge's own write, and it is staged on every run that promotes a changelog.
 
-`cwd` is the one field the module may not set: it comes from `--root` or the working directory. A `--config` naming a missing file is an error; only
-the unnamed default may be absent.
+`cwd` is the one field the module may not set. It comes from `--root`, else the root that `createReleaseBinCommand(root?: string)` was handed
+(the `forge` binary hands it none), else the app forge is installed into; with none of them, the command throws
+([`BUILD_TOOLING.md`][bt-2h] §2h). A `--config` naming a missing file is an error; only the unnamed default may be absent.
 
 ---
 
@@ -247,6 +248,7 @@ an earlier one passed, and a linked worktree shares it.
 [bt-2a]: ../../../docs/BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow
 [bt-2c]: ../../../docs/BUILD_TOOLING.md#2c-git-and-manifest-internals
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
+[bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
 [cli-readme]: ../cli/README.md
 [fc-4c]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library

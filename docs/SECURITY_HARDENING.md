@@ -4,55 +4,62 @@ description: "The security namespace: CSP nonce headers, CORS, origin-guard tier
 audience: consumer
 ---
 
-# Security Hardening
+# Security hardening
 
-> Owns the `security` namespace — transport-layer request/response hardening only — and the `trustCfHeaders` trust boundary. It covers CSP,
-> CORS, origin verification, rate limiting and request identity. Authentication, sessions, and RBAC are out of scope (§7). It also owns the one
-> strength rule every secret forge imports is held to (§8).
+> Owns the `security` namespace — transport-layer request and response hardening only — and the `trustCfHeaders` trust boundary. It covers CSP,
+> CORS, origin verification, rate limiting and request identity, the one strength rule every secret forge imports is held to (§8), and the
+> hardening of the session cookie and its store (§9), which the separate `session` namespace implements.
 >
-> Defers to: [`INPUT_VALIDATION.md`][iv] for CSRF, Turnstile, and the form body cap; [`ROUTING_AND_MIDDLEWARE.md`][ram] for middleware placement;
-> [`FORGE_ERRORS.md`][eh-2d] §2d and §5b for fragment-option escaping and the baseline-hardened 500; [`STORAGE_BINDINGS.md`][sb-3b] §3b, §3c, §4a
-> for R2 serving, signed URLs, and binding shape checks.
+> Reader: a developer who hardens a forge app's requests and responses, or who reviews a change to `security`.
+>
+> Defers to: [`BOUNDARIES.md`][b-2] §2 for what a transport-layer namespace may hold, and why authentication, sessions and roles are
+> application-layer; [`INPUT_VALIDATION.md`][iv] for CSRF, Turnstile, and the form body cap; [`ROUTING_AND_MIDDLEWARE.md`][ram] for middleware
+> placement; [`FORGE_ERRORS.md`][fe-2d] §2d and §5b for fragment-option escaping and the baseline-hardened 500;
+> [`STORAGE_BINDINGS.md`][sb-3b] §3b, §3c, §4a for R2 serving, signed URLs, and binding shape checks.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 What Is Not in security: the symbols routinely looked for here
-- §2 createSecurityHeaders and CSP Nonce: the header factory and its nonce contract
-- §2a createSecurityHeaders Factory Pattern: per-request nonce, queued headers
-- §2c mergeSecurityHeaders for Dev/Prod Split: layering the live-reload hash from a dev-only module
-- §2d getNonce and Automatic URL Sanitization: reading the nonce; `safeUrl` at render time
-- §2e Default Header Set: which headers are emitted, which are opt-in, and which are a route concern
-- §2f createRouteSecurityHeaders and the Handler-Set CSP: why a response's own CSP combines with the app's, and how a route loosens it instead
-- §2g Trusted Types and htmx — the forge-htmx Policy: the name to list, why a pass-through policy is acceptable, how it fails closed, and what
+- §1 What is not in security: the symbols routinely looked for here
+- §2 createSecurityHeaders and CSP nonce: the header factory and its nonce contract
+- §2a createSecurityHeaders factory pattern: per-request nonce, queued headers
+- §2c mergeSecurityHeaders for dev/prod split: layering the live-reload hash from a dev-only module
+- §2d getNonce and automatic URL sanitization: reading the nonce; `safeUrl` at render time
+- §2e Default header set: which headers are emitted, which are opt-in, and which are a route concern
+- §2f createRouteSecurityHeaders and the handler-set CSP: why a response's own CSP combines with the app's, and how a route loosens it instead
+- §2g Trusted types and htmx — the forge-htmx policy: the name to list, why a pass-through policy is acceptable, how it fails closed, and what
   enforcement forbids
-- §3 CORS and Origin Protection: the cross-origin guards
-- §3a cors Middleware for API Routes: scoped application and response rebuild
-- §3b originGuard — Strict Origin Allowlist: the Origin/Referer tier
-- §3d crossOriginProtection — Fetch Metadata: the `Sec-Fetch-Site` tier
-- §3e Origin-Guard Tiering — Which Guard When: pick one, never stack; how a refusal is answered; the `missing` mode for callers that are not
+- §3 CORS and origin protection: the cross-origin guards
+- §3a cors middleware for API routes: scoped application and response rebuild
+- §3b originGuard — strict origin allowlist: the Origin/Referer tier
+- §3d crossOriginProtection — fetch metadata: the `Sec-Fetch-Site` tier
+- §3e Origin-guard tiering — which guard when: pick one, never stack; how a refusal is answered; the `missing` mode for callers that are not
   browsers
-- §3f Deriving allowedOrigins in Dev: `SITE_ORIGIN` as the source, the `FORGE_DEV_ORIGINS` binding as the sole escape hatch
-- §4 Rate Limiting with Workers Binding: the limiter middleware
-- §4a rateLimit Middleware Factory: high-risk paths, and where a limit is applied
-- §4b A Missing Binding Under `forge cf dev`: the availability trade, the armed builds that alone may take it, and required versus optional
-- §4c What the Binding Counts: approximate, per location, `{ success }` only — a brake, not a quota
-- §4d Rate-Limit Key Selection: the default key and its trust precondition
-- §4e One Declaration per Rate Limit: the binding by name, the window from wrangler, one type, trust once, the group and route placements, the
+- §3f Deriving allowedOrigins in dev: `SITE_ORIGIN` as the source, the `FORGE_DEV_ORIGINS` binding as the sole escape hatch
+- §4 Rate limiting with Workers binding: the limiter middleware
+- §4a rateLimit middleware factory: high-risk paths, and where a limit is applied
+- §4b A missing binding under `forge cf dev`: the availability trade, the armed builds that alone may take it, and required versus optional
+- §4c What the binding counts: approximate, per location, `{ success }` only — a brake, not a quota
+- §4d Rate-limit key selection: the default key and its trust precondition
+- §4e One declaration per rate limit: the binding by name, the window from wrangler, one type, trust once, the group and route placements, the
   entry points, and the alternatives rejected
-- §5 Request Identity: request-id generation and the CF trust boundary
-- §5a requestId Middleware: generation and placement
-- §5b Logging Integration: correlation through `requestIdCtx`
+- §5 Every request carries an id: request-id generation and the CF trust boundary
+- §5a `requestId` runs ahead of its readers: generation and placement
+- §5b Logs correlate through the request id: correlation through `requestIdCtx`
 - §5c Cloudflare Header Trust Boundary — trustCfHeaders: the single owner of the flag
-- §6 Content Type Guards: incoming-body enforcement
-- §6a requireFormContentType: the 415 guard
-- §7 Transport-Layer Boundary: pointer to the governance rule that owns it
-- §8 Secret Strength — One Rule for Every Secret: the floor and the variety check, how each kind of secret is measured, and how to generate one
+- §6 Content type guards: incoming-body enforcement
+- §6a `requireFormContentType` belongs on form endpoints: the 415 guard
+- §8 Secret strength — one rule for every secret: the floor and the variety check, how each kind of secret is measured, and how to generate one
+- §9 Session cookies and their storage: what `session` decides about the cookie, its expiry, its store and when it is written
+- §9a The session cookie's attributes are fixed: signed, `httpOnly`, `Secure`, `SameSite`, the `__Host-` scope and the size cap
+- §9b Every signed cookie expires: the signed expiry, what it bounds, and what it does not
+- §9c Choosing where session data lives: one backend named, cookie for identity, and what KV storage cannot promise
+- §9d When the middleware writes a cookie: the payload, the signing key, the id read, and the cache on `env`
 
 ---
 
-## 1. What Is Not in security
+## 1. What is not in security
 
 `src/security/mod.ts` is authoritative for what this namespace exports, and `src/security/README.md` teaches how to use them.
 
@@ -63,13 +70,13 @@ These symbols are often looked for in `security` but live elsewhere:
 | `timingSafeEqual` / `timingSafeEqualBytes` | internal `src/crypto/primitives/` (`@internal`) |
 | `csrfMintStage`, `mintCsrf` | `@y-core/forge/form` |
 | `sessionMiddleware` | `@y-core/forge/session` |
-| `isHxRequest` | `@y-core/forge/render/htmx` — a UX hint, not a boundary ([`HTMX.md`][htmx-7] §7) |
+| `isHxRequest` | `@y-core/forge/render/htmx` — a UX hint, not a boundary ([`HTMX.md`][h-7] §7) |
 
 ---
 
-## 2. createSecurityHeaders and CSP Nonce
+## 2. createSecurityHeaders and CSP nonce
 
-### 2a. createSecurityHeaders Factory Pattern
+### 2a. createSecurityHeaders factory pattern
 
 `createSecurityHeaders` generates a fresh nonce per request, injects it into the CSP `script-src`, and stores it on the request context for
 `getNonce(c)`. That pairing is what lets an inline `<script>` run under a policy carrying no `'unsafe-inline'`: the script tag
@@ -92,34 +99,34 @@ each middleware rebuilding its own `Response`.
   their own `set-cookie` (or the bookmark header the app names), and `requestId` owns `x-request-id` — so this is observable only from consumer
   middleware. `src/security/headers.test.ts` pins this.
 
-A header baked into the handler's own `Response` is resolved in the channel's favour: `mergePendingHeaders` set-overwrites onto the response.
+A header baked into the handler's own `Response` is resolved in the channel's favor: `mergePendingHeaders` set-overwrites onto the response.
 **`Content-Security-Policy` is the one name that combines instead of overwriting.** The queued policy is set and the response's own is appended
 after it, so a handler's CSP can only tighten the app's (§2f).
 
 <!-- rule:forge-security-headers-app-wide --> One app-level registration means every route inherits the headers.
 
-### 2c. mergeSecurityHeaders for Dev/Prod Split
+### 2c. mergeSecurityHeaders for dev/prod split
 
 `mergeSecurityHeaders(base, override)` deep-merges two `SecurityHeadersOptions`, concatenating directive arrays.
 
 <!-- rule:forge-dev-csp-behind-relax --> It exists to layer the Wrangler live-reload inline-script hash onto the production CSP from a dev-only
 module. That module sits behind the app's own `imports` alias, whose `default` target layers nothing, so a deploy bundles no module that names
-the hash ([`NAMESPACES.md`][namespaces-5i] §5i).
+the hash ([`NAMESPACES.md`][n-5i] §5i).
 
-### 2d. getNonce and Automatic URL Sanitization
+### 2d. getNonce and automatic URL sanitization
 
 `getNonce(c)` reads the per-request nonce for inline `<script nonce={…}>` attributes.
 
-**It never throws: when the middleware has not run it returns `""`**, which renders an empty `nonce` the CSP will not honour. Where
+**It never throws: when the middleware has not run it returns `""`**, which renders an empty `nonce` the CSP will not honor. Where
 `createSecurityHeaders` sits relative to a nonce consumer is [`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d's.
 
-**URL attributes in JSX are sanitized automatically at render time.** The renderer routes `href`, `src`, `action`, `formaction`, `poster`, `cite`,
-`background`, `data` and the namespaced `xlink:href` / `xml:base` through `safeUrl` (`@y-core/forge/html`), which admits an allow-list of schemes
-and collapses everything else — `javascript:`, `vbscript:`, `data:` — to `"#"`. **`<object data>` is in that set**, so a `javascript:` pseudo-URL
-there is neutralised by the renderer rather than left to `object-src`. Before matching the scheme it strips control characters and whitespace, so
-`java\tscript:` and a leading-newline variant are caught. **It does not decode HTML entities**, and has no reason to: the same pass escapes the
-value, so an entity-encoded payload is emitted with its `&` escaped and never re-decodes into a scheme in the browser. `safeUrl` picks the scheme;
-escaping is what closes the entity route.
+**URL attributes in JSX are sanitized automatically at render time.** The renderer routes each attribute in `URL_ATTRS`
+(`src/render/jsx/render-to-string.ts`) through `safeUrl` (`@y-core/forge/html`), which admits an allow-list of schemes and collapses everything else
+— `javascript:`, `vbscript:`, `data:` — to `"#"`. **`<object data>` is in that set**, so a `javascript:` pseudo-URL there is neutralized by the
+renderer rather than left to `object-src`. Before matching the scheme it strips control characters and whitespace, so `java\tscript:` and a
+leading-newline variant are caught. **It does not decode HTML entities**, and has no reason to: the same pass escapes the value, so an
+entity-encoded payload is emitted with its `&` escaped and never re-decodes into a scheme in the browser. `safeUrl` picks the scheme; escaping is
+what closes the entity route.
 
 <!-- rule:forge-safe-url-renderer-only --> Together they are the render-layer complement to the nonce: a user-controlled URL cannot become script
 execution even if it reaches an attribute.
@@ -129,12 +136,12 @@ is. A **string** `srcdoc` is escaped twice, because the browser decodes the attr
 would cancel and the payload would parse as markup on the parent's origin. A `SafeHtml` `srcdoc` is escaped once, so trusted markup reaches the
 frame as a document. `data-bind-attr` refuses `srcdoc` outright.
 
-**No `hx-*` attribute is covered by this.** Selector and JSON values cannot be sanitized ([`HTMX.md`][htmx-7] §7), and a URL-valued `hx-*` is
-deliberately not, because `"#"` is a live same-origin request once htmx fetches it ([`HTMX.md`][htmx-7a] §7a). `hx-on:*` begins `hx-`, not `on`,
-so the handler drop misses it; it and a `js:`-prefixed `hx-vals` or `hx-headers` are held by who wrote the value ([`HTMX.md`][htmx-7b] §7b), and
+**No `hx-*` attribute is covered by this.** Selector and JSON values cannot be sanitized ([`HTMX.md`][h-7] §7), and a URL-valued `hx-*` is
+deliberately not, because `"#"` is a live same-origin request once htmx fetches it ([`HTMX.md`][h-7a] §7a). `hx-on:*` begins `hx-`, not `on`,
+so the handler drop misses it; it and a `js:`-prefixed `hx-vals` or `hx-headers` are held by who wrote the value ([`HTMX.md`][h-7b] §7b), and
 refused under Trusted Types (§2g).
 
-### 2e. Default Header Set
+### 2e. Default header set
 
 `src/security/headers.ts` owns the emitted values. What this section owns is which headers are in the set and why:
 
@@ -145,7 +152,7 @@ refused under Trusted Types (§2g).
   each field it omits. `mergeSecurityHeaders` merges two objects field by field, and `false` on either side replaces.
   **Decide `preload` on purpose:** it is the consent `hstspreload.org` requires before listing a domain, and leaving the list takes months. If an
   app will never submit its domain, or cannot promise https on every subdomain, it sets `preload: false`.
-- **`X-Frame-Options` is emitted although `frame-ancestors` already covers it** — the redundancy is deliberate, for user agents that honour only the
+- **`X-Frame-Options` is emitted although `frame-ancestors` already covers it** — the redundancy is deliberate, for user agents that honor only the
   legacy header.
 - **`Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` each have a named override** (`crossOriginOpenerPolicy`,
   `crossOriginResourcePolicy`), because a popup-based OAuth or payment flow and an intentionally embeddable resource each need a looser value than
@@ -163,11 +170,11 @@ refused under Trusted Types (§2g).
 - **Every unsafe CSP keyword is refused as a string and admitted only as an imported symbol.** `'unsafe-inline'`, `'unsafe-eval'`,
   `'unsafe-hashes'` and `'wasm-unsafe-eval'` throw when named as a string, case-insensitively, in every directive, at construction and in
   `applySecurityHeaders`. The opt-out is a `unique symbol` per keyword (`UNSAFE_INLINE`, `UNSAFE_EVAL`, `UNSAFE_HASHES`, `WASM_UNSAFE_EVAL`) placed
-  where the string would go — the seam `NONCE` rides. It is not a `#relax` module ([`NAMESPACES.md`][namespaces-5i] §5i), because
+  where the string would go — the seam `NONCE` rides. It is not a `#relax` module ([`NAMESPACES.md`][n-5i] §5i), because
   `'wasm-unsafe-eval'` is legitimate in production.
 
   **They are separate flags because each costs something different.** `'unsafe-inline'` discards §2a's contract; `'unsafe-eval'` re-enables the
-  `new Function` path that otherwise stops `hx-on:*` ([`HTMX.md`][htmx-7b] §7b); `'unsafe-hashes'` admits only hashed handler attributes;
+  `new Function` path that otherwise stops `hx-on:*` ([`HTMX.md`][h-7b] §7b); `'unsafe-hashes'` admits only hashed handler attributes;
   `'wasm-unsafe-eval'` admits WebAssembly compilation and no JavaScript. The practical cost of each, and the pairing CSP Level 3 would ignore, are
   `src/security/README.md`'s.
 - **Trusted Types, violation reporting and a Report-Only policy are opt-in**, each with its own merge rule in `mergeSecurityHeaders`.
@@ -184,10 +191,10 @@ refused under Trusted Types (§2g).
   `reportOnly` emits `Content-Security-Policy-Report-Only` from the same builder and nonce. A field it states replaces the enforced one and a field
   it omits is inherited, so a candidate is written as its difference from the enforced policy; it never carries `upgrade-insecure-requests`.
   Merging concatenates its lists, and backfills a directive the base never stated from the merged enforced list.
-- **`Cache-Control` is not a blanket default.** Caching is a page's `cache` option, and `cache.scope` defaults to `"private"`, so a personalised
+- **`Cache-Control` is not a blanket default.** Caching is a page's `cache` option, and `cache.scope` defaults to `"private"`, so a personalized
   page that states only a `maxAge` is never shared-cacheable. Edge caching is opted into with `scope: "public"`.
 
-### 2f. createRouteSecurityHeaders and the Handler-Set CSP
+### 2f. createRouteSecurityHeaders and the handler-set CSP
 
 **A response's own `Content-Security-Policy` is combined with the app's, never replaced by it.** `mergePendingHeaders` and
 `applySecurityHeaders` set the app's policy and append the response's, and a browser enforces both, so a handler's CSP can only tighten the
@@ -213,7 +220,7 @@ request's nonce. It is registered deeper than the app-level factory, so its queu
   app's options exist only on a request. A combination the validator refuses — `UNSAFE_INLINE` merged onto a backfilled nonce (§2e) — is never
   cached, so it throws on every request to the route.
 
-### 2g. Trusted Types and htmx — the forge-htmx Policy
+### 2g. Trusted types and htmx — the forge-htmx policy
 
 **An app that enforces Trusted Types and loads `ui/client/htmx` lists `forge-htmx` in its `trusted-types` directive.** The entry creates a policy by
 that name when it loads and hands it to htmx. htmx then routes its one HTML parse, and the text of every script in swapped content, through it. The
@@ -232,7 +239,7 @@ name is exported as `HTMX_TRUSTED_TYPES_POLICY` from `@y-core/forge/ui/contracts
   schema. Refused, it writes nothing and marks the container `data-viewport-html="refused"`.
 
 **`forge-htmx` returns its input unchanged, which is acceptable because of what reaches it.** htmx fetches only from the page's own origin
-([`HTMX.md`][htmx-7a] §7a), and every body forge renders is escaped server markup. Everything else — an app `innerHTML` write, a third-party
+([`HTMX.md`][h-7a] §7a), and every body forge renders is escaped server markup. Everything else — an app `innerHTML` write, a third-party
 script, `eval` — has no policy and is refused. Only htmx holds `forge-htmx`, and forge creates no `default` policy.
 
 **It fails closed.** When the browser refuses to create it — the name is missing from `trusted-types`, or it exists already without
@@ -242,7 +249,7 @@ script, `eval` — has no policy and is refused. Only htmx holds `forge-htmx`, a
 **What enforcing Trusted Types forbids in an htmx page:**
 
 - **No `hx-on:*` attribute and no `js:` value.** htmx compiles them with the native `Function` constructor, which no policy covers, so they are
-  refused even under `UNSAFE_EVAL` ([`HTMX.md`][htmx-7b] §7b). A `js:` request URL is refused by `forge-htmx` itself, with or without Trusted
+  refused even under `UNSAFE_EVAL` ([`HTMX.md`][h-7b] §7b). A `js:` request URL is refused by `forge-htmx` itself, with or without Trusted
   Types.
 - **No `<script src>` in swapped content, a boosted page's `<body>` included.** htmx copies script attributes with `setAttribute`, outside the
   policy, so the write throws and the whole swap is lost, back navigation too. `pageShell` puts its scripts in `<head>` for this reason
@@ -257,9 +264,9 @@ script, `eval` — has no policy and is refused. Only htmx holds `forge-htmx`, a
 
 ---
 
-## 3. CORS and Origin Protection
+## 3. CORS and origin protection
 
-### 3a. cors Middleware for API Routes
+### 3a. cors middleware for API routes
 
 <!-- rule:forge-cors-per-route --> **`cors` has one placement: `app.use("/api/*", cors(...))`, registered after `applyMiddlewareChain`.** It
 answers a preflight without calling `next`, so a preflight meets the group's checks first; which of them arm on an `OPTIONS` is
@@ -285,7 +292,7 @@ named `*`, so the option would expose nothing while appearing to expose everythi
 **Private Network Access is not offered.** Chrome 142 replaced the PNA preflight with the Local Network Access permission, and a Worker is
 never the private-network target `Access-Control-Allow-Private-Network` was for.
 
-### 3b. originGuard — Strict Origin Allowlist
+### 3b. originGuard — strict origin allowlist
 
 **`originGuard` is for a privileged endpoint a browser calls, never a webhook receiver**: a delivery carries no origin signal, so the guard
 refuses it. A receiver checks the signature instead ([Signing and verifying webhooks][security-webhooks]).
@@ -293,18 +300,18 @@ refuses it. A receiver checks the signature instead ([Signing and verifying webh
 **It fails closed on no signal at all.** `Origin` decides, else the `Referer`'s origin, and a mutating request carrying neither is refused with
 `403` — a `curl` `POST`, not a same-origin navigation, since safe methods are exempt (§3e).
 
-### 3d. crossOriginProtection — Fetch Metadata
+### 3d. crossOriginProtection — fetch metadata
 
 **`crossOriginProtection()` refuses a mutating request whose `Sec-Fetch-Site` is `cross-site` or absent, with `403`.** The only builds that
 accept it are the armed ones ([`src/tooling/cf/README.md`][cf-armed] lists them), whose `#relax/cop` module admits a request carrying no Fetch
-Metadata ([`NAMESPACES.md`][namespaces-5i] §5i). The middleware takes no options, so no production call site can ask for the same.
+Metadata ([`NAMESPACES.md`][n-5i] §5i). The middleware takes no options, so no production call site can ask for the same.
 
 `checkCrossOriginProtection` is the same check for logic that branches on the result.
 
 **The origin guards inspect browser-sent headers — they are not a CSRF token mechanism.** CSRF minting and verification live in
 `@y-core/forge/form`.
 
-### 3e. Origin-Guard Tiering — Which Guard When
+### 3e. Origin-guard tiering — which guard when
 
 The middleware below defend against cross-origin mutation. They form a deliberate tiering: **pick one per route rather than stacking them.**
 
@@ -334,13 +341,13 @@ Only `originProtection` reports why it refused: its `OriginRefusal` reason is `c
 `Origin`, `Referer` nor `Sec-Fetch-Site` passes, while a present `Origin` that is disallowed and a `cross-site` or `same-site` Fetch Metadata value
 are still refused. A browser sends `Origin` on every cross-origin `POST`, so a request with no signal at all is not a browser carrying the
 visitor's cookies. **The default stays `missing: "refuse"`**, the fail-closed posture for a cookie-authenticated group, and the option is a named
-value, not a boolean, so every admitting group is greppable ([`NAMESPACES.md`][namespaces-5i] §5i). It is for an endpoint called by a server or
+value, not a boolean, so every admitting group is greppable ([`NAMESPACES.md`][n-5i] §5i). It is for an endpoint called by a server or
 a tool — an MCP endpoint, a CSP report receiver — that also sits under a group's origin check; such an endpoint never authenticates by cookie.
 
 `applyMiddlewareChain` wires `originProtection` for each guard group's `origin` option, so apps using the canonical chain get the recommended tier
 by default.
 
-### 3f. Deriving allowedOrigins in Dev
+### 3f. Deriving allowedOrigins in dev
 
 **The development transport posture is canon's** ([`WORKERS_PLATFORM.md`][wp-4e] §4e). This section holds only how `allowedOrigins` reaches the
 guards of §3.
@@ -362,7 +369,7 @@ each entry shall be a normalized origin, https or loopback; a bad entry throws o
 **The origin guards apply them, per request:** `originProtection` and `originGuard` admit them beside their own allowlist. `deriveAllowedOrigins`
 does not — it runs at config parse, with no request whose bindings it could read. There is no `extraOrigins` option. The reader is the
 `#relax/origin` module, whose default target admits no extra origin whatever the bindings carry, so a deployed Worker ignores the binding even if
-one is set. This is the same containment as the live-reload CSP hash (§2c), and a check enforces it ([`NAMESPACES.md`][namespaces-5i] §5i).
+one is set. This is the same containment as the live-reload CSP hash (§2c), and a check enforces it ([`NAMESPACES.md`][n-5i] §5i).
 
 Forge's own browser set serves no origin at all, so the canon's loopback-https rule for a browser suite does not reach it (`playwright.config.ts`
 owns why).
@@ -372,23 +379,23 @@ browser that would withhold the cookie, so an option could only ship a relaxatio
 
 ---
 
-## 4. Rate Limiting with Workers Binding
+## 4. Rate limiting with Workers binding
 
-### 4a. rateLimit Middleware Factory
+### 4a. rateLimit middleware factory
 
 <!-- rule:forge-rate-limit-per-route --> `rateLimit` wraps the Workers Rate Limiting binding, and a limit spends its budget on whatever it covers.
 The high-risk paths are form submissions and API mutations; whether on a guard group or the route is §4e's.
 
-### 4b. A Missing Binding Under `forge cf dev`
+### 4b. A missing binding under `forge cf dev`
 
 **An absent binding returns `503` per request, and only an armed Worker ([armed builds][cf-armed]) skips it instead.** There the
 `#relax/rate-limit` module
 logs a warning and admits the request; in every other build a misconfigured binding fails closed rather than silently disabling the limit, and
 `validate-deploy-unarmed` refuses a deploy that would ship an armed one ([armed builds][cf-armed]). `rateLimit` takes no option for it.
 
-**This is the graceful degradation [`BOUNDARIES.md`][boundaries-5b] §5b scopes to rate limiting** — bypassed rate limiting costs availability,
+**This is the graceful degradation [`BOUNDARIES.md`][b-5b] §5b scopes to rate limiting** — bypassed rate limiting costs availability,
 bypassed CSRF costs integrity — with the call site made unreachable: the build selects the module, so no production code can set it
-([`NAMESPACES.md`][namespaces-5i] §5i), and `validate-dev-bundle` proves `src/security/rate-limit.dev.ts` is absent from the production bundle.
+([`NAMESPACES.md`][n-5i] §5i), and `validate-dev-bundle` proves `src/security/rate-limit.dev.ts` is absent from the production bundle.
 
 **Whether an absent binding is a deploy failure or a per-path `503` is the `bindings` declaration's to say, not `rateLimit`'s.** A binding
 declared required fails `validateBindings`, which serves no path at all. One declared `optional` passes it, and its limiter answers `503` with
@@ -398,7 +405,7 @@ the site down. That `503` is answered and logged like any rate-limit refusal ([`
 **The `503` covers only the methods the limit counts.** `rateLimit` passes a request whose method is outside its `methods` (§4e) before it looks
 for the binding, so under `methods: ["POST"]` a `GET` on the same path is served with the binding absent.
 
-### 4c. What the Binding Counts
+### 4c. What the binding counts
 
 **The binding is an abuse brake, not a quota: its count is approximate, kept per Cloudflare location, and reported only as `{ success }`.** Per
 [Cloudflare's Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/):
@@ -409,9 +416,9 @@ for the binding, so under `methods: ["POST"]` a `GET` on the same path is served
 - **`limit()` answers `{ success }` and nothing else** — no remaining count and no reset time.
 
 So size a limit as a brake on a hostile rate; an exact quota is a Durable Object counter the app builds. How a `429` reports the
-window is [`FORGE_ERRORS.md`][eh-3e] §3e's.
+window is [`FORGE_ERRORS.md`][fe-3e] §3e's.
 
-### 4d. Rate-Limit Key Selection
+### 4d. Rate-limit key selection
 
 **The chain's `trustCfHeaders` decides whether the default key may read `CF-Connecting-IP`; `rateLimit` takes no trust option of its own**
 (§5c):
@@ -428,7 +435,7 @@ window is [`FORGE_ERRORS.md`][eh-3e] §3e's.
 **§5c owns the trust rationale** and how `applyMiddlewareChain` threads one flag to every surface. Binding configuration and key-selection strategy
 are `src/security/README.md`'s.
 
-### 4e. One Declaration per Rate Limit
+### 4e. One declaration per rate limit
 
 **A rate limit names its binding, takes its window from wrangler and keys under the chain's one trust declaration. It is declared on a guard group
 when its key exists before routing, and at the route when identity or route params key it.** An absent binding stays §4b's per-path `503`.
@@ -441,17 +448,16 @@ there, as §4b states; `rateLimit` has no boot check of its own, and `#relax/rat
 <!-- rule:forge-rate-limit-window-generated --> `forge cf gen env` emits a typed `RATELIMITS` constant, `{ NAME: { limit, period }
 }`, from `wrangler.jsonc`'s `ratelimits`, and the app passes it to `applyMiddlewareChain` as `rateLimits`. The chain publishes it on the request
 context, so a route-level limit reads it too, and a name missing from it is a wiring error thrown where it is read. `validate-env-schema` holds
-the generated file to `wrangler.jsonc`, so the period a `429`'s `Retry-After` reports ([`FORGE_ERRORS.md`][eh-3e] §3e) is the one Cloudflare
+the generated file to `wrangler.jsonc`, so the period a `429`'s `Retry-After` reports ([`FORGE_ERRORS.md`][fe-3e] §3e) is the one Cloudflare
 enforces.
 
 <!-- rule:forge-ratelimit-one-period --> `RATELIMITS` carries one `period` per binding, and the runtime reads only that value, as the `Retry-After`
 a `429` sends, so an environment enforcing another window would have the header name one Cloudflare does not hold there.
 
-**One type: `RateLimit`**, Cloudflare's own shape and the name `wrangler types` and `forge cf gen env` emit; `RateLimitBinding` goes without a
-shim ([`FORGE_STRUCTURE.md`][fs-7] §7). Trust is the chain's alone (§4d, §5c).
+**One type: `RateLimit`**, Cloudflare's own shape and the name `wrangler types` and `forge cf gen env` emit. Trust is the chain's alone (§4d, §5c).
 
 **A limit whose key exists before routing goes on the group; one keyed by identity or route params goes on the route.** A chain group runs before
-params resolve and before its `guards[]` establish identity, so it holds the address-keyed limit [`BOUNDARIES.md`][boundaries-apps-2c] §2c orders
+params resolve and before its `guards[]` establish identity, so it holds the address-keyed limit [`BOUNDARIES.md`][b-2c] §2c orders
 ahead of CSRF; it takes one options object or an array, so such limits stack. A limit keyed by a user, a token or a route param is a `rateLimit`
 stage in `definePage`'s or `defineAction`'s guard step, or `rateLimit` on the route: it runs after CSRF and identity, as a second limit behind the
 group's. The bearer-token limit behind `requireBearer` is this case.
@@ -464,7 +470,7 @@ opts out; a group with a route and no keyed ancestor still throws.
 
 **The entry points, each with one job:** raw `rateLimit` for a route or guard step; a guard group's `rateLimit`; `createAuthGuards({ rateLimit })`,
 sugar over groups; and an approval's limit, a chain contribution. `buildGuardChain` is internal. Statuses are
-[`FORGE_ERRORS.md`][eh-3e] §3e's.
+[`FORGE_ERRORS.md`][fe-3e] §3e's.
 
 Forge rejected these alternatives:
 
@@ -477,19 +483,19 @@ Forge rejected these alternatives:
 
 ---
 
-## 5. Request Identity
+## 5. Every request carries an id
 
-### 5a. requestId Middleware
+### 5a. `requestId` runs ahead of its readers
 
-**`requestId` goes first in the chain**, so everything downstream can read `requestIdCtx` — the position
-[`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e gives it. It adopts `CF-Ray` only under `trustCfHeaders` (§5c).
+**`requestId` runs ahead of everything that reads `requestIdCtx`**, at the position [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e gives
+it. It adopts `CF-Ray` only under `trustCfHeaders` (§5c).
 
-### 5b. Logging Integration
+### 5b. Logs correlate through the request id
 
 `requestLogger` correlates a request's entries through `requestIdCtx`, which §5a guarantees is set; what it does with the id is
 [`STRUCTURED_LOGGING.md`][sl-3c] §3c's.
 
-### 5c. Cloudflare Header Trust Boundary — `trustCfHeaders`
+### 5c. Cloudflare header trust boundary — `trustCfHeaders`
 
 `CF-Ray` and `CF-Connecting-IP` are trustworthy **only when the request transited Cloudflare's edge**. A Worker reachable directly receives
 whatever a client sent, so adopting them unconditionally lets a client forge its own request id or rate-limit key. **Forge therefore distrusts
@@ -508,23 +514,16 @@ no surface can disagree with it. `rateLimit`, an approval and a hand-mounted gro
 
 ---
 
-## 6. Content Type Guards
+## 6. Content type guards
 
-### 6a. requireFormContentType
+### 6a. `requireFormContentType` belongs on form endpoints
 
 <!-- rule:forge-form-content-type-not-api --> `requireFormContentType` belongs on HTML form endpoints. Its `415` stops a JSON-bodied cross-site
 request that same-site cookies do not, and on a JSON API it refuses every legitimate client too.
 
 ---
 
-## 7. Transport-Layer Boundary
-
-See [`BOUNDARIES.md`][boundaries-2] §2 for the transport-versus-application boundary: what `security` may hold, what belongs to a higher-level
-namespace, and why identity is application-layer.
-
----
-
-## 8. Secret Strength — One Rule for Every Secret
+## 8. Secret strength — one rule for every secret
 
 **Every secret forge imports is held to one rule. A secret that fails it throws where it is imported, naming the call that refused it; for a
 session secret, that is where the cookie is created.** The rule is
@@ -555,27 +554,128 @@ secret.
 **`CsrfConfigSchema` checks the length half earlier**, when the config is parsed at startup ([`INPUT_VALIDATION.md`][iv-5a] §5a); the variety check
 runs when the secret is imported.
 
-[boundaries-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
-[boundaries-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
-[boundaries-apps-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+---
+
+## 9. Session cookies and their storage
+
+**Sessions are application-layer, so `session` is a namespace of its own and not part of `security`** ([`BOUNDARIES.md`][b-2] §2,
+[`NAMESPACES.md`][n-5a] §5a). This section holds the hardening rulings on the session cookie and its store. Where the session sits in the
+chain is [`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h, and the one session middleware a request passes through is [`AUTH_MOUNTING.md`][am-1] §1.
+[`src/session/README.md`][session-readme] teaches the calls.
+
+### 9a. The session cookie's attributes are fixed
+
+**The session cookie is signed, and that is enforced rather than advised.** `sessionMiddleware` accepts a `SignedCookie` and nothing else, so an
+unsigned session cookie is a compile error rather than a review note. `createSignedCookie` guarantees three things `createUnsignedCookie` does
+not: `httpOnly`, so script cannot read it after an XSS; `secure`; and an HMAC signature, so a tampered value is rejected on parse. An unsigned
+cookie holds only a value a client may forge, such as a theme or a locale.
+
+**`httpOnly`, `secure` and `sameSite: "None"` are not options.** `SignedCookieAttributes` omits them from `serialize` too, so a caller that tries
+to relax one gets a compile error rather than a line that is accepted and quietly discarded. The signed `serialize` re-forces `httpOnly` and
+`secure` at runtime, which catches an `as any` or a decorating wrapper the type never saw. `Secure` is not configurable for the reason §3f gives:
+a cookie that loses it fails silently, and anyone on the path replays the session. Development is https at every hop
+([`WORKERS_PLATFORM.md`][wp-4e] §4e).
+
+**A `__Host-` name is held to the scope the prefix promises.** The browser stores a `__Host-` cookie only when it is `Secure`, has `Path=/` and
+carries no `Domain`, and in return refuses one planted from a sibling subdomain. Both cookie factories throw on a `__Host-` name given a `domain`
+or a `path` other than `/`, at construction and on a per-call override, so the cookie cannot be written in a shape the browser would silently
+drop. A `__Secure-` or `__Host-` name is `Secure` by default under `createUnsignedCookie` too, and `secure: false` on one throws. The session
+cookie is `__Host-session` unless the app names another, and a name of its own keeps that protection only with the prefix.
+
+**`SameSite` is defense in depth, not a CSRF defense.** `createSignedCookie` defaults to `"Lax"` and refuses `"None"`, so a session cookie cannot
+ride a cross-site request. A state-changing route still answers to the app's CSRF policy, with the token bound to the session id
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
+
+**Each cookie name signs under a subkey of its own.** `createSignedCookie` derives a `signed-cookie/<name>` subkey from the ring, so a value
+minted for one cookie never verifies as another, nor as a CSRF token signed under the same ring. It refuses the auth key ring.
+
+**A `Set-Cookie` over 4096 bytes throws where it is built.** RFC 6265 §6.1 measures name, value and attributes together. A browser discards a
+larger header without a word: the client loses its session, and the next mutation answers `403` from the CSRF policy with nothing in the logs to
+connect the two. The throw puts the failure at the write.
+
+### 9b. Every signed cookie expires
+
+**Every signed cookie carries an expiry, enforced by the signature rather than announced by `Max-Age`.** `createSignedCookie` takes exactly one
+of `maxAge`, `expires` or `lifetime`: none, or more than one, is a type error and throws at construction, so no value it signs verifies for as
+long as its key stays on the ring. The expiry is embedded in the value and covered by the HMAC, so a captured cookie stops verifying on the server
+at the instant it was given. `Max-Age` alone is a request that a client may ignore, and a cookie lifted out of a proxy log or a browser profile
+ignores it by construction. `lifetime` is the browser-session form: the expiry is signed into the value, but no `Max-Age` or `Expires` is sent.
+
+**There is no clock-skew grace and no legacy format.** A value carrying no expiry is not a value of the cookie, and `parse` answers `null` for it,
+as for a tampered one. This is what makes cookie storage's revocation story finite rather than "never". A lifetime that would bind nothing throws
+instead of minting an unbounded value: a `maxAge` or `lifetime` under one second, an already-elapsed `expires`, and a per-call override that
+zeroes the expiry for a non-empty value. Clearing the cookie with `maxAge: 0` is unaffected.
+
+**The enforced expiry is absolute from the last emit, not from sign-in.** It is re-armed on exactly the events that re-arm `Max-Age`, a session
+write or `reissue: true`, so an active visitor is never signed out mid-session. Bounding a session from the moment it was created is a different
+guarantee, which an app that needs one stores and checks itself.
+
+**A privilege change regenerates the session id** ([`AUTH_MOUNTING.md`][am-1] §1), which prevents session fixation. Under cookie storage there
+is no old record to delete, so the enforced expiry is what bounds the old value, and a shorter `maxAge` shortens the window in which it still
+verifies.
+
+### 9c. Choosing where session data lives
+
+**Exactly one of `kv` and `storage` is given, and `createAnonymousSession` throws at mount otherwise.** Naming `storage: "cookie"` is the only
+way to reach cookie storage, so a developer who forgot a KV binding gets the throw rather than the weaker backend in silence.
+
+**Cookie storage holds identity and small visitor state, and KV holds only visitor state too large for a cookie.** An auth session's identity is
+its D1 row, and the cookie holds only the token naming it, so revoking a sign-in never depends on the cookie. KV costs a read on every request
+and a write on every change, under a per-key write limit and, on the free plan, a small daily write allowance. Cookie storage signs the payload,
+which prevents tampering but not reading, so the cookie holds an opaque id rather than a user object, and nothing a visitor may not read.
+
+**A validly signed id with no KV record is adopted, not replaced.** KV storage restores it as an empty session under the same id, so a client
+holding a signed id from an expired or deleted record keeps that id. The signature is what stops a forged one.
+
+**A KV sign-out is not instant everywhere.** KV is eventually consistent, so for up to about 60 seconds after a record is deleted, another
+location can still read it and serve the old session to a cookie that names it. Where a sign-out shall hold at once, the app records the
+revocation somewhere strongly consistent and checks it.
+
+**A store's `save` deletes the record `session.deleteId` names.** `regenerateId(true)` gives the session a new id and leaves the old one there,
+and `auth`'s sign-in and sign-out both call it. A store that skips the delete leaves the pre-sign-in record readable by anyone still holding the
+old cookie.
+
+### 9d. When the middleware writes a cookie
+
+**A `Set-Cookie` is written only when the session changed**, because one on every response stops the edge from caching anything. An unchanged
+payload means the client already holds what would be written. **Under rotation, the signing key decides instead:** a cookie still naming an older
+key is re-issued on any request it makes, under either storage, so a rotation upgrades every active client. The decision uses no re-signing and
+no byte comparison, which an embedded expiry would make useless. A cookie that fails to parse is never re-signed back into validity.
+Suppressing the re-issue with `rotating: false` is the deliberate act, because the step that drops the old secret would then sign every remaining
+holder out.
+
+**Reading `session.id` marks the session dirty when the presented value would not reproduce that id**, as on a first visit. Without that, a CSRF
+policy given `subject: "session"` would mint a token under a throwaway id that no cookie carried forward, and every anonymous mutation would
+answer `403`.
+
+**`createAnonymousSession` caches its middleware on the `env` object's identity, not on the cookie name and the ring.** The cached middleware
+closes over the KV namespace that `kv(env)` returned for the env that built it. A cache keyed on those values would give two tenants that share
+a cookie name, a secure flag and a ring one slot and one KV namespace, so tenant B would read and write tenant A's sessions.
+
+[am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
+[b-2]: ../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
+[b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
+[b-5b]: ../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
 [cf-rotate]: ../src/tooling/cf/README.md#rotating-a-secret
-[eh-2d]: ./FORGE_ERRORS.md#2d-fragment-options-and-escaping
-[eh-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[fs-7]: ./FORGE_STRUCTURE.md#7-pre-10-api-evolution
-[htmx-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
-[htmx-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
-[htmx-7b]: ./HTMX.md#7b-what-htmx-evaluates-hx-on-and-a-js-prefixed-hx-vals-or-hx-headers
+[fe-2d]: ./FORGE_ERRORS.md#2d-fragment-options-and-escaping
+[fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[h-7]: ./HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
+[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7b]: ./HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [iv]: ./INPUT_VALIDATION.md
 [iv-5a]: ./INPUT_VALIDATION.md#5a-csrfconfigschema--csrf-secret-validation
-[namespaces-5i]: ./NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
+[n-5a]: ./NAMESPACES.md#5a-security--transport-layer-hardening-only
+[n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [ram]: ./ROUTING_AND_MIDDLEWARE.md
 [ram-3d]: ./ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
+[ram-3h]: ./ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
 [ram-6a]: ./ROUTING_AND_MIDDLEWARE.md#6a-registering-a-shell
 [sb-3b]: ./STORAGE_BINDINGS.md#3b-serveobject--direct-response-from-a-backend
 [security-hsts]: ../src/security/README.md#shaping-strict-transport-security
 [security-trusted-types]: ../src/security/README.md#enforcing-trusted-types-on-an-htmx-page
 [security-webhooks]: ../src/security/README.md#signing-and-verifying-webhooks
+[session-readme]: ../src/session/README.md
 [sl-3c]: ./STRUCTURED_LOGGING.md#3c-ordering-requestid-before-requestlogger
 [wp-4e]: ../warden/canon/apps/WORKERS_PLATFORM.md#4e-development-transport-posture

@@ -4,75 +4,73 @@ description: "Which file owns each fact in forge, so every other document cites 
 audience: internal
 ---
 
-# Source of Truth Register
+# Source of truth register
 
 > The register [`AGENT_GUIDE.md`][ag-8] §8 requires: every fact that would otherwise drift, and the one file that owns it. A source file named here
 > is **authoritative over any prose about it**, anywhere in `docs/` or `CLAUDE.md`.
 >
-> The rule lives in governance; the rows are forge's own and live here.
+> The rule lives in the canon; the rows are forge's own and live here.
 >
-> Defers to: [`AGENT_GUIDE.md`][ag-8] §8 for the single-home rule this table serves, and [`AGENT_GUIDE.md`][ag-5d] §5d for why a governance document
+> Reader: anyone about to state a fact in a document, who needs the file that already owns it.
+>
+> Defers to: [`AGENT_GUIDE.md`][ag-8] §8 for the single-home rule this table serves, and [`AGENT_GUIDE.md`][ag-5d] §5d for why a governing document
 > names this file in prose rather than linking it.
 
 ---
 
 ## 0. Quick Reference
 
-- §1 How to Use the Register: what "authoritative" means in practice
-- §1a Reading a Row: source file beats prose, always
-- §1b Adding a Row: when a fact earns one
-- §2 The Register: every owned fact and its file
-- §2a Package and Configuration Facts: the export map, the gate, the type system
-- §2b Enforced Rules: the checks that own their own rule sets
-- §2c Cloudflare Reconciliation: the files that decide what `forge cf sync` creates and writes
-- §2d UI Contracts and Data Tables: the files prose may not re-enumerate
-- §2e On-Disk Database Formats: the format versions and the shapes they number
-- §2f The Prose Rows: the rulings whose home is a document, and the READMEs that own their own
-- §3 Rows That Name More Than One File: policy split from matchers
-- §3a The Barrel Row: exports and barrel-parse
-- §3b The Namespace-Graph Rows: data, policy, and parser
-- §3c The Conflict-Group Row: data authoritative over prose
-- §4 Documented Subpaths Are Checked: every citation resolves or fails
-- §5 The Rule Register: the one home of a rule's sentence and its detectors
-- §5a What an Entry Holds and What It Derives: the entry, the marker, and the id convention
-- §5b The Round Trip Is Checked: what `validate-rules` holds between the register and the prose
-- §5c The Ratchet: the review-only share and each document's words may fall but not rise
+- §1 How to use the register: what "authoritative" means in practice
+- §1a Reading a row: where the rule that binds prose to a row lives
+- §1b Adding a row: when a fact earns one
+- §2 Which file owns each fact: every owned fact and its file
+- §2a Package and configuration facts: the export map, the gate, the type system
+- §2b Checks own the rules they enforce: each check, and why a derived rule set has no row
+- §2c Files that decide Cloudflare reconciliation: the files that decide what `forge cf sync` creates and writes
+- §2d UI contracts and data tables: the files prose may not re-enumerate
+- §2e On-disk database formats: the format versions and the shapes they number
+- §2f The prose rows: the rulings whose home is a document, the owner of each part of the gate, and why no README owns a ruling
+- §3 Rows that name more than one file: policy split from matchers
+- §3a The barrel row: exports and barrel-parse
+- §3b The namespace-graph rows: data, policy, and parser
+- §3c The conflict-group row: data authoritative over prose
+- §4 Documented subpaths are checked: every citation resolves or fails
+- §5 The rule register: the one home of a rule's sentence and its detectors
+- §5a What an entry holds and what it derives: the entry, the marker, and the id convention
+- §5b The round trip is checked: what `validate-rules` holds between the register and the prose
+- §5c The ratchet caps review-only rules: the review-only share and each document's words may fall but not rise
 
 ---
 
-## 1. How to Use the Register
+## 1. How to use the register
 
-### 1a. Reading a Row
+### 1a. Reading a row
 
-**When a row names a file, that file wins.** A governing document that contradicts it is wrong by default. Delete the prose; do not reconcile the
-two.
+How a row binds prose is [`AGENT_GUIDE.md`][ag-8] §8's: the file it names is authoritative, and a document cites that file rather than restating it.
 
-Before you write a signature, a constant, a step count, or a file inventory into any document, check whether a row already owns it. If one does,
-**cite the file and stop**.
-
-### 1b. Adding a Row
+### 1b. Adding a row
 
 A fact earns a row when it satisfies both tests:
 
 - **It is enumerable** — a list, a table, a graph, a set of values — so a prose copy of it is a second copy that can disagree.
 - **It changes independently of the prose that would describe it**, which is what makes the disagreement inevitable rather than hypothetical.
 
-A fact that is stable and short — a naming convention, a posture, a boundary — does **not** earn a row. Those live in governance.
+A fact that is stable and short — a naming convention, a posture, a boundary — does **not** earn a row. Those live in a governing document.
 
 ---
 
-## 2. The Register
+## 2. Which file owns each fact
 
-### 2a. Package and Configuration Facts
+### 2a. Package and configuration facts
 
 | Owns | File |
 | --- | --- |
 | Export subpath names | `package.json` `exports` |
 | Side-effectful modules | `package.json` `sideEffects` |
-| Verification gate steps, the tiers that list each, and every check's configuration | `config/steps.config.ts` |
+| The verification gate's step list — each step, the tiers that list it, and every check's configuration | `config/steps.config.ts` |
 | `lib` and `types` configuration | `tsconfig.json` |
 | Per-namespace export lists | `src/{ns}/mod.ts` |
-| What a namespace is and how to use it | The namespace's README, or the nearest containing one below `src/` ([`NAMESPACES.md`][namespaces-3a] §3a) |
+| What a namespace is and how to use it | The namespace's README, or the nearest containing one below `src/` ([`NAMESPACES.md`][n-3a] §3a) |
 | The generated assets module's exports | `src/tooling/assets/pipeline.ts` |
 | Declared cross-namespace dependency graph | `config/namespaces.ts` |
 | CSRF and Turnstile field names | `src/form/constants.ts` |
@@ -82,8 +80,9 @@ A fact that is stable and short — a naming convention, a posture, a boundary �
 | The fleet's harness policy and its deny list | `warden/claude/settings.json`, synced to `.claude/settings.json` |
 | Paths every repository's `.gitignore` shall ignore | `MUST_IGNORE` in `warden/src/sync/check.ts` |
 | Review-only share | `config/rules-baseline.json` |
+| The gate's exemption lists — every escape a check offers, and the reason for each | `config/exemptions.ts` |
 
-### 2b. Enforced Rules
+### 2b. Checks own the rules they enforce
 
 Each of these checks **owns the rule set it enforces**. Read the check, not a prose summary of it.
 
@@ -101,7 +100,7 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | The modern-CSS rule catalog as _enforced_ — every id, tier, severity and replacement | `src/tooling/lint/modern-css-rules.ts` |
 | Token contrast mappings and their measured ratios, as _enforced_ | `src/tooling/gate/checks/contrast.ts` + `src/tooling/gate/checks/contrast-parse.ts` |
 | An `opacity-*` on a class string, held to the audited pairs | `src/tooling/gate/checks/faded-text.ts` |
-| Every rule id and how each is detected | `config/rules.config.ts` + `warden/src/rules/canon/` |
+| Every rule id and how each is detected | `config/rules.config.ts` + `src/ui/design/rules.ts` + `warden/src/rules/canon/` |
 | The rule register's round trip, as _enforced_ | `warden/src/checks/rules.ts` |
 | The design corpus's citations as _enforced_ | `warden/src/checks/design.ts` + `src/tooling/gate/checks/design-parse.ts` |
 | Every corpus rule about source, markup or class string, as _enforced_ | `src/tooling/lint/plugin.ts` and the rules under `src/tooling/lint/rules/` |
@@ -118,7 +117,7 @@ its derived table, the committed module is the row — `class-groups.ts` and `de
 | Which modern-CSS findings fail, warn, or are deferred, as _enforced_ | `src/tooling/gate/checks/modern-css.ts` + `src/tooling/gate/checks/modern-css-deferred.ts` |
 | Every SQL migration lint rule — its id, level, matcher and what it excepts, as _enforced_ | `src/tooling/db/migrate/lint.ts` |
 
-### 2c. Cloudflare Reconciliation
+### 2c. Files that decide Cloudflare reconciliation
 
 The `sync` half of the CLI decides what exists, what is created, and what is written back. Each row names the file that decides it; no prose here
 restates a naming rule or a handler's plan.
@@ -137,7 +136,7 @@ restates a naming rule or a handler's plan.
 | The `forge cf sync` command surface and its flags | `createSyncAccountCommand` in `src/tooling/cf/account/commands.ts` |
 | The `forge` command tree — which first-party commands attach, and where an app's own are loaded from | `src/tooling/root/root.ts` |
 
-### 2d. UI Contracts and Data Tables
+### 2d. UI contracts and data tables
 
 | Owns | File |
 | --- | --- |
@@ -151,7 +150,7 @@ restates a naming rule or a handler's plan.
 | The glyph names the auth views draw, which a consumer's sprite shall cover | `AuthIconName` in `src/auth/web/types.ts` |
 | Every English accessible name forge falls back to, and the word read for each step state | `src/ui/contracts/labels.ts` |
 
-### 2e. On-Disk Database Formats
+### 2e. On-disk database formats
 
 A format version and the shape it numbers change together and are read by a tool, so prose about either is a copy that outlives it by exactly one
 release. Cite the version constant and the shape; enumerate neither.
@@ -163,7 +162,7 @@ release. Cite the version constant and the shape; enumerate neither.
 | The companion tables forge creates and reads | `COMPANION_TABLES` in `src/tooling/db/migrate/companions.ts` |
 | The table-name prefixes forge treats as managed | `MANAGED_TABLE_PREFIXES` in `src/storage/db/schema.ts` |
 
-### 2f. The Prose Rows
+### 2f. The prose rows
 
 Every row above names a _source_ file. These rows name prose, because what they own is a **ruling** rather than data. §1b's enumerability
 test separates the two, and a ruling has a single home for the same reason a table does.
@@ -172,54 +171,51 @@ test separates the two, and a ruling has a single home for the same reason a tab
 | --- | --- |
 | What a source comment may contain, and where displaced rationale goes | [`CODE_RULES.md`][cr-5] §5 |
 | What a README is for, and what it is not for | [`AGENT_GUIDE.md`][ag-6c] §6c |
-| The `config` namespace's rulings — the store, resolution order, and what a consumer may read | `src/config/README.md` |
-| The `session` namespace's rulings — cookie construction, signing, and the middleware's contract | `src/session/README.md` |
-| The `site` namespace's rulings — what a site descriptor carries and what reads it | `src/site/README.md` |
-| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars-never-written, the `.dev.vars` markers | `src/tooling/cf/README.md` |
-| The `tooling/term` rulings — the terminal-output surface and what may call it | `src/tooling/term/README.md` |
-| The `tooling/curate` rulings — markers matched on a comment, the closure directions, refusal before any write, the gate row's tier | `src/tooling/curate/README.md` |
-| The `render/pdf` rulings — the page ceiling as a runaway guard, the tagging default, word overflow, PDF/A-1 not admitted, what the engine is not | [`NAMESPACES.md`][namespaces-5j] §5j |
-| The `crypto/keyring` namespace's rulings — the at-rest frame and its missing version byte, rotation by prepend, retirement, one ring per root secret | `src/crypto/keyring/README.md` |
+| The `config` namespace's rulings — the two layers, how a store resolves, and when a group is required | [`BUILD_TOOLING.md`][bt-9] §9 |
+| The `session` namespace's rulings — cookie construction, signing, expiry, storage, and when the middleware writes | [`SECURITY_HARDENING.md`][sh-9] §9 |
+| The `site` namespace's rulings — the derived surface, the allow-list's deploy order, and the apex | [`ROUTING_AND_MIDDLEWARE.md`][ram-7] §7 |
+| The `tooling/cf` rulings — the `cf·verb·object` grammar, id-is-identity, vars-never-written, the `.dev.vars` markers | [`BUILD_TOOLING.md`][bt-4] §4 |
+| The `tooling/term` rulings — the terminal-output surface and what may call it | [`BUILD_TOOLING.md`][bt-5] §5 |
+| The `tooling/curate` rulings — markers matched on a comment, the closure directions, refusal before any write, regeneration | [`BUILD_TOOLING.md`][bt-6] §6 |
+| The `render/pdf` rulings — the page ceiling as a runaway guard, the tagging default, word overflow, PDF/A-1 not admitted, what the engine is not | [`NAMESPACES.md`][n-5j] §5j |
+| The `crypto/keyring` namespace's rulings — the at-rest frame and its missing version byte, rotation by prepend, retirement, one ring per root secret | [`CRYPTOGRAPHY.md`][c-7] §7 |
 | The AES-GCM seal budget — the random-nonce bound per `(kid, purpose)` subkey, what crossing it costs, the rotation cadence it sets | [`AUTH_MOUNTING.md`][am-7] §7 |
 | Which forge files the comment budget holds, and a stylesheet comment's form | [`FORGE_STRUCTURE.md`][fs-10] §10 |
 | The app's one CSRF policy — supplied by the chain, verified exactly once, no inline verifier | [`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f |
 | How a slice contributes — plain data the app root passes each factory as a list, a duplicate key throws, the result is frozen | [`ROUTING_AND_MIDDLEWARE.md`][ram-3g] §3g |
 | The session as a chain slot — the asserted `SessionMiddleware`, `subject: "session"`, the root-owned CSRF policy, one auth store, the lifetime check, sign-out destroys, cookie primitives in `http` | [`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h |
 | How a rate limit is declared — the binding by name checked at registration, the window from the generated `RATELIMITS`, the one `RateLimit` type, trust on the chain alone, group versus route placement, the entry points | [`SECURITY_HARDENING.md`][sh-4e] §4e |
-| How a guard refuses — one `onRefuse(c, refusal)` hook declared on the chain and overridable per group, plain-text defaults, the media helpers, `Retry-After`, the `security.<guard>.refused` log line, the fixed statuses | [`FORGE_ERRORS.md`][eh-3e] §3e |
+| How a guard refuses — one `onRefuse(c, refusal)` hook declared on the chain and overridable per group, plain-text defaults, the media helpers, `Retry-After`, the `security.<guard>.refused` log line, the fixed statuses | [`FORGE_ERRORS.md`][fe-3e] §3e |
+| The verification gate's tiers — what each holds, which moment runs it, and the scoped-run rule | [`TESTING.md`][t-6] §6 |
+| forge's gate steps and their runners — what each tier adds, the `inputs`, the per-step `TMPDIR`, and the reviewer's `unit` baseline | [`TEST_RUNNERS.md`][tr-6] §6 |
+| The published gate runner's API — `createGateCommand`, the `forge verify` bin, tier resolution, and the `--reuse` receipt | [`BUILD_TOOLING.md`][bt-2f] §2f |
 
-**The README rows above own their namespace's rulings outright, because no `docs/` document covers them.** A governing document per namespace would
-only be a second copy of what the README says. For those namespaces the README **is** the governing prose: cite it as the owner and restate none of
-its rulings in `docs/`. Every other namespace's README teaches use only ([`AGENT_GUIDE.md`][ag-6c] §6c).
+**The verification gate has one owner per part**: the gate rows above, and `config/steps.config.ts` for the step list (§2a).
 
-**A row moves when a `docs/` document is written for one of these namespaces**, and the README is reduced to reference in the same change.
-Adding the document without moving the row is how a second copy starts. **The move runs both ways**: retiring such a document returns the row here.
+**No README owns a ruling.** A namespace's rulings live in the `docs/` section its row names, and its README teaches use only
+([`AGENT_GUIDE.md`][ag-6c] §6c).
 
 ---
 
-## 3. Rows That Name More Than One File
+## 3. Rows that name more than one file
 
-In each case the concern spans the files named, and naming one alone would send half of its readers to the wrong place.
+Why a row may name more than one file, or a data file, is [`AGENT_GUIDE.md`][ag-8] §8's. Each subsection says which file holds the policy and
+which holds what it decides on.
 
-### 3a. The Barrel Row
+### 3a. The barrel row
 
 `exports.ts` is the entry point and holds every policy decision: what fails, in what order, with what message. `barrel-parse.ts` holds the
 matchers it decides on, the star-ban regex among them.
 
-**Stating the split is more honest than naming the entry point alone.** A reader chasing "why is this a barrel violation at all" wants the matcher;
-one chasing "why did the gate fail" wants the entry point.
+### 3b. The namespace-graph rows
 
-### 3b. The Namespace-Graph Rows
-
-These split further, and the first split is the unusual one: **`config/namespaces.ts` is _data_, and it is authoritative over the prose.**
-[`NAMESPACES.md`][namespaces-4] §4 cites it and enumerates nothing, because a second copy of a graph is indistinguishable from an amendment the
-moment the two disagree.
+**`config/namespaces.ts` is _data_, and it is authoritative over the prose**: [`NAMESPACES.md`][n-4] §4 cites it and enumerates nothing.
 
 The enforcement then splits as the barrel row does. `namespace-graph.ts` owns the policy: what fails, the namespace set it derives from
 `exports`, and the guard that the enumeration has not returned. `namespace-graph-parse.ts` owns the matchers and the diff: which files are walked,
 how an import resolves to a namespace, and how edge kind is decided.
 
-### 3c. The Conflict-Group Row
+### 3c. The conflict-group row
 
 The conflict-group row names the data file alone, but the split is the one §3a and §3b describe. `class-groups.ts` is _data_ and is
 authoritative over any prose describing forge's covered utility surface. `cn.ts` holds every policy decision: which class is dropped, in what order,
@@ -227,39 +223,31 @@ and the fail-open rule for anything the table does not claim.
 
 ---
 
-## 4. Documented Subpaths Are Checked
+## 4. Documented subpaths are checked
 
-**Every `@y-core/forge/<subpath>` written anywhere in the documentation set is checked against `package.json` `exports`; an unresolvable subpath
-fails the gate.**
+**Every `@y-core/forge/<subpath>` written anywhere in the documentation set is checked against `package.json` `exports`.** `validate-docs` fails
+an unresolvable subpath, except one on its `documentedNonExports` list in `config/steps.config.ts`.
 
 For a subpath matched by a pattern rather than a literal key, the check also requires the file to exist. Without that, a citation of a
 stylesheet that was never written would match the pattern and send a reader to a resolution error.
 
 ---
 
-## 5. The Rule Register
+## 5. The rule register
 
-**A rule with an id is stated in the register and argued in the prose**, the split [`AGENT_GUIDE.md`][ag-8] §8 sets. The register is not a second
-list of what the prose already says. The sentence moves into it and is deleted from the prose, and the gate checks the join between the two.
+**A rule with an id is stated in the register and argued in the prose**, the split [`AGENT_GUIDE.md`][ag-8] §8 sets. §5b is what the gate holds
+between the two.
 
-### 5a. What an Entry Holds and What It Derives
+### 5a. What an entry holds and what it derives
 
-<!-- rule:forge-rule-entry-fields --> The statement is one sentence that uses `shall` or `shall not`. A Default-tier design rule keeps its
-`Default: … unless …` form and uses `should` ([`UI_DESIGN_GUIDANCE.md`][udg-2b] §2b). Severity belongs to each detector, not to the entry.
-
-**Everything else is derived from where the marker sits.** The marker's section is the rule's rationale. Whether the rule is canon or forge's own,
-and which of `libs` and `apps` it applies to, follow from the tree holding that section. Nothing in the entry declares them, so nothing can disagree
-with the prose.
+An entry's shape, and what it derives from where its marker sits, are [`AGENT_GUIDE.md`][ag-8] §8's. **A statement is one sentence on one
+line**, which `validate-rules` holds. A Default-tier design rule's `Default: … unless …` form is [`UI_DESIGN_GUIDANCE.md`][udg-2b] §2b's.
 
 **An id is prefixed by where its rule lives.** A forge rule's id starts `forge-`. A canon rule's id starts with its document's filename in lower
 case, with underscores written as hyphens: `code-rules-` for `CODE_RULES.md`. A document both canon trees carry adds the tree in front, so
 `TESTING.md` in each is `libs-testing-` and `apps-testing-`.
 
-**A document read from disk shows the marker without the sentence.** `warden rules` prints every registered rule with its statement, so a
-reader who needs the sentence looks the id up there. Every reader pays that lookup, because every reader reads the documents from disk. It is
-the cost of one copy: a second copy in the prose would drift from the register, and `validate-rules` could not tell which copy was meant.
-
-### 5b. The Round Trip Is Checked
+### 5b. The round trip is checked
 
 **`validate-rules` fails when the register and the prose disagree.** It holds:
 
@@ -273,7 +261,7 @@ the cost of one copy: a second copy in the prose would drift from the register, 
 
 **A marker that does not open its paragraph, list item or table cell fails**, because the prose before it restates a rule the register holds.
 
-### 5c. The Ratchet
+### 5c. The ratchet caps review-only rules
 
 **`warden:ratchet` fails when the review-only share of the register rises.** A review-only rule is one no detector enforces. The share leaves out
 guidance, the Default-tier design rules ([`UI_DESIGN_GUIDANCE.md`][udg-2b] §2b), which a brief may rebut and nothing enforces. Counting them would
@@ -287,14 +275,24 @@ hide the invariants that rest on review alone. The baseline counts live in `conf
 [ag-6c]: ../warden/canon/shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
 [ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
 [am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
+[bt-2f]: ./BUILD_TOOLING.md#2f-creategatecommand--the-published-verification-gate
+[bt-4]: ./BUILD_TOOLING.md#4-reconciling-a-worker-with-cloudflare
+[bt-5]: ./BUILD_TOOLING.md#5-terminal-output-measured-in-one-place
+[bt-6]: ./BUILD_TOOLING.md#6-curating-a-demonstrator-into-a-skeleton
+[bt-9]: ./BUILD_TOOLING.md#9-environment-configuration-in-two-layers
+[c-7]: ./CRYPTOGRAPHY.md#7-the-app-key-ring
 [cr-5]: ../warden/canon/shared/CODE_RULES.md#5-comment-budget-rule
-[eh-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
+[fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fs-10]: ./FORGE_STRUCTURE.md#10-stylesheets-take-the-source-comment-forms
-[namespaces-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
-[namespaces-4]: ./NAMESPACES.md#4-namespace-classification
-[namespaces-5j]: ./NAMESPACES.md#5j-render--one-namespace-per-renderer
+[n-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme
+[n-4]: ./NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration
+[n-5j]: ./NAMESPACES.md#5j-render--one-namespace-per-renderer
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [ram-3g]: ./ROUTING_AND_MIDDLEWARE.md#3g-a-slice-exports-its-contribution-as-data
 [ram-3h]: ./ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
+[ram-7]: ./ROUTING_AND_MIDDLEWARE.md#7-the-site-surface-derived-from-routes
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
+[sh-9]: ./SECURITY_HARDENING.md#9-session-cookies-and-their-storage
+[t-6]: ../warden/canon/libs/TESTING.md#6-the-verification-gate
+[tr-6]: ./TEST_RUNNERS.md#6-the-verification-gate
 [udg-2b]: ./UI_DESIGN_GUIDANCE.md#2b-defaults--rebuttable-aesthetic-guidance

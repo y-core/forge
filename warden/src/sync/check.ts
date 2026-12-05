@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 
+import { stripFences } from "../checks/docs";
 import { CANON_ROOT } from "../paths";
 import type { CorpusFile, Divergence, SyncPlan, SyncTree } from "../types";
 import { layerTree, render, walk } from "./sync";
@@ -201,6 +202,75 @@ export function checkBoundary(canonRoot = CANON_ROOT): Divergence[] {
   return problems;
 }
 
+const FRONTMATTER_KEY = /^[A-Za-z][\w-]*:/;
+const RETURN_SECTION = /^##\s+(?:return|verdict) format\b/i;
+const BOUNDARIES_SECTION = /^##\s+boundaries\s*$/i;
+const NOT_FOR = /(?:^|[.!?]\s+|\n\s*)Not for\b/;
+const EXAMPLES = /\bExamples\b/;
+
+function frontmatterDescription(source: string): string {
+  const lines = source.split("\n");
+  if (lines[0] !== "---") return "";
+  const end = lines.indexOf("---", 1);
+  const block = lines.slice(1, end === -1 ? undefined : end);
+  const start = block.findIndex((line) => line.startsWith("description:"));
+  if (start === -1) return "";
+  const rest = block.slice(start + 1);
+  const next = rest.findIndex((line) => FRONTMATTER_KEY.test(line));
+  const inline = (block[start] ?? "")
+    .slice("description:".length)
+    .trim()
+    .replace(/^[>|][-+]?$/, "");
+  return [inline, ...rest.slice(0, next === -1 ? undefined : next).map((line) => line.trim())].join("\n").trim();
+}
+
+function bodyLines(source: string): string[] {
+  const lines = stripFences(source);
+  if (lines[0] !== "---") return lines;
+  const end = lines.indexOf("---", 1);
+  return lines.map((line, index) => (index <= end ? "" : line));
+}
+
+function agentShape(file: string, source: string): string[] {
+  const problems: string[] = [];
+  const description = frontmatterDescription(source);
+  const notFor = description.search(NOT_FOR);
+  if (notFor <= 0) problems.push("its description states no role followed by a `Not for` sentence");
+  else if (description.slice(notFor).search(EXAMPLES) === -1) problems.push("its description gives no examples after the `Not for` sentence");
+
+  const lines = bodyLines(source);
+  if (lines.some((line) => /^# \S/.test(line))) problems.push("it carries an H1 — the frontmatter names the agent");
+  if ((lines.find((line) => line.trim() !== "") ?? "#").startsWith("#")) problems.push("no role paragraph opens its body");
+  const sections = lines.filter((line) => line.startsWith("## "));
+  const boundaries = sections.findIndex((line) => BOUNDARIES_SECTION.test(line));
+  const output = sections.findIndex((line) => RETURN_SECTION.test(line));
+  if (boundaries === -1) problems.push("it has no `## Boundaries` section");
+  if (output === -1) problems.push("it has no `## Return format` or `## Verdict format` section");
+  else if (output !== sections.length - 1) problems.push("its return section is not its last section");
+  if (boundaries !== -1 && output !== -1 && boundaries !== output - 1)
+    problems.push("`## Boundaries` does not come just before its return section");
+  return problems.map((problem) => `${file} — ${problem}`);
+}
+
+function skillShape(file: string, source: string): string[] {
+  const problems: string[] = [];
+  if (!frontmatterDescription(source).startsWith("Use when")) problems.push("its description does not start `Use when`");
+  const titles = bodyLines(source).filter((line) => /^# \S/.test(line)).length;
+  if (titles !== 1) problems.push(`it carries ${titles === 0 ? "no H1" : "more than one H1"} — a skill has exactly one`);
+  return problems.map((problem) => `${file} — ${problem}`);
+}
+
+/** Holds the rendered agents and skills to the shape `AGENT_GUIDE.md` §11 sets for them. @internal */
+export function checkShape(repo: string): Divergence[] {
+  const agents = walk(resolve(repo, ".claude/agents"))
+    .filter((file) => file.endsWith(".md"))
+    .flatMap((file) => agentShape(`.claude/agents/${file}`, readFileSync(resolve(repo, ".claude/agents", file), "utf-8")));
+  const skills = walk(resolve(repo, ".claude/skills"))
+    .filter((file) => basename(file) === "SKILL.md")
+    .flatMap((file) => skillShape(`.claude/skills/${file}`, readFileSync(resolve(repo, ".claude/skills", file), "utf-8")));
+  return [...agents, ...skills].map((detail) => ({ code: "shape", detail }));
+}
+
 // Each file the trees write, at the path `sync` writes it to, its source the last layer holding it.
 function treeFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
   return trees.flatMap(({ tree, from }) =>
@@ -220,5 +290,6 @@ export function check(repo: string, { trees, files, slug }: SyncPlan, canonRoot 
     ...checkAgents(repo),
     ...checkPlacement(repo),
     ...checkBoundary(canonRoot),
+    ...checkShape(repo),
   ];
 }

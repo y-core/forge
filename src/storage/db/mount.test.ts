@@ -187,7 +187,7 @@ async function nodeBundle(): Promise<typeof DbModule> {
 function failures(records: readonly LogRecord[]): string[] {
   return records
     .filter((record) => record.message === "Unhandled error")
-    .map((record) => record.data?.error as { type: string; detail: string })
+    .map((record) => record.data?.thrown as { type: string; detail: string })
     .map(({ type, detail }) => `${type}: ${detail.split(",")[0] ?? ""}`);
 }
 
@@ -296,8 +296,8 @@ describe("defineD1Binding()", () => {
     try {
       await elevenRuns(defineD1Binding({ name: "DB" }));
       const lines = written.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
-      expect(lines.map(({ level, prefix, message, reason, sql: text, runs }) => ({ level, prefix, message, reason, sql: text, runs }))).toEqual([
-        { level: "warn", prefix: "storage/db", message: "d1.request.budget", reason: "repeats", sql: "SELECT * FROM users WHERE id = ?", runs: 11 },
+      expect(lines.map(({ level, prefix, message, cause, sql: text, runs }) => ({ level, prefix, message, cause, sql: text, runs }))).toEqual([
+        { level: "warn", prefix: "storage/db", message: "d1.request.budget", cause: "repeats", sql: "SELECT * FROM users WHERE id = ?", runs: 11 },
       ]);
     } finally {
       written.mockRestore();
@@ -399,7 +399,7 @@ describe("defineD1Binding() declared with no logger, under the chain's request l
       [],
       { orphans: [], requests: [["warn d1.request.budget SELECT * FROM users WHERE id = ?", "warn d1.schema.health.failed"]] },
     ]);
-    expect((failed[0]?.data?.error as { detail?: unknown } | undefined)?.detail).toBe("D1_ERROR: database is locked");
+    expect((failed[0]?.data?.thrown as { detail?: unknown } | undefined)?.detail).toBe("D1_ERROR: database is locked");
   });
 
   it("prints nothing to any console method for a whole request when the chain's channels are quietChannel()", async () => {

@@ -369,7 +369,7 @@ describe("createSigninFlow — a store failure returned inside the deferred work
         {
           level: "error",
           message: "auth.signin.issue.failed",
-          data: { error: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
+          data: { thrown: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
         },
       ],
     });
@@ -425,7 +425,7 @@ describe("createSigninFlow — a throw inside the deferred work", () => {
         {
           level: "error",
           message: "auth.signin.issue.failed",
-          data: { error: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
+          data: { thrown: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
         },
       ]);
     });

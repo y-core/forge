@@ -3,10 +3,11 @@ title: Code Rules
 description: "The coding rules: zero global state, explicit errors, validation first, testability, the comment budget, declarative style, and name distinctiveness."
 ---
 
-# Code Rules
+# Code rules
 
-> The rules that keep every TypeScript file in the repository testable, predictable, and safe in the Cloudflare Workers runtime, for anyone who
-> writes or reviews that code.
+> The rules that keep every TypeScript file in the repository testable, predictable, and safe in the Cloudflare Workers runtime.
+>
+> Reader: anyone who writes or reviews that code.
 >
 > Defers to: `ERROR_HANDLING.md` §1 for the `Result` primitive; `TESTING.md` for test placement and fake patterns; `BOUNDARIES.md` for the
 > boundaries these rules serve.
@@ -15,43 +16,43 @@ description: "The coding rules: zero global state, explicit errors, validation f
 
 ## 0. Quick Reference
 
-- §1 Zero Global State Rule: request state never lives at module scope
-- §1a No Module-Level Mutable Variables: why isolates make this unsafe
-- §1b Factory Function Pattern: capture config, not request state
-- §1c Constants Are Acceptable: the permitted module-level form
-- §1d Factory Verbs and Bare Constructors: `create*` / `resolve*` / `define*`, and the private-constructor rule
-- §1e Browser-Only Modules Are Exempt: why page-scoped state is safe, and what still applies
-- §2 Explicit Errors via Result Monad: return failures, do not throw them
-- §2a When to Throw vs Return Result: the taxonomy that owns the split, and the canonical throw
-- §2b Per-Route Recovery Hooks: the deliberate page/fragment divergence, and hooks over ad-hoc `try/catch`
-- §3 Validation First Rule: untrusted input stops at the boundary
-- §3a Validate at System Boundaries: the handler and the config loader
-- §3b The Validation Facade: never import the schema library directly
-- §3c Abort-Early Validation: the form-validation default
-- §4 Testability Rule: design so tests need no mocks
-- §4a No Globals to Mock: what factory functions buy
-- §4b Capturing Arguments in Fakes: captures over call assertions
-- §5 Comment Budget Rule: a ceiling on prose, not a floor
-- §5a The Entire Permitted Budget: one-line TSDoc, visibility tags, the rare inline why
-- §5b Forbidden Outright: what is deleted on sight
-- §5c Where Rationale Belongs Instead: the routing table
-- §5d Tests Are Not Exempt: the test name is the documentation
-- §5e A Behavioural Claim Is an Assertion: find the test that pins it, or write it
-- §5f A Field Is a Symbol: a gloss that spells the field name back earns nothing
-- §5g A Count Is Not a Comment: no tally of the things a reader can already see
-- §6 Declarative Over Imperative Rule: expression over statement
-- §7 Name Distinctiveness Rule: a name is the only index from a question to the code
-- §7a The Name Is the First Hop: discovery is name-shaped, understanding is tool-shaped
-- §7b One Domain Word, and No More: the floor, and the ceiling beside it
-- §7c One Spelling Per Concept: two words for one entity get built twice
-- §7d Parameters Distinguished by Type, Not Order: make the compiler reject the transposition
-- §7e Casing, Prefixes and Exports: the spelling every symbol takes, and named exports only
+- §1 Zero global state rule: request state never lives at module scope
+- §1a No module-level mutable variables: why isolates make this unsafe
+- §1b Factory function pattern: capture config, not request state
+- §1c Constants are acceptable: the permitted module-level form
+- §1d Factory verbs and bare constructors: `create*` / `resolve*` / `define*`, and the private-constructor rule
+- §1e Browser-only modules are exempt: why page-scoped state is safe, and what still applies
+- §2 Explicit errors via result monad: return failures, do not throw them
+- §2a When to throw vs return result: the taxonomy that owns the split, and the canonical throw
+- §2b Per-route recovery hooks: the deliberate page/fragment divergence, and hooks over ad-hoc `try/catch`
+- §3 Validation first rule: untrusted input stops at the boundary
+- §3a Validate at system boundaries: the handler and the config loader
+- §3b The validation facade: never import the schema library directly
+- §3c Abort early on form validation: the form-validation default
+- §4 Logic is tested with fakes: design so tests need no mocks
+- §4a No globals to mock: what factory functions buy
+- §4b Capturing arguments in fakes: captures over call assertions
+- §5 Comment budget rule: a ceiling on prose, not a floor
+- §5a The entire permitted budget: one-line TSDoc, visibility tags, the rare inline why
+- §5b Comments forbidden in every touched file: what is deleted on sight
+- §5c Where rationale belongs instead: the routing table
+- §5d Tests are not exempt: the test name is the documentation
+- §5e A behavioral claim is an assertion: find the test that pins it, or write it
+- §5f A field is a symbol: a gloss that spells the field name back earns nothing
+- §5g A count is not a comment: no tally of the things a reader can already see
+- §6 Declarative over imperative rule: expression over statement
+- §7 Name distinctiveness rule: a name is the only index from a question to the code
+- §7a The name is the first hop: discovery is name-shaped, understanding is tool-shaped
+- §7b One domain word, and no more: the floor, and the ceiling beside it
+- §7c One spelling per concept: two words for one entity get built twice
+- §7d Parameters distinguished by type, not order: make the compiler reject the transposition
+- §7e Casing, prefixes and exports: the spelling every symbol takes, and named exports only
 
 ---
 
-## 1. Zero Global State Rule
+## 1. Zero global state rule
 
-### 1a. No Module-Level Mutable Variables
+### 1a. No module-level mutable variables
 
 <!-- rule:code-rules-module-state --> Each Workers isolate handles one request at a time, but isolates are recycled — module-level mutations bleed
 between requests sharing a module instance.
@@ -64,9 +65,9 @@ let currentUser: User | null = null; // never do this
 
 **Inject state as factory parameters, or read it from the request context** (`c.env`, a `contextVar` accessor).
 
-### 1b. Factory Function Pattern
+### 1b. Factory function pattern
 
-**Use a factory to create stateful behaviour**: it captures configuration once, immutable after creation, and reads everything request-scoped off
+**Use a factory to create stateful behavior**: it captures configuration once, immutable after creation, and reads everything request-scoped off
 the context its returned function is called with.
 
 ```ts
@@ -76,7 +77,7 @@ export function createSecurityHeaders(options?: SecurityHeadersOptions): Middlew
 }
 ```
 
-### 1c. Constants Are Acceptable
+### 1c. Constants are acceptable
 
 Module-level **immutable** constants are permitted — a default field name, a size cap, a header name: the fixed values §7e names a module
 constant. A module-level handle or call result (a `contextVar`, a `cva` recipe) is not mutable state either, and §7e spells it camelCase.
@@ -88,11 +89,11 @@ export const CSRF_HEADER_DEFAULT = "X-CSRF-Token";
 
 One file owns each such value, and it is named in the source-of-truth register (`AGENT_GUIDE.md` §8) rather than restated anywhere else.
 
-### 1d. Factory Verbs and Bare Constructors
+### 1d. Factory verbs and bare constructors
 
 **Each verb carries one rule:**
 
-- <!-- rule:code-rules-factory-verb --> **`create*`** names **any factory** that instantiates behaviour from captured configuration.
+- <!-- rule:code-rules-factory-verb --> **`create*`** names **any factory** that instantiates behavior from captured configuration.
 - **`resolve*`** names a **request-time accessor** that reads a binding or a value off the context and fails closed when it is absent.
 - **`define*`** names a **declarative configuration object** consumed by a builder.
 
@@ -100,13 +101,13 @@ A library corpus refines these verbs against its own layering — [`NAMESPACE_DE
 the suffix rules that sit beside it.
 
 <!-- rule:code-rules-config-class-factory --> Where a class is unavoidable, pair a `private constructor` with a `static create`. The rule targets
-_configuration holders_ — objects that would otherwise expose partially-initialised state to a caller who has no way to tell.
+_configuration holders_ — objects that would otherwise expose partially-initialized state to a caller who has no way to tell.
 
 **A carve-out is written down or it does not exist.** Where a public constructor is correct — an app object whose constructor takes only
 optional collaborators, for instance — the exception is recorded in the repository's `docs/` and in `CODE_REVIEW.md` §6, so a reviewer does
 not re-litigate it every pass.
 
-### 1e. Browser-Only Modules Are Exempt
+### 1e. Browser-only modules are exempt
 
 **§1a does not apply to modules that never execute in a Worker**, because a module loaded only by the browser has neither a request nor an isolate
 to bleed between: its module scope is the page, discarded on navigation.
@@ -125,16 +126,16 @@ order hides a test reading another's leftovers; the unit step runs its files in 
 
 ---
 
-## 2. Explicit Errors via Result Monad
+## 2. Explicit errors via result monad
 
 **There is exactly one result primitive, with a single `error` failure field.** Return a `Result` for expected failures rather than throwing; build
 values with `ok()` / `err()`; wrap a throwing call with `result()`.
 
 `ERROR_HANDLING.md` §1 owns the primitive, its constructors, and its domain aliases.
 
-### 2a. When to Throw vs Return Result
+### 2a. When to throw vs return result
 
-`ERROR_HANDLING.md` §5a owns the split between an expected failure that returns a `Result` and the programming error that throws;
+`ERROR_HANDLING.md` §5a and §5b own the split between an expected failure that returns a `Result` and the programming error that throws;
 `ERROR_HANDLING.md` §5d owns the startup-invariant case. This section adds no rule to either, only the canonical illustration.
 
 A component that merges props onto a single element child cannot accept a string, fragment, array, or empty child, so it throws rather than emitting
@@ -149,7 +150,7 @@ if (asChild && !isValidElement(children)) {
 That is a caller bug surfaced at render time — not an expected runtime failure — so a throw is correct where a parse or validation failure would
 return a `Result`.
 
-### 2b. Per-Route Recovery Hooks
+### 2b. Per-route recovery hooks
 
 A declarative handler builder accepts a recovery hook, and **the default differs by handler kind on purpose**:
 
@@ -162,14 +163,14 @@ A declarative handler builder accepts a recovery hook, and **the default differs
 
 ---
 
-## 3. Validation First Rule
+## 3. Validation first rule
 
-### 3a. Validate at System Boundaries
+### 3a. Validate at system boundaries
 
 **Validate all untrusted input — form data, request params, env vars — before it enters business logic.** The boundary is the handler or the config
 loader. `BOUNDARIES.md` §3 owns the rule and the ordered pipeline.
 
-### 3b. The Validation Facade
+### 3b. The validation facade
 
 <!-- rule:code-rules-validation-facade --> Schemas are built from the facade's re-exported combinators, so a version bump to the library reaches
 every schema through one file.
@@ -186,24 +187,24 @@ const Schema = v.object({ name: v.string(), email: v.pipe(v.string(), v.email())
 A direct import in a test bypasses the facade as it would in production code, and does not follow a version bump. That is why the ban reaches test
 files too.
 
-### 3c. Abort-Early Validation
+### 3c. Abort early on form validation
 
 **Use `{ abortEarly: true }` in the facade's `v.safeParse` call for form validation** so the first failing field is reported immediately. Omit it
 when a response lists every error.
 
 ---
 
-## 4. Testability Rule
+## 4. Logic is tested with fakes
 
 **Source with logic is tested, and dependencies are faked rather than mocked.** Which files need a test and where it sits differ between a library
 and an application, so `TESTING.md` §2 owns placement and §4 owns fakes.
 
-### 4a. No Globals to Mock
+### 4a. No globals to mock
 
 Because the codebase uses factory functions and Web-standard APIs, **tests call functions directly without mocking global state**; a function that
 needs a mock should take its dependency as an argument.
 
-### 4b. Capturing Arguments in Fakes
+### 4b. Capturing arguments in fakes
 
 <!-- rule:code-rules-fake-capture --> **Use a capture variable at the top of the test block**, and reset it in a lifecycle hook when the fake is
 shared across cases; the fake's method assigns the argument to it. A call count says the fake was reached, not what it was handed, so it passes
@@ -223,11 +224,11 @@ expect(capturedKey).toBe("session:abc123");
 
 ---
 
-## 5. Comment Budget Rule
+## 5. Comment budget rule
 
 **Code is the documentation; the tests are the use cases.** The code states the feature and its purpose. The tests state the use cases. A comment is
 what is left when neither could be made to say it, and most of the time that is nothing. This rule is a _ceiling_, not a floor: §5a is the entire
-permitted budget. Anything not named there is a defect to be deleted. Deleting it is not a judgement call, not a matter of taste, and not something
+permitted budget. Anything not named there is a defect to be deleted. Deleting it is not a judgment call, not a matter of taste, and not something
 to skip because the text is already written.
 
 Prose does not compile, is not typechecked, is not tested, and is not reachable by any gate. It therefore goes stale silently and asserts things no
@@ -240,7 +241,7 @@ that possible, and §7a states the pairing from the naming end.
 
 **A restatement goes**: prose saying what the code or another comment already says is deleted unless it clarifies what nothing else can express.
 
-### 5a. The Entire Permitted Budget
+### 5a. The entire permitted budget
 
 <!-- rule:code-rules-comment-budget --> **Machine-readable directives are not comments and are outside this budget entirely** — they are
 compiler or tooling _input_ that happens to use comment syntax: `@jsx*` pragmas, `biome-ignore`, lint suppressions, and project-specific allow
@@ -260,8 +261,8 @@ wrapped lines does not apply to themselves; "closes on its opening line" is one 
 step checks, so the rule and the check say the same thing.
 
 ```ts
-/** Creates an app with a structured error boundary, wiring middleware → routes → assets. */
-export function createApp<Bindings extends object = Record<string, unknown>>(options?: AppOptions<Bindings>): App<Bindings>;
+/** Creates an app with a structured error boundary, wiring middleware → routes → finalize → assets. */
+export function createApp<Bindings extends object = Record<string, unknown>>(options?: AppOptions<Bindings>): Forge<Bindings>;
 ```
 
 **2. The visibility tags `@public` and `@internal`**, machine-readable markers appended to the TSDoc line without earning it extra lines.
@@ -281,7 +282,7 @@ files contain zero. It is permitted only when all four hold:
 const clientIp = trustedClientIp(request) ?? fallbackIp(request);
 ```
 
-### 5b. Forbidden Outright
+### 5b. Comments forbidden in every touched file
 
 <!-- rule:code-rules-comment-forbidden --> Delete these from every file a change touches, in existing code as readily as in new code; there is no
 deprecation window. A file the change does not touch is outside its footprint, so what you notice there is filed as a task rather than fixed in
@@ -297,11 +298,11 @@ passing (`AGENT_WORKFLOW.md` §1b).
 - **Commented-out code.** Git holds it.
 - **Narration of the obvious.** `// Guard clause`, `// Early return`, `// Loop over items`.
 - **Self-referential meta-commentary** — why a comment exists, or what an earlier attempt at it got wrong.
-- **Justifying a decision the code cannot observe.** A choice provably indistinguishable to every caller needs no defence in the source; one that
+- **Justifying a decision the code cannot observe.** A choice provably indistinguishable to every caller needs no defense in the source; one that
   matters is asserted by a _test_.
 - **TODO / FIXME / XXX.** A reader cannot act on it in the source. Open a ledger task.
 
-### 5c. Where Rationale Belongs Instead
+### 5c. Where rationale belongs instead
 
 The instinct behind a long comment is usually sound — the reasoning is real and worth keeping. It is the _placement_ that is wrong. Route it to the
 one place that owns it:
@@ -311,36 +312,36 @@ one place that owns it:
 | A portable architectural rule, boundary, or trade-off | the governing canon document |
 | A ruling specific to this repository | the matching `docs/` doc |
 | Consumer-facing usage, examples, recipes | the unit's `README.md` |
-| A claim about behaviour | a test that asserts it (§5e owns the procedure) |
+| A claim about behavior | a test that asserts it (§5e owns the procedure) |
 | Work not yet done | a ledger task |
 | The history of a decision | the commit message |
 | A capability the repository deliberately does **not** have | the matching `docs/` doc |
 
 A comment that could live in any row above does not also live in the source. Duplicating it there is how the two copies drift.
 
-### 5d. Tests Are Not Exempt
+### 5d. Tests are not exempt
 
 A test name is the test's documentation, and it is the one form of description that runs. A test whose intent needs a comment needs a better name.
 The same budget applies to `*.test.ts` / `*.test.tsx`, with one addition: a fixture holding a deliberately malformed or adversarial value may carry
 a one-line note saying what makes it malformed, when that is not visible from the literal itself.
 
-### 5e. A Behavioural Claim Is an Assertion
+### 5e. A behavioral claim is an assertion
 
-**A behavioural claim is an assertion, not a sentence**, because a claim nothing asserts is one no reader can falsify and that every reader
+**A behavioral claim is an assertion, not a sentence**, because a claim nothing asserts is one no reader can falsify and that every reader
 re-reads.
 
 The procedure, in order:
 
-1. **Read the claim as a proposition.** "Returns the cached value when the entry has not expired" is a proposition about behaviour; "this is the
+1. **Read the claim as a proposition.** "Returns the cached value when the entry has not expired" is a proposition about behavior; "this is the
    cache module" is not, and is deleted under §5b without further work.
 2. **Find the test that pins it.** Run a reference lookup on the symbol, then read the co-located test file.
 3. **Where none does, the assertion is the missing work** — not a reason to keep the comment. Write the test.
 4. **Then delete the prose.** The claim now lives where it is executed, and a change that breaks it fails rather than lies.
 
-**A claim deleted without an assertion added leaves the change incomplete**, because the system lost a statement of its own behaviour and gained
+**A claim deleted without an assertion added leaves the change incomplete**, because the system lost a statement of its own behavior and gained
 nothing that holds it. `TESTING.md` §3f states the same handoff from the receiving end.
 
-### 5f. A Field Is a Symbol
+### 5f. A field is a symbol
 
 <!-- rule:code-rules-field-gloss --> A field is a symbol, judged as one: it earns at most one line, and earns nothing when its name and its type
 already say it.
@@ -367,7 +368,7 @@ again. Where neither is available, the line itself is what goes — a field with
 **§7's naming rules apply to a field exactly as to an export.** A field whose gloss is the only thing making it comprehensible has a naming defect,
 and §7b is the fix — not the gloss. A field-gloss rule in a comment-budget gate step is what makes this checkable rather than advisory.
 
-### 5g. A Count Is Not a Comment
+### 5g. A count is not a comment
 
 **A comment counts nothing.** `AGENT_GUIDE.md` §9b owns the reasoning and the test. It binds a TSDoc line and an inline comment exactly as it binds
 a governing document, so a tally of the exports below, the branches handled, or the callers affected is deleted on sight. §5b already names
@@ -378,7 +379,7 @@ tally.
 
 ---
 
-## 6. Declarative Over Imperative Rule
+## 6. Declarative over imperative rule
 
 - **Prefer array methods over loops** — `origins.filter(o => o.startsWith("https://"))`, not an accumulator loop.
 - **Prefer object spread over mutation** — `{ ...defaults, ...overrides }`, not assign-then-patch.
@@ -389,22 +390,22 @@ early-exiting.
 
 ---
 
-## 7. Name Distinctiveness Rule
+## 7. Name distinctiveness rule
 
-### 7a. The Name Is the First Hop
+### 7a. The name is the first hop
 
 **A symbol you cannot name, you cannot navigate to — by any tool.** Once in hand, its definition, references and type each cost one exact lookup,
 but nothing supplies the symbol itself. A question arrives as words — _where is the retry delay computed_ — and the only index from them to the
 code is the words already in it.
 
-This is the division of labour `AGENT_WORKFLOW.md` §2 states, seen from the other end: **discovery is name-shaped, understanding is
+This is the division of labor `AGENT_WORKFLOW.md` §2 states, seen from the other end: **discovery is name-shaped, understanding is
 tool-shaped.** §7 governs the first half only. A symbol whose name carries no word from its domain is unreachable by the question that should find
 it, and stays unreachable until someone happens on it while reading something else.
 
 **This is also the other half of §5.** A name is what §5 reaches for before a comment, and §7 is what makes that reach succeed: the budget can be a
 ceiling only because naming is expected to carry the weight prose would otherwise be asked to.
 
-### 7b. One Domain Word, and No More
+### 7b. One domain word, and no more
 
 **Every exported symbol carries at least one word naming its domain, not only its shape.** The verb rule fixes the prefix and the suffix rules fix
 the tail: `create*` says a factory is being called, `*Options` says a bag of knobs is being passed. Neither says _what of_. A name assembled only
@@ -421,7 +422,7 @@ have. References resolve exactly whichever name is chosen, so a longer name purc
 call site that has to read and retype it. `createStripeApiClientFactory` is a defect in the same way `createClient` is — one name says nothing, the
 other says one thing four times. **This is a floor of one domain word, not a target to exceed.** The terseness §6 asks for applies here unchanged.
 
-### 7c. One Spelling Per Concept
+### 7c. One spelling per concept
 
 **One concept, one word, across the whole tree.** Where `org`, `customer`, and `tenant` all name the same entity, the codebase holds three names for
 one thing and no way to say so.
@@ -432,7 +433,7 @@ two, and writes a second helper beside the first, so the synonym pair becomes a 
 <!-- rule:code-rules-import-alias --> **An import alias is the same defect at smaller scale**: it swaps the agreed name for one only that file
 knows, so its reader meets a second word for one concept.
 
-### 7d. Parameters Distinguished by Type, Not Order
+### 7d. Parameters distinguished by type, not order
 
 **Where two or more parameters share a primitive type, the signature admits a swapped-argument bug that nothing catches.** Hover shows the parameter
 names, but a transposed pair of same-typed arguments typechecks, lints, and ships:
@@ -452,7 +453,7 @@ function grantAccess(grant: { userId: UserId; resourceId: ResourceId; role: Role
 The compiler is the one reviewer that cannot be skipped. Where §3 governs _untrusted_ input at a boundary, §7d governs _internal_ signatures, whose
 values are trusted and whose whole risk is positional.
 
-### 7e. Casing, Prefixes and Exports
+### 7e. Casing, prefixes and exports
 
 **One spelling per kind of symbol**, so a reader knows what a name is before opening it:
 

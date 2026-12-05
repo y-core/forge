@@ -1,6 +1,4 @@
 import type { BorderSlot, BorderStyle } from "./types";
-// Slot record and the zero-width-means-skip convention adapted from @visulima/tabular
-// (MIT, Copyright (c) visulima) — https://github.com/visulima/visulima — packages/terminal/tabular/src/style.ts
 
 const SKIP: BorderSlot = { char: "", width: 0 };
 

@@ -47,7 +47,7 @@ export function requestLogger<Bindings = Record<string, unknown>>(options: Reque
       // A client that disconnected mid-request is cancellation, not an error worth a record.
       if (!c.request.signal.aborted) {
         const routePattern = matchedRoutePattern.getOptional(context) ?? null;
-        log.error("request.failed", { method, path, routePattern, duration: Date.now() - start, error: serializeError(err) });
+        log.error("request.failed", { method, path, routePattern, duration: Date.now() - start, thrown: serializeError(err) });
       }
       throw err;
     } finally {

@@ -1,7 +1,7 @@
 ---
 title: The Verification Gate
 description: "The verify command over a declared step table, a pre-built step per check forge ships, and the changelog and semver parsers it reads version state with."
-audience: internal
+audience: consumer
 ---
 
 # `@y-core/forge/tooling/gate`
@@ -18,7 +18,7 @@ import { cloudflareWorkerSteps, defineSteps, mergeTiers, tier, type StepTiers } 
 > **Node.js / Bun only.** This namespace shells out to your build tools through `node:child_process` and reads and writes files through `node:fs`.
 > **Do not import it into a Cloudflare Worker or a client bundle.**
 
-> The rulings behind this surface are [`BUILD_TOOLING.md`][bt-2] §2's, and the general law behind the tiers is [`TESTING.md`][testing-6a] §6a.
+> The rulings behind this surface are [`BUILD_TOOLING.md`][bt-2] §2's, and the general law behind the tiers is [`TESTING.md`][t-6a] §6a.
 
 ---
 
@@ -76,8 +76,8 @@ Each script is a tier. In a table built from a preset, each tier runs everything
 | Closing an epic | `bun run verify` | The runtime rows — the database rows — over your pending changes. No Playwright spec |
 | Tagging a release, and the daily cron run | `bun run verify:scheduled` | Every runtime row whole, the browser set on Chromium (and on Firefox and WebKit where you added `crossEngineStep()`), the workerd set, and the rows that judge a finished change: the deployed bundle |
 
-[`TESTING.md`][testing-apps-6a] §6a's lines decide which tier a row belongs to. **A heavy row runs at `scheduled`**, by the rule in the library
-canon's [`TESTING.md`][testing-6c] §6c, and every Playwright row is a heavy row: the browser set on each engine, and the workerd set. The cron run's
+[`TESTING.md`][t-apps-6a] §6a's lines decide which tier a row belongs to. **A heavy row runs at `scheduled`**, by the rule in the library
+canon's [`TESTING.md`][t-6c] §6c, and every Playwright row is a heavy row: the browser set on each engine, and the workerd set. The cron run's
 `verify:scheduled`, or the run before a tag, therefore catches a broken page or a request that workerd mishandles, not the run at an epic's close.
 To confirm a UI change in a browser before then, run the one spec that covers it, `bun run test:browser -- <spec>`, never the whole set. `forge
 verify --list` prints the rows that a tier resolves to.
@@ -103,7 +103,7 @@ whole if it finds a different stamp, no stamp on record, or a stamp that throws.
 `dbSteps` stamps its rows with the installed `@y-core/forge` version, so the first run after an upgrade checks the database again. A table named
 with `--config` keeps no receipt, so its stamps are never read.
 
-**Leave `watches` off a Playwright row** ([`TEST_RUNNERS.md`][testing-6] §6).
+**Leave `watches` off a Playwright row** ([`TEST_RUNNERS.md`][tr-6] §6).
 
 **The gate holds every `watches` glob to a file in the work tree**, tracked or untracked. A glob that matches nothing, usually a directory you
 renamed, fails the gate before any row runs, naming the row, the field and the glob. A glob with no `/` is exempt, because it may name a root-level
@@ -156,8 +156,9 @@ lives under `src/`, and nothing there may import warden.
 
 ## Starting from a preset
 
-Presets compose the tables that this fleet shares, so a repository names its policy instead of its rows. **Each preset returns a complete table by
-tier**, so a preset alone is a whole gate: `tiers: cloudflareWorkerSteps()`. `mergeTiers(preset, yours)` adds your rows in its TSDoc's order.
+Presets compose the tables that this fleet shares, so a repository names its policy instead of its rows. **Each preset alone is a whole gate**:
+`tiers: cloudflareWorkerSteps()`. A tier that a preset does not declare runs as the nearest declared tier below it. `mergeTiers(preset, yours)` adds
+your rows in its TSDoc's order.
 
 To put a row earlier in a tier than a merge puts it, write that tier's list yourself:
 
@@ -172,7 +173,7 @@ export default defineSteps({ tiers: { ...preset, static: [myStep, ...(preset.sta
 **Merge one complete preset, never two.** Each preset includes its own lower tiers, so two presets hold those rows twice, and the gate refuses the
 table because of the duplicate label. `wardenAppSteps` is built to merge: it declares rows and no reference.
 
-**`cloudflareWorkerSteps(options?)` — a Worker application.** Its rows run generation before judgement ([`BUILD_TOOLING.md`][bt-2g] §2g).
+**`cloudflareWorkerSteps(options?)` — a Worker application.** Its rows run generation before judgment ([`BUILD_TOOLING.md`][bt-2g] §2g).
 
 Most rows are opt-in, and each option is a question about your repository, not a switch:
 
@@ -182,7 +183,7 @@ Most rows are opt-in, and each option is a question about your repository, not a
 | An assets pipeline | `assetConfig` (and `assetOut`) | `types:assets`, `validate-asset-manifest`, `validate-service-worker` and `validate-consumer-css-sources`; with `workerConfig` too, `validate-asset-root` |
 | Runtime types you supply yourself | `wranglerTypes: false` | Drops `types:cf-runtime` and `validate-generated-types`, which fails a wrangler-generated `.types/` file no row writes |
 | An env schema `forge cf gen env` writes elsewhere, or none at all | `envSchema: { out, config }`, or `envSchema: false` | Moves or drops `validate-env-schema`, the default-on row that fails a committed schema a fresh `gen env` would write differently; `--fix` rewrites it |
-| A suite split by the question each set answers | `testSets` | One labelled `bun test` row per set, replacing the single `test` row that `tests` feeds |
+| A suite split by the question each set answers | `testSets` | One labeled `bun test` row per set, replacing the single `test` row that `tests` feeds |
 | `ui/*` components and a Tailwind stylesheet | `design` | The platform-CSS and class rows; `design.cssDir` adds `validate-css-tokens` |
 | Contrast pairs this repository draws | `contrast` | `validate-contrast` — the audit fails a run that measured no pairs |
 | A browser-only directory tier of your own | `ssrBoundary` | `validate-ssr-boundary`; `ssrBoundary.serverDirs` adds `validate-client-boundary`, which fails a module under `clientDirs` importing one of those directories at value |
@@ -196,16 +197,14 @@ Most rows are opt-in, and each option is a question about your repository, not a
 **`validate-dev-boundary` is a row that an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest. An app
 that configures nothing therefore still fails on a deployed module that imports `@y-core/forge/testing`, whose fakes lose every write. Name the
 app's own dev-only code `*.dev.ts`, and put code that the shared path calls behind the app's `#app/relax` alias
-([`src/relax/README.md`][relax-readme]). [`NAMESPACES.md`][namespaces-5i] §5i owns what the row fails.
+([`src/relax/README.md`][relax-readme]). [`NAMESPACES.md`][n-5i] §5i owns what the row fails.
 
-**`validate-deploy-unarmed` follows it on the `static` tier, declares no `watches`, and has no opt-out.** It runs on every gate run, because what
-it judges lives in the shell and in gitignored files that no changed path names. It fails when the shell's `WRANGLER_BUILD_CONDITIONS` names
-`forge-dev`; `WRANGLER_BUILD_CONDITIONS` is read from the shell and from every root `.env*` file, which wrangler loads. It fails when a
-deployment's `define` or `previews.define` sets `__FORGE_DEV__`, an `alias` targets a `*.dev.ts`, or `build.command` builds armed; when `main` or
-`assets.directory` reads `.forge/` or a bundle `forge cf build --dev` marked; and when `vars` or `previews.vars` declares `FORGE_DEV_ORIGINS`. It
-fails a `package.json` script or `.github/workflows` line that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` (none
-under `--dry-run`) or `cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a
-`forge cf deploy` line that carries a development setting. [`NAMESPACES.md`][namespaces-5i] §5i owns the rule.
+**`validate-deploy-unarmed` follows it on the `static` tier, declares no `watches`, and has no opt-out.** It runs on every gate run, because what it
+judges lives in the shell and in gitignored files that no changed path names. It fails on a development setting in the shell, a root `.env*` file or
+a deployment's config: the settings `forge cf deploy` refuses, listed in [Deploying][cf-deploying]. It also fails a `package.json` script or
+`.github/workflows` line that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` (none under `--dry-run`) or
+`cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a `forge cf deploy` line
+that carries a development setting. [`BUILD_TOOLING.md`][bt-8b] §8b owns the rule.
 
 **`validate-dev-bundle` follows `validate-dev-boundary`, on the `scheduled` tier.** It bundles every deployment's `main` with esbuild, from the
 project or from wrangler's own dependency. It fails when any of these contributes to the output: a `*.dev.ts` module, the app's or a dependency's,
@@ -224,7 +223,7 @@ nothing, and the row needs no Tailwind install.
 **`validate-exposure` and `validate-compatibility` judge each deployment as wrangler builds it**, so a key stated once at the top level settles
 every environment that leaves the key out.
 
-**Each row sits in the tier that [`TESTING.md`][testing-apps-6a] §6a's lines put it in.** The `test` rows are in `unit`, the database rows that need
+**Each row sits in the tier that [`TESTING.md`][t-apps-6a] §6a's lines put it in.** The `test` rows are in `unit`, the database rows that need
 workerd are in `runtime`, and the browser set, the workerd set and `validate-dev-bundle` are in `scheduled`. Everything else is in `static`,
 including `validate-config-files`, which holds your `config/*.config.ts` modules ([`CONFIG_BASELINE.md`][cb-6] §6). That row fails a `config/` that
 holds no config module, so a repository that keeps its step table elsewhere passes `configFiles: false` to either preset. Under
@@ -253,7 +252,8 @@ still cascade before `tokenFiles` either way.
 
 **`forgeChecks({ root, pkg })` — a library published under an `exports` map.** `pkg` is `{ name, version, exports, files }` verbatim from
 `package.json`, and `exports`, `jsx` and `classOrder` each merge over the config derived from it. Only checks whose config is derivable from `root`
-and the manifest live here; a check with project-specific policy is named alongside. It returns every tier too, so it is a whole table on its own.
+and the manifest live here; a check with project-specific policy is named alongside. It declares `static` and `unit`, and the higher tiers run as
+`unit`.
 
 ---
 
@@ -286,7 +286,7 @@ check, move its entry.
 
 ### Opting out of a markdown rule
 
-`markdownStep` walks every `.md` under `sources` (default `["src"]`), and it honours both a `!`-prefixed source and the `exclude` list. A generated
+`markdownStep` walks every `.md` under `sources` (default `["src"]`), and it honors both a `!`-prefixed source and the `exclude` list. A generated
 tree, whose bytes another tool owns, goes in `exclude`.
 
 ```ts
@@ -298,7 +298,7 @@ markdownStep({ root: ROOT, sources: ["src", "docs", "README.md"], exclude: ["CHA
 Every rule is optional and accepts `"off"`, so a project opts out without forking the check. `rules.lineLength` is off by default and takes a
 `scope` of path prefixes, for a tree where one part already holds a wrap column and another part does not.
 
-**The fixer applies only the mechanical rules**, whose correct form is unambiguous: padding, markers, whitespace. A rule that needs a judgement,
+**The fixer applies only the mechanical rules**, whose correct form is unambiguous: padding, markers, whitespace. A rule that needs a judgment,
 such as a bare fence or an over-long line, is report-only.
 
 ### Deferring a CSS finding you cannot fix
@@ -329,17 +329,24 @@ Forge's design corpus explains the rule that each finding cites: `src/ui/design/
 ## Gating the comment budget
 
 `commentBudgetStep` fails a comment outside the comment budget. List it in your `static` tier, for the reason that
-[`FORGE_CONSUMPTION.md`][fc-1d] §1d gives:
+[`FORGE_CONSUMPTION.md`][fc-1d] §1d gives. **`mergeTiers` takes exactly two tier tables**, so a table that already merges `wardenAppSteps`
+nests the calls:
 
 ```ts
 // config/steps.config.ts
 import { resolveAppRoot } from "@y-core/forge/tooling/cli";
 import { cloudflareWorkerSteps, commentBudgetStep, defineSteps, mergeTiers } from "@y-core/forge/tooling/gate";
+import { wardenAppSteps } from "@y-core/forge/warden/steps";
+
+import pkg from "../package.json" with { type: "json" };
 
 const ROOT = resolveAppRoot();
 
 export default defineSteps({
-  tiers: mergeTiers(cloudflareWorkerSteps(), { static: [commentBudgetStep({ root: ROOT, sources: ["src", "config"] })] }),
+  tiers: mergeTiers(
+    mergeTiers(cloudflareWorkerSteps({ root: ROOT }), wardenAppSteps({ root: ROOT, packageName: pkg.name })),
+    { static: [commentBudgetStep({ root: ROOT, sources: ["src", "config"] })] },
+  ),
 });
 ```
 
@@ -355,6 +362,7 @@ bun run verify --only lint,test    # narrow the run (branded as scoped)
 bun run verify --fix               # run each selected step's fixer instead
 bun run verify --reuse             # answer at once if this exact tree already passed
 bun run verify --affected          # run only the steps this change touches (branded as scoped)
+bun run verify --json              # print only the failures, as a JSON array of { step, rule, file, line, message }
 bun run verify:scheduled --report tmp/gate/ # write tmp/gate/report.json and every step's whole log, whatever the verdict
 ```
 
@@ -365,15 +373,21 @@ Playwright's JSON reporter. The gate adds that reporter to the row only under `-
 only the failing tests and the summary. A browser row that never reached a test is `setup`, not `failed`, because it says nothing about the code:
 `webServer` or `globalSetup` failed, or the Playwright server was absent. `--report` takes no `--list`, `--fix`, `--reuse` or `--affected`.
 
+**`--json` is for a caller that parses the run**, such as an agent. It withholds the step lines, so stdout is the failures alone, and a passing
+run prints `[]`. It takes no `--fix` or `--list`.
+
 `forge verify --help` lists every flag. The gate refuses an unknown `--tier`, and it refuses an unknown `--only` label with the known labels listed.
-`--root` is the directory that every step runs in, and the base that a relative `--config` resolves against.
+`--root` is the directory that every step runs in, and the base that a relative `--config` resolves against. Without it, the root is the one
+that `createGateBinCommand(root?: string)` was handed (the `forge` binary hands it none), else the app forge is installed into; with none of
+them, the command throws ([`BUILD_TOOLING.md`][bt-2h] §2h). `cloudflareWorkerSteps({ root })` resolves its own root the same way:
+the stated `root`, else the install path, else a throw. Neither defaults to `process.cwd()`.
 
 Output is one line per step, then one verdict line:
 
 ```text
 ✓ typecheck (0.9s)
 ✗ lint (0.8s)
-    src/app/routes.ts:14:3 lint/style/useConst ...
+    src/app/routes.ts:14:3 eslint(no-unused-vars) ...
     full log at /tmp/forge-gate-logs/3f9a1c0b2e4d/lint.log
 ✗ verify — failed at `lint` (step 2 of 5, 1.7s)
 ```
@@ -450,7 +464,7 @@ repository, run the gate without `--reuse`.
 ## Running only what a change touches
 
 `--affected` runs the steps that a working-tree change can affect and skips the rest. It is for the inner loop: **the run is always branded
-scoped**, even when every step ran, and it never records a receipt, so a task still closes on the unscoped gate ([`TEST_RUNNERS.md`][testing-6] §6).
+scoped**, even when every step ran, and it never records a receipt, so a task still closes on the unscoped gate ([`TEST_RUNNERS.md`][tr-6] §6).
 
 The change is the working tree against `HEAD`: staged and unstaged edits, deletions, untracked files, and both halves of a rename, but not ignored
 files. The gate reads the whole repository, so it also sees a change above `--root`. Outside a git work tree, the gate refuses the flag.
@@ -584,7 +598,7 @@ export default defineConfig({
 ```
 
 Every spec runs on both engines: an application's cross-engine run is the whole browser set on each engine, never a subset
-([`TESTING.md`][testing-apps-6e] §6e).
+([`TESTING.md`][t-apps-6e] §6e).
 
 ---
 
@@ -710,7 +724,7 @@ worker's bundle read in `sw.inputs.json`, beside the emitted module. Once one of
 tier, so run your `build:assets` before a test reads the built `sw.js`. With no build recorded, the row passes on `static` only, like the manifest
 row.
 
-**A `playwright.config.ts` reaches forge only through a `forge.node` subpath, never through a barrel** ([`TEST_RUNNERS.md`][testing-7f] §7f). Your
+**A `playwright.config.ts` reaches forge only through a `forge.node` subpath, never through a barrel** ([`TEST_RUNNERS.md`][tr-7f] §7f). Your
 own package's Node-reached subpaths follow the same rule, and `nodeExportsStep` holds them to it ([`BUILD_TOOLING.md`][bt-2n] §2n).
 
 **A value that your table imports from outside `config/` is an input that no builder can see.** `--affected` reads a builder's `watches` from its
@@ -731,26 +745,29 @@ a reading of it as "select no steps" would refuse every unscoped run.
 - [`@y-core/forge/tooling/lint`][lint-readme] — the oxlint plugin and the rule catalogs `validate-design` and `validate-modern-css` read.
 - [`@y-core/forge/tooling/cli`][cli-readme] — the command framework and `resolveAppRoot`.
 - [`BUILD_TOOLING.md`][bt-2] §2 — the rulings behind the published gate, its presets and its checks.
-- [`TEST_RUNNERS.md`][testing-6] §6 — the gate's tiers and its flags as forge itself runs them.
-- [`TESTING.md`][testing-6a] §6a, [§6e][testing-6e] — the general law the tiers and the dependency skip implement.
+- [`TEST_RUNNERS.md`][tr-6] §6 — the gate's tiers and its flags as forge itself runs them.
+- [`TESTING.md`][t-6a] §6a, [§6e][t-6e] — the general law the tiers and the dependency skip implement.
 
 [bt-2]: ../../../docs/BUILD_TOOLING.md#2-toolinggate-and-toolingrelease--project-tooling
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
 [bt-2f]: ../../../docs/BUILD_TOOLING.md#2f-creategatecommand--the-published-verification-gate
 [bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-cloudflareworkersteps--the-fleet-preset
+[bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2i]: ../../../docs/BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
-[cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules
+[bt-8b]: ../../../docs/BUILD_TOOLING.md#8b-an-armed-build-is-never-deployed
+[cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
+[cf-deploying]: ../cf/README.md#deploying
 [cli-readme]: ../cli/README.md
 [fc-1d]: ../../../warden/canon/apps/FORGE_CONSUMPTION.md#1d-the-gate-steps-are-a-capability-too
 [lint-readme]: ../lint/README.md
-[namespaces-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations--a-relax-module-never-a-boolean-on-a-production-option
+[n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax
 [relax-readme]: ../../relax/README.md
 [release-readme]: ../release/README.md
-[testing-6]: ../../../docs/TEST_RUNNERS.md#6-the-verification-gate
-[testing-6a]: ../../../warden/canon/libs/TESTING.md#6a-one-command-nested-tiers
-[testing-6c]: ../../../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
-[testing-6e]: ../../../warden/canon/libs/TESTING.md#6e-what-the-runner-promises
-[testing-7f]: ../../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
-[testing-apps-6a]: ../../../warden/canon/apps/TESTING.md#6a-one-command-nested-tiers
-[testing-apps-6e]: ../../../warden/canon/apps/TESTING.md#6e-one-tier-per-moment
+[t-6a]: ../../../warden/canon/libs/TESTING.md#6a-one-command-nested-tiers
+[t-6c]: ../../../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers
+[t-6e]: ../../../warden/canon/libs/TESTING.md#6e-what-the-runner-promises
+[t-apps-6a]: ../../../warden/canon/apps/TESTING.md#6a-one-command-nested-tiers
+[t-apps-6e]: ../../../warden/canon/apps/TESTING.md#6e-one-tier-per-moment
+[tr-6]: ../../../docs/TEST_RUNNERS.md#6-the-verification-gate
+[tr-7f]: ../../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel
