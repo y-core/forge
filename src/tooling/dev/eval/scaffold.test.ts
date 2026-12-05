@@ -178,6 +178,11 @@ describe("createTree() and removeTree()", () => {
     createTree(w.env, "consumer", HEAD, join(w.env.treesDir, "r1", "t-1"));
     createTree(w.env, "consumer", HEAD, join(w.env.treesDir, "r1", "t-2"));
     expect(callsTo(w.spawn, "bun").filter((args) => args[0] === "pm")).toHaveLength(1);
+    expect(
+      w.spawn.mock.calls
+        .filter(([command, args]) => command === "bun" && args.join(" ") === "run warden sync")
+        .map(([, , options]) => options?.cwd),
+    ).toEqual([join(w.env.treesDir, "r1", "t-1"), join(w.env.treesDir, "r1", "t-2")]);
     expect(existsSync(join(w.env.treesDir, "r1", "t-2", "worker.ts"))).toBe(true);
     removeTree(w.env, "consumer", join(w.env.treesDir, "r1", "t-2"));
     expect(existsSync(join(w.env.treesDir, "r1", "t-2"))).toBe(false);

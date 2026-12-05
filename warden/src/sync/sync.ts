@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
-import { libraryPrefix } from "../paths";
 import type { CorpusFile, Kind, SyncPlan, SyncTree } from "../types";
 
 const REPO = /\{\{repo\}\}/g;
@@ -26,9 +25,9 @@ export function syncFiles(claudeRoot: string): CorpusFile[] {
   ];
 }
 
-/** Everything a sync writes into `repo`, its slug read from the manifest's unscoped name. @public */
+/** Everything a sync writes into `repo`, its slug the checkout's directory name, never the manifest's. @public */
 export function syncPlan(claudeRoot: string, kind: Kind, repo: string): SyncPlan {
-  return { trees: syncTrees(claudeRoot, kind), files: syncFiles(claudeRoot), slug: libraryPrefix(repo) };
+  return { trees: syncTrees(claudeRoot, kind), files: syncFiles(claudeRoot), slug: basename(resolve(repo)) };
 }
 
 /** A corpus file's text with `{{repo}}` replaced by the repository's slug. @public */

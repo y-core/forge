@@ -89,14 +89,14 @@ describe("warden sync", () => {
     expect(out.at(-1)).toBe("✓ warden synced — libs");
   });
 
-  it("renders the repository's slug into the Codex example's ledger URL and leaves the reviewer name as shipped", async () => {
+  it("renders the checkout's directory, not the manifest's name, into the Codex example's ledger URL and leaves the reviewer name as shipped", async () => {
     const root = emptyRepo();
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@y-core/starter" }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@y-core/forge-starter" }));
 
     await warden("sync", "--root", root, "--kind", "apps");
 
     expect(readFileSync(join(root, ".claude/skills/handoff/SKILL.md"), "utf-8")).toContain("`cc-reviewer`");
-    expect(readFileSync(join(root, ".codex/config.toml.example"), "utf-8")).toContain('/mcp/starter"');
+    expect(readFileSync(join(root, ".codex/config.toml.example"), "utf-8")).toContain(`/mcp/${basename(root)}"`);
   });
 
   it("names a .gitignore that leaves a fleet path unignored as drift", async () => {

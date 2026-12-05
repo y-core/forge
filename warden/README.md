@@ -76,8 +76,8 @@ them.
 `.claude/settings.json` is overwritten the same way, so a repository's own setting, such as an extra MCP server, goes in the untracked
 `.claude/settings.local.json`. Nothing else under `.claude/` is touched, written or deleted.
 
-**`{{repo}}` in any synced or seeded file becomes the repository's slug**: its `package.json` name with the scope dropped, or the directory name
-when it declares none. That is what gives each repository's Codex example its own ledger URL.
+**`{{repo}}` in any synced or seeded file becomes the repository's slug**: the name of the directory it is checked out in, never its
+`package.json` name. That is what gives each repository's agents its own `/src/` checkout path and its Codex example its own ledger URL.
 
 **`--check` also holds the repository's git hygiene**, reading git and never writing it. Its `.gitignore` shall ignore every path in
 `MUST_IGNORE`. It shall not ignore a file that the sync writes for it to commit. No `settings.local.json` shall be tracked.

@@ -21,7 +21,7 @@ export interface CorpusFile {
 export interface SyncPlan {
   trees: readonly SyncTree[];
   files: readonly CorpusFile[];
-  /** The unscoped package name, which scopes the ledger URL. */
+  /** The checkout's directory name, which names its `/src/` path and scopes the ledger URL. */
   slug: string;
 }
 

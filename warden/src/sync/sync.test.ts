@@ -68,16 +68,28 @@ describe("syncFiles()", () => {
 });
 
 describe("syncPlan()", () => {
-  it("takes the slug from the manifest's name with its scope dropped", () => {
-    const repo = tree({ "package.json": JSON.stringify({ name: "@y-core/starter" }) }, "warden-plan-scoped-");
-
-    expect(syncPlan("/warden/claude", "apps", repo).slug).toBe("starter");
-  });
-
-  it("falls back to the directory name when the manifest names nothing", () => {
-    const repo = tree({ "package.json": "{}" }, "warden-plan-unnamed-");
+  it("takes the slug from the checkout's directory, not the manifest's name", () => {
+    const repo = tree({ "package.json": JSON.stringify({ name: "@y-core/forge-starter" }) }, "warden-plan-named-");
 
     expect(syncPlan("/warden/claude", "apps", repo).slug).toBe(basename(repo));
+  });
+
+  it("renders the checkout path and the ledger URL from the directory a repository named otherwise lives in", () => {
+    const parent = tree({}, "warden-plan-checkout-");
+    const repo = join(parent, "starter");
+    mkdirSync(repo);
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "forge-starter" }));
+    const synced = syncPlan(join(WARDEN_ROOT, "claude"), "apps", `${repo}/`);
+    sync(repo, synced);
+
+    const handoff = readFileSync(join(repo, ".claude/skills/handoff/SKILL.md"), "utf-8");
+    const codex = readFileSync(join(repo, ".codex/config.toml.example"), "utf-8");
+    expect([
+      handoff.includes("`/src/starter`"),
+      handoff.includes("forge-starter"),
+      codex.includes('/mcp/starter"'),
+      codex.includes("forge-starter"),
+    ]).toEqual([true, false, true, false]);
   });
 });
 

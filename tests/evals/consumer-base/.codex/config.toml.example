@@ -3,5 +3,5 @@
 project_doc_fallback_filenames = ["CLAUDE.md"]
 
 [mcp_servers.ledger]
-url = "https://task-forge.devbox.test:8443/mcp/forge-eval-consumer"
+url = "https://task-forge.devbox.test:8443/mcp/consumer-base"
 default_tools_approval_mode = "approve"

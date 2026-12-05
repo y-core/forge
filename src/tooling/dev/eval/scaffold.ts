@@ -119,6 +119,8 @@ export function createTree(env: EvalEnv, kind: TreeKind, head: CheckoutHead, at:
     return;
   }
   cpSync(consumerTemplate(env, head), at, { recursive: true, verbatimSymlinks: true });
+  // The synced corpus names its checkout by directory, so a copy re-renders it for `at` or its own `warden` row reports drift.
+  step("bun", ["run", "warden", "sync"], at, env.spawn);
 }
 
 /** Removes a throwaway tree and, for a forge worktree, git's record of it; a tree that is already gone is not an error. */

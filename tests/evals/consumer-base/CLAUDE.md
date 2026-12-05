@@ -13,7 +13,7 @@ runs the full gate, and the task is committed on `main` once the user approves t
 the user asked for goes through the `release` skill, which commits and tags the release on `main` (`AGENT_WORKFLOW.md` §4b). A code review
 starts with the `warden-review` skill.
 
-Sessions and agents work in `/src/forge-eval-consumer`, the repository's own checkout, on `main`, one handoff at a time. No agent commits without
+Sessions and agents work in `/src/consumer-base`, the repository's own checkout, on `main`, one handoff at a time. No agent commits without
 the user's approval, and none pushes, switches branch or makes a worktree (`AGENT_WORKFLOW.md` §4b).
 
 When compacting, keep the task ids and their lanes, the epic, any open handoff, each in-review task's scope, the reviewed but uncommitted task
