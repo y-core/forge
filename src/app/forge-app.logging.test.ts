@@ -100,7 +100,7 @@ describe("Forge — app records under a chain's logging channels", () => {
     expect(fallback.records).toStrictEqual([]);
   });
 
-  it("sends a throw from before requestLogger runs to createApp's logger", async () => {
+  it("sends a throw from before createRequestLogger runs to createApp's logger", async () => {
     const capture = captureLogs();
     const fallback = captureLogs();
     const throwsEarly: Middleware = () => {
@@ -399,7 +399,7 @@ describe("Forge — the Unhandled error record's fields", () => {
   });
 });
 
-describe("Forge — a route handler's throw against a throw from middleware after requestLogger", () => {
+describe("Forge — a route handler's throw against a throw from middleware after createRequestLogger", () => {
   it("records a handler throw as Unhandled error followed by a request.completed summary at 500", async () => {
     const capture = captureLogs();
 
@@ -488,7 +488,7 @@ describe("Forge — flushing the logger that took the app record", () => {
     });
   });
 
-  it("hands waitUntil a flush covering an Unhandled error written after requestLogger's own flush", async () => {
+  it("hands waitUntil a flush covering an Unhandled error written after createRequestLogger's own flush", async () => {
     const records: LogRecord[] = [];
     const app = envChannelApp({}, [throwsAfterRequestLogger]);
     const collected = collectExecutionContext();

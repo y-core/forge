@@ -1,18 +1,19 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import type { AppContext } from "../context/types";
+import { createSharedSecretCheck } from "../security/shared-secret";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
-import { createHealthChecks, healthCheck } from "./health";
-import type { HealthChecks } from "./types";
+import { createHealthChecks, createHealthCheck, serveLiveness } from "./health";
+import type { HealthCheckOptions, HealthChecks } from "./types";
 
-function makeApp(checks: Parameters<typeof healthCheck>[0], options?: Parameters<typeof healthCheck>[1]) {
+function makeApp(checks: Parameters<typeof createHealthCheck>[0], options?: Partial<HealthCheckOptions>) {
   const app = new Forge();
-  mapHandler(app, "GET", "/health", healthCheck(checks, options));
+  mapHandler(app, "GET", "/health", createHealthCheck(checks, { access: "allow-unauthenticated", ...options }));
   return app;
 }
 
-describe("healthCheck", () => {
+describe("createHealthCheck", () => {
   it("returns ok:true and 200 when all checks pass", async () => {
     const app = makeApp({ db: () => true, cache: () => true });
     const res = await app.request("/health");
@@ -66,7 +67,12 @@ describe("healthCheck", () => {
   it("passes context to check functions", async () => {
     type Env = { MY_VAR?: string };
     const app = new Forge<Env>();
-    mapHandler(app, "GET", "/health", healthCheck<Env>({ myVar: (c: AppContext<Env>) => !!(c.env as Env).MY_VAR }));
+    mapHandler(
+      app,
+      "GET",
+      "/health",
+      createHealthCheck<Env>({ myVar: (c: AppContext<Env>) => !!(c.env as Env).MY_VAR }, { access: "allow-unauthenticated" }),
+    );
     const res = await app.request("/health", {}, { MY_VAR: "present" });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; checks: Record<string, boolean> };
@@ -99,7 +105,7 @@ describe("createHealthChecks", () => {
   it("reports every contribution's checks in array order", async () => {
     const health = createHealthChecks([{ db: () => true }, { cache: () => true, queue: () => true }]);
     const app = new Forge();
-    mapHandler(app, "GET", "/health", health.handler());
+    mapHandler(app, "GET", "/health", health.handler({ access: "allow-unauthenticated" }));
     const res = await app.request("/health");
     expect(res.status).toBe(200);
     expect(Object.keys(((await res.json()) as { checks: Record<string, boolean> }).checks)).toEqual(["db", "cache", "queue"]);
@@ -129,9 +135,9 @@ describe("createHealthChecks", () => {
 });
 
 describe("createHealthChecks — the route it answers", () => {
-  async function answer(health: HealthChecks, options?: Parameters<typeof healthCheck>[1]) {
+  async function answer(health: HealthChecks, options?: Partial<HealthCheckOptions>) {
     const app = new Forge();
-    mapHandler(app, "GET", "/health", health.handler(options));
+    mapHandler(app, "GET", "/health", health.handler({ access: "allow-unauthenticated", ...options }));
     const res = await app.request("/health");
     return { status: res.status, cacheControl: res.headers.get("cache-control"), body: (await res.json()) as unknown };
   }
@@ -169,7 +175,7 @@ describe("createHealthChecks — the route it answers", () => {
     type Env = { MY_VAR?: string };
     const health = createHealthChecks<Env>([{ myVar: (c) => c.env.MY_VAR === "present" }]);
     const app = new Forge<Env>();
-    mapHandler(app, "GET", "/health", health.handler());
+    mapHandler(app, "GET", "/health", health.handler({ access: "allow-unauthenticated" }));
     expect((await app.request("/health", {}, { MY_VAR: "present" })).status).toBe(200);
     expect((await app.request("/health", {}, {})).status).toBe(503);
   });
@@ -189,7 +195,7 @@ describe("createHealthChecks — what it holds", () => {
     expect(Object.keys(health.checks())).toEqual(["db"]);
     expect(health.checks()["db"]).toBe(db);
     const app = new Forge();
-    mapHandler(app, "GET", "/health", health.handler());
+    mapHandler(app, "GET", "/health", health.handler({ access: "allow-unauthenticated" }));
     expect(await (await app.request("/health")).json()).toEqual({ ok: true, checks: { db: true } });
   });
 
@@ -210,5 +216,255 @@ describe("createHealthChecks — what it holds", () => {
       "DB:schema": async () => true,
     });
     expect(Object.keys(createHealthChecks([mounted]).checks())).toEqual(["DB", "DB:schema"]);
+  });
+});
+
+function counted(verdict: () => boolean = () => true) {
+  let runs = 0;
+  return {
+    check: () => {
+      runs += 1;
+      return verdict();
+    },
+    runs: () => runs,
+  };
+}
+
+type ProbeEnv = { FLAG?: string; HEALTH_SECRET?: string };
+
+const SECRET = "0123456789abcdef0123456789abcdef";
+const HOLD_MS = 30_000;
+const ACCESS_REQUIRED =
+  'createHealthCheck: options.access is required — pass an access check, such as createSharedSecretCheck from @y-core/forge/security, or "allow-unauthenticated".';
+
+describe("serveLiveness", () => {
+  it("answers 200 with { ok: true }, no-store and a JSON content type", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/live", serveLiveness);
+    const res = await app.request("/live");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it("runs no check, and still answers 200 while the deep check would fail", async () => {
+    const db = counted(() => false);
+    const app = new Forge();
+    mapHandler(app, "GET", "/live", serveLiveness);
+    mapHandler(app, "GET", "/deep", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    for (let i = 0; i < 3; i += 1) expect((await app.request("/live")).status).toBe(200);
+    expect(db.runs()).toBe(0);
+    expect((await app.request("/deep")).status).toBe(503);
+    expect((await app.request("/live")).status).toBe(200);
+  });
+
+  it("answers the same bytes whatever the request carries", async () => {
+    const app = new Forge<ProbeEnv>();
+    mapHandler(app, "GET", "/live", serveLiveness);
+    const plain = await app.request("/live", {}, {});
+    const dressed = await app.request("/live?verbose=1", { headers: { "x-health-secret": SECRET, cookie: "a=b" } }, { FLAG: "on" });
+    expect([dressed.status, await dressed.text()]).toEqual([plain.status, await plain.text()]);
+  });
+});
+
+describe("createHealthCheck — access", () => {
+  it("refuses a request its access refuses with 403 before any check runs", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: () => false }));
+    const res = await app.request("/health");
+    expect([res.status, res.headers.get("cache-control"), await res.text(), db.runs()]).toEqual([403, "no-store", "Forbidden", 0]);
+  });
+
+  it("refuses a request an async access resolves false for, running nothing", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: async () => false }));
+    const res = await app.request("/health");
+    expect([res.status, await res.text(), db.runs()]).toEqual([403, "Forbidden", 0]);
+  });
+
+  it("runs the checks for a request its access admits", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: async () => true }));
+    const res = await app.request("/health");
+    expect([res.status, await res.json(), db.runs()]).toEqual([200, { ok: true, checks: { db: true } }, 1]);
+  });
+
+  it("runs the checks with no predicate under allow-unauthenticated", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    expect([(await app.request("/health")).status, db.runs()]).toEqual([200, 1]);
+  });
+
+  it("hands access the request's context, its headers and its env", async () => {
+    const app = new Forge<ProbeEnv>();
+    const access = (c: AppContext<ProbeEnv>) => c.request.headers.get("x-probe") === "yes" && c.env.FLAG === "on";
+    mapHandler(app, "GET", "/health", createHealthCheck<ProbeEnv>({ up: () => true }, { access }));
+    const answer = async (probe: string, env: ProbeEnv) => {
+      const res = await app.request("/health", { headers: { "x-probe": probe } }, env);
+      return [res.status, await res.text()];
+    };
+    expect([await answer("yes", { FLAG: "on" }), await answer("no", { FLAG: "on" }), await answer("yes", { FLAG: "off" })]).toEqual([
+      [200, '{"ok":true,"checks":{"up":true}}'],
+      [403, "Forbidden"],
+      [403, "Forbidden"],
+    ]);
+  });
+
+  it("fails the request through the app's error handler when access throws, running nothing", async () => {
+    const db = counted();
+    const app = new Forge();
+    const access = () => {
+      throw new Error("access broke");
+    };
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access }));
+    const written = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect([(await app.request("/health")).status, db.runs()]).toEqual([500, 0]);
+    } finally {
+      written.mockRestore();
+    }
+  });
+
+  it("never answers a refused request from a held result", async () => {
+    const db = counted();
+    const app = new Forge<ProbeEnv>();
+    const access = (c: AppContext<ProbeEnv>) => c.request.headers.get("x-probe") === "yes";
+    mapHandler(app, "GET", "/health", createHealthCheck<ProbeEnv>({ db: db.check }, { access }));
+    const env: ProbeEnv = {};
+    expect((await app.request("/health", { headers: { "x-probe": "yes" } }, env)).status).toBe(200);
+    const refused = await app.request("/health", {}, env);
+    expect([refused.status, await refused.text(), db.runs()]).toEqual([403, "Forbidden", 1]);
+  });
+
+  it("cannot be built without access", () => {
+    // @ts-expect-error access is required
+    expect(() => createHealthCheck({ db: () => true }, {})).toThrow(ACCESS_REQUIRED);
+    expect(() => createHealthCheck({}, undefined as never)).toThrow(ACCESS_REQUIRED);
+    expect(() => createHealthCheck({}, { access: "yes" } as never)).toThrow(ACCESS_REQUIRED);
+    expect(() => createHealthChecks([]).handler({} as never)).toThrow(ACCESS_REQUIRED);
+  });
+});
+
+describe("createHealthCheck — the 30-second hold", () => {
+  afterEach(() => setSystemTime());
+
+  it("shares one run between concurrent requests under one env", async () => {
+    let release: (ok: boolean) => void = () => {};
+    const gate = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    let runs = 0;
+    const app = new Forge();
+    const slow = () => {
+      runs += 1;
+      return gate;
+    };
+    mapHandler(app, "GET", "/health", createHealthCheck({ slow }, { access: "allow-unauthenticated" }));
+    const env = {};
+    const pending = Promise.all([app.request("/health", {}, env), app.request("/health", {}, env)]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runs).toBe(1);
+    release(true);
+    const bodies = await Promise.all((await pending).map((res) => res.json()));
+    expect([runs, bodies[0], bodies[1]]).toEqual([1, { ok: true, checks: { slow: true } }, { ok: true, checks: { slow: true } }]);
+  });
+
+  it("runs the checks once inside the window and again once it has passed", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    const env = {};
+    setSystemTime(new Date(start));
+    await app.request("/health", {}, env);
+    setSystemTime(new Date(start + HOLD_MS - 1));
+    await app.request("/health", {}, env);
+    expect(db.runs()).toBe(1);
+    setSystemTime(new Date(start + HOLD_MS));
+    await app.request("/health", {}, env);
+    expect(db.runs()).toBe(2);
+  });
+
+  it("holds a failing result as long as a passing one", async () => {
+    const start = Date.UTC(2026, 0, 1);
+    let healthy = false;
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: () => healthy }, { access: "allow-unauthenticated" }));
+    const env = {};
+    setSystemTime(new Date(start));
+    expect((await app.request("/health", {}, env)).status).toBe(503);
+    healthy = true;
+    expect((await app.request("/health", {}, env)).status).toBe(503);
+    setSystemTime(new Date(start + HOLD_MS));
+    expect((await app.request("/health", {}, env)).status).toBe(200);
+  });
+
+  it("holds a result per env", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    await app.request("/health", {}, {});
+    await app.request("/health", {}, {});
+    expect(db.runs()).toBe(2);
+  });
+
+  it("holds a result per handler, even over one shared check", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/a", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    mapHandler(app, "GET", "/b", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    const env = {};
+    for (const path of ["/a", "/b", "/a", "/b"]) await app.request(path, {}, env);
+    expect(db.runs()).toBe(2);
+  });
+
+  it("builds a fresh response for each held answer", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: () => true }, { access: "allow-unauthenticated" }));
+    const env = {};
+    for (let i = 0; i < 2; i += 1) {
+      const res = await app.request("/health", {}, env);
+      expect([res.headers.get("cache-control"), await res.json()]).toEqual(["no-store", { ok: true, checks: { db: true } }]);
+    }
+  });
+
+  it("holds nothing when the request carries no env object, running the checks each time", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    const statuses = [(await app.request("/health", {}, null as never)).status, (await app.request("/health", {}, null as never)).status];
+    expect([statuses, db.runs()]).toEqual([[200, 200], 2]);
+  });
+
+  it("holds createHealthChecks' handler result as createHealthCheck does", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthChecks([{ db: db.check }]).handler({ access: "allow-unauthenticated" }));
+    const env = {};
+    await app.request("/health", {}, env);
+    await app.request("/health", {}, env);
+    expect(db.runs()).toBe(1);
+  });
+});
+
+describe("createHealthCheck — behind createSharedSecretCheck", () => {
+  it("runs the checks only for a request carrying the secret", async () => {
+    const db = counted();
+    const app = new Forge<ProbeEnv>();
+    const access = createSharedSecretCheck<ProbeEnv>("x-health-secret", (env) => env.HEALTH_SECRET ?? "");
+    mapHandler(app, "GET", "/health", createHealthCheck<ProbeEnv>({ db: db.check }, { access }));
+    const env: ProbeEnv = { HEALTH_SECRET: SECRET };
+    const answer = async (headers: HeadersInit) => {
+      const res = await app.request("/health", { headers }, env);
+      return [res.status, await res.text(), db.runs()];
+    };
+    expect(await answer({})).toEqual([403, "Forbidden", 0]);
+    expect(await answer({ "x-health-secret": SECRET })).toEqual([200, '{"ok":true,"checks":{"db":true}}', 1]);
+    expect(await answer({ "x-health-secret": `${SECRET}x` })).toEqual([403, "Forbidden", 1]);
   });
 });

@@ -10,7 +10,7 @@ Routes in a forge app are **data**: a map of names to `{ method, pattern }` pair
 what dispatch, URL generation, and middleware wiring all read, so a path exists in exactly one place.
 
 The namespace is a curated re-export of the [`@remix-run/fetch-router`](https://github.com/remix-run/fetch-router) engine and the
-[`@remix-run/route-pattern`](https://github.com/remix-run/route-pattern) URL helpers, plus forge's own `routePaths` and `forMethod`. Pattern syntax
+[`@remix-run/route-pattern`](https://github.com/remix-run/route-pattern) URL helpers, plus forge's own `routePaths` and `createMethodFilter`. Pattern syntax
 and the resource helpers are upstream's to document.
 
 ```ts
@@ -166,23 +166,23 @@ params differ types its context on a route carrying only the params they share (
 navigation menu, a sitemap or a middleware loop from the routes themselves, instead of from a second hand-written list.
 
 ```ts
-import { forMethod, routePaths } from "@y-core/forge/router";
+import { createMethodFilter, routePaths } from "@y-core/forge/router";
 
 routePaths(routes); // every declared path, in order
 routePaths(routes, { method: "POST" }); // paths that serve POST
 
 for (const path of routePaths(routes, { method: "POST" })) {
-  app.use(path, forMethod("POST", auditMutation));
+  app.use(path, createMethodFilter("POST", auditMutation));
 }
 ```
 
 **The filter answers "which paths serve this method?", not "which were declared with it".** A route declared `ANY` serves every method, so it shows
 up under any concrete filter; `{ method: "ANY" }` is the one exception and selects only the routes declared `ANY`.
 
-**`app.use` matches on path alone** — dispatch never consults the method — so a filtered list selects paths, not method-and-path pairs. `forMethod`
-closes the gap: it wraps a middleware so that it runs for the given method (or array of methods) and calls `next()` otherwise. Without it, the loop
-above would run on every method those paths serve, `/health` on GET included. `forMethod` reads `context.method`, the same value dispatch matched
-on, so a method override is honored, and `forMethod("GET", …)` also covers `HEAD`.
+**`app.use` matches on path alone** — dispatch never consults the method — so a filtered list selects paths, not method-and-path pairs.
+`createMethodFilter` closes the gap: it wraps a middleware so that it runs for the given method (or array of methods) and calls `next()` otherwise.
+Without it, the loop above would run on every method those paths serve, `/health` on GET included. `createMethodFilter` reads `context.method`, the
+same value dispatch matched on, so a method override is honored, and `createMethodFilter("GET", …)` also covers `HEAD`.
 
 ---
 

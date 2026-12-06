@@ -1,31 +1,31 @@
 import { describe, expect, it } from "bun:test";
 
-import { authEnrolmentPaths, authEnrolTarget, authPaths, authWithQuery } from "./paths";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { authEnrolmentPaths, authEnrolTarget, createAuthPaths, authWithQuery } from "./paths";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 
-describe("authPaths", () => {
+describe("createAuthPaths", () => {
   it("reads a top-level href back off the route map", () => {
-    expect(authPaths(authRoutes("/auth")).signin()).toBe("/auth/signin");
+    expect(createAuthPaths(defineAuthRoutes("/auth")).signin()).toBe("/auth/signin");
   });
 
   it("mirrors every nested group as a nested reader", () => {
-    const paths = authPaths(authRoutes("/auth"));
+    const paths = createAuthPaths(defineAuthRoutes("/auth"));
     expect(paths.enrol.passkey()).toBe("/auth/enrol/passkey");
     expect(paths.enrol.ceremony.finish()).toBe("/auth/enrol/passkey/register/finish");
   });
 
   it("substitutes a route parameter", () => {
-    expect(authPaths(accountRoutes("/account")).passkey({ id: "cred-1" })).toBe("/account/passkeys/cred-1");
-    expect(authPaths(adminRoutes("/admin")).users.edit({ id: "user-1" })).toBe("/admin/users/user-1/edit");
+    expect(createAuthPaths(defineAccountRoutes("/account")).passkey({ id: "cred-1" })).toBe("/account/passkeys/cred-1");
+    expect(createAuthPaths(defineAdminRoutes("/admin")).users.edit({ id: "user-1" })).toBe("/admin/users/user-1/edit");
   });
 
   it("follows the mount point, so remounting moves every link with it", () => {
-    expect(authPaths(authRoutes("/login")).signin()).toBe("/login/signin");
-    expect(authPaths(adminRoutes("/staff")).elevate.submit()).toBe("/staff/elevate");
+    expect(createAuthPaths(defineAuthRoutes("/login")).signin()).toBe("/login/signin");
+    expect(createAuthPaths(defineAdminRoutes("/staff")).elevate.submit()).toBe("/staff/elevate");
   });
 
   it("appends search parameters a caller supplies", () => {
-    expect(authPaths(authRoutes("/auth")).verify.show({}, { searchParams: { token: "abc" } })).toBe("/auth/verify?token=abc");
+    expect(createAuthPaths(defineAuthRoutes("/auth")).verify.show({}, { searchParams: { token: "abc" } })).toBe("/auth/verify?token=abc");
   });
 });
 
@@ -44,7 +44,7 @@ describe("authWithQuery", () => {
 
 describe("authEnrolmentPaths", () => {
   it("never names recovery codes as an enrolment page, since they are issued after a step-up", () => {
-    expect(Object.keys(authEnrolmentPaths(authPaths(authRoutes("/auth"))).kinds)).not.toContain("recovery-code");
+    expect(Object.keys(authEnrolmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
   });
 });
 

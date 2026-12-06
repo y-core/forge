@@ -546,20 +546,20 @@ export default defineRules([
   },
   {
     id: "forge-cors-per-route",
-    statement: "An application shall mount `cors` on the routes consumed cross-origin, not on every route.",
+    statement: "An application shall mount `createCors` on the routes consumed cross-origin, not on every route.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?(createCors|cors)\(`,
+        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?createCors\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
-            ["src/app/forge-app.ts", "app.use(cors({ origins }));"],
-            ["src/app/forge-app.ts", 'app.use("*", cors(options));'],
+            ["src/app/forge-app.ts", "app.use(createCors({ origins }));"],
+            ["src/app/forge-app.ts", 'app.use("*", createCors(options));'],
           ],
-          passes: [["src/app/forge-app.ts", 'app.use("/api/*", cors(options));']],
+          passes: [["src/app/forge-app.ts", 'app.use("/api/*", createCors(options));']],
         },
       },
     ],
@@ -659,7 +659,7 @@ export default defineRules([
         exclude: ["src/testing/**", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "warn",
         triage:
-          "A cast inside `r2Backend`, `createKVStore` or `createD1Client` that a platform brand genuinely forces is legitimate; one in a resolver or a consumer is the defect.",
+          "A cast inside `createR2Backend`, `createKVStore` or `createD1Client` that a platform brand genuinely forces is legitimate; one in a resolver or a consumer is the defect.",
         examples: {
           hits: [["src/storage/db/resolve.ts", "const db = c.env.DB as unknown as D1Database;"]],
           passes: [["src/testing/fakes.ts", "return impl as unknown as KVNamespace;"]],
@@ -886,6 +886,12 @@ export default defineRules([
     id: "forge-component-one-props",
     statement: "A component shall take one props object and shall not take a second positional argument.",
     detectors: [{ kind: "test", path: "src/component-arity.test.ts" }],
+  },
+  {
+    id: "forge-factory-verb-first",
+    statement:
+      "A runtime barrel's export whose declared return type is a behavior type shall begin with a factory verb, unless `NAMESPACES.md` §5e names it a carve-out.",
+    detectors: [{ kind: "test", path: "src/factory-names.test.ts" }],
   },
   {
     id: "forge-worker-no-node-globals",
@@ -1944,19 +1950,20 @@ export default defineRules([
   },
   {
     id: "forge-session-anonymous-on-worker",
-    statement: "A Worker shall mount `createAnonymousSession` rather than `sessionMiddleware`, unless the caller already holds a `SessionStorage`.",
+    statement:
+      "A Worker shall mount `createAnonymousSession` rather than `createSessionMiddleware`, unless the caller already holds a `SessionStorage`.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`sessionMiddleware\(`,
+        pattern: String.raw`createSessionMiddleware\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/session/**"],
         level: "warn",
         triage:
           "A hit is legitimate where the caller already holds a `SessionStorage` it built itself; a Worker building one per request from a KV binding is the breach.",
         examples: {
-          hits: [["src/app/forge-app.ts", "app.use(sessionMiddleware(storage, cookie));"]],
-          passes: [["src/session/middleware.ts", "export function sessionMiddleware(storage, cookie) {"]],
+          hits: [["src/app/forge-app.ts", "app.use(createSessionMiddleware(storage, cookie));"]],
+          passes: [["src/session/middleware.ts", "export function createSessionMiddleware(storage, cookie) {"]],
         },
       },
     ],
@@ -2076,20 +2083,20 @@ export default defineRules([
   {
     id: "forge-htmx-evaluated-literal",
     statement:
-      "An `hx-on:` handler body, a `js:`-prefixed htmx value or a trigger filter shall be built from literal, developer-authored source only.",
+      "An `hx-on` handler body in trusted markup, a `js:`-prefixed htmx value or a trigger filter shall be built from literal, developer-authored source only.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`hx-on:[\w-]+=\{|hx-(?:vals|headers|confirm)=\{?["'\x60](?:js|javascript):`,
+        pattern: String.raw`hx-on[\w:-]*=["']?\$\{|hx-(?:vals|headers|confirm)=\{?["'\x60](?:js|javascript):`,
         paths: ["src/"],
-        include: ["*.tsx"],
-        exclude: ["*.test.*"],
+        include: ["*.ts", "*.tsx"],
+        exclude: ["*.test.*", "*.browser.ts"],
         level: "warn",
         triage:
-          "A hit is legitimate when the braced value is a literal or a module constant written by a developer; one built from props, request data or stored content is the breach.",
+          "A hit is legitimate when the interpolated or braced value is a literal or a module constant written by a developer; one built from props, request data or stored content is the breach, and `escapeHtml` does not make an `hx-on` body safe.",
         examples: {
-          hits: [["src/ui/core/button.tsx", "<button hx-on:click={handler} />"]],
-          passes: [["src/ui/core/button.tsx", "<button hx-on:click=\"htmx.trigger(this, 'go')\" />"]],
+          hits: [["src/render/htmx/fragment.ts", '  return rawHtml(`<button hx-on:click="${handler}">go</button>`);']],
+          passes: [["src/render/htmx/fragment.ts", "  return rawHtml(`<button hx-on:click=\"htmx.trigger(this, 'go')\">go</button>`);"]],
         },
       },
     ],
@@ -2237,20 +2244,20 @@ export default defineRules([
   },
   {
     id: "forge-rate-limit-per-route",
-    statement: "An application shall mount `rateLimit` on its high-risk paths, not on every route.",
+    statement: "An application shall mount `createRateLimiter` on its high-risk paths, not on every route.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?rateLimit\(`,
+        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?createRateLimiter\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
-            ["src/app/forge-app.ts", "app.use(rateLimit(options));"],
-            ["src/app/forge-app.ts", 'app.use("*", rateLimit(options));'],
+            ["src/app/forge-app.ts", "app.use(createRateLimiter(options));"],
+            ["src/app/forge-app.ts", 'app.use("*", createRateLimiter(options));'],
           ],
-          passes: [["src/app/forge-app.ts", 'app.use("/login", rateLimit(options));']],
+          passes: [["src/app/forge-app.ts", 'app.use("/login", createRateLimiter(options));']],
         },
       },
     ],
@@ -2306,7 +2313,7 @@ export default defineRules([
   },
   {
     id: "forge-log-persist-stack-short",
-    statement: "`persistStack` shall be set only on a `kvLogChannel` writing to a short-retention debug namespace.",
+    statement: "`persistStack` shall be set only on a `createKvLogChannel` writing to a short-retention debug namespace.",
     detectors: [
       {
         kind: "rg",
@@ -2317,8 +2324,8 @@ export default defineRules([
         triage:
           "A hit is legitimate only where the channel's namespace or `defaultTtl` is short-retention debug storage; a production log namespace is the breach.",
         examples: {
-          hits: [["src/logging/kv-channel.ts", "  kvLogChannel(env.LOGS_KV, { persistStack: true }),"]],
-          passes: [["src/logging/kv-channel.ts", "  kvLogChannel(env.LOGS_KV, { persistStack: false }),"]],
+          hits: [["src/logging/kv-channel.ts", "  createKvLogChannel(env.LOGS_KV, { persistStack: true }),"]],
+          passes: [["src/logging/kv-channel.ts", "  createKvLogChannel(env.LOGS_KV, { persistStack: false }),"]],
         },
       },
     ],
@@ -2335,7 +2342,7 @@ export default defineRules([
   },
   {
     id: "forge-request-id-before-logger",
-    statement: "`requestId` shall run before `requestLogger`.",
+    statement: "`createRequestIdMiddleware` shall run before `createRequestLogger`.",
     detectors: [{ kind: "test", path: "src/app/middleware-chain.test.ts" }],
   },
   {

@@ -7,15 +7,15 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AuthCredential } from "../../types";
-import { authPaths } from "../paths";
-import { accountRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAccountRoutes } from "../routes";
 import { attrOf, elementOf, elementsOf, tagOf, textOf } from "../web.fixture";
 import { AuthFactorsTrigger, AuthFactorsView } from "./factors";
 import type { AuthFactorRow, AuthFactorsViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"key">;
 
-const ACCOUNT = authPaths(accountRoutes("/account"));
+const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
 
 const CONFIRMED_AT = 1735689600000;
 

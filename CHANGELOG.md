@@ -20,6 +20,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **Auth requires Turnstile on every form that mails or checks a code.** `AuthWebOptions.turnstile` and `ApprovalOptions.turnstile` are
+  required, and `createSigninActions`, `createSignupActions`, `createVerifyActions`, `createEmailChangeActions` and `defineApproval` throw
+  without them. The email-change request is now guarded under the action `auth-email-change`, and its view's form submits over htmx
+  into `AUTH_EMAIL_CHANGE_ID`; the approval prompt's form submits over htmx into the new `AUTH_APPROVAL_ID`. Each form refuses a token solved for another. **Removed:** `AuthTurnstileOptions.flows` and the
+  `AuthTurnstileFlow` export. `turnstile: {}` with the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings is the whole
+  configuration. `verifyTurnstile`, and so every guarded form, now throws on a Cloudflare Turnstile testing secret outside an armed build,
+  before calling siteverify, where it used to verify it in full; a test verifying under one switches to ordinary keys and a stubbed siteverify.
+  `forge cf secret set` refuses a testing secret for a deployed Worker other than `env.dev`'s.
+- **`applyMiddlewareChain` refuses a cross-origin WebSocket upgrade by default**, on every route, not only inside a guard group with `origin`.
+  An upgrade with a cross-site or same-site `Sec-Fetch-Site`, or a missing `Origin` or one other than the request's own, answers `403`
+  (`security.origin.refused`). An app accepting upgrades from another origin passes them in the new chain option
+  `upgradeOrigin: false | string[] | (c) => string[]`; `false` drops the check.
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` upload only under Workers Builds**, which injects `WORKERS_CI=1`, and refuse
   anywhere else before any request or spawn: a laptop, an agent workspace or another CI, GitHub Actions included. `--check` still runs anywhere and
   uploads nothing. No forge message names a deploy command as a fix: a refusal that needs a deploy names a push to the connected branch, a
@@ -146,6 +158,99 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   The size counted is height × (1 + width × bytes per pixel). A 2000×2000 8-bit RGBA PNG still embeds. A 16-bit RGBA PNG at that size, and a
   tall, narrow alpha PNG such as 1×4,000,000 8-bit RGBA, are now refused. Re-save such an image at 8 bits per channel or smaller.
   `MAX_PDF_IMAGE_BYTES` is exported beside `MAX_PDF_IMAGE_PIXELS` for a caller that pre-checks uploads.
+- **Default log redaction masks more keys, and a short stem now matches only a whole key segment.**
+  - Newly masked: `csrf`, `recoverycode`, `hmac`, `sessid`, `sid`, `jwt`, `assertion`, `clientdatajson`, `ip`, `ipv`, `pin`, `mac`, `sig` and
+    `auth` keys (e.g. `clientIp`, `x-auth`, `userPin`, `clientIPv4`, `recoveryCode`, `hmacSha256`, `PHPSESSID`). A bare `key` stays unmasked;
+    add `also: ["key"]` to mask it.
+  - A stem of three characters or fewer, or `auth` or `key`, in the built-in set, `also` or `allow`, matches a key segment split at camelCase,
+    acronym, digit and punctuation boundaries rather than a substring, when the stem is itself a single segment (`otp` excepted). `also: ["ssn"]`
+    no longer masks `userssn`; it does mask `user_ssn`, `userSsn` and `userSSNs` (an acronym run before a lowercase letter counts whole). A
+    stem spelled across segments (`x-id`) still matches by substring.
+  - A string under a `url`, `href`, `location`, `referer` or `referrer` key segment, or its plural (`urls`, `redirectUrls`), logs without its
+    query, fragment or credentials when it parses as an absolute URL or starts with `/` or `\` (`/login?next=…` logs as `/login`,
+    `//cdn.example/x?t=1` as `//cdn.example/x`), and so does each string in an array under such a key: on every channel with redaction on,
+    and on the console and `createKvLogChannel` with redaction off. A bare `?query` or a scheme-less relative path logs as written.
+  - Migration: `allow` any key you relied on seeing; spell a short `also` stem as the whole segment.
+- **The JSX renderer drops every `hx-on` attribute, as it drops a bare `on*` name and `style`.** `hx-on:click`, `hx-on-click`, `hx-on::load`,
+  `hx-on_click`, a bare `hx-on` and each `data-hx-on` spelling, in any letter case, no longer render, because htmx compiles the value as script
+  after the parser decodes entities and escaping cannot make an untrusted one safe. No prop or option restores one. `hx-vals`, `hx-headers` and
+  `hx-trigger` still render. Rule `forge-htmx-evaluated-literal` now warns on an `hx-on` value interpolated into a template string in `.ts` or
+  `.tsx` source, instead of on a braced JSX `hx-on`. Migration: move the handler into a `ui/client` controller, or write it as literal markup
+  through `rawHtml`, the trusted bypass (`docs/HTMX.md` §7b).
+- **`definePage` and `defineAction` bind a Turnstile token to its own form.** `ActionTurnstileOptions` gains a required `action`, the value
+  the form's widget renders as `data-action`; a route whose `turnstile` states none, or one outside Turnstile's `[A-Za-z0-9_-]{1,32}`, throws
+  when it is defined, naming the route. A token whose siteverify answer carries another action is refused as `action-mismatch`. The new
+  `expectedHostname: (c, config) => string` replaces the request's own hostname, and `verify` may no longer set `expectedAction` or
+  `expectedHostname`. `CF-Connecting-IP` is sent to siteverify as `remoteip` only when the chain sets `trustCfHeaders: true`, on these routes
+  and on the auth forms alike (`src/app/README.md`). Migration step 14.
+- **The JSX renderer drops an htmx request attribute whose value is a script URL.** `hx-get`, `hx-post`, `hx-put`, `hx-patch`, `hx-delete`,
+  `hx-action` and `hx-query`, in every `data-hx-`, `:inherited`, `:append` and letter-case spelling, no longer render when the value begins
+  `js:` or `javascript:` once whitespace and control characters are stripped. `hx-push-url` and `hx-replace-url` render unchanged, as does
+  every other request URL. An SVG `<set>` or `<animate>` whose `attributeName` is `href` or `xlink:href` now has `to`, `from` and each
+  `values` entry passed through `safeUrl`, so a script URL there renders as `"#"`. No prop or option restores either (`docs/HTMX.md` §7a).
+- **The health route splits into a public liveness route and a deep route behind an access check.** `serveLiveness` answers a constant
+  `200` `{ ok: true }` and runs no check. `createHealthCheck(checks, options)` and `createHealthChecks(…).handler(options)` require
+  `options.access`, typed `HealthCheckAccess`: a predicate over the request's context, or `"allow-unauthenticated"`. A request it refuses
+  gets `403` before any check runs, and a handler built without it throws. The deep result is held for 30 seconds per `env`, and
+  concurrent requests share one run. `HealthCheckOptions` takes `Bindings`. Migration step 15.
+- **`createAuthGuards` throws at registration on a route no group guards.** A group's stack covers only its own map's direct routes, and the
+  shipped `admin` group carries no guard, so a route added straight into the `admin` map, or under a nested map no group names, mounted with no
+  guard at all. It now throws on the first route under `auth`, `account` or `admin` whose map no group in the table names, and on the first
+  `admin` route whose group lists no `require-admin`, naming the route and the fix. `AuthRouteGroup` gains `admitsNonAdmins?: boolean` for an
+  `admin` group non-administrators are meant to reach; `admin.elevate` stays exempt, gated by `require-approval` (`AUTH_MOUNTING.md` §2).
+  Migration step 16.
+- **An email-change link dies once a newer request is made or a change completes.** The token now carries the account's address key and its
+  `email_change_requested_at` stamp, each field base64url-encoded. Confirming an `approve` link checks both against the account. The `move`
+  stage's `UserStore.changeEmail(id, email, emailKey, at, held)` writes only while the row still holds `held.emailKey` and `held.requestedAt`.
+  Either check failing answers the new `AuthEmailChangeReason` `"stale"`, and a refused move signs no session out. `AuthUser` gains `emailChangeRequestedAt: number | null`. The mails
+  and the clicks are unchanged, and `schema.sql` is untouched. Links in flight at deploy fail closed as `unrecognised`, so their owner requests
+  the change again. Migration step 17.
+- **Opening an authenticator-app page no longer creates or rotates a pending secret; a `POST` does.** `GET /account/totp`, `/account/totp/replace`
+  and `/auth/enrol/totp` show a pending secret only when one is already held. Otherwise they show a button posting to the new routes
+  `defineAccountRoutes`' `totpBegin` (`POST /totp/begin`) and `totpReplaceBegin` (`POST /totp/replace/begin`), or `defineAuthRoutes`' `enrol.totpBegin`
+  (`POST /enrol/totp/begin`). `registerAuth` and `registerAccount` mount them. An app mapping these route maps itself adds
+  `createTotpManageActions`' `totpBegin` and `totpReplaceBegin` and `createTotpEnrolActions`' `totpBegin`. `ChallengeStore` gains `peek(key)`,
+  which reads a live entry without spending it; a store written by hand adds it. `TotpReplaceableFactorService` now extends the new
+  `TotpAppFactorService` and gains `peekEnrolment` and `peekReplacement`; the authenticator-app pages answer 404 for an offered `totp-app`
+  service without `peekEnrolment`. `TotpEnrolState` gains `{ status: "unstarted", mode, beginPath }`, which a replaced `enrolTotp`,
+  `accountTotp` or `accountTotpReplace` view renders (`docs/AUTH_FLOWS.md` §4). Migration step 18.
+- **Schema: `auth_otp_state` is keyed by account and browser, and the new table `auth_otp_budget` holds each account's cooldown and guess
+  budget.** The primary key becomes `(user_id, binding)` and `binding` becomes `NOT NULL`; `attempts` and `window_started_at` move to
+  `auth_otp_budget`. A code asked for from another browser no longer cancels the owner's pending one. `OtpStateStore.issue` takes a fifth
+  argument, `maxPending`, and refuses a new browser while that many others hold live codes (`AUTH_OTP_MAX_PENDING`, new). The cooldown and the
+  guess budget hold across every browser. `schema.sql` is edited in place and no migration ships: a database built from the earlier auth schema
+  is reset and rebuilt from the shipped one.
+- **Every exported noun-named behavior factory is renamed verb-first: `create*` for a factory, `define*` for a route map.** Types,
+  option types, the `rateLimit:` guard-group key, the `requestId` chain option and the `requestId` log field keep their names, and so do
+  `authNav`, `authEnrolmentPaths`, `routePaths` and `fragmentResponse`. A thrown message names the new function. Migration step 19.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `cors` | `createCors` | `security` |
+  | `crossOriginProtection` | `createCrossOriginProtection` | `security` |
+  | `originProtection` | `createOriginProtection` | `security` |
+  | `originGuard` | `createOriginGuard` | `security` |
+  | `rateLimit` | `createRateLimiter` | `security` |
+  | `requestId` | `createRequestIdMiddleware` | `security` |
+  | `csrfMintStage` | `createCsrfMintStage` | `form` |
+  | `requestLogger` | `createRequestLogger` | `logging` |
+  | `consoleChannel` | `createConsoleChannel` | `logging` |
+  | `kvLogChannel` | `createKvLogChannel` | `logging` |
+  | `schemaHealthCheck` | `createSchemaHealthCheck` | `storage/db` |
+  | `schemaHealthMonitor` | `createSchemaHealthMonitor` | `storage/db` |
+  | `d1Sessions` | `createD1Sessions` | `storage/db` |
+  | `signedObjectLink` | `createSignedObjectGuard` | `storage/r2` |
+  | `r2Backend` | `createR2Backend` | `storage/r2` |
+  | `forMethod` | `createMethodFilter` | `router` |
+  | `sessionMiddleware` | `createSessionMiddleware` | `session` |
+  | `healthCheck` | `createHealthCheck` | `app` |
+  | `pageShell` | `createPageShell` | `app` |
+  | `authCsrfRefusal` | `createAuthCsrfRecovery` | `auth/web` |
+  | `authRequestServices` | `createAuthRequestServices` | `auth/web` |
+  | `authPaths` | `createAuthPaths` | `auth/web` |
+  | `authRoutes` | `defineAuthRoutes` | `auth/web` |
+  | `accountRoutes` | `defineAccountRoutes` | `auth/web` |
+  | `adminRoutes` | `defineAdminRoutes` | `auth/web` |
 
 ### Added
 
@@ -179,6 +284,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `rootAge`, `selectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
+- **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
+  `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
+  (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
 
 ### Changed
 
@@ -187,6 +295,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge db restore --target remote --into fresh` creates the restored database in the jurisdiction of the binding's database**, read from D1
   before the create, so promoting it never moves the data out of that jurisdiction. A binding whose database is gone is refused, creating
   nothing, with `--into standby:<id>` named as the route. The token now also reads the binding's database, which `Account → D1 → Edit` covers.
+- **`isHxRequest` and `isPartial` mark the response `Vary` on the htmx header they read**, so a cache keyed on the URL keeps a page and a fragment
+  apart. `isHxRequest` adds `HX-Request`, and `isPartial` adds `HX-Request` and `HX-Request-Type`, an htmx-less request included. Forge's own routes
+  that choose their answer with them now send it: `refuseAsFragment`, the auth redirects, guards and pages, and the log viewer. A queued `Vary` is
+  appended to the response's own instead of replacing it, so `createCors()`'s `Origin` survives, and a list the merge extended is lowercased, deduplicated
+  and collapsed to `*` when it holds one (`docs/HTMX.md` §11).
 
 ### Migration
 
@@ -233,6 +346,26 @@ Take these steps in order.
 13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`,
     and in front of every route that embeds a guarded `resolveAuthView` or mounts an account, enrollment or admin action by hand.** A
     `resolveAuth` mounted globally no longer stands in for it.
+14. **Give every `turnstile` on a `definePage` or `defineAction` route an `action`**, and render the same value as the form's widget
+    `data-action`. Move a `verify` that returned `expectedAction` into `action`, and one that returned `expectedHostname` into
+    `expectedHostname: () => "…"`.
+15. **Split the health route.** Map the public route to `serveLiveness`, and the deep checks to a second route whose `createHealthCheck` or
+    `handler` passes `access`: `createSharedSecretCheck("x-health-secret", (env) => …)` over a secret declared in `src/app/secrets.ts`. Point
+    the uptime monitor at the deep route with that header (`src/app/README.md` "Reporting whether the app is healthy").
+16. **Give every auth map that holds a route a group of its own, and every `admin` group `require-admin`.** Move a route spread straight into the
+    `admin` map into a nested map. Add a group to `groups` for each map under `auth`, `account` or `admin` that holds a route and that no group
+    names. List `require-admin` on each `admin` group. Set `admitsNonAdmins: true` instead on an `admin` group that non-administrators are meant to
+    reach. A route in a map a group already names needs nothing new. `createAuthGuards` names each route it refuses.
+17. **Render `stale` on your email-change confirm route** as "This link was replaced by a newer request — use the latest email."
+    (`src/auth/README.md` "Completing an address change on your route"). A `UserStore` of your own takes `held` on `changeEmail` and adds
+    `AND email_key = ? AND email_change_requested_at = ?` to its `UPDATE`. Every `AuthUser` your own code builds sets `emailChangeRequestedAt`.
+18. **Map the authenticator-app begin routes where you map the auth route maps yourself.** Hand `createTotpManageActions`' `totpBegin` and
+    `totpReplaceBegin` and `createTotpEnrolActions`' `totpBegin` to `app.map`; `registerAuth` and `registerAccount` already do. A `ChallengeStore`
+    of your own adds `peek(key)`, the `take` read without the delete. A replaced `enrolTotp`, `accountTotp` or `accountTotpReplace` view renders the
+    `unstarted` state as a form posting to `beginPath`.
+19. **Rename each import of a renamed factory** per the Breaking Changes table: `cors` to `createCors`, `authRoutes` to `defineAuthRoutes`,
+    and so on. Keys, options and types are unchanged: a guard group's `rateLimit:`, the chain's `requestId` option and every `*Options` type
+    keep their names. A test asserting a thrown message updates the function name it quotes.
 
 ---
 

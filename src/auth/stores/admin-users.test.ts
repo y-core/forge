@@ -173,7 +173,7 @@ describe("createAdminUserStore — resetFactors", () => {
     const [client, db] = resetterOf(1);
     await createAdminUserStore(client).resetFactors(USER_ID, 9_000, ADMIN_ID);
     const touched = db.calls.map((call) => /(?:FROM|UPDATE) (auth_\w+)/.exec(call.sql)?.[1]);
-    expect(touched.filter((table) => ["auth_identity_links", "auth_otp_state"].includes(table ?? ""))).toEqual([]);
+    expect(touched.filter((table) => ["auth_identity_links", "auth_otp_state", "auth_otp_budget"].includes(table ?? ""))).toEqual([]);
   });
 
   it("answers `not-found` when the probe finds no such user", async () => {

@@ -3,6 +3,8 @@ import type { Middleware } from "@remix-run/fetch-router";
 import type { MiddlewareContribution } from "../../app/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { bytesToHex } from "../../crypto/primitives/bytes";
+import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
+import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import { err, ok } from "../../result/result";
 import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx } from "../../session/session";
@@ -21,6 +23,7 @@ import type {
   AuthSecondFactorService,
   EnrollableFactorService,
   RecoveryCodeFactorService,
+  TotpAppFactorService,
 } from "../factors/types";
 import type { AuthEmailChangeFlow, AuthSecurityNotices, AuthSigninFlow, AuthSignupFlow } from "../flows/types";
 import { authSessionBounds } from "../stores/sessions";
@@ -44,8 +47,8 @@ import type {
 import { defineApproval } from "./approval";
 import { createAuthGuards, requireAuth, signApprovalCode } from "./guards";
 import { authCtx, establishAuthSession, markApproval, markAuthStepUp } from "./identity";
-import { authPaths } from "./paths";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { createAuthPaths } from "./paths";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type {
   Approval,
   ApprovalOptions,
@@ -53,6 +56,7 @@ import type {
   AuthIconName,
   AuthRequestServices,
   AuthRequestServicesResolver,
+  AuthTurnstileOptions,
   AuthWebOptions,
   AuthWebPaths,
 } from "./types";
@@ -131,7 +135,7 @@ export const HOSTILE_TEXT_ESCAPED = "Ada &amp; &quot;Bob&quot; &lt;script&gt;&#3
 /** The key ring every web unit signs its session cookie and its approvals with. @internal */
 export const fakeWebRing = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370"]);
 
-/** The session cookie every web unit mounts `sessionMiddleware` with. @internal */
+/** The session cookie every web unit mounts `createSessionMiddleware` with. @internal */
 export const fakeSessionCookie = createSignedCookie("__session", { path: "/", ring: fakeWebRing, lifetime: 31_536_000 });
 
 /** Which kinds carry an enrolment row; email-OTP's enrolment is a verified email, so it has none. @internal */
@@ -148,6 +152,7 @@ export function authFactorAssignments(kinds: readonly AuthSecondFactorKind[]): A
 
 /** A factor service standing in for `kind`, carrying that kind's real capabilities and enrolment style. @internal */
 export function fakeFactorService(kind: "email-otp"): AuthIdentifyingFactorService;
+export function fakeFactorService(kind: "totp-app"): TotpAppFactorService;
 export function fakeFactorService<kind extends AuthSecondFactorKind | "recovery-code">(kind: kind): EnrollableFactorService<kind>;
 export function fakeFactorService(kind: AuthFactorKind): AuthFactorService;
 export function fakeFactorService(kind: AuthFactorKind): AuthFactorService {
@@ -168,6 +173,7 @@ export function fakeFactorService(kind: AuthFactorKind): AuthFactorService {
     enrolment: "explicit",
     beginEnrolment: async () => err("unavailable" as const),
     completeEnrolment: async () => err("unavailable" as const),
+    ...(kind === "totp-app" ? { peekEnrolment: async () => ok(null) } : {}),
   };
 }
 
@@ -272,7 +278,7 @@ export function fakeRecoveryCodeStore(): RecoveryCodeStore {
 
 /** A challenge store that keeps nothing, for a fixture that only has to be built. @internal */
 export function fakeChallengeStore(): ChallengeStore {
-  return { put: async () => ok(undefined), take: async () => ok(null as AuthChallenge | null) };
+  return { put: async () => ok(undefined), take: async () => ok(null as AuthChallenge | null), peek: async () => ok(null as AuthChallenge | null) };
 }
 
 /** A second-factor offering of `offered`, those of `mandatory` kind mandatory and the rest optional, with `recovery` beside it; an empty `offered` throws. @internal */
@@ -337,6 +343,7 @@ export function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
     deactivatedAt: null,
     createdAt: 1,
     updatedAt: 1,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }
@@ -535,7 +542,11 @@ export function fakeSecurityNotices(): AuthSecurityNotices & { readonly sent: { 
 
 /** Every href map the loaders read, built from the route builders at their default mounts. @internal */
 export function fakeAuthWebPaths(): AuthWebPaths {
-  return { auth: authPaths(authRoutes("/auth")), account: authPaths(accountRoutes("/account")), admin: authPaths(adminRoutes("/admin")) };
+  return {
+    auth: createAuthPaths(defineAuthRoutes("/auth")),
+    account: createAuthPaths(defineAccountRoutes("/account")),
+    admin: createAuthPaths(defineAdminRoutes("/admin")),
+  };
 }
 
 /** An icon component that renders nothing, so a page's markup is the page's and not the sprite's. @internal */
@@ -567,10 +578,54 @@ export function fakeAuthServicesResolver<Bindings = Record<string, unknown>>(
   return Object.assign(async () => services, { sessions: async () => services.sessions, absoluteLifetimeMs: AUTH_SESSION_MAX_MS });
 }
 
+/** Cloudflare's always-passes testing pair, which the fake options carry only so the required `turnstile` is present. @internal */
+export const FAKE_TESTING_TURNSTILE: AuthTurnstileOptions = Object.freeze({
+  keys: () => ({ siteKey: TURNSTILE_TEST_KEYS.site.pass, secretKey: TURNSTILE_TEST_KEYS.secret.pass }),
+});
+
+/** Ordinary keys a test posting a guarded form verifies under, since the unit tier's strict build grants a testing secret no relaxation. @internal */
+export const FAKE_TURNSTILE_KEYS = Object.freeze({ siteKey: "site-key", secretKey: "secret-key" });
+
+/** `turnstile` reading `FAKE_TURNSTILE_KEYS`, for a test that posts a guarded form against a stubbed siteverify. @internal */
+export const FAKE_TURNSTILE: AuthTurnstileOptions = Object.freeze({ keys: () => FAKE_TURNSTILE_KEYS });
+
+/** The token field a guarded post carries once `fakeAuthSiteverify` answers for it. @internal */
+export const SOLVED_TURNSTILE_FIELD = Object.freeze({ [TURNSTILE_FIELD_DEFAULT]: "solved" });
+
+let realFetch: typeof globalThis.fetch | undefined;
+
+/** Answers siteverify with `answer`, or rejects as an unreachable network would; hands back every body it was sent. `restoreAuthSiteverify` undoes it. @internal */
+export function fakeAuthSiteverify(answer: Record<string, unknown> | "unreachable"): unknown[] {
+  const sent: unknown[] = [];
+  realFetch ??= globalThis.fetch;
+  globalThis.fetch = (async (_url: URL | RequestInfo, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)));
+    if (answer === "unreachable") throw new TypeError("fetch failed");
+    return new Response(JSON.stringify(answer));
+  }) as typeof globalThis.fetch;
+  return sent;
+}
+
+/** Puts back the `fetch` `fakeAuthSiteverify` replaced, for an `afterEach`. @internal */
+export function restoreAuthSiteverify(): void {
+  if (realFetch !== undefined) globalThis.fetch = realFetch;
+  realFetch = undefined;
+}
+
+/** Siteverify's answer for a token solved for `action` on `hostname`, which defaults to the host `app.request("/path")` carries. @internal */
+export const solvedTurnstile = (action: string, hostname = "localhost") => ({ success: true, hostname, action });
+
 /** The options every loader, action factory and `register*` is called with in a test. @internal */
 export function fakeAuthWebOptions(overrides: Partial<AuthWebOptions> = {}): AuthWebOptions {
   const services = fakeAuthServices();
-  return { resolveServices: () => services, paths: fakeAuthWebPaths(), icon: fakeAuthIcon, now: () => 1_000, ...overrides };
+  return {
+    resolveServices: () => services,
+    paths: fakeAuthWebPaths(),
+    icon: fakeAuthIcon,
+    now: () => 1_000,
+    turnstile: FAKE_TESTING_TURNSTILE,
+    ...overrides,
+  };
 }
 
 /** The window every fake rate limit's `LIMITER` binding is declared under, as a generated `RATELIMITS` holds it. @internal */
@@ -592,6 +647,7 @@ export function fakeApproval(overrides: Partial<ApprovalOptions> = {}): Approval
     origin: { allowedOrigins: ["https://app.example"] },
     rateLimit: { binding: "LIMITER", key: () => "visitor" },
     ring: () => fakeWebRing,
+    turnstile: FAKE_TESTING_TURNSTILE,
     ...overrides,
   });
 }
@@ -609,7 +665,7 @@ export function fakeAdminGuardChain(onRefuse?: AuthAdminGuardOptions["onRefuse"]
   const {
     guards: [group],
   } = createAuthGuards({
-    routes: { admin: adminRoutes("/admin") },
+    routes: { admin: { users: defineAdminRoutes("/admin").users } },
     auth: { services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([]) }), signinPath: "/auth/signin" },
     enrolment: { factors: () => fakeFactorRegistry([]), enrolmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
     origin: { allowedOrigins: ["https://app.example"] },

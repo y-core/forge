@@ -13,12 +13,18 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     );
   }
   const prefix = options?.prefix;
+  // The separator is matched as the first `||` in the stored name, so a prefix holding one, or ending
+  // in `|`, and a key opening with `|` would each let two stores' keys land on the same name.
+  if (prefix?.includes("||") || prefix?.endsWith("|")) {
+    throw new Error(`createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`);
+  }
   const codec: KvCodec<T> = (options?.codec ?? jsonCodec()) as KvCodec<T>;
   const defaultTtl = options?.defaultTtl;
   const logger = options?.logger ?? createLogger("storage/kv", { minLevel: "warn" });
 
   function validateKey(key: string): void {
     if (key.includes("||")) throw new Error(`KV key must not contain "||": ${key}`);
+    if (key.startsWith("|")) throw new Error(`KV key must not start with "|": ${key}`);
   }
 
   function prefixKey(key: string): string {
@@ -101,6 +107,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
 
     list<M = unknown>(listOpts?: KVListOptions) {
       return result(async () => {
+        if (listOpts?.prefix !== undefined) validateKey(listOpts.prefix);
         const listPrefix = prefix
           ? listOpts?.prefix
             ? `${prefix}${KV_PREFIX_SEPARATOR}${listOpts.prefix}`

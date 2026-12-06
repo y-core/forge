@@ -1,4 +1,3 @@
-import { bytesToHex } from "../../crypto/primitives/mod";
 import type { CborDecoded, CborValue } from "./types";
 
 /** How deep a nested item may go before the decoder refuses it. */
@@ -96,6 +95,17 @@ function readNested(cursor: Cursor, depth: number): CborValue {
   return readItem(cursor, depth);
 }
 
+/** Reads a map key, which COSE and WebAuthn only ever write as an integer or a text string. */
+function readMapKey(cursor: Cursor, depth: number): CborValue {
+  // A float `3.0` decodes to the same number as the integer `3`, so admitting one would let a
+  // repeated key pass under a second encoding and override the first.
+  need(cursor, 1);
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- `need` has proven the index is in range
+  const major = cursor.bytes[cursor.offset]! >> 5;
+  if (major !== 0 && major !== 1 && major !== 3) throw new Error("cborDecodeFirst: a map key must be an integer or a text string");
+  return readNested(cursor, depth);
+}
+
 function readItem(cursor: Cursor, depth: number): CborValue {
   const initial = readByte(cursor);
   const major = initial >> 5;
@@ -131,23 +141,15 @@ function readItem(cursor: Cursor, depth: number): CborValue {
     // A `Map` and not an object: COSE labels are integers, and an object would stringify them,
     // collapsing the key `-1` and the key `"-1"` a hostile authenticator can also send.
     const entries = new Map<CborValue, CborValue>();
-    const seen = new Set<string>();
     for (let i = 0; i < length; i++) {
-      const start = cursor.offset;
-      const key = readNested(cursor, depth + 1);
-      // Keyed on the encoded bytes rather than the decoded key: `Map` compares a `Uint8Array` by
-      // identity, so a repeated byte-string key would never collide and the last one would win.
-      const encoded = bytesToHex(cursor.bytes.subarray(start, cursor.offset));
-      if (seen.has(encoded)) throw new Error("cborDecodeFirst: map repeats a key");
-      seen.add(encoded);
+      const key = readMapKey(cursor, depth + 1);
+      if (entries.has(key)) throw new Error("cborDecodeFirst: map repeats a key");
       entries.set(key, readNested(cursor, depth + 1));
     }
     return entries;
   }
-  if (major === 6) {
-    readArgument(cursor, additional);
-    return readNested(cursor, depth + 1);
-  }
+  // COSE and WebAuthn use no tags, so a tag is only ever a second way to spell a value.
+  if (major === 6) throw new Error("cborDecodeFirst: tags are not supported");
   return readFloat(cursor, additional);
 }
 

@@ -8,7 +8,7 @@ export {
   createPasskeyStepUpActions,
   createRecoveryCodeActions,
   createSessionActions,
-  authCsrfRefusal,
+  createAuthCsrfRecovery,
   createSigninActions,
   createSignoutActions,
   createSignupActions,
@@ -79,17 +79,9 @@ export {
   loadTotpReplace,
   loadVerify,
 } from "./loaders";
-export type {
-  AuthIconName,
-  AuthPageState,
-  AuthRequestServices,
-  AuthTurnstileFlow,
-  AuthTurnstileOptions,
-  AuthWebOptions,
-  AuthWebPaths,
-} from "./types";
+export type { AuthIconName, AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions, AuthWebPaths } from "./types";
 export type { AuthAccountPaths, AuthAdminPaths, AuthEntryPaths, AuthPathMap } from "./types";
-export { authEnrolmentPaths, authPaths } from "./paths";
+export { authEnrolmentPaths, createAuthPaths } from "./paths";
 export { registerAccount, registerAdmin, registerAuth } from "./register";
 export type {
   AuthPasskeyOffer,
@@ -99,13 +91,13 @@ export type {
   AuthSecondFactorOffers,
   AuthTotpAppOffer,
 } from "./types";
-export { authRequestServices } from "./services";
+export { createAuthRequestServices } from "./services";
 export type { AuthPageOptions, AuthViewName, AuthViewProps, AuthViews } from "./types";
 export { AUTH_VIEWS, renderAuthPage } from "./render";
 export type { AuthViewRequest, AuthViewResolved } from "./types";
 export { AUTH_VIEW_GUARDS, resolveAuthView } from "./resolve";
 export type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
-export { accountRoutes, adminRoutes, authRoutes, AUTH_ROUTE_GROUPS } from "./routes";
+export { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes, AUTH_ROUTE_GROUPS } from "./routes";
 export {
   authAdminElevateSchema,
   authAdminSearchSchema,
@@ -122,7 +114,7 @@ export {
 export type { AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";
 export type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
-export { EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
+export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
 export type { AuthPasskeyContract, PasskeyEnrolViewProps } from "./views/types";
 export { PasskeyEnrolView } from "./views/passkey-enrol";
 export type { AuthSignoutProps, SignoutConfirmViewProps } from "./views/types";
@@ -138,7 +130,7 @@ export { AUTH_VERIFY_ID, VerifyView } from "./views/verify";
 export type { AuthFactorRow, AuthFactorState, AuthFactorsResetForm, AuthFactorsTriggerProps, AuthFactorsViewProps } from "./views/types";
 export { AuthFactorsTrigger, AuthFactorsView } from "./views/factors";
 export type { ApprovalViewProps } from "./views/types";
-export { ApprovalView } from "./views/approval";
+export { ApprovalView, AUTH_APPROVAL_ID } from "./views/approval";
 export type { AdminElevateViewProps } from "./views/types";
 export { AdminElevateView } from "./views/admin-elevate";
 export type { AdminUserEditViewProps } from "./views/types";

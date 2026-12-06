@@ -109,3 +109,28 @@ describe("createChallengeStore — failures", () => {
     expect(outcome.ok === false && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "challenges.take"]);
   });
 });
+
+describe("createChallengeStore — peek", () => {
+  it("reads the live row in one statement that deletes nothing, holding it against the clock", async () => {
+    const [client, db] = clientOf(() => [{ value: JSON.stringify(CHALLENGE) }]);
+    expect(await createChallengeStore(client, { prefix: "p" }).peek("k1")).toEqual({ ok: true, data: CHALLENGE });
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual(["SELECT value FROM auth_challenges WHERE key = ? AND expires_at > ? LIMIT 1"]);
+    expect(db.calls[0]?.params[0]).toBe("p||k1");
+    expect(db.calls[0]?.params[1] as number).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("reports a row the statement did not match as data: null", async () => {
+    const [client] = clientOf(() => []);
+    expect(await createChallengeStore(client).peek("absent")).toEqual({ ok: true, data: null });
+  });
+
+  it("surfaces a read failure and an undecodable value as unavailable under its own operation", async () => {
+    const [down] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: database unreachable") });
+    const [garbled] = clientOf(() => [{ value: "{not json" }]);
+    const outcomes = [await createChallengeStore(down).peek("k1"), await createChallengeStore(garbled).peek("k1")];
+    expect(outcomes.map((outcome) => outcome.ok === false && [outcome.error.code, outcome.error.operation])).toEqual([
+      ["unavailable", "challenges.peek"],
+      ["unavailable", "challenges.peek"],
+    ]);
+  });
+});

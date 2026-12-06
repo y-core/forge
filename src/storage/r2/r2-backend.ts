@@ -42,7 +42,7 @@ function toObjectBody(obj: R2ObjectBodyLike): ObjectBody {
 }
 
 /** Creates an ObjectStorageBackend backed by a Cloudflare R2 bucket. @public */
-export function r2Backend(bucket: R2BucketLike): ObjectStorageBackend {
+export function createR2Backend(bucket: R2BucketLike): ObjectStorageBackend {
   return {
     name: "r2",
 

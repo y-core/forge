@@ -20,11 +20,19 @@ import type { ForgeIcon } from "../../ui/core/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import { resolveAuth } from "./guards";
 import { AUTH_NAV_SIGNOUT_SLOT, authNav } from "./nav";
-import { authPaths } from "./paths";
+import { createAuthPaths } from "./paths";
 import { registerAuth } from "./register";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthRequestServicesResolver, AuthWebOptions } from "./types";
-import { fakeAuthIcon, fakeAuthServices, fakeAuthSessionStore, fakeAuthUser, fakeAuthUserStore, signedInSession } from "./web.fixture";
+import {
+  FAKE_TESTING_TURNSTILE,
+  fakeAuthIcon,
+  fakeAuthServices,
+  fakeAuthSessionStore,
+  fakeAuthUser,
+  fakeAuthUserStore,
+  signedInSession,
+} from "./web.fixture";
 
 interface MemberEnv extends Record<string, unknown> {
   readonly SESSION_SECRET: string;
@@ -36,11 +44,11 @@ const BINDINGS: MemberEnv = {
   CSRF_SECRET: "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d",
 };
 
-const memberMap = authRoutes("/members");
+const memberMap = defineAuthRoutes("/members");
 const paths = {
-  auth: authPaths(memberMap),
-  account: authPaths(accountRoutes("/members/account")),
-  admin: authPaths(adminRoutes("/members/admin")),
+  auth: createAuthPaths(memberMap),
+  account: createAuthPaths(defineAccountRoutes("/members/account")),
+  admin: createAuthPaths(defineAdminRoutes("/members/admin")),
 };
 const NAV: NavDefinition = { sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] };
 const NAV_ICON = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
@@ -54,7 +62,13 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
     sessions: async () => services.sessions,
     absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
   });
-  const options: AuthWebOptions<MemberEnv> = { resolveServices: resolver, paths, icon: fakeAuthIcon, now: () => Date.now() };
+  const options: AuthWebOptions<MemberEnv> = {
+    resolveServices: resolver,
+    paths,
+    icon: fakeAuthIcon,
+    now: () => Date.now(),
+    turnstile: FAKE_TESTING_TURNSTILE,
+  };
   const nav = authNav({ signoutPath: paths.auth.signout() });
   const shell: PageShell<MemberEnv> = async (c, content, slot) => {
     const state = await nav(c);

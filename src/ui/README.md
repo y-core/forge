@@ -1105,11 +1105,11 @@ or `"no"`, and `autocapitalize` is written `"on"` or `"off"`, as the renderer wr
 
 **`bindAttr` sanitizes at least as strictly as the renderer does**, because a signal is seeded from `data-island-state` and so is as reachable as a
 request parameter. A value bound to `href`, `src`, `data` or any other URL attribute has a scheme outside http/https/mailto/tel collapsed to `"#"`;
-a bare `on*` name, any `hx-on` spelling, `hx-vals`, `hx-headers`, `hx-confirm` or `hx-trigger` in either prefix, `srcdoc`, or `style` — which the
-renderer drops under the shipped `style-src 'self'` — is refused outright, reported and skipped. htmx evaluates those `hx-*` values as script
-([`HTMX.md`][h-7b] §7b). `bindAttrAttr` from `ui/contracts`, which stamps the binding at render time, throws on those names instead. A value
-bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with one warning, until a safe
-value arrives ([`HTMX.md`][h-7a] §7a). No other `hx-*` value is sanitized, for the reason that section gives.
+a bare `on*` name or any `hx-on` spelling, which the renderer drops too; `hx-vals`, `hx-headers`, `hx-confirm` or `hx-trigger` in either prefix;
+`srcdoc`; or `style`, which the renderer drops under the shipped `style-src 'self'` — is refused outright, reported and skipped. htmx evaluates
+those `hx-*` values as script ([`HTMX.md`][h-7b] §7b). `bindAttrAttr` from `ui/contracts`, which stamps the binding at render time, throws on those
+names instead. A value bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with one
+warning, until a safe value arrives ([`HTMX.md`][h-7a] §7a). No other `hx-*` value is sanitized, for the reason that section gives.
 
 ### Write a shadow- and realm-safe controller
 
@@ -1239,7 +1239,7 @@ app.use(
 );
 ```
 
-Under enforcement, keep your `<script src>` tags in `<head>` — `pageShell` already does — and write no `hx-on:*` handler and no `js:` value.
+Under enforcement, keep your `<script src>` tags in `<head>` — `createPageShell` already does — and write no `hx-on:*` handler and no `js:` value.
 If you set htmx's `extensions` config, name the policy in it too. What each constraint protects is
 [`SECURITY_HARDENING.md`][sh-2g] §2g.
 
@@ -1585,7 +1585,7 @@ then.
 [cr-1]: ../../warden/canon/shared/CODE_RULES.md#1-zero-global-state-rule
 [floor]: ./design/floor.md#1f-hit-target-and-reduced-motion
 [gate-presets]: ../tooling/gate/README.md#starting-from-a-preset
-[h-7a]: ../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [jsx-readme]: ../render/jsx/README.md
 [markdown-readme]: ../render/markdown/README.md

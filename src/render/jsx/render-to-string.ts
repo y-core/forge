@@ -2,6 +2,7 @@ import { escapeHtml, safeUrl } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
 import { isSafeHtml, rawHtml } from "../../html/html";
 import { htmlResponse } from "../../http/response";
+import { isBoundScriptUrl, isHandlerAttr } from "../../ui/contracts/bind-contract";
 import { Fragment, isValidElement } from "./element";
 import type { JSXElement, JSXNode } from "./types";
 
@@ -71,11 +72,33 @@ export const ENUMERATED_ATTRS: ReadonlyMap<string, readonly [whenTrue: string, w
   ["autocapitalize", ["on", "off"]],
 ]);
 
+/** SVG animation elements whose `to`/`from`/`values` become the animated attribute's value. */
+const ANIMATION_ELEMENTS: ReadonlySet<string> = new Set(["set", "animate"]);
+
+const ANIMATION_VALUE_ATTRS: ReadonlySet<string> = new Set(["to", "from", "values"]);
+
+const ANIMATED_URL_ATTRS: ReadonlySet<string> = new Set(["href", "xlink:href"]);
+
+/** Whether an SVG `<set>`/`<animate>` may write its values into a URL attribute; with no rendered `attributeName`, it may. */
+function animatesUrlAttr(lowerTag: string, props: Record<string, unknown>): boolean {
+  if (!ANIMATION_ELEMENTS.has(lowerTag)) return false;
+  const targets = Object.entries(props)
+    .filter(([key, value]) => key.toLowerCase() === "attributename" && value !== null && value !== undefined && value !== false)
+    .map(([, value]) => (value === true ? "" : String(value).trim().toLowerCase()));
+  return targets.length === 0 || targets.some((target) => ANIMATED_URL_ATTRS.has(target));
+}
+
+/** An animation value with `safeUrl` applied to each `;`-separated entry of a `values` list, or to the whole of `to`/`from`. */
+function safeAnimationValue(lowerName: string, raw: string): string {
+  return lowerName === "values" ? raw.split(";").map(safeUrl).join(";") : safeUrl(raw);
+}
+
 const VALID_ATTR_NAME = /^[A-Za-z_:][\w.:-]*$/;
 
 const VALID_TAG_NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-function renderAttributes(props: Record<string, unknown>): string {
+function renderAttributes(props: Record<string, unknown>, lowerTag: string): string {
+  const animatesUrl = animatesUrlAttr(lowerTag, props);
   let attrs = "";
   for (const [key, value] of Object.entries(props)) {
     if (key === "children" || key === "key") {
@@ -96,9 +119,7 @@ function renderAttributes(props: Record<string, unknown>): string {
     // would be blocked by the browser anyway.
     if (lowerName === "style") continue;
 
-    // A bare handler name is script an untrusted spread key could inject; `hx-on:*` is deliberately
-    // outside this test and stays verbatim (`docs/HTMX.md` §7b).
-    if (lowerName.startsWith("on")) continue;
+    if (isHandlerAttr(attrName)) continue;
 
     const spelling = ENUMERATED_ATTRS.get(lowerName);
     if (spelling && typeof value === "boolean") {
@@ -135,7 +156,12 @@ function renderAttributes(props: Record<string, unknown>): string {
       continue;
     }
 
-    const out = URL_ATTRS.has(lowerName) ? safeUrl(raw) : raw;
+    // Dropped rather than collapsed to `"#"`, which htmx would fetch as the current page (HTMX.md §7a).
+    if (isBoundScriptUrl(attrName, raw)) continue;
+
+    let out = raw;
+    if (URL_ATTRS.has(lowerName)) out = safeUrl(raw);
+    else if (animatesUrl && ANIMATION_VALUE_ATTRS.has(lowerName)) out = safeAnimationValue(lowerName, raw);
     attrs += ` ${attrName}="${escapeHtml(out)}"`;
   }
 
@@ -184,8 +210,8 @@ function renderNodeSync(node: unknown): string | Promise<string> {
   if (!VALID_TAG_NAME.test(tag)) {
     throw new Error(`Invalid JSX tag name: "${tag}"`);
   }
-  const attrs = renderAttributes(element.props);
   const lowerTag = tag.toLowerCase();
+  const attrs = renderAttributes(element.props, lowerTag);
 
   if (VOID_ELEMENTS.has(lowerTag)) {
     return `<${tag}${attrs}>`;

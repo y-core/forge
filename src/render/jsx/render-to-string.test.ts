@@ -229,6 +229,12 @@ describe("renderToString — SafeHtml child (rawHtml)", () => {
     expect(String(await renderToString(parts))).toBe("prefix: <em>mid</em> suffix");
   });
 
+  it("renders an hx-on handler inside rawHtml markup verbatim, the trusted bypass", async () => {
+    const { rawHtml } = await import("../../html/html");
+    const node = el("div", { children: rawHtml('<button hx-on:click="go()">go</button>') });
+    expect(String(await renderToString(node))).toBe('<div><button hx-on:click="go()">go</button></div>');
+  });
+
   // `<script>` and `<style>` are raw text, so the parser decodes no entity inside them: escaping a
   // child corrupts it and `rawHtml` guards nothing. `scriptJson` / `styleText` are the way in.
   it("carries a scriptJson child into a script element with no < left to close it", async () => {
@@ -472,9 +478,9 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe('<image xml:base="https://cdn.example.com"></image>');
   });
 
-  it("leaves a javascript: hx-get verbatim — no hx-* attribute is URL-sanitized", async () => {
+  it("drops a javascript: hx-get rather than collapsing it to '#'", async () => {
     const node = el("div", { "hx-get": "javascript:alert(1)" });
-    expect(String(await renderToString(node))).toBe('<div hx-get="javascript:alert(1)"></div>');
+    expect(String(await renderToString(node))).toBe("<div></div>");
   });
 
   it("sanitizes href but not hx-push-url when both carry the same value", async () => {
@@ -482,11 +488,55 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe('<a href="#" hx-push-url="javascript:alert(1)">x</a>');
   });
 
-  // `hx-on:click` lowercases to a name starting `hx-`, not `on`, so the handler filter below cannot
-  // reach it — the deliberate exemption `docs/HTMX.md` §7b ratifies.
-  it("emits hx-on:click verbatim — the on* filter is scoped to bare handler names", async () => {
-    const node = el("button", { "hx-on:click": "alert(1)", children: "go" });
-    expect(String(await renderToString(node))).toBe('<button hx-on:click="alert(1)">go</button>');
+  it("drops every hx-on spelling htmx compiles, in any casing", async () => {
+    const names = [
+      "hx-on:click",
+      "hx-on-click",
+      "hx-on::load",
+      "hx-on_click",
+      "hx-on",
+      "hx-on--before-request",
+      "hx-on:htmx:before-request",
+      "data-hx-on:click",
+      "data-hx-on-click",
+      "HX-ON:CLICK",
+      "Data-Hx-On:Click",
+    ];
+    for (const name of names) {
+      const out = String(await renderToString(el("button", { [name]: "alert(1)", children: "go" })));
+      expect([name, out]).toEqual([name, "<button>go</button>"]);
+    }
+  });
+
+  it("drops an hx-on attribute whose value is SafeHtml, since the name alone decides", async () => {
+    const { rawHtml } = await import("../../html/html");
+    const node = el("button", { "hx-on:click": rawHtml("alert(1)"), children: "go" });
+    expect(String(await renderToString(node))).toBe("<button>go</button>");
+  });
+
+  it("drops bare and hx-on handlers from one spread props bag and keeps the request attribute", async () => {
+    const props = {
+      onclick: "a()",
+      ONLOAD: "b()",
+      "hx-on:click": "alert(1)",
+      "hx-on--before-request": "alert(2)",
+      "hx-get": "/items",
+      children: "t",
+    };
+    expect(String(await renderToString(el("div", props)))).toBe('<div hx-get="/items">t</div>');
+  });
+
+  it("still renders hx-vals, hx-headers and hx-trigger beside a dropped hx-on", async () => {
+    const node = el("button", {
+      "hx-on:click": "alert(1)",
+      "hx-vals": '{"a":1}',
+      "hx-headers": '{"X-A":"1"}',
+      "hx-trigger": "click[ctrlKey]",
+      children: "go",
+    });
+    expect(String(await renderToString(node))).toBe(
+      '<button hx-vals="{&quot;a&quot;:1}" hx-headers="{&quot;X-A&quot;:&quot;1&quot;}" hx-trigger="click[ctrlKey]">go</button>',
+    );
   });
 
   it("drops a bare onclick attribute", async () => {
@@ -511,6 +561,155 @@ describe("renderToString — URL attribute sanitization", () => {
   it("keeps an attribute that merely begins with the letters of a handler name", async () => {
     const node = el("div", { "data-online": "yes", children: "x" });
     expect(String(await renderToString(node))).toBe('<div data-online="yes">x</div>');
+  });
+
+  it("keeps a data- attribute whose remainder begins on", async () => {
+    const node = el("div", { "data-onclick": "x", children: "x" });
+    expect(String(await renderToString(node))).toBe('<div data-onclick="x">x</div>');
+  });
+});
+
+describe("renderToString — htmx request attributes carrying a script URL", () => {
+  const verbs = ["get", "post", "put", "patch", "delete", "action", "query"];
+  const spellings = (verb: string) => [
+    `hx-${verb}`,
+    `HX-${verb.toUpperCase()}`,
+    `data-hx-${verb}`,
+    `Data-Hx-${verb}`,
+    `hx-${verb}:inherited`,
+    `data-hx-${verb}:inherited:append`,
+  ];
+  const scriptValues = [
+    "javascript:alert(1)",
+    "js:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "JS:alert(1)",
+    "   javascript:alert(1)",
+    "\tjs:alert(1)",
+    "\u0000javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "j\ns:alert(1)",
+    "\u0085js:alert(1)",
+  ];
+
+  it("drops every request verb, in every spelling, whose value is a script URL", async () => {
+    for (const verb of verbs) {
+      for (const name of spellings(verb)) {
+        for (const value of scriptValues) {
+          const out = String(await renderToString(el("button", { [name]: value, children: "go" })));
+          expect([name, value, out]).toEqual([name, value, "<button>go</button>"]);
+        }
+      }
+    }
+  });
+
+  it("renders a safe value on every request verb unchanged", async () => {
+    const cases = [
+      { value: "/items?id=1", expected: "/items?id=1" },
+      { value: "https://api.example.com/items", expected: "https://api.example.com/items" },
+      { value: "/items?a=1&b=2", expected: "/items?a=1&amp;b=2" },
+      { value: "js/app", expected: "js/app" },
+      { value: "/javascript:x", expected: "/javascript:x" },
+      { value: "", expected: "" },
+    ];
+    for (const verb of verbs) {
+      for (const name of spellings(verb)) {
+        for (const { value, expected } of cases) {
+          const out = String(await renderToString(el("button", { [name]: value, children: "go" })));
+          expect([name, out]).toEqual([name, `<button ${name}="${expected}">go</button>`]);
+        }
+      }
+    }
+  });
+
+  it("keeps the rest of the element when only the request verb is dropped", async () => {
+    const node = el("button", { type: "button", "hx-post": "javascript:alert(1)", "hx-target": "#out", children: "go" });
+    expect(String(await renderToString(node))).toBe('<button type="button" hx-target="#out">go</button>');
+  });
+
+  it("renders an entity-spelled script URL escaped, so it reaches htmx as literal text", async () => {
+    const node = el("button", { "hx-get": "&#106;s:alert(1)", children: "go" });
+    expect(String(await renderToString(node))).toBe('<button hx-get="&amp;#106;s:alert(1)">go</button>');
+  });
+
+  it("renders hx-push-url and hx-replace-url carrying javascript: unchanged", async () => {
+    for (const name of ["hx-push-url", "hx-replace-url", "data-hx-push-url", "hx-replace-url:inherited"]) {
+      const out = String(await renderToString(el("a", { [name]: "javascript:alert(1)", children: "x" })));
+      expect([name, out]).toEqual([name, `<a ${name}="javascript:alert(1)">x</a>`]);
+    }
+  });
+
+  it("drops the javascript: hx-get from a spread bag that also carries handlers", async () => {
+    const props = {
+      onclick: "a()",
+      ONLOAD: "b()",
+      "hx-on:click": "alert(1)",
+      "hx-on--before-request": "alert(2)",
+      "hx-get": "javascript:alert(3)",
+      children: "t",
+    };
+    expect(String(await renderToString(el("div", props)))).toBe("<div>t</div>");
+  });
+});
+
+describe("renderToString — SVG animation of a URL attribute", () => {
+  it("neutralises a script URL in to, from and each values entry when the animation targets href", async () => {
+    const cases = [
+      { node: el("set", { attributeName: "href", to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
+      {
+        node: el("animate", { attributeName: "href", from: "javascript:alert(1)", to: "/next" }),
+        expected: '<animate attributeName="href" from="#" to="/next"></animate>',
+      },
+      {
+        node: el("animate", { attributeName: "xlink:href", values: "/a;javascript:alert(1);https://example.com/b" }),
+        expected: '<animate attributeName="xlink:href" values="/a;#;https://example.com/b"></animate>',
+      },
+      { node: el("SET", { attributeName: "HREF", to: " JaVaScRiPt:alert(1)" }), expected: '<SET attributeName="HREF" to="#"></SET>' },
+      {
+        node: el("Animate", { attributename: "XLink:Href", values: "data:text/html,x;java\tscript:x" }),
+        expected: '<Animate attributename="XLink:Href" values="#;#"></Animate>',
+      },
+      { node: el("animate", { to: "javascript:alert(1)", attributeName: "href" }), expected: '<animate to="#" attributeName="href"></animate>' },
+    ];
+    for (const { node, expected } of cases) {
+      expect(String(await renderToString(node))).toBe(expected);
+    }
+  });
+
+  it("renders safe values on an href animation unchanged", async () => {
+    const node = el("animate", { attributeName: "href", from: "#a", to: "https://example.com/b", values: "/a; /b;mailto:x@example.com" });
+    expect(String(await renderToString(node))).toBe(
+      '<animate attributeName="href" from="#a" to="https://example.com/b" values="/a; /b;mailto:x@example.com"></animate>',
+    );
+  });
+
+  it("leaves to, from and values untouched when the animation targets a non-URL attribute", async () => {
+    const node = el("animate", { attributeName: "fill", from: "javascript:x", to: "red", values: "javascript:x;blue" });
+    expect(String(await renderToString(node))).toBe(
+      '<animate attributeName="fill" from="javascript:x" to="red" values="javascript:x;blue"></animate>',
+    );
+  });
+
+  it("reads attributeName as it renders, so a non-string or a skipped case-variant cannot hide an href target", async () => {
+    const cases = [
+      { node: el("set", { attributeName: ["href"], to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
+      ...[undefined, null, false].map((skipped) => ({
+        node: el("animate", { attributename: skipped, attributeName: "href", to: "javascript:alert(1)", values: "javascript:a;/b" }),
+        expected: '<animate attributeName="href" to="#" values="#;/b"></animate>',
+      })),
+      {
+        node: el("set", { attributeName: "fill", ATTRIBUTENAME: "href", to: "javascript:alert(1)" }),
+        expected: '<set attributeName="fill" ATTRIBUTENAME="href" to="#"></set>',
+      },
+    ];
+    for (const { node, expected } of cases) {
+      expect(String(await renderToString(node))).toBe(expected);
+    }
+  });
+
+  it("sanitizes the values of an animation with no rendered attributeName", async () => {
+    const node = el("set", { attributeName: null, to: "javascript:alert(1)" });
+    expect(String(await renderToString(node))).toBe('<set to="#"></set>');
   });
 });
 

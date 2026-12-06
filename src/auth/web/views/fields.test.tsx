@@ -7,8 +7,8 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AuthCredential, AuthUser } from "../../types";
-import { authPaths } from "../paths";
-import { adminRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAdminRoutes } from "../routes";
 import {
   approvalSchema,
   authAdminElevateSchema,
@@ -51,7 +51,7 @@ const CREDENTIAL: AuthCredential = {
   updatedAt: CREATED_AT,
 };
 
-const ADMIN = authPaths(adminRoutes("/admin"));
+const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
 
 const USER: AuthUser = {
   id: "u1",
@@ -63,6 +63,7 @@ const USER: AuthUser = {
   webauthnId: null,
   createdAt: CREATED_AT,
   updatedAt: CREATED_AT,
+  emailChangeRequestedAt: null,
 };
 
 const TOTP_ENROLLING = {

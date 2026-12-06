@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { hexToBytes } from "../../crypto/primitives/mod";
 import { fakeR2 } from "../../testing/fakes";
-import { r2Backend } from "./r2-backend";
+import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
 import type {
   ListObjectsResult,
@@ -230,7 +230,7 @@ describe("createObjectStore — serveObject", () => {
   });
 
   it("names the backend fault instead of answering a bare 500", async () => {
-    const store = createObjectStore(r2Backend(brokenR2("backend exploded")));
+    const store = createObjectStore(createR2Backend(brokenR2("backend exploded")));
     const res = await store.serveObject(new Request("https://example.com/file"), "doc.txt");
     expect(res).toEqual({ ok: false, error: new Error("backend exploded") });
   });
@@ -412,11 +412,11 @@ describe("createObjectStore — get re-keying does not consume the body", () => 
   });
 });
 
-describe("createObjectStore — sha256 upload verification over r2Backend(fakeR2())", () => {
+describe("createObjectStore — sha256 upload verification over createR2Backend(fakeR2())", () => {
   const HELLO_SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
   it("refuses a body whose digest does not match and leaves the key absent", async () => {
-    const store = createObjectStore(r2Backend(fakeR2()));
+    const store = createObjectStore(createR2Backend(fakeR2()));
     const res = await store.put("doc.txt", "hellO", { sha256: HELLO_SHA256 });
     if (res.ok) throw new Error("expected the mismatching body to be refused");
     expect({ name: res.error.name, code: (res.error as Error & { code?: unknown }).code }).toEqual({ name: "R2Error", code: 10037 });
@@ -424,7 +424,7 @@ describe("createObjectStore — sha256 upload verification over r2Backend(fakeR2
   });
 
   it("keeps the prior object when a mismatching body targets an existing key", async () => {
-    const store = createObjectStore(r2Backend(fakeR2({ "doc.txt": "original" })));
+    const store = createObjectStore(createR2Backend(fakeR2({ "doc.txt": "original" })));
     const res = await store.put("doc.txt", "hellO", { sha256: HELLO_SHA256 });
     expect(res.ok).toBe(false);
     const got = await store.get("doc.txt");
@@ -440,7 +440,7 @@ describe("createObjectStore — sha256 upload verification over r2Backend(fakeR2
 
   for (const { label, sha256 } of matching) {
     it(`stores a body whose digest matches, given as ${label}`, async () => {
-      const store = createObjectStore(r2Backend(fakeR2()));
+      const store = createObjectStore(createR2Backend(fakeR2()));
       const res = await store.put("doc.txt", "hello", { sha256 });
       expect(res.ok).toBe(true);
       const got = await store.get("doc.txt");

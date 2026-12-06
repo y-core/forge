@@ -46,18 +46,18 @@ function hxBaseName(attribute: string): string {
   return unprefixed.split(":")[0] ?? unprefixed;
 }
 
+/** Whether an attribute names an event handler: a bare `on*` name or any `hx-on` spelling, in any casing or prefix. @internal */
+export function isHandlerAttr(attribute: string): boolean {
+  return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
+}
+
 /** Whether an attribute may never be driven by a signal: a handler name, bare or any `hx-on` spelling, an htmx attribute htmx evaluates as script or swap configuration, plus `srcdoc` and `style`. @public */
 export function isBindAttrRefused(attribute: string): boolean {
   const lower = attribute.toLowerCase();
-  const base = hxBaseName(attribute);
-  // `hx-on` is refused although `docs/HTMX.md` §7b ratifies it in the renderer: that ratification
-  // is about source a developer typed, and here the signal supplies the body htmx would execute.
-  const isHxOn = base.startsWith("hx-on");
-  const isHxScript = HX_SCRIPT_ATTRS.has(base);
-  return lower.startsWith("on") || isHxOn || isHxScript || lower === "srcdoc" || lower === "style";
+  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(hxBaseName(attribute)) || lower === "srcdoc" || lower === "style";
 }
 
-/** Whether a bound value would make an htmx request attribute run script rather than send a request. @internal */
+/** Whether a value, bound or rendered, would make an htmx request attribute run script rather than send a request. @internal */
 export function isBoundScriptUrl(attribute: string, value: string): boolean {
   if (!HX_REQUEST_ATTRS.has(hxBaseName(attribute))) return false;
   const normalized = value.replace(BOUND_URL_NOISE, "").toLowerCase();

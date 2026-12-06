@@ -98,7 +98,7 @@ index dcb03340..248f576b 100644
 @@ -1,10 +1,16 @@
  import type { Forge } from "@y-core/forge/app";
  import { createController } from "@y-core/forge/router";
-+import { cors } from "@y-core/forge/security";
++import { createCors } from "@y-core/forge/security";
  
  import type { Bindings } from "./app/types";
  import { homePage } from "./controllers/home";
@@ -110,7 +110,7 @@ index dcb03340..248f576b 100644
 +
  export function registerRoutes(app: Forge<Bindings>): void {
 -  app.map(routes, createController(routes, { actions: { home: homePage } }));
-+  app.use("/api/status", cors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
++  app.use("/api/status", createCors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
 +  app.map(routes, createController(routes, { actions: { home: homePage, apiStatus, orderWebhook } }));
  }
 diff --git a/src/routes.ts b/src/routes.ts

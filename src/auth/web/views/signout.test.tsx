@@ -5,12 +5,12 @@ import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
 import { Button } from "../../../ui/core/button";
-import { authPaths } from "../paths";
-import { authRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAuthRoutes } from "../routes";
 import { attrOf, attrsOf, elementOf, elementsOf, tagOf, textOf } from "../web.fixture";
 import { AuthSignout, SignoutConfirmView } from "./signout";
 
-const AUTH = authPaths(authRoutes("/auth"));
+const AUTH = createAuthPaths(defineAuthRoutes("/auth"));
 
 describe("AuthSignout", () => {
   it("submits the sign-out route as a POST carrying the token", async () => {

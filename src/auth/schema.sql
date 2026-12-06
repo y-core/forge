@@ -125,13 +125,19 @@ CREATE TABLE IF NOT EXISTS auth_recovery_codes (
 CREATE UNIQUE INDEX IF NOT EXISTS auth_recovery_codes_user_hash ON auth_recovery_codes (user_id, code_hash);
 
 CREATE TABLE IF NOT EXISTS auth_otp_state (
-  user_id BLOB PRIMARY KEY NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,
+  user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,
+  binding BLOB NOT NULL CHECK (length(binding) = 32),
   token TEXT NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
   issued_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  window_started_at INTEGER,
-  binding BLOB CHECK (binding IS NULL OR length(binding) = 32)
+  PRIMARY KEY (user_id, binding)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS auth_otp_budget (
+  user_id BLOB PRIMARY KEY NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,
+  last_issued_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  window_started_at INTEGER
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS auth_challenges (

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
@@ -8,6 +8,9 @@ import { uuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { redactSigninReason } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
+import { createOtpStateStore } from "../stores/otp-state";
+import { openAuthSqlite } from "../stores/otp-state.fixture";
+import type { AuthSqlite } from "../stores/otp-state.fixture";
 import type { AuthMessage, AuthNotifier, NonceStore, OtpState, OtpStateStore } from "../types";
 import { createEmailOtpFactor } from "./email-otp";
 import { fakeFactorCaller, installTimingProbe } from "./factors.fixture";
@@ -16,7 +19,7 @@ import type { TimingProbeHandle } from "./types";
 const SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";
 const USER_ID = uuidv7();
 const NOW = 1_760_000_000_000;
-import { AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_TTL_MS } from "../config";
+import { AUTH_OTP_COOLDOWN_MS, AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_MAX_PENDING, AUTH_OTP_TTL_MS } from "../config";
 
 const TTL_MS = AUTH_OTP_TTL_MS;
 const COOLDOWN_MS = 60_000;
@@ -38,41 +41,54 @@ function memoryNonces(): NonceStore {
   };
 }
 
-/** Decides as the SQL adapter does: a reissue keeps the guess count and moves the binding, and the window opens at the first guess after the last one lapsed. */
+/** Decides as the SQL adapter does: one code per browser, and one budget per identity holding the cooldown and a guess window that opens at the first guess after the last one lapsed. */
 function memoryOtpState(): OtpStateStore {
-  const rows = new Map<string, OtpState & { readonly windowStartedAt: number | null; readonly binding: string }>();
-  const stateOf = (row: OtpState): OtpState => ({ token: row.token, attempts: row.attempts, issuedAt: row.issuedAt, expiresAt: row.expiresAt });
-  const bound = (userId: string, at: number, binding: Uint8Array) => {
-    const row = rows.get(userId);
-    return row && row.expiresAt > at && row.binding === bytesToHex(binding) ? row : undefined;
+  const codes = new Map<string, Map<string, OtpState>>();
+  const budgets = new Map<string, { lastIssuedAt: number; attempts: number; windowStartedAt: number | null }>();
+  const codesOf = (userId: string) => codes.get(userId) ?? codes.set(userId, new Map()).get(userId) ?? new Map<string, OtpState>();
+  const live = (userId: string, at: number, binding: Uint8Array) => {
+    const code = codes.get(userId)?.get(bytesToHex(binding));
+    const budget = budgets.get(userId);
+    return code && budget && code.expiresAt > at ? { code, budget } : undefined;
   };
   return {
-    issue(userId, state, cooldownMs, binding) {
-      const row = rows.get(userId);
-      if (row && row.issuedAt > state.issuedAt - cooldownMs) return Promise.resolve(ok(false));
-      rows.set(userId, { ...state, attempts: row?.attempts ?? 0, windowStartedAt: row?.windowStartedAt ?? null, binding: bytesToHex(binding) });
+    issue(userId, state, cooldownMs, binding, maxPending) {
+      const held = codesOf(userId);
+      for (const [key, code] of held) if (code.expiresAt <= state.issuedAt) held.delete(key);
+      const others = [...held.keys()].filter((key) => key !== bytesToHex(binding)).length;
+      const budget = budgets.get(userId);
+      if (others >= maxPending || (budget && budget.lastIssuedAt > state.issuedAt - cooldownMs)) return Promise.resolve(ok(false));
+      budgets.set(userId, { lastIssuedAt: state.issuedAt, attempts: budget?.attempts ?? 0, windowStartedAt: budget?.windowStartedAt ?? null });
+      held.set(bytesToHex(binding), { ...state, attempts: 0 });
       return Promise.resolve(ok(true));
     },
     countAttempt(userId, maxAttempts, at, windowMs, binding) {
-      const row = bound(userId, at, binding);
-      if (!row) return Promise.resolve(ok(null));
-      const open = row.windowStartedAt !== null && row.windowStartedAt > at - windowMs;
-      if (open && row.attempts >= maxAttempts) return Promise.resolve(ok(null));
-      const spent = open ? { ...row, attempts: row.attempts + 1 } : { ...row, attempts: 1, windowStartedAt: at };
-      rows.set(userId, spent);
-      return Promise.resolve(ok(stateOf(spent)));
+      const found = live(userId, at, binding);
+      if (!found) return Promise.resolve(ok(null));
+      const { code, budget } = found;
+      const open = budget.windowStartedAt !== null && budget.windowStartedAt > at - windowMs;
+      if (open && budget.attempts >= maxAttempts) return Promise.resolve(ok(null));
+      const spent = open ? { ...budget, attempts: budget.attempts + 1 } : { ...budget, attempts: 1, windowStartedAt: at };
+      budgets.set(userId, spent);
+      return Promise.resolve(ok({ ...code, attempts: spent.attempts }));
     },
     read(userId, at, binding) {
-      const row = bound(userId, at, binding);
-      return Promise.resolve(ok(row ? stateOf(row) : null));
+      const found = live(userId, at, binding);
+      return Promise.resolve(ok(found ? { ...found.code, attempts: found.budget.attempts } : null));
     },
     discard(userId, token) {
-      const row = rows.get(userId);
-      if (row?.token === token) rows.set(userId, { ...row, issuedAt: 0, expiresAt: 0 });
+      const held = codes.get(userId);
+      const budget = budgets.get(userId);
+      for (const [key, code] of held ?? []) {
+        if (code.token !== token) continue;
+        if (budget?.lastIssuedAt === code.issuedAt) budgets.set(userId, { ...budget, lastIssuedAt: 0 });
+        held?.delete(key);
+      }
       return Promise.resolve(ok());
     },
     clear(userId) {
-      rows.delete(userId);
+      codes.delete(userId);
+      budgets.delete(userId);
       return Promise.resolve(ok());
     },
   };
@@ -259,7 +275,7 @@ describe("createEmailOtpFactor — verifying", () => {
     const stolen = await state.read(USER_ID, NOW, BINDING_A);
     const other = uuidv7();
     if (!stolen.ok || !stolen.data) throw new Error("no state");
-    await state.issue(other, stolen.data, 0, BINDING_A);
+    await state.issue(other, stolen.data, 0, BINDING_A, AUTH_OTP_MAX_PENDING);
     expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognised" });
   });
 
@@ -521,16 +537,53 @@ describe("createEmailOtpFactor — the requesting browser", () => {
     });
   });
 
-  it("moves the code to the browser that asked for it again, so the first browser's code is gone", async () => {
+  it("leaves the first browser's pending code valid when another browser asks after the cooldown", async () => {
     const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
     await factor.createChallenge(USER_ID, NOW, ISSUER);
     const first = lastCode(notifier);
-    await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, STRANGER);
+    const asked = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS, STRANGER);
     const second = lastCode(notifier);
 
-    const stale = await factor.verifyChallenge(USER_ID, first, NOW + COOLDOWN_MS, ISSUER);
-    const moved = await factor.verifyChallenge(USER_ID, second, NOW + COOLDOWN_MS, STRANGER);
-    expect({ stale, moved: moved.ok }).toEqual({ stale: { ok: false, error: "expired" }, moved: true });
+    const owner = await factor.verifyChallenge(USER_ID, first, NOW + COOLDOWN_MS, ISSUER);
+    const otherAfterOwnerSignedIn = await factor.verifyChallenge(USER_ID, second, NOW + COOLDOWN_MS, STRANGER);
+    expect({ asked: asked.ok, owner, otherAfterOwnerSignedIn }).toEqual({
+      asked: true,
+      owner: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + COOLDOWN_MS } },
+      otherAfterOwnerSignedIn: { ok: false, error: "expired" },
+    });
+  });
+
+  it("refuses another browser's request inside the cooldown as too-soon, and mails nothing", async () => {
+    const { factor, notifier } = await harness({ cooldownMs: COOLDOWN_MS });
+    await factor.createChallenge(USER_ID, NOW, ISSUER);
+    const refused = await factor.createChallenge(USER_ID, NOW + COOLDOWN_MS - 1, STRANGER);
+    expect({ refused, mailed: notifier.sent.length }).toEqual({ refused: { ok: false, error: "too-soon" }, mailed: 1 });
+  });
+
+  it("refuses a new browser while AUTH_OTP_MAX_PENDING other browsers hold live codes, and admits a holder's own resend", async () => {
+    const { factor, notifier } = await harness({ cooldownMs: 1_000, ttlMs: 600_000 });
+    const holders = Array.from({ length: AUTH_OTP_MAX_PENDING }, (_, index) => fakeFactorCaller(`holder-${index}`));
+    const held = [];
+    for (const [index, holder] of holders.entries()) held.push((await factor.createChallenge(USER_ID, NOW + index * 1_000, holder)).ok);
+    const after = NOW + AUTH_OTP_MAX_PENDING * 1_000;
+    const newcomer = await factor.createChallenge(USER_ID, after, fakeFactorCaller("newcomer"));
+    const resend = await factor.createChallenge(USER_ID, after, holders[0] ?? ISSUER);
+    expect({ held, newcomer, resend: resend.ok, mailed: notifier.sent.length }).toEqual({
+      held: holders.map(() => true),
+      newcomer: { ok: false, error: "too-soon" },
+      resend: true,
+      mailed: AUTH_OTP_MAX_PENDING + 1,
+    });
+  });
+
+  it("under the default lifetime and cooldown, the pending cap never refuses a request the cooldown admits", async () => {
+    const { factor } = await harness();
+    const outcomes = [];
+    for (let index = 0; index < AUTH_OTP_MAX_PENDING + 2; index++) {
+      const outcome = await factor.createChallenge(USER_ID, NOW + index * AUTH_OTP_COOLDOWN_MS, fakeFactorCaller(`browser-${index}`));
+      outcomes.push(outcome.ok ? "ok" : outcome.error);
+    }
+    expect(outcomes).toEqual(Array.from({ length: AUTH_OTP_MAX_PENDING + 2 }, () => "ok"));
   });
 
   it("keeps a spent budget across a reissue to another browser, which gets no budget of its own", async () => {
@@ -543,6 +596,48 @@ describe("createEmailOtpFactor — the requesting browser", () => {
     expect(await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + COOLDOWN_MS, STRANGER)).toEqual({
       ok: false,
       error: "too-many-attempts",
+    });
+  });
+});
+
+describe("createEmailOtpFactor — the guess budget across browsers, against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  /** Issues one code to each browser a cooldown apart, then guesses a code none was sent round-robin across them, and returns each refusal. */
+  async function guessAcross(browsers: number): Promise<string[]> {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    const { factor, notifier } = await harness({ state: createOtpStateStore(sqlite.client) });
+    const callers = Array.from({ length: browsers }, (_, index) => fakeFactorCaller(`browser-${index}`));
+    for (const [index, caller] of callers.entries()) await factor.createChallenge(USER_ID, NOW + index * AUTH_OTP_COOLDOWN_MS, caller);
+    const sent = new Set(notifier.sent.map((message) => (message.kind === "otp" ? message.code : "")));
+    const wrong = Array.from({ length: browsers + 1 }, (_, index) => String(index).repeat(6)).find((code) => !sent.has(code)) ?? "";
+    const at = NOW + (browsers - 1) * AUTH_OTP_COOLDOWN_MS;
+    const outcomes: string[] = [];
+    for (let round = 0; round < 2 * AUTH_OTP_MAX_PENDING; round++) {
+      const outcome = await factor.verifyChallenge(USER_ID, wrong, at, callers[round % browsers] ?? fakeFactorCaller());
+      outcomes.push(outcome.ok ? "accepted" : outcome.error);
+    }
+    return outcomes;
+  }
+
+  it("admits no more guesses per guess window across every browser holding a code than one browser gets", async () => {
+    const across = await guessAcross(AUTH_OTP_MAX_PENDING);
+    const alone = await guessAcross(1);
+    const unrecognised = (outcomes: string[]) => outcomes.filter((outcome) => outcome === "unrecognised").length;
+    expect({ across, alone: unrecognised(alone) }).toEqual({
+      across: Array.from({ length: 2 * AUTH_OTP_MAX_PENDING }, (_, index) =>
+        index < AUTH_OTP_MAX_ATTEMPTS ? "unrecognised" : "too-many-attempts",
+      ),
+      alone: unrecognised(across),
     });
   });
 });
@@ -587,9 +682,9 @@ describe("createEmailOtpFactor — store failures", () => {
     const issued: string[] = [];
     const state: OtpStateStore = {
       ...inner,
-      issue: (userId, row, cooldownMs, binding) => {
+      issue: (userId, row, cooldownMs, binding, maxPending) => {
         issued.push(userId);
-        return inner.issue(userId, row, cooldownMs, binding);
+        return inner.issue(userId, row, cooldownMs, binding, maxPending);
       },
     };
     const { factor } = await harness({ state, address: () => err(new AuthStoreError("unavailable", "users.findById")) });

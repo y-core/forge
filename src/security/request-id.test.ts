@@ -2,18 +2,18 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { requestId, requestIdCtx } from "./request-id";
+import { createRequestIdMiddleware, requestIdCtx } from "./request-id";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function makeApp(options?: { trustCfHeaders?: boolean }) {
   const app = new Forge();
-  app.use("*", requestId(options));
+  app.use("*", createRequestIdMiddleware(options));
   mapHandler(app, "GET", "/test", (c) => Response.json({ id: requestIdCtx.get(c) }));
   return app;
 }
 
-describe("requestId middleware", () => {
+describe("createRequestIdMiddleware", () => {
   it("ignores a spoofed CF-Ray by default and generates a fresh UUID", async () => {
     const app = makeApp();
     const res = await app.request("/test", { headers: { "CF-Ray": "abc123def456-IAD" } });

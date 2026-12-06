@@ -6,15 +6,15 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { authPaths } from "../paths";
-import { adminRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAdminRoutes } from "../routes";
 import { attrOf, attrsOf, tagOf, textOf } from "../web.fixture";
 import { AdminElevateView } from "./admin-elevate";
 import type { AdminElevateViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ADMIN = authPaths(adminRoutes("/admin"));
+const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
 
 const TAKEN_REASON = "This deployment already has an administrator, so the first-admin claim is closed. Ask one of them to grant you the role.";
 
@@ -71,7 +71,7 @@ describe("AdminElevateView paths", () => {
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
-    const html = await elevate({ paths: authPaths(adminRoutes("/staff")) });
+    const html = await elevate({ paths: createAuthPaths(defineAdminRoutes("/staff")) });
     expect(attrOf(html, 'data-slot="form"', "action")).toBe("/staff/elevate");
   });
 

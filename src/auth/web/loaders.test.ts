@@ -9,7 +9,7 @@ import { csrfMinterCtx, verifyCsrfToken } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
 import { jsx } from "../../render/jsx/jsx-runtime";
 import { err, ok } from "../../result/result";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { mintTestCsrfToken } from "../../testing/csrf";
 import { mapHandler } from "../../testing/route";
 import { createFactorRegistry } from "../factors/registry";
@@ -32,7 +32,7 @@ import {
   loadTotpEnrol,
   loadVerify,
 } from "./loaders";
-import type { AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
+import type { AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
 import {
   admitAuthIdentity,
   attrOf,
@@ -70,7 +70,7 @@ type Loader = (c: never, options: AuthWebOptions, state?: AuthPageState) => Prom
 /** Mounts one loader at `pattern` on an app whose guards have run, with a minter the test chooses. */
 function loaderApp(load: Loader, options: AuthWebOptions, pattern = "/page", userId?: string, minter = stubMinter, admin = false): Forge {
   const app = new Forge();
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", (context, next) => {
     // The identity as `requireAuth` would have established it: a loader reads `authCtx` and never
     // the session, so seeding the session alone no longer stands in for a guarded route.
@@ -102,7 +102,7 @@ describe("an auth page under a session that owes a storage clear", () => {
   /** The sign-in loader on an app whose session carries the mark a sign-out leaves, and the header the app's CSRF policy names. */
   function owing(options: AuthWebOptions, owed: boolean, header?: string): Forge {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     app.use("*", (context, next) => {
       if (owed) sessionCtx.get(context).set(AUTH_SITE_DATA_OWED_SESSION_KEY, true);
       csrfMinterCtx.set(context, stubMinter);
@@ -391,7 +391,7 @@ describe("loadPasskeyEdit", () => {
 describe("loadTotpEnrol", () => {
   const enrolling = {
     ...fakeFactorService("totp-app"),
-    beginEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+    peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
   } as AuthSecondFactorService;
 
   it("shows the secret exactly once, alongside the confirmation form", async () => {
@@ -554,7 +554,7 @@ describe("every token a page renders is bound to the path its own control submit
   it("binds the authenticator-app form's token to the authenticator-app path", async () => {
     const enrolling = {
       ...fakeFactorService("totp-app"),
-      beginEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+      peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
     } as AuthSecondFactorService;
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
@@ -587,10 +587,8 @@ describe("every token a page renders is bound to the path its own control submit
 describe("the loaders' Turnstile widgets", () => {
   const KEYS = { siteKey: "site-key-public", secretKey: "secret-key-private" };
 
-  function guarded(flows?: AuthTurnstileOptions["flows"]): AuthWebOptions {
-    return fakeAuthWebOptions({
-      turnstile: { keys: () => KEYS, verify: () => ({ expectedHostname: "localhost" }), ...(flows === undefined ? {} : { flows }) },
-    });
+  function guarded(): AuthWebOptions {
+    return fakeAuthWebOptions({ turnstile: { keys: () => KEYS, verify: () => ({ expectedHostname: "localhost" }) } });
   }
 
   const widgetsOf = (html: string) =>
@@ -618,16 +616,14 @@ describe("the loaders' Turnstile widgets", () => {
     });
   }
 
-  it("renders a widget only on the forms `flows` names", async () => {
-    const options = guarded(["resend"]);
-    expect({
-      signin: widgetsOf(await page(loaderApp(loadSignin, options))),
-      signup: widgetsOf(await page(loaderApp(loadSignup, options))),
-      verify: widgetsOf(await page(loaderApp(loadVerify, options))),
-    }).toEqual({ signin: [], signup: [], verify: [{ sitekey: "site-key-public", action: "auth-resend" }] });
+  it("renders the email-change form's own widget", async () => {
+    const options = { ...guarded(), resolveServices: () => fakeAuthServices({ users: fakeAuthUserStore([signedIn]) }) };
+    expect(widgetsOf(await page(loaderApp(loadEmailChange, options, "/page", "u9")))).toEqual([
+      { sitekey: "site-key-public", action: "auth-email-change" },
+    ]);
   });
 
-  it("renders no resend widget on a verify page that offers no resend, whatever `flows` says", async () => {
+  it("renders the code form's widget and no resend widget on a verify page that offers no resend", async () => {
     const services = fakeAuthServices({
       users: fakeAuthUserStore([signedIn]),
       factors: fakeFactorRegistry(["totp-app"], [], fakeFactorStore(["totp-app"])),

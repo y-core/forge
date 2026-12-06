@@ -41,7 +41,7 @@ import {
   loadTotpReplace,
   loadVerify,
 } from "./loaders";
-import type { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import type { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthWebOptions } from "./types";
 
 /** One page loader as the router's handler, narrowed to the app context the loader reads. */
@@ -57,7 +57,7 @@ function authPage<Bindings>(
 /** Mounts the sign-in, sign-up, verification and passkey-enrolment routes on `app`. @public */
 export function registerAuth<Bindings extends object>(
   app: Forge<Bindings>,
-  routes: ReturnType<typeof authRoutes<string>>,
+  routes: ReturnType<typeof defineAuthRoutes<string>>,
   options: AuthWebOptions<Bindings>,
 ): void {
   app.map(routes, {
@@ -81,7 +81,7 @@ export function registerAuth<Bindings extends object>(
 /** Mounts the signed-in self-service routes — passkeys, authenticator app, recovery codes, email change and the session list — on `app`. @public */
 export function registerAccount<Bindings extends object>(
   app: Forge<Bindings>,
-  routes: ReturnType<typeof accountRoutes<string>>,
+  routes: ReturnType<typeof defineAccountRoutes<string>>,
   options: AuthWebOptions<Bindings>,
 ): void {
   app.map(routes, {
@@ -109,7 +109,7 @@ export function registerAccount<Bindings extends object>(
 /** Mounts the administrative user routes and the deliberately not admin-gated elevation routes on `app`. @public */
 export function registerAdmin<Bindings extends object>(
   app: Forge<Bindings>,
-  routes: ReturnType<typeof adminRoutes<string>>,
+  routes: ReturnType<typeof defineAdminRoutes<string>>,
   options: AuthWebOptions<Bindings>,
 ): void {
   app.map(routes.users, {

@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { cors, matchOrigin } from "./cors";
+import { createCors, matchOrigin } from "./cors";
 
-function makeApp(options: Parameters<typeof cors>[0]) {
+function makeApp(options: Parameters<typeof createCors>[0]) {
   const app = new Forge();
-  app.use("*", cors(options));
+  app.use("*", createCors(options));
   mapHandler(app, "GET", "/test", () => new Response("ok"));
   mapHandler(app, "POST", "/test", () => new Response("ok"));
   return app;
@@ -83,9 +83,9 @@ describe("matchOrigin", () => {
   });
 });
 
-describe("cors factory", () => {
+describe("createCors factory", () => {
   it("throws synchronously when credentials:true combined with wildcard origin", () => {
-    expect(() => cors({ origins: ["*"], credentials: true })).toThrow('cors: cannot use wildcard origin "*" with credentials: true');
+    expect(() => createCors({ origins: ["*"], credentials: true })).toThrow('createCors: cannot use wildcard origin "*" with credentials: true');
   });
 
   it("returns 204 with CORS headers on a preflight for an allowed origin", async () => {
@@ -156,10 +156,10 @@ describe("cors factory", () => {
   });
 });
 
-describe("cors response rebuild", () => {
+describe("createCors response rebuild", () => {
   it("preserves status and body while injecting CORS headers", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/created", () => new Response("payload", { status: 201 }));
     const res = await app.request("/created", { method: "GET", headers: { Origin: "https://example.com" } });
     expect(res.status).toBe(201);
@@ -169,7 +169,7 @@ describe("cors response rebuild", () => {
 
   it("does not alter the response for a disallowed origin", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/x", () => new Response("body", { status: 200 }));
     const res = await app.request("/x", { method: "GET", headers: { Origin: "https://evil.com" } });
     expect(res.status).toBe(200);
@@ -178,10 +178,10 @@ describe("cors response rebuild", () => {
   });
 });
 
-describe("appendVary (via cors middleware)", () => {
+describe("appendVary (via createCors)", () => {
   it("sets Vary: Origin when the downstream response has no Vary header", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/no-vary", () => new Response("ok"));
     const res = await app.request("/no-vary", { method: "GET", headers: { Origin: "https://example.com" } });
     expect(res.headers.get("Vary")).toBe("Origin");
@@ -189,7 +189,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("appends Origin to an existing Vary value without dropping downstream tokens", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/with-vary", () => new Response("ok", { headers: { Vary: "Accept-Encoding" } }));
     const res = await app.request("/with-vary", { method: "GET", headers: { Origin: "https://example.com" } });
     expect(res.headers.get("Vary")).toBe("Accept-Encoding, Origin");
@@ -197,7 +197,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("does not duplicate Origin when downstream already sends Vary: Origin", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/already-origin", () => new Response("ok", { headers: { Vary: "Origin" } }));
     const res = await app.request("/already-origin", { method: "GET", headers: { Origin: "https://example.com" } });
     expect(res.headers.get("Vary")).toBe("Origin");
@@ -205,7 +205,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("leaves Vary: * untouched and does not append Origin", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/vary-star", () => new Response("ok", { headers: { Vary: "*" } }));
     const res = await app.request("/vary-star", { method: "GET", headers: { Origin: "https://example.com" } });
     expect(res.headers.get("Vary")).toBe("*");
@@ -213,7 +213,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("marks Vary: Origin on a refused origin, so a cache cannot replay the refusal to an allowed one", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/disallowed", () => new Response("ok", { headers: { Vary: "Accept-Encoding" } }));
     const res = await app.request("/disallowed", { method: "GET", headers: { Origin: "https://evil.com" } });
     expect(res.headers.get("Vary")).toBe("Accept-Encoding, Origin");
@@ -222,7 +222,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("marks Vary: Origin on a request that sends no Origin at all", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/no-origin", () => new Response("ok"));
     const res = await app.request("/no-origin", { method: "GET" });
     expect(res.headers.get("Vary")).toBe("Origin");
@@ -230,7 +230,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("marks Vary: Origin on a refused preflight", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/preflight", () => new Response("ok"));
     const res = await app.request("/preflight", {
       method: "OPTIONS",
@@ -243,7 +243,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("dedupes a lowercase downstream `origin` token on the refused path", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/lower", () => new Response("ok", { headers: { Vary: "origin" } }));
     const res = await app.request("/lower", { method: "GET", headers: { Origin: "https://evil.com" } });
     expect(res.headers.get("Vary")).toBe("origin");
@@ -251,7 +251,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("leaves Vary: * untouched on the refused path too", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["https://example.com"] }));
+    app.use("*", createCors({ origins: ["https://example.com"] }));
     mapHandler(app, "GET", "/refused-star", () => new Response("ok", { headers: { Vary: "*" } }));
     const res = await app.request("/refused-star", { method: "GET", headers: { Origin: "https://evil.com" } });
     expect(res.headers.get("Vary")).toBe("*");
@@ -259,7 +259,7 @@ describe("appendVary (via cors middleware)", () => {
 
   it("omits Vary entirely when the allowlist is `*` without credentials", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["*"] }));
+    app.use("*", createCors({ origins: ["*"] }));
     mapHandler(app, "GET", "/star", () => new Response("ok"));
     const res = await app.request("/star", { method: "GET", headers: { Origin: "https://anywhere.example" } });
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
@@ -268,14 +268,14 @@ describe("appendVary (via cors middleware)", () => {
 
   it("leaves a downstream Vary untouched when the allowlist is `*` without credentials", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: ["*"] }));
+    app.use("*", createCors({ origins: ["*"] }));
     mapHandler(app, "GET", "/star-vary", () => new Response("ok", { headers: { Vary: "Accept-Encoding" } }));
     const res = await app.request("/star-vary", { method: "GET", headers: { Origin: "https://anywhere.example" } });
     expect(res.headers.get("Vary")).toBe("Accept-Encoding");
   });
 });
 
-describe("cors exposedHeaders", () => {
+describe("createCors exposedHeaders", () => {
   const ORIGIN = "https://example.com";
 
   it("sends the joined names on an allowed actual request", async () => {
@@ -312,7 +312,7 @@ describe("cors exposedHeaders", () => {
 
   it("sends the header on an actual OPTIONS request, which carries no Access-Control-Request-Method", async () => {
     const app = new Forge();
-    app.use("*", cors({ origins: [ORIGIN], exposedHeaders: ["ETag"] }));
+    app.use("*", createCors({ origins: [ORIGIN], exposedHeaders: ["ETag"] }));
     mapHandler(app, "OPTIONS", "/test", () => new Response("options"));
     const res = await app.request("/test", { method: "OPTIONS", headers: { Origin: ORIGIN } });
     expect([res.status, await res.text(), res.headers.get("Access-Control-Expose-Headers")]).toEqual([200, "options", "ETag"]);
@@ -343,44 +343,44 @@ describe("cors exposedHeaders", () => {
   });
 
   it("throws synchronously when a wildcard name is combined with credentials", () => {
-    expect(() => cors({ origins: [ORIGIN], credentials: true, exposedHeaders: ["*"] })).toThrow(
-      'cors: cannot use wildcard exposedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so it would expose nothing.',
+    expect(() => createCors({ origins: [ORIGIN], credentials: true, exposedHeaders: ["*"] })).toThrow(
+      'createCors: cannot use wildcard exposedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so it would expose nothing.',
     );
   });
 
   for (const name of ["", "X Total", "ETag,Link", "X-A\r\nSet-Cookie: a=b", "Über"]) {
     it(`throws synchronously for the non-token name ${JSON.stringify(name)}`, () => {
-      expect(() => cors({ origins: [ORIGIN], exposedHeaders: [name] })).toThrow(
-        `cors: exposedHeaders entry ${JSON.stringify(name)} is not a header name`,
+      expect(() => createCors({ origins: [ORIGIN], exposedHeaders: [name] })).toThrow(
+        `createCors: exposedHeaders entry ${JSON.stringify(name)} is not a header name`,
       );
     });
   }
 
   it("throws for a non-token name listed after a valid one", () => {
-    expect(() => cors({ origins: [ORIGIN], exposedHeaders: ["ETag", "X Total"] })).toThrow(
-      `cors: exposedHeaders entry "X Total" is not a header name`,
+    expect(() => createCors({ origins: [ORIGIN], exposedHeaders: ["ETag", "X Total"] })).toThrow(
+      `createCors: exposedHeaders entry "X Total" is not a header name`,
     );
   });
 
   it("accepts every tchar class in a name", () => {
-    expect(() => cors({ origins: [ORIGIN], exposedHeaders: ["X-Custom_1.v2", "!#$%&'*+^`|~"] })).not.toThrow();
+    expect(() => createCors({ origins: [ORIGIN], exposedHeaders: ["X-Custom_1.v2", "!#$%&'*+^`|~"] })).not.toThrow();
   });
 });
 
-describe("cors allowedHeaders", () => {
+describe("createCors allowedHeaders", () => {
   const ORIGIN = "https://example.com";
 
   for (const name of ["", "X Total", "Content-Type,Authorization", "X-A\r\nSet-Cookie: a=b", "Über"]) {
     it(`throws synchronously for the non-token name ${JSON.stringify(name)}`, () => {
-      expect(() => cors({ origins: [ORIGIN], allowedHeaders: [name] })).toThrow(
-        `cors: allowedHeaders entry ${JSON.stringify(name)} is not a header name — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt Access-Control-Allow-Headers.`,
+      expect(() => createCors({ origins: [ORIGIN], allowedHeaders: [name] })).toThrow(
+        `createCors: allowedHeaders entry ${JSON.stringify(name)} is not a header name — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt Access-Control-Allow-Headers.`,
       );
     });
   }
 
   it("throws for a non-token name listed after a valid one", () => {
-    expect(() => cors({ origins: [ORIGIN], allowedHeaders: ["Content-Type", "X Total"] })).toThrow(
-      `cors: allowedHeaders entry "X Total" is not a header name`,
+    expect(() => createCors({ origins: [ORIGIN], allowedHeaders: ["Content-Type", "X Total"] })).toThrow(
+      `createCors: allowedHeaders entry "X Total" is not a header name`,
     );
   });
 
@@ -391,16 +391,16 @@ describe("cors allowedHeaders", () => {
   });
 });
 
-describe("cors origins resolver", () => {
+describe("createCors origins resolver", () => {
   const ALLOWED = "https://app.example.com";
 
-  function resolverApp(origins: Parameters<typeof cors<{ ORIGINS: string }>>[0]["origins"], credentials = false, errors: string[] = []) {
+  function resolverApp(origins: Parameters<typeof createCors<{ ORIGINS: string }>>[0]["origins"], credentials = false, errors: string[] = []) {
     const app = new Forge<{ ORIGINS: string }>();
     app.setOnError((err) => {
       errors.push(err.message);
       return new Response(null, { status: 500 });
     });
-    app.use("*", cors({ origins, credentials }));
+    app.use("*", createCors({ origins, credentials }));
     mapHandler(app, "GET", "/test", () => new Response("ok"));
     return app;
   }
@@ -443,7 +443,7 @@ describe("cors origins resolver", () => {
 
   it("refuses a resolved wildcard with credentials at first resolution, as a 500", async () => {
     const app = resolverApp(() => ["*"], true);
-    expect(() => cors({ origins: () => ["*"], credentials: true })).not.toThrow();
+    expect(() => createCors({ origins: () => ["*"], credentials: true })).not.toThrow();
     const res = await app.request("/test", { headers: { Origin: ALLOWED } }, { ORIGINS: "" });
     expect(res.status).toBe(500);
   });
@@ -566,7 +566,7 @@ describe("cors origins resolver", () => {
 
   function staticWildcardRefusal(): string {
     try {
-      cors({ origins: ["*"], credentials: true });
+      createCors({ origins: ["*"], credentials: true });
     } catch (err) {
       return (err as Error).message;
     }

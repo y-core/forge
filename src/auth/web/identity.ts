@@ -11,7 +11,7 @@ import type { ApprovalMark, AuthIdentity } from "./types";
 
 /** What auth/web throws on a request no session middleware ran on. @internal */
 export const NO_SESSION =
-  "auth/web: no session on this request — mount session middleware (`createAnonymousSession`, or `sessionMiddleware` behind your own resolver) ahead of the auth routes and guards, or what they write and check is held nowhere.";
+  "auth/web: no session on this request — mount session middleware (`createAnonymousSession`, or `createSessionMiddleware` behind your own resolver) ahead of the auth routes and guards, or what they write and check is held nowhere.";
 
 const AUTH_SESSION_TOKEN_BYTES = 32;
 

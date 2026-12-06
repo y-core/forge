@@ -2,10 +2,10 @@ export { createUuidv7, createUuidv7Bytes, uuidFromBytes, uuidToBytes, uuidv7, uu
 export { resolveD1Client, validateD1Binding } from "./bindings";
 export { createD1Client } from "./client";
 export { classifyD1Error, D1Failure } from "./failure";
-export { checkSchemaHealth, schemaHealthCheck, schemaHealthMonitor } from "./health";
+export { checkSchemaHealth, createSchemaHealthCheck, createSchemaHealthMonitor } from "./health";
 export { defineD1Binding } from "./mount";
 export { createRowLoader } from "./loader";
-export { d1Sessions } from "./session";
+export { createD1Sessions } from "./session";
 export { D1_LIMITS } from "./limits";
 export { compareCodePoints } from "./schema";
 export { isSqlFragment, requireRowsWritten, SQL_PLACEHOLDER, sql } from "./sql";

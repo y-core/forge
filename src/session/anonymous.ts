@@ -7,7 +7,7 @@ import { getAppContext } from "../context/types";
 import { assertUnwrappedKeyRing } from "../crypto/keyring/resolver";
 import { createSignedCookie } from "./cookie";
 import { assertKVSessionTtl, createKVSessionStorage } from "./kv-storage";
-import { brandSessionMiddleware, sessionMiddleware } from "./session";
+import { brandSessionMiddleware, createSessionMiddleware } from "./session";
 import type { AnonymousSessionOptions, SessionMiddleware } from "./types";
 
 /** How long an anonymous session cookie lives by default, in seconds: 365 days. @public */
@@ -73,7 +73,7 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
       ? createKVSessionStorage(options.kv(env), { ...(options.prefix !== undefined ? { prefix: options.prefix } : {}), ttlSeconds })
       : createQuietCookieSessionStorage();
     // `rotating` is not passed on: the cookie carries the ring, so the middleware derives it.
-    const mw = sessionMiddleware(storage, cookie, options);
+    const mw = createSessionMiddleware(storage, cookie, options);
     // No env to key on: build per request rather than share one instance across unrelated envs.
     if (cacheKey) cache.set(cacheKey, mw);
     return mw(context, next);

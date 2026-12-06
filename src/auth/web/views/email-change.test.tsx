@@ -6,8 +6,8 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { attrOf, attrsOf, elementOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
-import { EmailChangeConfirmView, EmailChangeView } from "./email-change";
+import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
+import { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./email-change";
 import type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert" | "mail">;
@@ -36,7 +36,7 @@ describe("EmailChangeView", () => {
     const html = await emailChange();
     expect(tagOf(html, 'data-slot="form"')).toBe(
       '<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}" class="flex flex-col gap-6" ' +
-        'action="/account/email-change">',
+        'action="/account/email-change" hx-post="/account/email-change" hx-target="#auth-email-change" hx-swap="outerHTML">',
     );
     expect(valuesOf(html, "name")).toEqual(["_csrf", "email"]);
   });
@@ -98,6 +98,53 @@ function confirmPage(props: Partial<EmailChangeConfirmViewProps> = {}) {
     />,
   );
 }
+
+describe("EmailChangeView and its Turnstile challenge", () => {
+  const WIDGET = { siteKey: "site-key", action: "auth-email-change" };
+
+  it("renders the widget the props carry, deferred to the submit press and seen only when Cloudflare asks", async () => {
+    const attrs = attrsOf(await emailChange({ turnstile: WIDGET }), 'data-scope="turnstile"');
+    expect({
+      sitekey: attrs["data-sitekey"],
+      action: attrs["data-action"],
+      challenge: attrs["data-challenge"],
+      appearance: attrs["data-appearance"],
+    }).toEqual({ sitekey: "site-key", action: "auth-email-change", challenge: "submit", appearance: "interaction-only" });
+  });
+
+  it("places the widget inside the form, immediately before the submit button", async () => {
+    const form = elementOf(await emailChange({ turnstile: WIDGET }), "form", 'action="/account/email-change"');
+    const widget = elementOf(form, "div", 'data-scope="turnstile"');
+    const submit = elementOf(form, "button", 'type="submit"');
+    expect(form.indexOf(widget) + widget.length).toBe(form.indexOf(submit));
+  });
+
+  it("renders no widget without the prop, and neither form nor widget once the confirmation has gone out", async () => {
+    const sent = await emailChange({ turnstile: WIDGET, sentTo: "new@example.com" });
+    expect({
+      bare: elementsOf(await emailChange(), "div", 'data-scope="turnstile"'),
+      sent: { widgets: elementsOf(sent, "div", 'data-scope="turnstile"'), forms: elementsOf(sent, "form", 'data-slot="form"') },
+    }).toEqual({ bare: [], sent: { widgets: [], forms: [] } });
+  });
+
+  it("submits over htmx into its own card, keeping the native action", async () => {
+    const html = await emailChange({ turnstile: WIDGET });
+    const form = attrsOf(html, 'data-slot="form"');
+    expect({
+      action: form.action,
+      post: form["hx-post"],
+      target: form["hx-target"],
+      swap: form["hx-swap"],
+      card: attrsOf(html, 'data-slot="card"').id,
+    }).toEqual({
+      action: "/account/email-change",
+      post: "/account/email-change",
+      target: `#${AUTH_EMAIL_CHANGE_ID}`,
+      swap: "outerHTML",
+      card: "auth-email-change",
+    });
+  });
+});
 
 describe("EmailChangeConfirmView", () => {
   it("asks the account's own inbox to approve the move to the new address", async () => {

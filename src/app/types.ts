@@ -135,12 +135,19 @@ export interface ActionTurnstileOptions<
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
 > {
+  /** The action this form's widget renders as `data-action`, which a token must carry; 1 to 32 of `A-Z`, `a-z`, `0-9`, `-` and `_`. */
+  action: string;
   /** Replaces the siteverify secret `readTurnstileKey` reads. */
   secretKey?: (c: AppContext<Bindings, Params>, config: ConfigData) => string | Promise<string>;
   /** The field Cloudflare's widget writes the token into. */
   tokenField?: string;
-  /** Constraints merged over the defaults: the request's hostname and its `CF-Connecting-IP`. */
-  verify?: (c: AppContext<Bindings, Params>, config: ConfigData) => Partial<Omit<TurnstileVerifyOptions, "tokenField">>;
+  /** The hostname a token must have been solved on. Defaults to the request's own, `c.url.hostname`. */
+  expectedHostname?: (c: AppContext<Bindings, Params>, config: ConfigData) => string;
+  /** Constraints merged over the defaults, the `CF-Connecting-IP` of a chain that trusts Cloudflare headers among them. */
+  verify?: (
+    c: AppContext<Bindings, Params>,
+    config: ConfigData,
+  ) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction" | "expectedHostname">>;
 }
 
 /** Why a `defineAction` route refused a submission before it reached the schema. @public */
@@ -174,18 +181,24 @@ export interface AssetsFetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
-/** Options for `healthCheck`. @public */
-export interface HealthCheckOptions {
+/** Access decision for a deep health route: a per-request predicate, or the explicit literal `"allow-unauthenticated"`. @public */
+export type HealthCheckAccess<Bindings = Record<string, unknown>> =
+  | ((c: AppContext<Bindings>) => boolean | Promise<boolean>)
+  | "allow-unauthenticated";
+
+/** Options for `createHealthCheck`: the required access decision, and each check's deadline. @public */
+export interface HealthCheckOptions<Bindings = Record<string, unknown>> {
+  access: HealthCheckAccess<Bindings>;
   timeoutMs?: number;
 }
 
 /** One named probe a health route runs. @public */
 export type HealthCheckFn<Bindings = Record<string, unknown>> = (c: AppContext<Bindings>) => boolean | Promise<boolean>;
 
-/** A health route's merged, frozen checks and the handler that runs them on every request. @public */
+/** A health route's merged, frozen checks and the handler that runs them behind `access`, holding the result 30 s per env. @public */
 export interface HealthChecks<Bindings = Record<string, unknown>> {
   checks: () => Readonly<Record<string, HealthCheckFn<Bindings>>>;
-  handler: (options?: HealthCheckOptions) => RequestHandler;
+  handler: (options: HealthCheckOptions<Bindings>) => RequestHandler;
 }
 
 /** The aggregate verdict of a health endpoint's registered checks. @public */
@@ -342,9 +355,9 @@ export interface MiddlewareCsrfPolicy<Bindings = Record<string, unknown>> extend
 export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   /** Registered on `"*"` ahead of everything but the published `trustCfHeaders`, `onRefuse` and `rateLimits`, `requestId` included — for tracing that must wrap the whole chain. */
   before?: Middleware[];
-  /** Adds `requestId()` first in the chain, after `before`. */
+  /** Adds `createRequestIdMiddleware()` first in the chain, after `before`. */
   requestId?: boolean;
-  /** Trust Cloudflare-injected request headers, for `requestId` and every rate limit on the request; only safe when the Worker is known to run behind Cloudflare. */
+  /** Trust Cloudflare-injected request headers, for `createRequestIdMiddleware` and every rate limit on the request; only safe when the Worker is known to run behind Cloudflare. */
   trustCfHeaders?: boolean;
   /** Answers every guard refusal no group or guard answers itself; without it, each guard's plain-text default. */
   onRefuse?: RefuseHook<Bindings>;
@@ -362,6 +375,8 @@ export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   globals?: (Middleware | MiddlewareGlobal)[];
   /** Per-path guard groups, registered after the global chain. */
   guards?: MiddlewareGuardGroup<Bindings>[];
+  /** Origins a WebSocket upgrade may come from besides the request's own, each checked as a guard group's `origin` is; `false` drops the check. */
+  upgradeOrigin?: false | string[] | ((c: AppContext<Bindings>) => string[]);
   /** Each owner's bindings, session, globals and guards, merged after this object's own in array order. */
   contributions?: readonly MiddlewareContribution<Bindings>[];
 }
@@ -418,7 +433,7 @@ export type PageShell<Bindings = Record<string, unknown>> = (
   slot: ShellSlot,
 ) => JSXNode | Promise<JSXNode>;
 
-/** The chrome `pageShell` renders around a mount's content. @public */
+/** The chrome `createPageShell` renders around a mount's content. @public */
 export interface ShellDocument {
   /** Stylesheets to link; without one the page renders unstyled, since forge ships no URL it could guess. */
   readonly stylesheet?: string | readonly string[];

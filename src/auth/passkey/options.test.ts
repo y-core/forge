@@ -61,6 +61,7 @@ function recordingChallenges(): ChallengeStore & { puts: { key: string; challeng
       held.delete(key);
       return Promise.resolve(ok(held_));
     },
+    peek: (key) => Promise.resolve(ok(held.get(key) ?? null)),
   };
 }
 
@@ -227,6 +228,7 @@ describe("createPasskeyRequestOptions", () => {
     const failing: ChallengeStore = {
       put: () => Promise.resolve(err(new AuthStoreError("unavailable", "challenges.put"))),
       take: () => Promise.resolve(ok(null)),
+      peek: () => Promise.resolve(ok(null)),
     };
     const built = await createPasskeyRequestOptions({ ...ceremony(), challenges: failing } as PasskeyCeremonyOptions, { sessionId: SESSION });
     expect(built.ok).toBe(false);

@@ -11,6 +11,7 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRingResolver } from "../crypto/keyring/types";
 import type { JSXNode } from "../render/jsx/types";
 import { ok } from "../result/result";
+import { TURNSTILE_CSP } from "../security/nonce";
 import { createAnonymousSession } from "../session/anonymous";
 import { createD1Client } from "../storage/db/client";
 import type { D1DatabaseLike } from "../storage/db/types";
@@ -22,10 +23,10 @@ import { importAuthKeyRing } from "./keys/ring";
 import type { AuthNotifier } from "./types";
 import { createAuthGuards, resolveAuth } from "./web/guards";
 import { AUTH_NAV_SIGNOUT_SLOT, authNav } from "./web/nav";
-import { authEnrolmentPaths, authPaths } from "./web/paths";
+import { authEnrolmentPaths, createAuthPaths } from "./web/paths";
 import { registerAccount, registerAdmin, registerAuth } from "./web/register";
-import { accountRoutes, adminRoutes, authRoutes } from "./web/routes";
-import { authRequestServices } from "./web/services";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./web/routes";
+import { createAuthRequestServices } from "./web/services";
 import type { AuthWebOptions } from "./web/types";
 
 // The real mount a deployment writes, every factor live, so `journey.browser.ts` drives what ships;
@@ -52,10 +53,33 @@ export const JOURNEY_RESET = "/__reset";
 /** The prefix every notification line starts with, followed by its JSON. @internal */
 export const JOURNEY_NOTICE = "auth.notify ";
 
-const authMap = authRoutes("/auth");
-const accountMap = accountRoutes("/account");
-const adminMap = adminRoutes("/admin");
-const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+/** The prefix of the token the spec's stand-in Turnstile issues, followed by `{action}@{hostname}` it was solved for. @internal */
+export const JOURNEY_TURNSTILE_TOKEN = "stand-in:";
+
+/** The site half of ordinary Turnstile keys, ordinary since the spec runs unarmed, where a Cloudflare testing secret throws; the stand-in siteverify answers under any key. */
+const JOURNEY_SITE_KEY = "journey-site-key";
+/** The secret half of those ordinary keys, which the stand-in siteverify never checks. */
+const JOURNEY_SECRET_KEY = "journey-secret-key";
+
+const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+const STAND_IN_TOKEN = new RegExp(`^${JOURNEY_TURNSTILE_TOKEN}([A-Za-z0-9_-]{1,32})@(.+)$`);
+
+/** `realFetch`, except that siteverify answers a stand-in token solved for the action and hostname it names, so no test reaches Cloudflare. */
+function answeringSiteverify(realFetch: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url !== SITEVERIFY_URL) return realFetch(input, init);
+    const { response } = JSON.parse(String(init?.body)) as { response?: unknown };
+    const solved = STAND_IN_TOKEN.exec(typeof response === "string" ? response : "");
+    return Response.json(solved === null ? { success: false } : { success: true, action: solved[1], hostname: solved[2] });
+  };
+}
+
+const authMap = defineAuthRoutes("/auth");
+const accountMap = defineAccountRoutes("/account");
+const adminMap = defineAdminRoutes("/admin");
+const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 const appKey = journeySecrets.secret("APP_KEY");
 const authKey = journeySecrets.secret("AUTH_KEY");
@@ -73,7 +97,7 @@ const notifier: AuthNotifier = {
   },
 };
 
-const resolveServices = authRequestServices<JourneyEnv>({
+const resolveServices = createAuthRequestServices<JourneyEnv>({
   auth: { ring: (env) => importAuthKeyRing(journeyKeys.get(env).authKey) },
   db: (c) => createD1Client(c.env.DB as never),
   notifier: () => notifier,
@@ -133,12 +157,18 @@ async function resetSchema(db: D1DatabaseLike, ddl: string): Promise<Response> {
 
 /** The whole auth mount over real D1 and KV, in the order `web/mount.test.ts` holds it to. @internal */
 export function journeyWorker(ddl: string): { fetch(request: Request, env: JourneyEnv, ctx: ExecutionContext): Promise<Response> } {
-  const options: AuthWebOptions<JourneyEnv> = { resolveServices, paths, icon: () => null };
+  globalThis.fetch = answeringSiteverify(globalThis.fetch);
+  const options: AuthWebOptions<JourneyEnv> = {
+    resolveServices,
+    paths,
+    icon: () => null,
+    turnstile: { keys: () => ({ siteKey: JOURNEY_SITE_KEY, secretKey: JOURNEY_SECRET_KEY }) },
+  };
   const app = new Forge<JourneyEnv>();
   app.setShell(shell);
 
   applyMiddlewareChain<JourneyEnv>(app, {
-    securityHeaders: { scriptSrc: ["'self'"] },
+    securityHeaders: { scriptSrc: ["'self'", TURNSTILE_CSP] },
     session: createAnonymousSession<JourneyEnv>({ ring: appRing, kv: (env) => env.KV }),
     csrf: { ring: appRing, subject: "session" },
     globals: [resolveAuth<JourneyEnv>({ services: resolveServices })],

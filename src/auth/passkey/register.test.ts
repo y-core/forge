@@ -39,6 +39,7 @@ function fakeChallenges(seed: AuthChallenge | null = { challenge: CHALLENGE, ses
       entries.delete(key);
       return Promise.resolve(ok(held));
     },
+    peek: (key) => Promise.resolve(ok(entries.get(key) ?? null)),
   };
   return { store, entries };
 }
@@ -214,6 +215,45 @@ describe("verifyPasskeyRegistration — the attestation format", () => {
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "malformed" });
+  });
+});
+
+describe("verifyPasskeyRegistration — authenticator extensions", () => {
+  const CRED_PROTECT = new Map<CeremonyCborValue, CeremonyCborValue>([["credProtect", 2]]);
+
+  async function register(credential: Awaited<ReturnType<typeof fakePasskeyRegistration>>) {
+    const credentials = fakeCredentials();
+    const outcome = await verifyPasskeyRegistration(
+      verifyOptions(fakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+      AT,
+    );
+    return { outcome, created: credentials.created };
+  }
+
+  it("stores a credential whose data flags and carries an extensions map, keeping the map out of the key", async () => {
+    const { outcome, created } = await register(await fakePasskeyRegistration({ ...base(), key: ES256, extensions: CRED_PROTECT }));
+    expect(outcome.ok).toBe(true);
+    expect(created.map((row) => row.publicKey)).toEqual([ES256.cosePublicKey]);
+  });
+
+  it("refuses an extensions map the ED flag does not declare, storing nothing", async () => {
+    const credential = await fakePasskeyRegistration({
+      ...base(),
+      key: ES256,
+      flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at,
+      extensions: CRED_PROTECT,
+    });
+    expect(await register(credential)).toEqual({ outcome: { ok: false, error: "malformed" }, created: [] });
+  });
+
+  it("refuses an ED flag with no extensions map behind it, storing nothing", async () => {
+    const credential = await fakePasskeyRegistration({
+      ...base(),
+      key: ES256,
+      flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at | PASSKEY_FLAG.ed,
+    });
+    expect(await register(credential)).toEqual({ outcome: { ok: false, error: "malformed" }, created: [] });
   });
 });
 

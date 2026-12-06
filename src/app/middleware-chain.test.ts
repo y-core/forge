@@ -10,19 +10,19 @@ import type { Refusal, RefuseHook } from "../context/types";
 import { createKeyRingResolver } from "../crypto/keyring/resolver";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing, KeyRingResolver } from "../crypto/keyring/types";
-import { createCsrfToken, csrfMintStage, mintCsrf, verifyCsrfToken } from "../form/csrf";
-import { consoleChannel } from "../logging/channels";
+import { createCsrfToken, createCsrfMintStage, mintCsrf, verifyCsrfToken } from "../form/csrf";
+import { createConsoleChannel } from "../logging/channels";
 import type { LogRecord } from "../logging/types";
 import { jsx } from "../render/jsx/jsx-runtime";
-import { cors } from "../security/cors";
+import { createCors } from "../security/cors";
 import { getNonce } from "../security/headers";
 import { NONCE } from "../security/nonce";
-import { rateLimit, routeKeySuffix } from "../security/rate-limit";
+import { createRateLimiter, routeKeySuffix } from "../security/rate-limit";
 import { defaultRefusalResponse } from "../security/refusal";
 import { cfHeadersTrustedCtx, requestIdCtx } from "../security/request-id";
 import type { RateLimit, RateLimitOptions } from "../security/types";
 import { createSignedCookie } from "../session/cookie";
-import { brandSessionMiddleware, sessionCtx, sessionMiddleware } from "../session/session";
+import { brandSessionMiddleware, sessionCtx, createSessionMiddleware } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import { mapHandler } from "../testing/route";
 import { ANNOUNCE_FAILURE_ATTR } from "../ui/contracts/announcer-contract";
@@ -350,7 +350,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     expect({ status: res.status, nosniff: res.headers.get("x-content-type-options") }).toEqual({ status: 200, nosniff: null });
   });
 
-  it("threads trustCfHeaders to requestId (adopts CF-Ray)", async () => {
+  it("threads trustCfHeaders to createRequestIdMiddleware (adopts CF-Ray)", async () => {
     let capturedId: string | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
@@ -408,7 +408,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     expect(order).toEqual(["session", "handler"]);
   });
 
-  it("ignores a spoofed CF-Ray by default in requestId", async () => {
+  it("ignores a spoofed CF-Ray by default in createRequestIdMiddleware", async () => {
     let capturedId: string | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
@@ -702,7 +702,7 @@ describe("buildGuardChain", () => {
     const group = { paths: ["/guarded"], rateLimit: { binding: "LIMITER", key: () => "k", keySuffix: () => "s" } };
 
     expect(() => buildGuardChain(group as never)).toThrow(
-      "guard group `/guarded`: rateLimit: `key` and `keySuffix` are exclusive. Pass `keySuffix` to extend the client-IP key, or `key` to replace it.",
+      "guard group `/guarded`: createRateLimiter: `key` and `keySuffix` are exclusive. Pass `keySuffix` to extend the client-IP key, or `key` to replace it.",
     );
   });
 });
@@ -1017,7 +1017,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       const app = new Forge<Env>();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, { securityHeaders: {}, rateLimits });
-      app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1" }));
+      app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1" }));
       mapHandler(app, "GET", "/api/users", () => new Response("users"));
 
       const res = await app.request("/api/users", {}, { LIMITER: counting("LIMITER", spent) });
@@ -1128,7 +1128,7 @@ describe("a csrf policy verified after a guard group's shape, origin and rate li
     {
       name: "buildGuardChain",
       mount: (app, world) => {
-        app.use("*", trustingCf, publishRefuseHook(world.onRefuse("policy")), csrfMintStage({ ring: world.ring, subject: false }));
+        app.use("*", trustingCf, publishRefuseHook(world.onRefuse("policy")), createCsrfMintStage({ ring: world.ring, subject: false }));
         app.use("/guarded", ...buildGuardChain(orderedGroup(world)));
       },
     },
@@ -1782,7 +1782,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
 
     expect({ status: res.status, body: await res.text(), events }).toEqual({
       status: 500,
-      body: "applyMiddlewareChain: the `session` slot's middleware set no session on sessionCtx — pass the SessionMiddleware createAnonymousSession or sessionMiddleware returns.",
+      body: "applyMiddlewareChain: the `session` slot's middleware set no session on sessionCtx — pass the SessionMiddleware createAnonymousSession or createSessionMiddleware returns.",
       events: ["session"],
     });
   });
@@ -1831,7 +1831,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
     applyMiddlewareChain(app, {
       securityHeaders: {},
       onRefuse: world.onRefuse("policy"),
-      session: sessionMiddleware(createCookieSessionStorage(), cookie),
+      session: createSessionMiddleware(createCookieSessionStorage(), cookie),
       csrf: { ring: world.ring, subject: "session", unboundPaths: ["/api/contact"] },
     });
     mapHandler(app, "GET", "/page", async (c) =>
@@ -1870,9 +1870,9 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
     ring = await importKeyRing([CSRF_SECRET]);
   });
 
-  /** The session slot `sessionMiddleware` returns over a signed cookie lasting `maxAge` seconds, or setting no maxAge when omitted. */
+  /** The session slot `createSessionMiddleware` returns over a signed cookie lasting `maxAge` seconds, or setting no maxAge when omitted. */
   const lasting = (maxAge?: number): SessionMiddleware =>
-    sessionMiddleware(
+    createSessionMiddleware(
       createCookieSessionStorage(),
       createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? { lifetime: 3600 } : { maxAge }) }),
     );
@@ -1937,7 +1937,7 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
 
   it("throws at registration on a session cookie that sets only expires, however far out it falls", () => {
     const yearOut = new Date(Date.now() + 365 * 24 * HOUR_MS);
-    const session = sessionMiddleware(createCookieSessionStorage(), createSignedCookie("__session", { path: "/", ring, expires: yearOut }));
+    const session = createSessionMiddleware(createCookieSessionStorage(), createSignedCookie("__session", { path: "/", ring, expires: yearOut }));
 
     expect(() =>
       applyMiddlewareChain(new Forge(), { securityHeaders: {}, session, contributions: [{ sessionMaxAgeAtLeastMs: 2 * HOUR_MS }] }),
@@ -2545,7 +2545,7 @@ describe("the app README's chain examples, with CSRF in the csrf slot", () => {
     ...DECLARES_LIMITER,
     requestId: true,
     ...(trusted ? { trustCfHeaders: true } : {}),
-    logging: { channels: () => [consoleChannel()] },
+    logging: { channels: () => [createConsoleChannel()] },
     securityHeaders: { scriptSrc: ["'self'", NONCE] },
     session: sessionSlot(probe("session", [])),
     csrf: { ring: csrfRing, subject: "session" },
@@ -3147,13 +3147,13 @@ describe("the chain's onRefuse and a guard group's own", () => {
     });
   });
 
-  it("answers a route-mounted rateLimit with no hook of its own through the chain's", async () => {
+  it("answers a route-mounted createRateLimiter with no hook of its own through the chain's", async () => {
     const { answered, hook } = hooks();
     const reached: string[] = [];
     const app = new Forge<LimitedEnv>();
     applyMiddlewareChain<LimitedEnv>(app, { securityHeaders: {}, onRefuse: hook("chain") });
     mapHandler(app, "POST", "/limited", {
-      middleware: [rateLimit<LimitedEnv>({ binding: "LIMITER", key: () => "client-1" })],
+      middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER", key: () => "client-1" })],
       handler: recordingHandler("ok", reached),
     });
 
@@ -3589,17 +3589,17 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
   };
   const routeLevel: Mounting[] = [
     {
-      name: "a rateLimit mounted by app.use after the chain",
+      name: "a createRateLimiter mounted by app.use after the chain",
       mountAfterChain: (app, reached) => {
-        app.use("/limited", rateLimit<LimitedEnv>({ binding: "LIMITER" }));
+        app.use("/limited", createRateLimiter<LimitedEnv>({ binding: "LIMITER" }));
         mapHandler(app, "POST", "/limited", recordingHandler("ok", reached));
       },
     },
     {
-      name: "a rateLimit in the route's own middleware",
+      name: "a createRateLimiter in the route's own middleware",
       mountAfterChain: (app, reached) => {
         mapHandler(app, "POST", "/limited", {
-          middleware: [rateLimit<LimitedEnv>({ binding: "LIMITER" })],
+          middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER" })],
           handler: recordingHandler("ok", reached),
         });
       },
@@ -3673,12 +3673,12 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
     });
   }
 
-  /** The chain with a keyless `rateLimit` in `before`, answering its own refusals. */
+  /** The chain with a keyless `createRateLimiter` in `before`, answering its own refusals. */
   function limitedInBefore(trusted: boolean) {
     const answered: Refusal[] = [];
     const keys: string[] = [];
     const app = new Forge<LimitedEnv>();
-    const limit = rateLimit<LimitedEnv>({
+    const limit = createRateLimiter<LimitedEnv>({
       binding: "LIMITER",
       onRefuse: (_c, refusal) => (answered.push(refusal), new Response("limit refused", { status: refusal.status })),
     });
@@ -3694,7 +3694,7 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
     return { send, answered, keys };
   }
 
-  it("keys a rateLimit in `before` by CF-Connecting-IP when the chain trusts the CF headers", async () => {
+  it("keys a createRateLimiter in `before` by CF-Connecting-IP when the chain trusts the CF headers", async () => {
     const { send, answered, keys } = limitedInBefore(true);
 
     const res = await send();
@@ -3702,7 +3702,7 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
     expect({ status: res.status, body: await res.text(), keys, answered }).toEqual({ status: 200, body: "ok", keys: [CLIENT_IP], answered: [] });
   });
 
-  it("answers a keyless rateLimit in `before` 503 key-failed when the chain does not trust the CF headers", async () => {
+  it("answers a keyless createRateLimiter in `before` 503 key-failed when the chain does not trust the CF headers", async () => {
     const { send, answered, keys } = limitedInBefore(false);
 
     const res = await send();
@@ -3725,8 +3725,8 @@ describe("applyMiddlewareChain — a 429's Retry-After from the chain's rateLimi
   type Mounting = { name: string; before?: Middleware[]; guards?: MiddlewareGuardGroup<LimitedEnv>[]; route?: Middleware[] };
   const mountings: Mounting[] = [
     { name: "a guard group's rateLimit", guards: [{ paths: ["/limited"], rateLimit: keyed }] },
-    { name: "a rateLimit in the route's own middleware", route: [rateLimit<LimitedEnv>(keyed)] },
-    { name: "a rateLimit in `before`", before: [rateLimit<LimitedEnv>(keyed)] },
+    { name: "a createRateLimiter in the route's own middleware", route: [createRateLimiter<LimitedEnv>(keyed)] },
+    { name: "a createRateLimiter in `before`", before: [createRateLimiter<LimitedEnv>(keyed)] },
   ];
 
   const settingNone =
@@ -3818,7 +3818,7 @@ describe("the app barrel", () => {
   });
 });
 
-describe("a cors preflight under an origin group, with cors at app.use", () => {
+describe("a cors preflight under an origin group, with createCors at app.use", () => {
   let ring: KeyRing;
   beforeAll(async () => {
     ring = await importKeyRing([CSRF_SECRET]);
@@ -3832,7 +3832,7 @@ describe("a cors preflight under an origin group, with cors at app.use", () => {
       csrf: { ring: () => ring, subject: false },
       guards: [{ paths: ["/api/*"], origin: { allowedOrigins: ["http://localhost"] } }],
     });
-    app.use("/api/*", cors({ origins: ["https://partner.example.com"], methods: ["POST"] }));
+    app.use("/api/*", createCors({ origins: ["https://partner.example.com"], methods: ["POST"] }));
     mapHandler(app, "ANY", "/api/save", () => {
       handled = true;
       return new Response("saved");
@@ -3852,7 +3852,7 @@ describe("a cors preflight under an origin group, with cors at app.use", () => {
   });
 });
 
-describe("a cors preflight behind each kind of covering group, with cors at app.use", () => {
+describe("a cors preflight behind each kind of covering group, with createCors at app.use", () => {
   let ring: KeyRing;
   beforeAll(async () => {
     ring = await importKeyRing([CSRF_SECRET]);
@@ -3872,7 +3872,7 @@ describe("a cors preflight behind each kind of covering group, with cors at app.
       csrf: { ring: world.ring, subject: false, ...(exclude ? { exclude } : {}) },
       guards: [group],
     });
-    app.use("/api/*", cors(CORS));
+    app.use("/api/*", createCors(CORS));
     mapHandler(app, "ANY", "/api/save", recordingHandler("saved", world.events));
     mapHandler(app, "ANY", "/api/hooks/in", recordingHandler("hooked", world.events));
     mapHandler(app, "POST", "/other", recordingHandler("other", world.events));
@@ -3950,7 +3950,7 @@ describe("a cors preflight behind each kind of covering group, with cors at app.
     });
   });
 
-  it("lets a preflight to a path no cors covers reach the router's method-mismatch answer, unarmed", async () => {
+  it("lets a preflight to a path no createCors covers reach the router's method-mismatch answer, unarmed", async () => {
     const world = csrfWorld(ring);
     const app = corsApp(world, { paths: ["*"], origin: { allowedOrigins: ["http://localhost"] } });
 

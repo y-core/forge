@@ -33,5 +33,14 @@ export function createChallengeStore(db: D1Client, options: ChallengeStoreOption
       const row = outcome.data;
       return row === null ? ok(null) : readRow("challenges.take", () => JSON.parse(row.value) as AuthChallenge);
     },
+
+    async peek(key) {
+      const outcome = await db.queryOne<{ value: string }>(
+        sql`SELECT value FROM auth_challenges WHERE key = ${ephemeralKey(prefix, key)} AND expires_at > ${Date.now()}`,
+      );
+      if (!outcome.ok) return err(storeError("challenges.peek", outcome.error));
+      const row = outcome.data;
+      return row === null ? ok(null) : readRow("challenges.peek", () => JSON.parse(row.value) as AuthChallenge);
+    },
   };
 }

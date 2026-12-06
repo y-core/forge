@@ -33,7 +33,7 @@ audience: consumer
 - §3b A passkey never starts a sign-in: no configuration offers it as primary, and the step-up it runs instead
 - §3c Managing passkeys from the account page: a mandatory kind's last factor stays, replacing the app in place, which changes end other sessions
 - §3d PRF output stays in the page: never posted, judged by a real result, salted per credential
-- §4 Authenticator app (TOTP): the secret, the URI, and the confirm step
+- §4 Authenticator app (TOTP): the begin step, the secret, the URI, and the confirm step
 - §5 Email change takes two links: the two sealed links, the stage each one carries, and the confirm route you own
 - §6 Administrators manage accounts under guards: the user pages, the last-admin guard, and the first-admin bootstrap
 - §7 Sessions and security events: the session list, what each event row holds, who is told, and how long rows are kept
@@ -50,8 +50,8 @@ audience: consumer
 
 ## 1. Sign-up challenges an address, never refuses it
 
-`authRoutes`' `signupSubmit` takes one field: an address. The address is normalized, and the response is a 303 to `verify.show` with the address
-kept in the session — never in the URL, which lands in history, `Referer` and proxy logs.
+`defineAuthRoutes`' `signupSubmit` takes one field: an address. The address is normalized, and the response is a 303 to `verify.show` with the
+address kept in the session — never in the URL, which lands in history, `Referer` and proxy logs.
 
 **An address that already has an account is challenged, not refused.** "That email is taken" is the account-enumeration answer this flow exists not
 to give, and a code delivered to the address's real owner is harmless. So both branches issue a real challenge, both render the same page, and the
@@ -59,10 +59,11 @@ timing is the same because the issue is deferred either way.
 
 The credential is the primary factor's: the visitor is emailed a short-lived code (`AUTH_OTP_DIGITS` and `AUTH_OTP_TTL_MS` in `src/auth/config.ts`).
 
-**The code is stored only sealed, in `auth_otp_state`, and bound to the browser that asked for it.** The row holds the sealed token the code is
-checked against and the SHA-256 of a random value the requesting browser's session keeps. A guess from any other browser matches no row and spends
-nothing, and asking again from another browser moves the code there, so the first browser's code stops working. The guess budget stays the
-account's, not the browser's (§8).
+**The code is stored only sealed, in `auth_otp_state`, and bound to the browser that asked for it.** Each code is keyed by the account and the
+SHA-256 of a random value the requesting browser's session keeps, and holds the sealed token the code is checked against. A guess from any other
+browser matches no code and spends nothing. Asking from another browser gives that browser a code of its own and leaves the first browser's code
+working, so knowing an address is not enough to cancel the owner's pending code. The cooldown and the guess budget are the account's, not the
+browser's, and live in `auth_otp_budget` (§8).
 
 **An account whose address never answers is deleted.** Sign-up writes an account for any new address it is given, so `purgeAuthEphemera` deletes one
 still unverified `AUTH_UNVERIFIED_USER_TTL_MS` after it was created. Accounts go last, so an app table's foreign key that refuses their delete costs
@@ -72,7 +73,7 @@ only the accounts: the report names `users` in `blocked` ([`src/auth/README.md`]
 
 ## 2. Sign-in is a request, then a verification
 
-Sign-in is a request and a verification, and they are separate requests. `authRoutes`' `signinSubmit` defers the issue and redirects to
+Sign-in is a request and a verification, and they are separate requests. `defineAuthRoutes`' `signinSubmit` defers the issue and redirects to
 `verify.show`; `verify.submit` completes it. **An address with no account gets a decoy** — the same token work, the same shape of response, nothing
 delivered — so the two cases cannot be told apart by timing or by what comes back.
 
@@ -105,8 +106,8 @@ any offered second factor is `step-up-required`. Anyone else is `satisfied`, and
 count toward neither (§9c), **replacing a factor in place is not a removal** (§3c), and only the administrator's reset goes below it (§9e).
 
 **An optional factor is added from the account pages.** `require-pending-enrolment` admits only a visitor who owes a mandatory kind, so where
-nothing is mandatory the `authRoutes` `enrol` pages never open. A user adds a passkey from `accountRoutes`' `passkeys` page (§3a) and an
-authenticator app from its `totp` page (§4); without `accountRoutes` mounted, there is nowhere to add an optional one.
+nothing is mandatory the `defineAuthRoutes` `enrol` pages never open. A user adds a passkey from `defineAccountRoutes`' `passkeys` page (§3a) and an
+authenticator app from its `totp` page (§4); without `defineAccountRoutes` mounted, there is nowhere to add an optional one.
 
 ### 2b. What the visitor is told
 
@@ -172,7 +173,7 @@ rather than failing after the visitor has committed.
 
 ### 3a. Enrollment covers every owed factor
 
-`authRoutes`' `enrol.passkey` and `enrol.totp` pages are guarded by `require-pending-enrolment`, which admits **only** a visitor who owes an
+`defineAuthRoutes`' `enrol.passkey` and `enrol.totp` pages are guarded by `require-pending-enrolment`, which admits **only** a visitor who owes an
 enrollment. **Nothing is chosen, because every owed kind is enrolled**, in `offered` order (§2c). An owed step-up cannot be enrolled around, so a
 visitor who owes one, or holds a factor they have not passed (§9b), is sent to verify first; one who owes nothing goes to the settled path.
 
@@ -180,8 +181,8 @@ The ceremony posts to `enrol.ceremony.begin` for options and `enrol.ceremony.fin
 user already has, so re-enrolling one authenticator is refused by the browser, not by a later database conflict. `finish` writes no session state:
 enrollment does not sign anyone in.
 
-**A settled user adds a passkey through the account, never through `enrol.passkey`.** `accountRoutes`' `passkeyEnrol` page runs the same ceremony
-against `passkeyCeremony.begin` and `passkeyCeremony.finish`, behind the `account` guards instead of the pending-enrollment one
+**A settled user adds a passkey through the account, never through `enrol.passkey`.** `defineAccountRoutes`' `passkeyEnrol` page runs the same
+ceremony against `passkeyCeremony.begin` and `passkeyCeremony.finish`, behind the `account` guards instead of the pending-enrollment one
 ([`AUTH_MOUNTING.md`][am-2] §2). When the last step-up has fallen outside the fresh window — single-factor users included — the page sends them to
 verify and back before it renders, because `require-fresh-step-up` admits every `GET`. The ceremony's own 403 is the backstop. `finish` lands on the
 `passkeys` list, or on the recovery-codes page when the user holds no unused codes (§9c). A user who still owes an enrollment is sent to the `enrol`
@@ -199,10 +200,10 @@ one. The second half of a sign-in runs the same step-up pair as any other step-u
 
 ### 3c. Managing passkeys from the account page
 
-<!-- rule:forge-auth-passkey-delete-owner-scoped --> `accountRoutes`' `passkeys` page lists the user's credentials with their labels, creation and
-last-use times, a rename link and a remove control whose ownership check no caller can forget. Its enroll link, and the one in its empty state, open
-the account ceremony (§3a). While the visitor holds exactly one passkey, the page also prompts them to add a backup on another device or a security
-key — losing the only one leaves a recovery code as the way back in — and links to the same ceremony.
+<!-- rule:forge-auth-passkey-delete-owner-scoped --> `defineAccountRoutes`' `passkeys` page lists the user's credentials with their labels, creation
+and last-use times, a rename link and a remove control whose ownership check no caller can forget. Its enroll link, and the one in its empty state,
+open the account ceremony (§3a). While the visitor holds exactly one passkey, the page also prompts them to add a backup on another device or a
+security key — losing the only one leaves a recovery code as the way back in — and links to the same ceremony.
 
 **The last confirmed factor of a mandatory kind is never removed, and the store holds the line (§2a).** `FactorStore.remove` and
 `CredentialStore.removeForUser` take the floor — the mandatory kinds — and answer `second-factor-required` for a removal that would take a user's
@@ -217,16 +218,17 @@ the page at **409** and sends no notice. Each page reads the user's enrollments 
 same row, which is never deleted, so at no instant does the user hold no second factor. A user who loses the app steps up with another second factor
 or a recovery code and replaces it; the administrator's reset (§9e) is left for a user holding neither.
 
-- **Where it starts.** The `totp` page links to `accountRoutes`' `totpReplace` page, which shows a new secret, and the code from it posts to
-  `totpReplaceConfirm`. The link appears only on the account mount, and only where the offered authenticator-app factor can replace.
-- **A fresh step-up, checked in the handler.** The page and the `POST` both measure the step-up against the `require-fresh-step-up` window the way
-  the recovery-code `POST`s do (§9c), the page included, because it hands out a secret. A stale one is sent to verify and brought back, where the
+- **Where it starts.** The `totp` page links to `defineAccountRoutes`' `totpReplace` page, and opening that page writes nothing. It shows a button
+  whose `POST` to `totpReplaceBegin` holds a new secret; the page then shows it, and the code from it posts to `totpReplaceConfirm`. The link
+  appears only on the account mount, and only where the offered authenticator-app factor can replace.
+- **A fresh step-up, checked in the handler.** The page and both `POST`s measure the step-up against the `require-fresh-step-up` window the way the
+  recovery-code `POST`s do (§9c), the page included, because it hands out a secret. A stale one is sent to verify and brought back, where the
   current app or a recovery code satisfies it.
 - **Nothing changes until a code from the new app commits.** The old secret keeps verifying until then, so an abandoned replacement costs nothing.
   The pending secret is held sealed in the challenge store, bound to the session that asked, for the lifetime `src/auth/factors/totp-app.ts` gives
   it.
 - **Wrong codes spend the pending secret's own budget**, `maxAttempts`, never the live row's. At the limit, or once it lapses, the pending secret is
-  dropped, and the page shows a new one and tells the user to add that to their app.
+  dropped, and the page offers to start again and tells the user to remove the entry they added.
 - **The commit is one batch:** the new secret, the confirming step and a cleared budget on the row, a `factor-replaced` event, and every other
   session signed out. The user lands on the `totp` page and is sent a notice (§7).
 - **A row removed before the commit is not recreated.** Where another session or an administrator's reset took it first, the user lands on the
@@ -265,13 +267,16 @@ not hold. So the factor asks for step-up salts only when the user has credential
 
 TOTP is **step-up only**: an authenticator app proves possession, not who you are, so the registry refuses it as a primary factor at construction.
 
-The page is mounted **twice**, and the two are not interchangeable. `authRoutes`' `enrol.totp` is where a visitor who _owes_ the enrollment
-clears it (§3a). `accountRoutes`' `totp` is the settled user's management page, and only it offers removal (`totpRemove`) and replacement
+The page is mounted **twice**, and the two are not interchangeable. `defineAuthRoutes`' `enrol.totp` is where a visitor who _owes_ the enrollment
+clears it (§3a). `defineAccountRoutes`' `totp` is the settled user's management page, and only it offers removal (`totpRemove`) and replacement
 (`totpReplace`, §3c), because there is nothing to remove or replace until something is enrolled.
 
-Either mount renders the secret twice — as base32 to type, and as an `otpauth://` URI to paste. **Forge renders no QR code**; the URI is the seam
-for one, and drawing it is yours. Submitting the code (`enrol.totpEnrol` or `totpEnrol`) confirms the enrollment, accepting one step of clock drift
-either way and advancing the stored counter so a code cannot be replayed inside its own step.
+**Opening either page writes nothing.** It shows a pending secret this account already holds, and otherwise a button whose `POST` (`enrol.totpBegin`
+or `totpBegin`) creates one, so a cross-site link cannot rotate it. Either mount renders the secret twice — as base32 to type, and as an
+`otpauth://` URI to paste. **Forge renders no QR code**; the URI is the seam for one, and drawing it is yours. Submitting the code
+(`enrol.totpEnrol` or `totpEnrol`) confirms the enrollment, accepting one step of clock drift either way and advancing the stored counter so a code
+cannot be replayed inside its own step. A code sent after the pending secret has lapsed finds nothing to confirm, so the page offers to start
+again and tells the user to remove the entry they added, as the replacement page does (§3c).
 
 **A wrong code costs a guess, spent before it is compared.** `failed_attempts` is incremented by the statement that admits the guess, so parallel
 attempts each spend one rather than all comparing against a count none has written; past `maxAttempts` even a correct code is refused.
@@ -298,9 +303,9 @@ rotated key rather than an abandoned attempt.
 
 ## 5. Email change takes two links
 
-**A change of address takes two links, and only the second one moves the account.** `accountRoutes`' `emailChangeSubmit` mints a sealed, short-lived
-token and defers delivery of a link built by your `confirmUrl`. The page then says a confirmation has been sent — a 200 with a notice, not a
-redirect, because nothing has changed yet.
+**A change of address takes two links, and only the second one moves the account.** `defineAccountRoutes`' `emailChangeSubmit` mints a sealed,
+short-lived token and defers delivery of a link built by your `confirmUrl`. The page then says a confirmation has been sent — a 200 with a notice,
+not a redirect, because nothing has changed yet.
 
 **An account may ask for a change once per cooldown.** A request inside `AuthEmailChangeOptions.cooldownMs` of the account's last one —
 `AUTH_EMAIL_CHANGE_COOLDOWN_MS` unless set — is refused as `too-soon` and sends nothing, and the page asks the visitor to try again in a few
@@ -328,6 +333,14 @@ neither the nonce store nor the account. `confirm` decodes it, burns it through 
 — and only then acts on the stage it read. An `approve` token defers the second mail and answers `forwarded`, whose `sentTo` names the new address
 the second link went to. A `move` token writes the address and marks it verified in one statement, answering `moved`.
 
+**Each link names the request it belongs to, so a newer request or a completed change retires it.** The token carries, beside its stage, user
+and address, the address key the account held and the `email_change_requested_at` stamp the request's cooldown claim wrote, each field
+base64url-encoded so no value can shift another. An `approve` token is refused as `stale` unless the account still holds both, and the `move`
+stage's `changeEmail` writes only `WHERE email_key = ? AND email_change_requested_at = ?`, so a row that has moved on changes nothing and answers
+`stale` too. A newer request rewrites the stamp, and a completed move rewrites the key; either one retires every link minted before it, with the
+same mails and the same clicks. `stale` is internal like every other reason: the confirm page maps it to copy telling the visitor to use the
+latest email.
+
 **Forge renders the form, and the pages around it are yours.** `EmailChangeConfirmView` is the `POST` form for the stage `inspect` read. The
 pages around it render in the app's own document shell, because that shell belongs to the app rather than to the mount
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6). Both handlers, and the success and failure arms of `confirm`, are [`src/auth/README.md`][auth-readme]'s.
@@ -350,7 +363,7 @@ mail, which is not necessarily one the account was signed in on. Render the `mov
 
 ## 6. Administrators manage accounts under guards
 
-`adminRoutes`' `users.list` lists and searches accounts by cursor; `users.edit` carries the role, status and delete controls. Each control is
+`defineAdminRoutes`' `users.list` lists and searches accounts by cursor; `users.edit` carries the role, status and delete controls. Each control is
 disabled with its own reason when the guard would refuse it, and a refusal that happens anyway comes back as a **409** naming which guard fired.
 
 **An administrator cannot deactivate or delete their own account.** The last-admin guard does not catch it — a deployment with two admins would
@@ -391,11 +404,11 @@ where the route also runs `require-auth`, as `admin.elevate` does. On a route wi
 
 ## 7. Sessions and security events
 
-**`accountRoutes`' `sessions` page lists the user's live sessions, and signs any other one out.** Each row shows the device, when it signed in, when
-it was last used and the factor it last stepped up with, and marks the session the page is read from. A row's sign-out posts the session's public id
-to `sessionRevoke` as a form field, so one CSRF token serves every row. "Sign out everywhere else" posts to `sessionsRevokeOthers`, and both `POST`s
-sit in the `account` group behind `require-fresh-step-up`. An id the user does not hold answers 404, and so does the current session's own id, which
-only sign-out ends. The factors page links the list, and adding it to your app's navbar is yours ([`AUTH_MOUNTING.md`][am-5] §5).
+**`defineAccountRoutes`' `sessions` page lists the user's live sessions, and signs any other one out.** Each row shows the device, when it signed
+in, when it was last used and the factor it last stepped up with, and marks the session the page is read from. A row's sign-out posts the session's
+public id to `sessionRevoke` as a form field, so one CSRF token serves every row. "Sign out everywhere else" posts to `sessionsRevokeOthers`, and
+both `POST`s sit in the `account` group behind `require-fresh-step-up`. An id the user does not hold answers 404, and so does the current session's
+own id, which only sign-out ends. The factors page links the list, and adding it to your app's navbar is yours ([`AUTH_MOUNTING.md`][am-5] §5).
 
 **The device is a coarse label, never the client's own words.** A label such as "Firefox on macOS" is read off `User-Agent` at sign-in against a
 fixed table of browser and platform names, and is absent where neither is recognized. Neither the user agent nor an IP address is stored.
@@ -458,15 +471,17 @@ belongs to the account. So an attacker can ask for a code for someone else's add
 account's guesses there. Until the guess window (`AUTH_OTP_GUESS_WINDOW_MS`) reopens, the owner's own code is refused, and sign-in tells them only
 that it did not match (§2b).
 
-A request made once the cooldown (`AUTH_OTP_COOLDOWN_MS` by default) has run also replaces the live code with one mailed to the owner but bound to
-the asker's browser, so the owner's code stops working. This is accepted: it grants no guess the account's budget does not already allow, and a
-budget per browser would give every new browser fresh guesses at the account. A rate limit on the sign-in group (above) narrows how often one
-caller can do it.
+**One account's codes share one cooldown and one cap, whichever browser asks.** A request inside the cooldown (`AUTH_OTP_COOLDOWN_MS` by default)
+of the account's last code is refused from every browser, so no number of sessions sends more mail than one. A request from a new browser is also
+refused while `AUTH_OTP_MAX_PENDING` other browsers hold a live code, and a browser's own resend never is. Both are refusals an attacker who knows
+the address can hold on the owner's behalf: the cooldown by asking once per cooldown, the cap by keeping that many codes alive. Under the default
+lifetime and cooldown the cap never refuses what the cooldown admits; an app that lengthens the one or shortens the other can reach it. A rate
+limit on the sign-in group (above) narrows how often one caller can do either.
 
 **Under D1 read replication, a revocation can lag on another device.** A session ended from one device is a deleted row, and a read on another
-device can land on a replica that has not seen the delete yet. With `d1Sessions` and a bookmark carrier, that device's reads start from its own last
-bookmark or from any replica, so it can stay signed in until the replica catches up. Without read replication every read reaches the primary, and a
-revocation holds on the next request. How the bookmark carrier routes a read is [`STORAGE_BINDINGS.md`][sb-1g] §1g.
+device can land on a replica that has not seen the delete yet. With `createD1Sessions` and a bookmark carrier, that device's reads start from its
+own last bookmark or from any replica, so it can stay signed in until the replica catches up. Without read replication every read reaches the
+primary, and a revocation holds on the next request. How the bookmark carrier routes a read is [`STORAGE_BINDINGS.md`][sb-1g] §1g.
 
 ---
 
@@ -554,7 +569,7 @@ code is spent on getting in, so the repair is the next thing the user is shown.
 ### 9e. The administrator's reset is the last resort
 
 **The reset deletes the user's factors, passkeys, recovery codes and sessions, and revokes every bearer token they hold, in one batch.** The
-control is on the account's admin factors page and posts to `adminRoutes`' `users.resetFactors`, which sits in `admin.users`, so
+control is on the account's admin factors page and posts to `defineAdminRoutes`' `users.resetFactors`, which sits in `admin.users`, so
 `require-fresh-step-up` admits only an administrator who stepped up recently.
 
 **This is the one path below the second-factor minimum (§3c), and the one that lets an account in on less than it needed before.** It is for a user

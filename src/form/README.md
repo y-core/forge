@@ -59,7 +59,7 @@ const ContactSchema = v.strictObject({
 
 const contactAction = defineAction(routes.contact, {
   schema: ContactSchema,
-  turnstile: { verify: () => ({ expectedAction: "contact" }) },
+  turnstile: { action: "contact" },
   handle: async (data) => {
     await sendEmail(data);
     return fragmentResponse(renderSuccess("Thanks — we'll be in touch."));
@@ -187,12 +187,12 @@ verifies the token after those checks; a route's own middleware runs after the t
 
 ## Wiring CSRF without the chain
 
-An app that registers its middleware with `app.use` itself mounts `csrfMintStage` after its session middleware. `subject: "session"` is the
-chain's to resolve, and `csrfMintStage` throws on it, so pass a resolver that reads the session:
+An app that registers its middleware with `app.use` itself mounts `createCsrfMintStage` after its session middleware. `subject: "session"` is the
+chain's to resolve, and `createCsrfMintStage` throws on it, so pass a resolver that reads the session:
 
 ```ts
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
-import { csrfMintStage } from "@y-core/forge/form";
+import { createCsrfMintStage } from "@y-core/forge/form";
 import { createAnonymousSession, sessionCtx } from "@y-core/forge/session";
 
 app.use(
@@ -204,7 +204,7 @@ app.use(
 );
 app.use(
   "*",
-  csrfMintStage<AppEnv>({
+  createCsrfMintStage<AppEnv>({
     ring: csrfRing,
     subject: (c) => sessionCtx.get(c).id,
   }),
@@ -381,10 +381,11 @@ carrying `{ status: 413 }`.
 
 ## Turning on Turnstile
 
-`turnstile: {}` on `defineAction` is the whole opt-in: the secret comes from `TURNSTILE_SECRET_KEY`, the token is pinned to the request's own
-hostname, and `CF-Connecting-IP` goes to siteverify when the request carries one. `secretKey` and `verify` override those defaults, `verify`
-merged over them. Render the widget's site key from `readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page and the check
-read one place. A missing or blank key answers 500 naming it.
+`turnstile: { action }` on `defineAction` is the whole opt-in: the token is pinned to `action`, which the form's widget renders as `data-action`,
+the secret comes from `TURNSTILE_SECRET_KEY`, the token is pinned to the request's own hostname, and `CF-Connecting-IP` goes to siteverify when
+the chain sets `trustCfHeaders: true` and the request carries one. `secretKey` and `expectedHostname` replace those defaults, and `verify` merges
+further constraints over them. Render the widget's site key from `readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page
+and the check read one place. A missing or blank key answers 500 naming it.
 
 ---
 
@@ -419,8 +420,9 @@ policy, the latter matching whatever field the widget writes.
 default, and a `verify()` returning its own `signal` wins over that.
 
 To submit forms locally against Cloudflare's published testing secrets, run the app with [`forge cf dev`][cf-dev] and set one of those secrets
-as the secret key. Under it the hostname, action and cdata checks are skipped for a testing secret, and for nothing else; every other build
-compares them ([`INPUT_VALIDATION.md`][iv-4a] §4a).
+as the secret key. Under it the hostname, action and cdata checks are skipped for a testing secret, and for nothing else. Every other build
+throws on a testing secret before calling siteverify, naming the fix: a real secret key, or an armed build through `forge cf dev`
+([`INPUT_VALIDATION.md`][iv-4a] §4a).
 
 ---
 
@@ -441,7 +443,8 @@ without it ([`FORGE_ERRORS.md`][fe-1c] §1c, [`INPUT_VALIDATION.md`][iv-4b] §4b
 
 **Pass the Turnstile secret as `secretKey`, never the site key**, and read both from bindings, the secret key through
 `secret("TURNSTILE_SECRET_KEY")` ([`INPUT_VALIDATION.md`][iv-4a] §4a, [`SECURITY_HARDENING.md`][sh-8] §8). For tests, Cloudflare's always-pass
-keys are `TURNSTILE_TEST_KEYS` in `@y-core/forge/testing/form`.
+keys are `TURNSTILE_TEST_KEYS` in `@y-core/forge/testing/form`; a test that verifies outside an armed build uses ordinary keys and stubs siteverify,
+since a testing secret throws there.
 
 ---
 

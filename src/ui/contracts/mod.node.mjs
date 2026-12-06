@@ -41,12 +41,12 @@ function hxBaseName(attribute) {
   const unprefixed = lower.startsWith("data-") ? lower.slice("data-".length) : lower;
   return unprefixed.split(":")[0] ?? unprefixed;
 }
+function isHandlerAttr(attribute) {
+  return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
+}
 function isBindAttrRefused(attribute) {
   const lower = attribute.toLowerCase();
-  const base = hxBaseName(attribute);
-  const isHxOn = base.startsWith("hx-on");
-  const isHxScript = HX_SCRIPT_ATTRS.has(base);
-  return lower.startsWith("on") || isHxOn || isHxScript || lower === "srcdoc" || lower === "style";
+  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(hxBaseName(attribute)) || lower === "srcdoc" || lower === "style";
 }
 function safeBindAttrValue(attribute, value) {
   if (!URL_BOUND_ATTRS.has(attribute.toLowerCase())) return value;

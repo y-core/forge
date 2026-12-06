@@ -7,7 +7,7 @@ import { createLogger } from "./logger";
 import { serializeError } from "./serialize-error";
 import type { Logger, LogLevel, RequestLoggerOptions } from "./types";
 
-/** Typed accessor for the per-request logger that `requestLogger` sets on the context. @public */
+/** Typed accessor for the per-request logger that `createRequestLogger` sets on the context. @public */
 export const requestLog = contextVar<Logger>("logger");
 
 /** The context's request logger bound to `source`, or `fallback` when no request logger is set. @internal */
@@ -23,7 +23,7 @@ function levelForStatus(status: number): LogLevel {
 }
 
 /** Middleware that creates a per-request child logger and emits one summary record per request. @public */
-export function requestLogger<Bindings = Record<string, unknown>>(options: RequestLoggerOptions<Bindings>): Middleware {
+export function createRequestLogger<Bindings = Record<string, unknown>>(options: RequestLoggerOptions<Bindings>): Middleware {
   return async (context, next) => {
     const c = getAppContext<Bindings>(context);
     const minLevel = typeof options.minLevel === "function" ? options.minLevel(c) : options.minLevel;

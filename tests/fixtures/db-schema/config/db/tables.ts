@@ -61,14 +61,19 @@ export interface AuthNoncesRow {
   expires_at: number;
 }
 
+export interface AuthOtpBudgetRow {
+  user_id: number[];
+  last_issued_at: number;
+  attempts: number;
+  window_started_at: number | null;
+}
+
 export interface AuthOtpStateRow {
   user_id: number[];
+  binding: number[];
   token: string;
-  attempts: number;
   issued_at: number;
   expires_at: number;
-  window_started_at: number | null;
-  binding: number[] | null;
 }
 
 export interface AuthRecoveryCodesRow {
@@ -122,6 +127,7 @@ export interface Tables {
   auth_factors: AuthFactorsRow;
   auth_identity_links: AuthIdentityLinksRow;
   auth_nonces: AuthNoncesRow;
+  auth_otp_budget: AuthOtpBudgetRow;
   auth_otp_state: AuthOtpStateRow;
   auth_recovery_codes: AuthRecoveryCodesRow;
   auth_security_events: AuthSecurityEventsRow;

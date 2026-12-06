@@ -78,8 +78,8 @@ describe("parseAuthData — the attested credential segment", () => {
     expect(bytesToHex(parsed.data.attested.publicKeyBytes)).toBe(COSE_KEY_HEX);
   });
 
-  it("reports no attested credential when the flag is clear, whatever follows", async () => {
-    const parsed = parseAuthData(await authData({ flags: FLAG.up, trailing: COSE_KEY_HEX }));
+  it("reports no attested credential when the flag is clear, reading a following map as extensions", async () => {
+    const parsed = parseAuthData(await authData({ flags: FLAG.up | FLAG.ed, trailing: COSE_KEY_HEX }));
     expect(parsed.ok && parsed.data.attested).toBeUndefined();
   });
 
@@ -93,6 +93,73 @@ describe("parseAuthData — the attested credential segment", () => {
     const rpIdHash = bytesToHex(await sha256(RP_ID));
     const broken = hexToBytes(`${rpIdHash}4100000000${AAGUID_HEX}0002aabb${"ff"}`);
     expect(parseAuthData(broken)).toEqual({ ok: false, error: "unsupported-key" });
+  });
+});
+
+describe("parseAuthData — what may follow the last segment", () => {
+  /** `{"credProtect": 2}`, an extensions map an authenticator writes. */
+  const EXTENSIONS_HEX = "a16b6372656450726f7465637402";
+
+  // The ED flag is the only declaration of what follows: clear, the data ends at the key (or the header);
+  // set, exactly one extensions map follows and ends it.
+  it("accepts data that ends where its flags say, and refuses every other ending as malformed", async () => {
+    const rows: readonly { name: string; flags: number; attested: boolean; trailing: string; expected: string }[] = [
+      { name: "AT, ED clear, ends at the key", flags: FLAG.up | FLAG.at, attested: true, trailing: "", expected: "accepted" },
+      { name: "AT and ED clear, ends at the header", flags: FLAG.up, attested: false, trailing: "", expected: "accepted" },
+      { name: "AT and ED, one map", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: EXTENSIONS_HEX, expected: "accepted" },
+      { name: "AT and ED, one empty map", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "a0", expected: "accepted" },
+      { name: "ED alone, one map", flags: FLAG.up | FLAG.ed, attested: false, trailing: EXTENSIONS_HEX, expected: "accepted" },
+
+      { name: "AT, ED clear, a byte after the key", flags: FLAG.up | FLAG.at, attested: true, trailing: "00", expected: "malformed" },
+      { name: "AT, ED clear, an undeclared map", flags: FLAG.up | FLAG.at, attested: true, trailing: EXTENSIONS_HEX, expected: "malformed" },
+      { name: "AT and ED clear, a byte after the header", flags: FLAG.up, attested: false, trailing: "00", expected: "malformed" },
+      { name: "AT and ED clear, a key after the header", flags: FLAG.up, attested: false, trailing: COSE_KEY_HEX, expected: "malformed" },
+      { name: "AT and ED clear, an undeclared map", flags: FLAG.up, attested: false, trailing: EXTENSIONS_HEX, expected: "malformed" },
+      {
+        name: "AT and ED, a byte after the map",
+        flags: FLAG.up | FLAG.at | FLAG.ed,
+        attested: true,
+        trailing: `${EXTENSIONS_HEX}00`,
+        expected: "malformed",
+      },
+      { name: "ED alone, a byte after the map", flags: FLAG.up | FLAG.ed, attested: false, trailing: `${EXTENSIONS_HEX}00`, expected: "malformed" },
+      { name: "AT and ED, no map", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "", expected: "malformed" },
+      { name: "ED alone, no map", flags: FLAG.up | FLAG.ed, attested: false, trailing: "", expected: "malformed" },
+      {
+        name: "AT and ED, two maps",
+        flags: FLAG.up | FLAG.at | FLAG.ed,
+        attested: true,
+        trailing: `${EXTENSIONS_HEX}${EXTENSIONS_HEX}`,
+        expected: "malformed",
+      },
+      { name: "ED alone, two maps", flags: FLAG.up | FLAG.ed, attested: false, trailing: `${EXTENSIONS_HEX}a0`, expected: "malformed" },
+      { name: "AT and ED, an integer, not a map", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "01", expected: "malformed" },
+      { name: "AT and ED, an array, not a map", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "80", expected: "malformed" },
+      {
+        name: "AT and ED, a map cut short",
+        flags: FLAG.up | FLAG.at | FLAG.ed,
+        attested: true,
+        trailing: EXTENSIONS_HEX.slice(0, -2),
+        expected: "malformed",
+      },
+      {
+        name: "AT and ED, a map with a float key",
+        flags: FLAG.up | FLAG.at | FLAG.ed,
+        attested: true,
+        trailing: "a1f9420001",
+        expected: "malformed",
+      },
+      { name: "AT and ED, a map holding a tag", flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "a101c103", expected: "malformed" },
+    ];
+    for (const row of rows) {
+      const parsed = parseAuthData(await authData({ flags: row.flags, attested: row.attested, trailing: row.trailing }));
+      expect(`${row.name}: ${parsed.ok ? "accepted" : parsed.error}`).toBe(`${row.name}: ${row.expected}`);
+    }
+  });
+
+  it("refuses trailing bytes through verifyAuthData, before any expectation is judged", async () => {
+    const bytes = await authData({ flags: FLAG.up | FLAG.at, attested: true, trailing: "00" });
+    expect(await verifyAuthData(bytes, EXPECTED)).toEqual({ ok: false, error: "malformed" });
   });
 });
 

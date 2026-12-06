@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
 import { Route } from "@remix-run/fetch-router/routes";
@@ -14,7 +14,9 @@ import { requestLog } from "../../logging/request-logger";
 import type { Logger } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { createAnonymousSession } from "../../session/anonymous";
+import { createD1Client } from "../../storage/db/client";
 import type { KVNamespace } from "../../storage/kv/types";
+import { fakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
 import { fakeKV } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
@@ -26,6 +28,7 @@ import { createEmailChangeFlow } from "../flows/email-change";
 import { createSigninFlow } from "../flows/signin";
 import { createSignupFlow } from "../flows/signup";
 import { importAuthKeyRing } from "../keys/ring";
+import { createChallengeStore } from "../stores/challenges";
 import type {
   AuthFactor,
   AuthFactorKind,
@@ -39,9 +42,9 @@ import type {
 } from "../types";
 import { createAuthGuards, requireAuth } from "./guards";
 import { authCtx } from "./identity";
-import { authEnrolmentPaths, authPaths } from "./paths";
+import { authEnrolmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthWebOptions } from "./types";
 import {
   attrOf,
@@ -52,7 +55,11 @@ import {
   fakeAuthServices,
   fakeAuthServicesResolver,
   fakeAuthSessionStore,
-  fakeChallengeStore,
+  fakeAuthSiteverify,
+  FAKE_TURNSTILE,
+  restoreAuthSiteverify,
+  SOLVED_TURNSTILE_FIELD,
+  solvedTurnstile,
   textOf,
 } from "./web.fixture";
 
@@ -63,6 +70,8 @@ interface ResilienceEnv extends Record<string, unknown> {
 }
 
 const ORIGIN = "http://localhost";
+
+afterEach(restoreAuthSiteverify);
 const EMAIL_CODE = "123456";
 const RING_ROOTS = [
   "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65",
@@ -82,10 +91,10 @@ const PROTECTED_PREFIXES = ["/account", "/admin", "/auth/enrol", MEMBER_PAGE];
 const UNUSABLE_NOTICE = "This sign-in method can&#39;t be checked right now. Choose another method below.";
 const RECOVERY_UNRECOGNISED_NOTICE = "That recovery code did not match. Check it and try again.";
 
-const authMap = authRoutes("/auth");
-const accountMap = accountRoutes("/account");
-const adminMap = adminRoutes("/admin");
-const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+const authMap = defineAuthRoutes("/auth");
+const accountMap = defineAccountRoutes("/account");
+const adminMap = defineAdminRoutes("/admin");
+const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 interface HeldCode {
   readonly userId: string;
@@ -129,14 +138,17 @@ function memoryAuth() {
         deactivatedAt: null,
         createdAt: at,
         updatedAt: at,
+        emailChangeRequestedAt: null,
       };
       users.push(user);
       return ok(user);
     },
     setWebAuthnIdIfAbsent: async () => ok(null),
     markEmailVerified: async (id, at) => ok(patchUser(id, { emailVerifiedAt: at })),
-    claimEmailChange: () => Promise.resolve(ok(true)),
-    changeEmail: async (id, email, emailKey, at) => {
+    claimEmailChange: async (id, at) => ok(patchUser(id, { emailChangeRequestedAt: at })),
+    changeEmail: async (id, email, emailKey, at, held) => {
+      const holder = users.find((user) => user.id === id);
+      if (!holder || holder.emailKey !== held.emailKey || holder.emailChangeRequestedAt !== held.requestedAt) return ok(false);
       const moved = patchUser(id, { email, emailKey, emailVerifiedAt: at, updatedAt: at });
       for (const [key, row] of sessionStore.rows) if (row.userId === id) sessionStore.rows.delete(key);
       return ok(moved);
@@ -312,6 +324,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
     clear: () => Promise.resolve(ok()),
   };
   const nonces: NonceStore = { markConsumed: () => Promise.resolve(ok(true)) };
+  const challenges = createChallengeStore(createD1Client(fakeAuthD1([]) as never));
   const mail: AuthMessage[] = [];
   const emailChange = createEmailChangeFlow({
     keys: ring,
@@ -333,13 +346,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
       second: {
         offered: [
           {
-            service: createTotpAppFactor({
-              keys: ring,
-              factors: store.factorStore,
-              challenges: fakeChallengeStore(),
-              issuer: "Forge",
-              account: (userId) => userId,
-            }),
+            service: createTotpAppFactor({ keys: ring, factors: store.factorStore, challenges, issuer: "Forge", account: (userId) => userId }),
             requirement,
           },
         ],
@@ -377,6 +384,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
     icon: fakeAuthIcon,
     settledPath: paths.account.factors(),
     now: () => clock.now,
+    turnstile: FAKE_TURNSTILE,
   };
 
   const invariant: Middleware = async (context, next) => {
@@ -466,12 +474,13 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
-/** The action and CSRF token of the form in `html` posting to `path`, as a browser would read them. */
-function formOf(html: string, path: string): { readonly action: string; readonly token: string } {
+/** The action, CSRF token and Turnstile action of the form in `html` posting to `path`, as a browser would read them. */
+function formOf(html: string, path: string): { readonly action: string; readonly token: string; readonly challenge: string | undefined } {
   const block = html.split("<form").find((part) => new URL(/action="([^"]*)"/.exec(part)?.[1] ?? "/", ORIGIN).pathname === path) ?? "";
   return {
     action: (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&"),
     token: /name="_csrf" value="([^"]+)"/.exec(block)?.[1] ?? "",
+    challenge: /data-action="([^"]+)"/.exec(block)?.[1],
   };
 }
 
@@ -493,9 +502,12 @@ function visitor(h: Harness) {
     return send(action, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }, body });
   }
 
+  /** Posts the form in `html`, its challenge solved as a browser's would be. */
   function submit(html: string, path: string, fields: Record<string, string>): Promise<Response> {
-    const { action, token } = formOf(html, path);
-    return post(action, fields, token);
+    const { action, token, challenge } = formOf(html, path);
+    if (challenge === undefined) return post(action, fields, token);
+    fakeAuthSiteverify(solvedTurnstile(challenge));
+    return post(action, { ...fields, ...SOLVED_TURNSTILE_FIELD }, token);
   }
 
   async function form(url: string, fields: Record<string, string>): Promise<Response> {
@@ -554,6 +566,12 @@ async function signIn(v: Visitor, email: string, from = "/auth/signin"): Promise
   return locationOf(await v.form(started.headers.get("location") ?? "", { code: EMAIL_CODE }));
 }
 
+/** `page` once its setup button is pressed: the begin form posted, and the page read again with the pending secret on it. */
+async function begun(v: Visitor, page: string): Promise<string> {
+  await v.submit(await (await v.get(page)).text(), `${page}/begin`, {});
+  return (await v.get(page)).text();
+}
+
 interface Enrolled {
   readonly userId: string;
   readonly secret: string;
@@ -567,7 +585,7 @@ async function enrolled(h: Harness, email: string, codes = true): Promise<Enroll
   await v.form("/auth/signup", { email });
   const signedIn = locationOf(await v.form("/auth/verify", { code: EMAIL_CODE }));
   const page = signedIn.location === "/auth/enrol/totp" ? "/auth/enrol/totp" : "/account/totp";
-  const html = await (await v.get(page)).text();
+  const html = await begun(v, page);
   const secret = textOf(html, "code", 'data-ref="totp-secret"');
   await v.submit(html, page, { code: await authenticator(h, secret) });
   const stepped = locationOf(await v.form("/auth/verify", { code: await authenticator(h, secret) }));
@@ -621,7 +639,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
 
     expect(locationOf(await v.remove("/account/totp", "/account/totp"))).toEqual({ status: 303, location: "/account/totp" });
     expect(locationOf(await v.get("/account/totp"))).toEqual({ status: 303, location: "/auth/enrol/totp" });
-    const enrolPage = await (await v.get("/auth/enrol/totp")).text();
+    const enrolPage = await begun(v, "/auth/enrol/totp");
     const secret = textOf(enrolPage, "code", 'data-ref="totp-secret"');
     const reenrolled = await v.submit(enrolPage, "/auth/enrol/totp", { code: await authenticator(h, secret) });
     expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/auth/verify" });
@@ -665,7 +683,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const recovered = await v.form("/auth/verify?factor=recovery-code", { code: ada.codes[2] ?? "" });
     expect(locationOf(recovered)).toEqual({ status: 303, location: "/account/factors?recovered=1" });
     expect(locationOf(await v.remove("/account/totp", "/account/totp"))).toEqual({ status: 303, location: "/account/totp" });
-    const enrolPage = await (await v.get("/account/totp")).text();
+    const enrolPage = await begun(v, "/account/totp");
     const secret = textOf(enrolPage, "code", 'data-ref="totp-secret"');
     const reenrolled = await v.submit(enrolPage, "/account/totp", { code: await authenticator(h, secret) });
     expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/account/recovery-codes" });
@@ -718,9 +736,8 @@ describe("the failure matrix: a lost value never locks an account out, and never
     expect(locationOf(recovered)).toEqual({ status: 303, location: "/account/factors?recovered=1" });
     expect(locationOf(await v.get("/account/factors?recovered=1"))).toEqual({ status: 303, location: "/auth/enrol/totp" });
 
-    const enrolPage = await v.get("/auth/enrol/totp");
-    expect(enrolPage.status).toBe(200);
-    const enrolHtml = await enrolPage.text();
+    expect((await v.get("/auth/enrol/totp")).status).toBe(200);
+    const enrolHtml = await begun(v, "/auth/enrol/totp");
     const secret = textOf(enrolHtml, "code", 'data-ref="totp-secret"');
     expect(locationOf(await v.submit(enrolHtml, "/auth/enrol/totp", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
@@ -833,7 +850,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     expect(locationOf(await v.get("/account/factors"))).toEqual({ status: 302, location: "/auth/signin?next=%2Faccount%2Ffactors" });
     const back = visitor(h);
     expect(await signIn(back, "ada@example.com")).toEqual({ status: 303, location: "/auth/enrol/totp" });
-    const enrolHtml = await (await back.get("/auth/enrol/totp")).text();
+    const enrolHtml = await begun(back, "/auth/enrol/totp");
     const secret = textOf(enrolHtml, "code", 'data-ref="totp-secret"');
     expect(locationOf(await back.submit(enrolHtml, "/auth/enrol/totp", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
@@ -946,6 +963,70 @@ describe("revocation reaches the sessions the acting request cannot see", () => 
       moved: "moved",
       requester: { status: 302, location: "/auth/signin?next=%2Fapp%2Fmember" },
       other: { status: 302, location: "/auth/signin?next=%2Fapp%2Fmember" },
+    });
+  });
+});
+
+describe("a wrong authenticator code, over the real factor, reloads the pending secret it was checked against", () => {
+  /** A code none of the steps the drift window reaches at `h`'s clock accepts for `secret`, found rather than assumed. */
+  async function wrongCode(h: Harness, secret: string): Promise<string> {
+    const step = Math.floor(h.clock.now / 1000);
+    const live = await Promise.all([-30, 0, 30].map((offset) => totpCode(base32Decode(secret), step + offset)));
+    return ["000000", "111111", "222222", "333333"].find((candidate) => !live.includes(candidate)) ?? "";
+  }
+
+  const secretOf = (html: string) => textOf(html, "code", 'data-ref="totp-secret"');
+
+  it("keeps the enrolment's secret through a refused code and a reload, and enrols on a code from it", async () => {
+    const h = await harness("mandatory");
+    const v = visitor(h);
+    await v.form("/auth/signup", { email: "ada@example.com" });
+    expect(locationOf(await v.form("/auth/verify", { code: EMAIL_CODE }))).toEqual({ status: 303, location: "/auth/enrol/totp" });
+    const page = await begun(v, "/auth/enrol/totp");
+    const secret = secretOf(page);
+
+    const refused = await v.submit(page, "/auth/enrol/totp", { code: await wrongCode(h, secret) });
+    const refusedHtml = await refused.text();
+    const reloaded = await (await v.get("/auth/enrol/totp")).text();
+    const confirmed = await v.submit(reloaded, "/auth/enrol/totp", { code: await authenticator(h, secret) });
+
+    expect({
+      begun: secret.length > 0,
+      refused: { status: refused.status, secret: secretOf(refusedHtml), error: textOf(refusedHtml, "p", 'data-slot="field-error"') },
+      reloaded: secretOf(reloaded),
+      confirmed: locationOf(confirmed),
+    }).toEqual({
+      begun: true,
+      refused: { status: 422, secret, error: "That code did not match. Enter the code your app shows now." },
+      reloaded: secret,
+      confirmed: { status: 303, location: "/auth/verify" },
+    });
+  });
+
+  it("keeps the replacement's pending secret through a refused code and a reload, and replaces the app on a code from it", async () => {
+    const h = await harness("optional");
+    const ada = await enrolled(h, "ada@example.com");
+    const unstarted = await (await ada.v.get("/account/totp/replace")).text();
+    const page = await begun(ada.v, "/account/totp/replace");
+    const next = secretOf(page);
+
+    const refused = await ada.v.submit(page, "/account/totp/replace", { code: await wrongCode(h, next) });
+    const refusedHtml = await refused.text();
+    const reloaded = await (await ada.v.get("/account/totp/replace")).text();
+    const replaced = await ada.v.submit(reloaded, "/account/totp/replace", { code: await authenticator(h, next) });
+
+    expect({
+      unstarted: { begin: textOf(unstarted, "button", 'data-ref="totp-begin"'), secret: secretOf(unstarted) },
+      fresh: next.length > 0 && next !== ada.secret,
+      refused: { status: refused.status, secret: secretOf(refusedHtml), error: textOf(refusedHtml, "p", 'data-slot="field-error"') },
+      reloaded: secretOf(reloaded),
+      replaced: locationOf(replaced),
+    }).toEqual({
+      unstarted: { begin: "Set up the new app", secret: "" },
+      fresh: true,
+      refused: { status: 422, secret: next, error: "That code did not match. Enter the code your app shows now." },
+      reloaded: next,
+      replaced: { status: 303, location: "/account/totp" },
     });
   });
 });

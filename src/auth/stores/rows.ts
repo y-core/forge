@@ -125,6 +125,7 @@ export function readUser(row: UserRow): AuthUser {
     deactivatedAt: row.deactivated_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    emailChangeRequestedAt: row.email_change_requested_at,
   };
 }
 

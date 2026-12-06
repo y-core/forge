@@ -8,6 +8,8 @@ import { TURNSTILE_SCRIPT_SRC } from "../../../ui/contracts/turnstile-contract";
 import { Announcer } from "../../../ui/core/announcer";
 import { fakeAuthCredential, fakeAuthIcon, fakeAuthUser, fakeAuthWebPaths } from "../web.fixture";
 import { AdminUserEditView, AUTH_ADMIN_USER_EDIT_ID } from "./admin-user-edit";
+import { ApprovalView, AUTH_APPROVAL_ID } from "./approval";
+import { AUTH_EMAIL_CHANGE_ID, EmailChangeView } from "./email-change";
 import { AUTH_PASSKEY_EDIT_ID, PasskeyEditView } from "./passkey-edit";
 import { AUTH_PASSKEY_LIST_ID, PasskeyListView } from "./passkey-list";
 import { AUTH_SIGNIN_ID, SigninView } from "./signin";
@@ -267,8 +269,8 @@ const signin = (fieldError?: string) =>
     icon: fakeAuthIcon,
   });
 
-/** What Cloudflare does when the deferred challenge passes: write the token input into the live widget, then call back. */
-const completeChallenge = (page: Page, token: string) =>
+/** What Cloudflare does when the deferred challenge passes: write the token input into the live widget under `rootId`, then call back. */
+const completeChallenge = (page: Page, token: string, rootId = AUTH_SIGNIN_ID) =>
   page.evaluate(
     ({ value, root }) => {
       const input = document.createElement("input");
@@ -278,7 +280,7 @@ const completeChallenge = (page: Page, token: string) =>
       document.querySelector(`#${root} [data-ref='turnstile']`)?.appendChild(input);
       window.authTurnstileCalls.callback?.(value);
     },
-    { value: token, root: AUTH_SIGNIN_ID },
+    { value: token, root: rootId },
   );
 
 const challengeCounts = (page: Page) =>
@@ -344,5 +346,85 @@ test.describe("auth htmx form — sign-in under Turnstile", () => {
     await page.locator(`#${AUTH_SIGNIN_ID} button[type='submit']`).click();
     await expect.poll(() => page.evaluate(() => window.authTurnstileCalls.executes)).toBe(2);
     expect(posts).toHaveLength(1);
+  });
+});
+
+const emailChange = (fieldError?: string) =>
+  EmailChangeView({
+    currentEmail: "ada@example.com",
+    submitPath: PATHS.account.emailChangeSubmit(),
+    accountPath: PATHS.account.passkeys(),
+    csrfToken: TOKEN,
+    fieldError,
+    turnstile: { siteKey: "site-key", action: "auth-email-change" },
+    icon: fakeAuthIcon,
+  });
+
+test.describe("auth htmx form — email change under Turnstile", () => {
+  test("holds the press until the challenge issues a token, then swaps the 422 re-render over the card", async ({ page }) => {
+    const refusal = "Verification failed. Please try again.";
+    const posts: string[] = [];
+    await page.route(
+      (url) => url.href.startsWith(TURNSTILE_SCRIPT_SRC),
+      (route) => route.fulfill({ contentType: "application/javascript", body: FAKE_TURNSTILE_SCRIPT }),
+    );
+    await mount(page, await render(jsx("main", { children: [emailChange(), Announcer({})] })), EXPOSE_SCOPED);
+    await page.route(`${ORIGIN}${PATHS.account.emailChangeSubmit()}`, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      posts.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 422, contentType: "text/html", body: await render(emailChange(refusal)) });
+    });
+    await page.evaluate(() => {
+      window.forgeResume.resume();
+      window.forgeHtmx.htmx.process(document.body);
+    });
+    await expect.poll(() => page.evaluate(() => window.authTurnstileCalls?.renders ?? 0)).toBe(1);
+    await page.locator("#field-email").fill("new@example.com");
+
+    await page.locator(`#${AUTH_EMAIL_CHANGE_ID} button[type='submit']`).click();
+    await expect.poll(() => page.evaluate(() => window.authTurnstileCalls.executes)).toBe(1);
+    expect(posts).toEqual([]);
+
+    await completeChallenge(page, "token-1", AUTH_EMAIL_CHANGE_ID);
+    await expect(page.locator(`#${AUTH_EMAIL_CHANGE_ID} #field-email-error`)).toHaveText(refusal);
+    await expect(page.locator(`#${AUTH_EMAIL_CHANGE_ID}`)).toHaveCount(1);
+    expect(new URLSearchParams(posts[0]).get("cf-turnstile-response")).toBe("token-1");
+  });
+});
+
+const APPROVAL_PATH = "/approve";
+
+const approval = (fieldError?: string) =>
+  ApprovalView({ submitPath: APPROVAL_PATH, csrfToken: TOKEN, fieldError, turnstile: { siteKey: "site-key", action: "approval" } });
+
+test.describe("auth htmx form — administrator approval under Turnstile", () => {
+  test("holds the press until the challenge issues a token, then swaps the 422 re-render over the card", async ({ page }) => {
+    const refusal = "Approval failed. Please try again.";
+    const posts: string[] = [];
+    await page.route(
+      (url) => url.href.startsWith(TURNSTILE_SCRIPT_SRC),
+      (route) => route.fulfill({ contentType: "application/javascript", body: FAKE_TURNSTILE_SCRIPT }),
+    );
+    await mount(page, await render(jsx("main", { children: [approval(), Announcer({})] })), EXPOSE_SCOPED);
+    await page.route(`${ORIGIN}${APPROVAL_PATH}`, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      posts.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 422, contentType: "text/html", body: await render(approval(refusal)) });
+    });
+    await page.evaluate(() => {
+      window.forgeResume.resume();
+      window.forgeHtmx.htmx.process(document.body);
+    });
+    await expect.poll(() => page.evaluate(() => window.authTurnstileCalls?.renders ?? 0)).toBe(1);
+    await page.locator("#field-code").fill("not-the-code");
+
+    await page.locator(`#${AUTH_APPROVAL_ID} button[type='submit']`).click();
+    await expect.poll(() => page.evaluate(() => window.authTurnstileCalls.executes)).toBe(1);
+    expect(posts).toEqual([]);
+
+    await completeChallenge(page, "token-1", AUTH_APPROVAL_ID);
+    await expect(page.locator(`#${AUTH_APPROVAL_ID} #field-code-error`)).toHaveText(refusal);
+    await expect(page.locator(`#${AUTH_APPROVAL_ID}`)).toHaveCount(1);
+    expect(new URLSearchParams(posts[0]).get("cf-turnstile-response")).toBe("token-1");
   });
 });

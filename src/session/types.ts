@@ -5,14 +5,14 @@ import type { CookieAttributes } from "../http/types";
 
 declare const kSessionMiddleware: unique symbol;
 
-/** A middleware that puts the visitor's `Session` on `sessionCtx`, as `createAnonymousSession` and `sessionMiddleware` return it; the chain's `session` slot takes nothing else. @public */
+/** A middleware that puts the visitor's `Session` on `sessionCtx`, as `createAnonymousSession` and `createSessionMiddleware` return it; the chain's `session` slot takes nothing else. @public */
 export type SessionMiddleware = Middleware & {
   /** The session cookie's `maxAge` in seconds, or `undefined` where it sets none. */
   readonly maxAge: number | undefined;
   readonly [kSessionMiddleware]: true;
 };
 
-/** Options for `sessionMiddleware`. @public */
+/** Options for `createSessionMiddleware`. @public */
 export interface SessionCookieOptions {
   /** Re-issues the cookie on every request that carries one, pushing changed attributes to clients holding a valid session; makes every such response uncacheable. */
   reissue?: boolean;

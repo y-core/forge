@@ -3,7 +3,7 @@ export { fakeAuthD1 } from "./auth-fakes";
 export type { CollectedExecutionContext, TestContextOptions } from "./types";
 export { collectExecutionContext, createTestContext, mockExecutionContext, nullLogger } from "./context";
 export { mintTestCsrfToken } from "./csrf";
-export { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys";
+export { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 export type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";
 export { fakeAssetsFetcher, fakeCacheStorage, fakeD1, fakeKV, fakeR2 } from "./fakes";
 export type { CapturedLogs } from "./types";

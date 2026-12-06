@@ -176,17 +176,18 @@ describe("createHandlerFactory — params typed from the route", () => {
     expect(await res.text()).toBe("42");
   });
 
-  it("types a captured param as a string in an action's handle and its turnstile verify", async () => {
-    fakeSiteverify({ success: true, hostname: "tasks.example" });
+  it("types a captured param as a string in an action's handle and its turnstile expectedHostname", async () => {
+    fakeSiteverify({ success: true, hostname: "tasks.example", action: "save-task" });
     const verifiedFor: string[] = [];
     const app = new Forge<TestEnv>();
     const action = defineAction(routes.saveTask, {
       schema: NameSchema,
       turnstile: {
         secretKey: () => "test-secret",
-        verify: (c) => {
+        action: "save-task",
+        expectedHostname: (c) => {
           verifiedFor.push(c.params.taskId);
-          return { expectedHostname: "tasks.example" };
+          return "tasks.example";
         },
       },
       handle: (data, c) => text(`${data.name}@${c.params.taskId}`),

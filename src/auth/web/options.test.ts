@@ -6,9 +6,11 @@ import type { AppContext } from "../../context/types";
 import { CSRF_HEADER_DEFAULT } from "../../form/constants";
 import { csrfMinterCtx } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
+import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { createTestContext } from "../../testing/context";
 import { TURNSTILE_ACTION_PATTERN } from "../../ui/contracts/turnstile-contract";
 import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
+import { APPROVAL_TURNSTILE_ACTION } from "./approval";
 import {
   AUTH_TURNSTILE_ACTIONS,
   authCsrfHeader,
@@ -20,10 +22,11 @@ import {
   authSettledPath,
   authTurnstileCheck,
   authTurnstileWidget,
+  requireAuthTurnstile,
   turnstileCheckFor,
   turnstileWidgetFor,
 } from "./options";
-import type { AuthTurnstileFlow, AuthTurnstileOptions } from "./types";
+import type { AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import { fakeAuthServices, fakeAuthWebOptions } from "./web.fixture";
 
 function context(url: string): AppContext {
@@ -171,7 +174,7 @@ describe("authCsrfHeader", () => {
   });
 });
 
-const FLOWS: readonly AuthTurnstileFlow[] = ["signin", "signup", "verify", "resend"];
+const FLOWS: readonly AuthTurnstileFlow[] = ["signin", "signup", "verify", "resend", "emailChange"];
 
 const KEYS = { siteKey: "site-key-public", secretKey: "secret-key-private" };
 
@@ -187,39 +190,17 @@ function guarded(turnstile: Partial<AuthTurnstileOptions> = {}) {
 }
 
 describe("authTurnstileCheck and authTurnstileWidget", () => {
-  it("answer undefined for every flow when the deployment configured no turnstile", async () => {
+  it("throw naming `auth/web` and `turnstile` for every flow when options cast past the type carry none", async () => {
     const c = context("https://app.example/auth/signin");
-    const answers = [];
+    const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+    const options = untyped as unknown as AuthWebOptions;
     for (const flow of FLOWS) {
-      answers.push({
-        flow,
-        check: await authTurnstileCheck(c, fakeAuthWebOptions(), flow),
-        widget: await authTurnstileWidget(c, fakeAuthWebOptions(), flow),
-      });
+      await expect(authTurnstileCheck(c, options, flow)).rejects.toThrow("auth/web: no `turnstile` was passed");
+      await expect(authTurnstileWidget(c, options, flow)).rejects.toThrow("auth/web: no `turnstile` was passed");
     }
-    expect(answers).toEqual(FLOWS.map((flow) => ({ flow, check: undefined, widget: undefined })));
   });
 
-  it("answer undefined for a flow outside `flows`, and a check and widget for the one inside it", async () => {
-    const c = context("https://app.example/auth/signup");
-    const options = guarded({ flows: ["signup"] });
-    const covered = [];
-    for (const flow of FLOWS) {
-      covered.push({
-        flow,
-        check: (await authTurnstileCheck(c, options, flow)) !== undefined,
-        widget: (await authTurnstileWidget(c, options, flow)) !== undefined,
-      });
-    }
-    expect(covered).toEqual([
-      { flow: "signin", check: false, widget: false },
-      { flow: "signup", check: true, widget: true },
-      { flow: "verify", check: false, widget: false },
-      { flow: "resend", check: false, widget: false },
-    ]);
-  });
-
-  it("cover all four flows when `flows` is omitted, each bound to its own action", async () => {
+  it("bind every flow to its own action", async () => {
     const c = context("https://app.example/auth/verify");
     const options = guarded();
     const bound = [];
@@ -235,7 +216,22 @@ describe("authTurnstileCheck and authTurnstileWidget", () => {
       { flow: "signup", check: "auth-signup", widget: "auth-signup" },
       { flow: "verify", check: "auth-verify", widget: "auth-verify" },
       { flow: "resend", check: "auth-resend", widget: "auth-resend" },
+      { flow: "emailChange", check: "auth-email-change", widget: "auth-email-change" },
     ]);
+  });
+});
+
+describe("requireAuthTurnstile", () => {
+  it("answers the options' own turnstile", () => {
+    const options = guarded();
+    expect(requireAuthTurnstile("caller", options)).toBe(options.turnstile);
+  });
+
+  it("throws naming the caller when options cast past the type carry none", () => {
+    const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+    expect(() => requireAuthTurnstile("createSigninActions", untyped as unknown as AuthWebOptions)).toThrow(
+      "createSigninActions: no `turnstile` was passed",
+    );
   });
 });
 
@@ -257,8 +253,9 @@ describe("authTurnstileCheck", () => {
     });
   });
 
-  it("with neither keys nor verify, reads the secret off the bindings and the constraints off the request", async () => {
+  it("with neither keys nor verify, reads the secret off the bindings and the constraints off a request whose chain trusts Cloudflare headers", async () => {
     const c = boundContext("https://app.example/auth/signin", { "CF-Connecting-IP": "203.0.113.7" });
+    cfHeadersTrustedCtx.set(c, true);
 
     expect(await authTurnstileCheck(c, fakeAuthWebOptions({ turnstile: {} }), "signin")).toEqual({
       secretKey: "secret-from-env",
@@ -344,8 +341,8 @@ describe("turnstileCheckFor and turnstileWidgetFor", () => {
 });
 
 describe("AUTH_TURNSTILE_ACTIONS", () => {
-  it("names every flow with an action Cloudflare accepts, and no two flows alike", () => {
-    const actions = FLOWS.map((flow) => AUTH_TURNSTILE_ACTIONS[flow]);
+  it("names every flow with an action Cloudflare accepts, and no two flows alike nor alike the approval prompt's", () => {
+    const actions = [...FLOWS.map((flow) => AUTH_TURNSTILE_ACTIONS[flow]), APPROVAL_TURNSTILE_ACTION];
     expect({
       outside: actions.filter((action) => !TURNSTILE_ACTION_PATTERN.test(action)),
       distinct: new Set(actions).size === actions.length,

@@ -186,9 +186,9 @@ These look wrong and are correct.
 | `[--tone:var(--color-…)]` arbitrary-property classes, and `bg-(--tone)` reading them | The tone mechanism, not a stray arbitrary value: `toneVariants` sets the properties and one recipe per appearance reads them — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `state-invalid` or `cursor-pointer` passed as a separate `cn` argument, outside the base literal | Not an untidy call: the narrower recipe's group is a subset of an earlier one's, so folding it into the literal deletes it — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `data-size` on `Avatar`, `Turnstile`, or a field control | A presentational attribute carrying a chosen value, not a state hook — it is declared beside the state table rather than in it — [`STATE_ATTRIBUTES.md`][sa-2] §2 |
-| `hx-on:*` emitted verbatim while every bare `on*` attribute is dropped, and a `js:`-prefixed `hx-vals`/`hx-headers` left as a raw string | A ratified fail-open exception: the renderer's `on*` filter does not reach `hx-on:click`, and a `js:` value is one htmx evaluates, so the control is that the value be developer-authored — [`HTMX.md`][h-7b] §7b, [`BOUNDARIES.md`][b-5c] §5c |
+| A `js:`-prefixed `hx-vals`/`hx-headers` left as a raw string | A ratified fail-open exception: a `js:` value is one htmx evaluates, so the control is that the value be developer-authored — [`HTMX.md`][h-7b] §7b, [`BOUNDARIES.md`][b-5c] §5c |
 | A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][b-5c] §5c |
-| A URL-valued `hx-*` attribute left unsanitized beside an `href` that is not | Deliberate: `safeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request — [`HTMX.md`][h-7a] §7a |
+| A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `safeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
 
 ---
 
@@ -284,7 +284,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [floor]: ../src/ui/design/floor.md
 [fs-10]: ./FORGE_STRUCTURE.md#10-stylesheets-take-the-source-comment-forms
 [fs-4a]: ./FORGE_STRUCTURE.md#4a-re-export-rules-for-facade-namespaces
-[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ./HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [iv-1a]: ./INPUT_VALIDATION.md#1a-v-namespace--complete-valibot-re-export
 [iv-3a]: ./INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes

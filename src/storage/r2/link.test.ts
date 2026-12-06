@@ -7,7 +7,7 @@ import type { KeyRing, KeyRingResolver } from "../../crypto/keyring/types";
 import { requestLog } from "../../logging/request-logger";
 import { nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
-import { signedObjectKey, signedObjectLink } from "./link";
+import { signedObjectKey, createSignedObjectGuard } from "./link";
 import { createSignedObjectUrl } from "./signing";
 import type { SignedObjectLinkOptions, SignedUrlFailure } from "./types";
 
@@ -38,7 +38,7 @@ function linkApp(options: SignedObjectLinkOptions, { withLogger = true } = {}): 
       return next();
     });
   }
-  app.use("*", signedObjectLink(options));
+  app.use("*", createSignedObjectGuard(options));
   mapHandler(app, "GET", "/download", (c) => {
     const key = signedObjectKey.get(c);
     reached.push(key);
@@ -59,7 +59,7 @@ function withParam(url: string, name: string, value: string | null): string {
   return pathOf(parsed);
 }
 
-describe("signedObjectLink", () => {
+describe("createSignedObjectGuard", () => {
   let ring: KeyRing;
   let retiredRing: KeyRing;
   let rotatedRing: KeyRing;
@@ -159,6 +159,76 @@ describe("signedObjectLink", () => {
       expect(res.status).toBe(403);
       expect(await res.text()).toBe("Forbidden");
       expect(reached).toEqual([]);
+    });
+  });
+
+  describe("route binding", () => {
+    function twoRouteApp(options: SignedObjectLinkOptions): LinkApp {
+      const { app, warnings, reached, errors } = linkApp(options);
+      mapHandler(app, "GET", "/invoices", (c) => {
+        const key = signedObjectKey.get(c);
+        reached.push(`invoices:${key}`);
+        return new Response(key);
+      });
+      return { app, warnings, reached, errors };
+    }
+
+    function onPath(url: string, pathname: string): string {
+      const parsed = new URL(url);
+      parsed.pathname = pathname;
+      return pathOf(parsed);
+    }
+
+    it("admits a link on the route it was minted for", async () => {
+      const { app, reached } = twoRouteApp({ ring: () => ring });
+      const res = await app.request(pathOf(signed));
+      expect({ status: res.status, body: await res.text(), reached }).toEqual({ status: 200, body: OBJECT_KEY, reached: [OBJECT_KEY] });
+    });
+
+    it("refuses a link minted for one route on another route sharing the ring, with a bare 403 and invalid-signature logged", async () => {
+      const { app, warnings, reached } = twoRouteApp({ ring: () => ring });
+      const res = await app.request(onPath(signed, "/invoices"));
+      expect({ status: res.status, body: await res.text(), reached, warnings }).toEqual({
+        status: 403,
+        body: "Forbidden",
+        reached: [],
+        warnings: [["storage.signed-link.refused", { refusal: "invalid-signature" }]],
+      });
+    });
+
+    it("admits a link minted under the route's scope on every path the middleware guards", async () => {
+      const { app, reached } = twoRouteApp({ ring: () => ring, scope: "objects" });
+      const scoped = await createSignedObjectUrl(ring, BASE, OBJECT_KEY, { scope: "objects" });
+      const download = await app.request(pathOf(scoped));
+      const invoices = await app.request(onPath(scoped, "/invoices"));
+      expect({ statuses: [download.status, invoices.status], reached }).toEqual({
+        statuses: [200, 200],
+        reached: [OBJECT_KEY, `invoices:${OBJECT_KEY}`],
+      });
+    });
+
+    const scopedRefusals: { name: string; mint: () => Promise<string> }[] = [
+      { name: "a link bound to its path", mint: () => createSignedObjectUrl(ring, BASE, OBJECT_KEY) },
+      { name: "a link minted under another scope", mint: () => createSignedObjectUrl(ring, BASE, OBJECT_KEY, { scope: "avatars" }) },
+    ];
+
+    for (const { name, mint } of scopedRefusals) {
+      it(`refuses ${name} on a scoped route, with a bare 403 and invalid-signature logged`, async () => {
+        const { app, warnings, reached } = twoRouteApp({ ring: () => ring, scope: "objects" });
+        const res = await app.request(pathOf(await mint()));
+        expect({ status: res.status, body: await res.text(), reached, warnings }).toEqual({
+          status: 403,
+          body: "Forbidden",
+          reached: [],
+          warnings: [["storage.signed-link.refused", { refusal: "invalid-signature" }]],
+        });
+      });
+    }
+
+    it("throws a RangeError at construction for an empty scope", () => {
+      const construct = () => createSignedObjectGuard({ ring: () => ring, scope: "" });
+      expect(construct).toThrow(RangeError);
+      expect(construct).toThrow(new RangeError("createSignedObjectGuard: scope must not be empty — omit it to bind each link to its request path"));
     });
   });
 
@@ -263,16 +333,16 @@ describe("signedObjectLink", () => {
     interface AppEnv {
       readonly OBJECT_SECRET: string;
     }
-    const UNWRAP = "signedObjectLink: pass the `(env) => importKeyRing(…)` function itself, not `createKeyRingResolver(…)`";
+    const UNWRAP = "createSignedObjectGuard: pass the `(env) => importKeyRing(…)` function itself, not `createKeyRingResolver(…)`";
 
     it("is refused at bun check whatever Bindings it was made under, and throws at construction", () => {
       const inferred = () =>
-        signedObjectLink({
+        createSignedObjectGuard({
           // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
           ring: createKeyRingResolver(() => ring),
         });
       const typed = () =>
-        signedObjectLink<AppEnv>({
+        createSignedObjectGuard<AppEnv>({
           // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
           ring: createKeyRingResolver<AppEnv>((env) => importKeyRing([env.OBJECT_SECRET])),
         });
@@ -280,14 +350,14 @@ describe("signedObjectLink", () => {
       expect(typed).toThrow(new Error(UNWRAP));
     });
 
-    it("cast past the type, throws at construction naming signedObjectLink and the fix", () => {
+    it("cast past the type, throws at construction naming createSignedObjectGuard and the fix", () => {
       const wrapped = createKeyRingResolver<AppEnv>(() => ring) as unknown as KeyRingResolver<AppEnv>;
-      expect(() => signedObjectLink<AppEnv>({ ring: wrapped })).toThrow(new Error(UNWRAP));
+      expect(() => createSignedObjectGuard<AppEnv>({ ring: wrapped })).toThrow(new Error(UNWRAP));
     });
 
     it("leaves a plain env resolver accepted, admitting a link signed under the env's secret", async () => {
       const app = new Forge<AppEnv>(nullLogger);
-      app.use("*", signedObjectLink<AppEnv>({ ring: (env) => importKeyRing([env.OBJECT_SECRET]) }));
+      app.use("*", createSignedObjectGuard<AppEnv>({ ring: (env) => importKeyRing([env.OBJECT_SECRET]) }));
       mapHandler(app, "GET", "/download", (c) => new Response(signedObjectKey.get(c)));
       const res = await app.request(pathOf(signed), {}, { OBJECT_SECRET: SECRET });
       expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: OBJECT_KEY });
@@ -301,11 +371,11 @@ describe("signedObjectLink", () => {
 
     it("refuses a binding AppEnv does not declare at bun check, and takes one it does", () => {
       const missing = () =>
-        signedObjectLink<AppEnv>({
+        createSignedObjectGuard<AppEnv>({
           // @ts-expect-error — `OBJECT_SECRETS` is not a binding of AppEnv
           ring: (env) => importKeyRing([env.OBJECT_SECRETS]),
         });
-      const declared = () => signedObjectLink<AppEnv>({ ring: (env) => importKeyRing([env.OBJECT_SECRET]) });
+      const declared = () => createSignedObjectGuard<AppEnv>({ ring: (env) => importKeyRing([env.OBJECT_SECRET]) });
       void [missing, declared];
     });
   });

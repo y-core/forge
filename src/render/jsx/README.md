@@ -195,13 +195,15 @@ Nothing else imports it, and a project whose `jsxImportSource` is configured nev
 [`UI_SSR_COMPONENTS.md`][usc-1a] §1a's.
 
 **URL-bearing attributes are sanitized for you, and `hx-*` attributes are not.** `href`, `src`, `action` and their kin go through `safeUrl` at
-render time ([`SECURITY_HARDENING.md`][sh-2d] §2d); why no htmx attribute is in that set is [`HTMX.md`][h-7a] §7a's.
+render time, as do the values of an SVG `<set>` or `<animate>` that targets `href` ([`SECURITY_HARDENING.md`][sh-2d] §2d). An htmx request verb
+whose value begins `js:` or `javascript:` is dropped instead; why no htmx attribute is collapsed to `"#"` is [`HTMX.md`][h-7a] §7a's.
 
 **Spreading a props bag cannot inject an attribute.** A key that is not a well-formed attribute name is dropped rather than emitted, so an untrusted
 key like `" onmouseover"` never reaches the output. The values under trusted keys are still yours to vet.
 
-**An `on*` attribute never renders.** Any attribute whose name starts with `on`, in any case, is dropped, so `onclick` cannot carry script.
-`hx-on:*` is outside that test and renders verbatim ([`HTMX.md`][h-7b] §7b).
+**An event-handler attribute never renders.** An attribute whose name starts with `on`, and every `hx-on` spelling — `hx-on:click`, `hx-on-click`,
+`hx-on::load`, `hx-on_click`, `data-hx-on:click` — is dropped in any case, and no prop brings one back. A handler you wrote yourself reaches the
+page only inside `rawHtml` markup ([`HTMX.md`][h-7b] §7b).
 
 **A computed tag name is validated.** Rendering an element whose tag is not a legal HTML tag name throws rather than emitting broken markup.
 
@@ -223,7 +225,7 @@ An attribute listed in `ENUMERATED_ATTRS` (`src/render/jsx/render-to-string.ts`)
 
 [fe-3]: ../../../docs/FORGE_ERRORS.md#3-htmlresponse-html-tag-and-escapehtml
 [fe-3c]: ../../../docs/FORGE_ERRORS.md#3c-escapehtml-where-nothing-auto-escapes
-[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [html-readme]: ../../html/README.md
 [http-readme]: ../../http/README.md

@@ -1,3 +1,5 @@
+import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../../crypto/primitives/base64";
+import { utf8Decode, utf8Encode } from "../../crypto/primitives/bytes";
 import { createLogger } from "../../logging/logger";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
@@ -16,18 +18,42 @@ const MIN_TTL_MS = 60_000;
 const MAX_TTL_MS = 86_400_000;
 const MIN_COOLDOWN_MS = 60_000;
 const MAX_COOLDOWN_MS = 86_400_000;
-const PAYLOAD_SEPARATOR = " ";
+const PAYLOAD_SEPARATOR = ".";
+const PAYLOAD_FIELDS = 5;
 
-function readPayload(payload: string): { stage: AuthEmailChangeStage; userId: string; address: string } | undefined {
-  const first = payload.indexOf(PAYLOAD_SEPARATOR);
-  if (first < 0) return undefined;
-  const second = payload.indexOf(PAYLOAD_SEPARATOR, first + 1);
-  if (second < 0) return undefined;
-  const stage = payload.slice(0, first);
+/** What one link authorizes, and the account state it was minted against. */
+interface EmailChangeLink {
+  readonly stage: AuthEmailChangeStage;
+  readonly userId: string;
+  /** The address key the account held when the request was made. */
+  readonly heldKey: string;
+  /** The request's stamp, which a newer request overwrites. */
+  readonly requestedAt: number;
+  readonly address: string;
+}
+
+// Each field is base64url, whose alphabet holds no separator, so no value can carry one and shift
+// the fields after it.
+function writePayload(link: EmailChangeLink): string {
+  return [link.stage, link.userId, link.heldKey, String(link.requestedAt), link.address]
+    .map((field) => base64urlEncode(utf8Encode(field)))
+    .join(PAYLOAD_SEPARATOR);
+}
+
+function readPayload(payload: string): EmailChangeLink | undefined {
+  const fields: string[] = [];
+  for (const encoded of payload.split(PAYLOAD_SEPARATOR)) {
+    const bytes = base64urlDecodeCanonicalOrNull(encoded);
+    if (bytes === null) return undefined;
+    fields.push(utf8Decode(bytes));
+  }
+  if (fields.length !== PAYLOAD_FIELDS) return undefined;
+  const [stage = "", userId = "", heldKey = "", stamp = "", address = ""] = fields;
   if (stage !== "approve" && stage !== "move") return undefined;
-  const address = payload.slice(second + 1);
+  const requestedAt = Number(stamp);
+  if (!Number.isSafeInteger(requestedAt) || String(requestedAt) !== stamp) return undefined;
   if (address.length === 0) return undefined;
-  return { stage, userId: payload.slice(first + 1, second), address };
+  return { stage, userId, heldKey, requestedAt, address };
 }
 
 /** Builds the email-change flow. It produces no `Response` and touches no `Session` — `auth/web` owns both. @public */
@@ -50,8 +76,8 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
   });
   const logger = options.logger ?? createLogger("auth/flows");
 
-  function mint(stage: AuthEmailChangeStage, userId: string, address: string, at: number): Promise<string> {
-    return encodeAuthToken(options.keys, "identity", [stage, userId, address].join(PAYLOAD_SEPARATOR), ttlMs, { now: at });
+  function mint(link: EmailChangeLink, at: number): Promise<string> {
+    return encodeAuthToken(options.keys, "identity", writePayload(link), ttlMs, { now: at });
   }
 
   async function deliver(to: string, token: string, expiresAt: number): Promise<AuthIssueOutcome> {
@@ -69,38 +95,34 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
     });
   }
 
-  async function forward(userId: string, address: string, at: number): Promise<{ sentTo: string; expiresAt: number }> {
-    const token = await mint("move", userId, address, at);
+  async function forward(link: EmailChangeLink, at: number): Promise<{ sentTo: string; expiresAt: number }> {
+    const token = await mint({ ...link, stage: "move" }, at);
     const expiresAt = at + ttlMs;
-    options.defer(settled(deliver(address, token, expiresAt)));
-    return { sentTo: address, expiresAt };
+    options.defer(settled(deliver(link.address, token, expiresAt)));
+    return { sentTo: link.address, expiresAt };
   }
 
-  async function move(
-    userId: string,
-    address: string,
-    at: number,
-  ): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason | AuthStoreError>> {
-    const found = await options.users.findById(userId);
+  async function move(link: EmailChangeLink, at: number): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason | AuthStoreError>> {
+    const found = await options.users.findById(link.userId);
     if (!found.ok) return err(found.error);
     if (!found.data) return err("unrecognised");
     if (found.data.deactivatedAt !== null) return err("deactivated");
 
-    const emailKey = normalizeEmail(address);
-    const changed = await options.users.changeEmail(userId, address, emailKey, at);
+    const emailKey = normalizeEmail(link.address);
+    const changed = await options.users.changeEmail(link.userId, link.address, emailKey, at, {
+      emailKey: link.heldKey,
+      requestedAt: link.requestedAt,
+    });
     // The unique index catching the address in the meantime is the enumeration answer `request`
     // withheld, so it is folded into the same refusal an unknown account gets.
     if (!changed.ok) return err(changed.error.code === "conflict" ? "unrecognised" : changed.error);
-    if (!changed.data) return err("unrecognised");
+    if (!changed.data) return err("stale");
 
     deliverAuthSecurityNotice(options, found.data.email, { type: "email-changed", factorKind: null, at });
-    return ok({ status: "moved", user: { ...found.data, email: address, emailKey, emailVerifiedAt: at, updatedAt: at } });
+    return ok({ status: "moved", user: { ...found.data, email: link.address, emailKey, emailVerifiedAt: at, updatedAt: at } });
   }
 
-  async function read(
-    token: string,
-    at: number,
-  ): Promise<Result<{ stage: AuthEmailChangeStage; userId: string; address: string }, AuthEmailChangeReason>> {
+  async function read(token: string, at: number): Promise<Result<EmailChangeLink, AuthEmailChangeReason>> {
     const decoded = await decodeAuthToken(options.keys, "identity", token, { now: at });
     if (!decoded.ok) return err(decoded.error === "expired" ? "expired" : "unrecognised");
     const payload = readPayload(decoded.data.payload);
@@ -122,11 +144,13 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       if (!claimed.ok) return err("unavailable");
       if (!claimed.data) return err("too-soon");
 
-      if (found.data.emailVerifiedAt === null) return ok(await forward(userId, address, at));
+      // The claim stamped the row with `at`, so the link names the request it belongs to.
+      const link: EmailChangeLink = { stage: "approve", userId, heldKey: found.data.emailKey, requestedAt: at, address };
+      if (found.data.emailVerifiedAt === null) return ok(await forward(link, at));
 
       // The first link goes to the address the account already holds, so a stolen cookie cannot move
       // the account to the thief's inbox; answering it only forwards a second link to the new one.
-      const token = await mint("approve", userId, address, at);
+      const token = await mint(link, at);
       const expiresAt = at + ttlMs;
       options.defer(settled(deliver(found.data.email, token, expiresAt)));
       return ok({ expiresAt, sentTo: found.data.email });
@@ -149,13 +173,14 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       if (!fresh.ok) return err("unavailable");
       if (!fresh.data) return err("consumed");
 
-      if (payload.stage === "move") return move(payload.userId, payload.address, at);
+      if (payload.stage === "move") return move(payload, at);
 
       const found = await options.users.findById(payload.userId);
       if (!found.ok) return err(found.error);
       if (!found.data) return err("unrecognised");
       if (found.data.deactivatedAt !== null) return err("deactivated");
-      return ok({ status: "forwarded", ...(await forward(payload.userId, payload.address, at)) });
+      if (found.data.emailKey !== payload.heldKey || found.data.emailChangeRequestedAt !== payload.requestedAt) return err("stale");
+      return ok({ status: "forwarded", ...(await forward(payload, at)) });
     },
   };
 }

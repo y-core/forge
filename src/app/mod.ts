@@ -9,8 +9,8 @@ export { createErrorPage } from "./error-page";
 export { Forge } from "./forge-app";
 export type { HandlerFactory } from "./types";
 export { createHandlerFactory } from "./handler-factory";
-export type { HealthCheckFn, HealthChecks } from "./types";
-export { createHealthChecks, healthCheck } from "./health";
+export type { HealthCheckAccess, HealthCheckFn, HealthChecks } from "./types";
+export { createHealthChecks, createHealthCheck, serveLiveness } from "./health";
 export type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareCsrfPolicy, MiddlewareGlobal, MiddlewareGuardGroup } from "./types";
 export { applyMiddlewareChain } from "./middleware-chain";
 export type { RefuseAsFragmentOptions, RefusalPanel } from "./types";
@@ -18,7 +18,7 @@ export { refuseAsFragment, refuseAsProblem } from "./refusal";
 export type { MetaOptions, MetaTag, OgType, PageMeta, RobotsDirective } from "./types";
 export { mergeMeta, metaTags } from "./meta";
 export type { PageShell, ShellDocument, ShellSlot } from "./types";
-export { pageShell, renderShell } from "./shell";
+export { createPageShell, renderShell } from "./shell";
 export { readTurnstileKey } from "./turnstile";
 export type {
   ActionDefinition,

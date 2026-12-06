@@ -150,6 +150,13 @@ describe("decodeCosePublicKey", () => {
     expect(decoded.bytesRead).toBeLessThan(bytes.length);
   });
 
+  // The A-1 key: `alg` written as -50 under label 3, then as -7 under a half-float 3.0. Read last-wins,
+  // the -7 would override the -50 and the key would decode as ES256.
+  it("refuses a key whose second `alg` hides behind a float label", () => {
+    const bytes = hexToBytes(`a6` + `0102` + `033831` + `f9420026` + `2001` + `215820${X_HEX}` + `225820${Y_HEX}`);
+    expect(() => decodeCosePublicKey(bytes)).toThrow("cborDecodeFirst: a map key must be an integer or a text string");
+  });
+
   it("refuses CBOR that is not a map", () => {
     expect(() => decodeCosePublicKey(hexToBytes("83010203"))).toThrow("decodeCosePublicKey: a COSE_Key must be a CBOR map");
   });

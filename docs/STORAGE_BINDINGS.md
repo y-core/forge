@@ -36,7 +36,7 @@ audience: consumer
 - §3a `createObjectStore` wraps a backend, not a bucket: backend in, typed store out
 - §3b serveObject — direct response from a backend: statuses and Content-Disposition
 - §3c Signed URLs for secure object access: the key ring, length-prefixed HMAC, the verdict and retention
-- §3d r2Backend — storage backend adapter: the testable seam
+- §3d createR2Backend — storage backend adapter: the testable seam
 - §3e Binding validation for R2: the R2 form of the pattern
 - §4 Binding resolve/validate pattern: the shared lifecycle contract
 - §4a Resolve and validate are separate functions: validate as middleware, resolve at request time
@@ -157,7 +157,7 @@ migrations needs files, wrangler, the apply lock and the undo, and refusing to s
 
 These surfaces build on the read:
 
-- `schemaHealthMonitor({ binding })` is middleware that observes once per isolate and again once `recheckMs` (default `SCHEMA_RECHECK_MS` in
+- `createSchemaHealthMonitor({ binding })` is middleware that observes once per isolate and again once `recheckMs` (default `SCHEMA_RECHECK_MS` in
   `src/storage/db/health.ts`) has passed, keyed on the env object the way `validateBindings` is, and logs one `d1.schema.health` record per
   observation — `warn` on `mismatch` and on `unavailable`, `info` otherwise — with `{ state, recorded, actual }`. An absent binding logs
   `d1.schema.health.skipped`, a thrown read logs `d1.schema.health.failed`; every path calls `next()`. **The observation is handed to
@@ -165,9 +165,10 @@ These surfaces build on the read:
   request of an isolate shall not pay for two D1 reads and a hash. Read the log as "this isolate saw this", not as a fact about one request. **Drift
   beginning after an observation is seen at the next one:** a `CREATE INDEX` run against the database mid-life is logged within `recheckMs` by every
   isolate that keeps serving. Between observations a request costs one clock comparison.
-- `schemaHealthCheck(binding)` is a `healthCheck` predicate that fails only on `mismatch`; `unrecorded` and `unavailable` pass, mirroring the
-  `status --check` clause ([`DATABASE_MANAGEMENT.md`][dm-6c] §6c). A healthy verdict is held for `recheckMs` and then read again, so later drift
-  fails the check within that window; a `mismatch` is never cached, so a repair lands on the next poll.
+- `createSchemaHealthCheck(binding)` is a `createHealthCheck` predicate that fails only on `mismatch`; `unrecorded` and `unavailable` pass,
+  mirroring the `status --check` clause ([`DATABASE_MANAGEMENT.md`][dm-6c] §6c). A healthy verdict is held for `recheckMs` and then read again, so
+  later drift fails the check within that window; a `mismatch` is never cached, so a repair lands on the next poll that runs the check, which
+  `createHealthCheck` makes at most every 30 seconds ([`ROUTING_AND_MIDDLEWARE.md`][ram-2c] §2c).
 - `defineD1Binding({ name })` assembles both, with the binding check and a client, for one database bound under `name`. Its health checks are
   `<name>` (the binding is present) and `<name>:schema`. Its monitor and its `<name>:schema` check share one read per binding: the monitor reuses
   any verdict for `recheckMs`, and the check reuses only a healthy one, so it reads again on the next poll after a `mismatch`.
@@ -249,7 +250,7 @@ outbox that bridges the two is a few lines a consumer owns, not a forge helper (
 **`withSession()` is not a transaction.** It pins reads to a replica's bookmark for read-your-writes consistency; atomicity comes only from
 `batch()`.
 
-**`d1Sessions` opens one session per request, and it pays off only once read replication is on.** Read replication is set per database, in
+**`createD1Sessions` opens one session per request, and it pays off only once read replication is on.** Read replication is set per database, in
 the Cloudflare dashboard or through the D1 REST API; without it every query reaches the primary and a session changes nothing. With it, a read may
 land on a replica that has not yet seen a write.
 
@@ -323,7 +324,7 @@ Every operation is async, and a missing key reads as `null` rather than throwing
 
 ### 3a. `createObjectStore` wraps a backend, not a bucket
 
-`createObjectStore` wraps an `ObjectStorageBackend` — **not a raw `R2Bucket`**. Adapt a bucket with `r2Backend` first (§3d).
+`createObjectStore` wraps an `ObjectStorageBackend` — **not a raw `R2Bucket`**. Adapt a bucket with `createR2Backend` first (§3d).
 
 **The R2 store logs nothing per operation**: log object access at the call site or through a logging channel.
 
@@ -413,8 +414,9 @@ a signed URL. Both functions throw on the auth key ring, which `importKeyRing` d
 **A lifetime is a whole number of seconds from 1 up to `MAX_SIGNED_URL_LIFETIME`.** Signing throws on anything else — a fraction
 included, since it would mint an `exp` that verification refuses (`src/storage/r2/signing.ts`).
 
-**The HMAC covers the key id as well as the object key and expiry, each length-prefixed**, so a `|` in an object key cannot shift a field boundary
-and a `kid` moved onto another ring member fails the signature. `verifySignedObjectUrl` returns a `SignedUrlVerdict` whose `data` is the object
+**The HMAC covers the key id, the object key, the expiry and the link's context, each length-prefixed**, so a `|` in an object key cannot shift a
+field boundary and a `kid` moved onto another ring member fails the signature. The context is the URL's path, or the caller's `scope` where one is
+passed, so two routes sharing the ring refuse each other's links. `verifySignedObjectUrl` returns a `SignedUrlVerdict` whose `data` is the object
 key and whose `error` names the first check that failed.
 
 **The reason is for the operator, not the client** ([`FORGE_ERRORS.md`][fe-1c] §1c): echoing which check failed tells a caller what to change
@@ -424,17 +426,17 @@ next.
 the secret any earlier turns every unexpired link it signed into `"unknown-key"`. A leaked secret is the exception: remove it at once and accept
 that its links die.
 
-**The verdict is the only access check on a signed-URL path**: a route that serves an object without `verifySignedObjectUrl` or `signedObjectLink`
-in front of it serves that object to anyone who knows its key.
+**The verdict is the only access check on a signed-URL path**: a route that serves an object without `verifySignedObjectUrl` or
+`createSignedObjectGuard` in front of it serves that object to anyone who knows its key.
 
-### 3d. r2Backend — storage backend adapter
+### 3d. createR2Backend — storage backend adapter
 
-**`createObjectStore` and `serveObject` take a backend, never a raw bucket, so `r2Backend` adapts one** — which is what keeps the storage layer
-testable against an in-memory backend.
+**`createObjectStore` and `serveObject` take a backend, never a raw bucket, so `createR2Backend` adapts one** — which is what keeps the storage
+layer testable against an in-memory backend.
 
 ### 3e. Binding validation for R2
 
-`validateR2Binding` and `resolveObjectStore` follow §4's pattern. The resolver wraps the bucket with `r2Backend` itself.
+`validateR2Binding` and `resolveObjectStore` follow §4's pattern. The resolver wraps the bucket with `createR2Backend` itself.
 
 ---
 
@@ -474,8 +476,8 @@ wrappers over it. Its canonical home is `@y-core/forge/context`.
 from the same entry, so the two forms cannot diverge, and an app validates its whole env with one middleware rather than one per binding.
 
 **`optional: true` means an absent binding passes and a present one of the wrong shape still fails.** It relaxes presence, never shape (§4a) — the
-schema-side statement of what `rateLimit` under `forge cf dev` and the optional resolvers already do at runtime (§5a). A security-critical binding
-is never declared optional (§5b).
+schema-side statement of what `createRateLimiter` under `forge cf dev` and the optional resolvers already do at runtime (§5a). A security-critical
+binding is never declared optional (§5b).
 
 **A rate-limit binding is named in `bindings` like any other**; its window and what required or optional decides are
 [`SECURITY_HARDENING.md`][sh-4e] §4e's.
@@ -500,8 +502,8 @@ never reads a field of them, so naming a shape would pin the supertype to one pl
 
 **Testing without a real platform binding is the second thing the supertype buys, and it is why the contract is written to the consumed surface
 rather than mirroring the platform's.** An in-memory stub implementing only what forge calls satisfies the contract, so it can be handed to
-`r2Backend`, `createKVStore` or `createD1Client` directly — no `@cloudflare/workers-types` value in a test, and no fake obliged to implement a whole
-platform interface to be accepted. A contract widened to mirror the platform type would silently take that away.
+`createR2Backend`, `createKVStore` or `createD1Client` directly — no `@cloudflare/workers-types` value in a test, and no fake obliged to implement a
+whole platform interface to be accepted. A contract widened to mirror the platform type would silently take that away.
 
 <!-- rule:forge-storage-cast-in-adapter --> The adapter is the one place a platform brand that genuinely forces a cast is absorbed.
 
@@ -515,7 +517,7 @@ Running tests or `wrangler dev` without a full binding configuration leaves stor
 namespace has its own explicit handling:**
 
 - **KV logging** — select channels per request and fall back to console-only ([`STRUCTURED_LOGGING.md`][sl-2d] §2d).
-- **Rate limiting** — run the app with `forge cf dev`, under which `rateLimit` skips an absent binding (§5b).
+- **Rate limiting** — run the app with `forge cf dev`, under which `createRateLimiter` skips an absent binding (§5b).
 - **D1** — provide in-memory fakes in tests rather than branching in production code paths.
 - <!-- rule:forge-session-memory-dev-only --> **Sessions** — an isolate's memory is neither shared nor kept, so a session there is lost.
 - **Optional resolvers** — pass `required: false` to receive `null` instead of a throw.
@@ -548,6 +550,7 @@ exist before any route handler runs.
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [iv-3b]: ./INPUT_VALIDATION.md#3b-the-csrf-key-ring--import-and-rotation
 [lint-readme]: ../src/tooling/lint/README.md
+[ram-2c]: ./ROUTING_AND_MIDDLEWARE.md#2c-health-routes--serveliveness-and-createhealthcheck
 [sh-2f]: ./SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
 [sh-4b]: ./SECURITY_HARDENING.md#4b-a-missing-binding-under-forge-cf-dev
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

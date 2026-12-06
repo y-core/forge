@@ -5,17 +5,17 @@ import { RequestContext } from "../context/types";
 import { createTestContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import * as securityBarrel from "./mod";
-import { isExemptFromOriginCheck, originGuard, verifyOrigin, withExtraOrigins } from "./origin";
+import { isExemptFromOriginCheck, createOriginGuard, verifyOrigin, withExtraOrigins } from "./origin";
 import { readDevOrigins } from "./url.dev";
 
 function makeApp(allowed: string[]) {
   const app = new Forge();
-  app.use("*", originGuard(allowed));
+  app.use("*", createOriginGuard(allowed));
   mapHandler(app, "ANY", "/test", () => new Response("ok"));
   return app;
 }
 
-describe("originGuard middleware", () => {
+describe("createOriginGuard middleware", () => {
   const ALLOWED = ["https://example.com"];
 
   it("allows a request with a matching Origin", async () => {
@@ -68,7 +68,7 @@ describe("originGuard middleware", () => {
     const results: Record<string, { status: number; body: string }> = {};
     for (const method of ["options", "get", "patch", "delete", "post"]) {
       const context = createTestContext(deliveredAs(method, { headers: { Origin: "https://evil.com" } }));
-      const res = await originGuard(ALLOWED)(context as never, async () => new Response("ok"));
+      const res = await createOriginGuard(ALLOWED)(context as never, async () => new Response("ok"));
       results[method] = { status: res.status, body: await res.text() };
     }
     expect(results).toEqual({
@@ -86,7 +86,7 @@ function deliveredAs(method: string, init: RequestInit = {}): Request {
   return Object.defineProperty(new Request("https://example.com/test", init), "method", { value: method });
 }
 
-describe("originGuard on a WebSocket upgrade", () => {
+describe("createOriginGuard on a WebSocket upgrade", () => {
   const ALLOWED = ["https://example.com"];
   const UPGRADE = { Upgrade: "websocket", Connection: "Upgrade" };
 
@@ -218,7 +218,7 @@ describe("withExtraOrigins", () => {
     expect(withExtraOrigins(context, CONFIGURED)).toBe(CONFIGURED);
   });
 
-  it("leaves `originGuard` refusing a `FORGE_DEV_ORIGINS` origin in a build not armed for development", async () => {
+  it("leaves `createOriginGuard` refusing a `FORGE_DEV_ORIGINS` origin in a build not armed for development", async () => {
     const res = await makeApp(CONFIGURED).request("/test", { method: "POST", headers: { Origin: TUNNEL } }, { FORGE_DEV_ORIGINS: TUNNEL });
     expect(res.status).toBe(403);
   });

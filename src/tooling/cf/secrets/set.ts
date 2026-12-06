@@ -3,6 +3,7 @@ import process from "node:process";
 
 import { secretValueStates } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, RootSecretDefinition, SecretDefinitions } from "../../../config/types";
+import { isTurnstileTestingSecret } from "../../../form/turnstile-testing-secrets";
 import { CliError } from "../../cli/errors";
 import { readSecretInput } from "../../cli/secret-input";
 import type { CliContext } from "../../cli/types";
@@ -23,7 +24,7 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import { describeSecretsWriteFailure, readRemoteSecretNames, secretsTargets, writeSecrets } from "./remote";
+import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, readRemoteSecretNames, secretsTargets, writeSecrets } from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 /** Where `secret set` writes: `provided.json` beside the config, or one deployed Worker with the credentials that reach it. */
@@ -131,6 +132,14 @@ async function refuseUnusable(
   }
   if (fixtures?.[name] === value)
     refuse(`${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written`);
+}
+
+/** Refuses a Cloudflare Turnstile testing secret bound for a deployed Worker other than `dev`'s, which runs the strict build that throws on one. */
+function refuseTestingSecret(name: string, value: string, target: SetTarget): void {
+  if (target.kind === "local" || target.target.env === LOCAL_ENVIRONMENT || !isTurnstileTestingSecret(value)) return;
+  refuse(
+    `${name} is one of Cloudflare's Turnstile testing secrets, refused for ${target.target.scriptName}: a deployed Worker runs the strict build, where verifyTurnstile throws on a testing secret, so every form it guards would answer 500. Set the widget's real secret key from the Turnstile dashboard; nothing was written`,
+  );
 }
 
 function writeLocal(name: string, value: string, configPath: string, definitions: SecretDefinitions): string {
@@ -316,6 +325,7 @@ export async function runSecretSet(args: readonly string[], flags: SetFlags, dep
     ...(deps.output ? { output: deps.output } : {}),
   });
   await refuseUnusable(name, definition, value, configPath, flags.secrets);
+  refuseTestingSecret(name, value, target);
   const done =
     target.kind === "local"
       ? writeLocal(name, value, configPath, definitions)

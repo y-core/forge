@@ -7,7 +7,7 @@ import { RequestContext } from "@remix-run/fetch-router";
 
 import { mapHandler } from "../testing/route";
 import { createApp } from "./app";
-import { pageShell, renderShell, shellCtx } from "./shell";
+import { createPageShell, renderShell, shellCtx } from "./shell";
 import type { PageShell } from "./types";
 
 const SLOT = { mount: "auth", page: "signin", meta: { title: "Sign in" } };
@@ -42,9 +42,9 @@ describe("renderShell without a registered shell", () => {
   });
 });
 
-describe("pageShell", () => {
+describe("createPageShell", () => {
   it("links one stylesheet and loads one module script in <head> from single values, leaving <body> to the content", async () => {
-    const shell = pageShell({ stylesheet: "/app.css", script: "/app.js" });
+    const shell = createPageShell({ stylesheet: "/app.css", script: "/app.js" });
     const res = await renderShell(context(shell), <p>hi</p>, SLOT);
     expect(await res.text()).toBe(
       `<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title><link rel="stylesheet" href="/app.css">` +
@@ -53,7 +53,7 @@ describe("pageShell", () => {
   });
 
   it("keeps every stylesheet and script of a list in <head>, scripts after stylesheets, in the order given", async () => {
-    const shell = pageShell({ stylesheet: ["/a.css", "/b.css"], script: ["/a.js", "/b.js"], lang: "cy" });
+    const shell = createPageShell({ stylesheet: ["/a.css", "/b.css"], script: ["/a.js", "/b.js"], lang: "cy" });
     const body = await (await renderShell(context(shell), <p>hi</p>, SLOT)).text();
     expect(body).toBe(
       `<!DOCTYPE html><html lang="cy"><head>${HEAD}<title>Sign in</title>` +
@@ -64,7 +64,7 @@ describe("pageShell", () => {
   });
 
   it("titles each page from its own slot, so one registration serves every mount", async () => {
-    const shell = pageShell();
+    const shell = createPageShell();
     const signin = await (await renderShell(context(shell), <p>a</p>, SLOT)).text();
     const logs = await (await renderShell(context(shell), <p>b</p>, { mount: "logs", page: "logs", meta: { title: "Logs" } })).text();
     expect(signin).toBe(`<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title></head><body><p>a</p></body></html>`);

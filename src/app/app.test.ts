@@ -5,12 +5,12 @@ import { createRoutes, Route } from "@remix-run/fetch-router/routes";
 
 import { createConfig } from "../config/config";
 import { importKeyRing } from "../crypto/keyring/ring";
-import { csrfMintStage } from "../form/csrf";
+import { createCsrfMintStage } from "../form/csrf";
 import type { SerializedError } from "../logging/types";
 import { get, MatcherResourceError } from "../router/mod";
 import { createSecurityHeaders } from "../security/headers";
-import { rateLimit } from "../security/rate-limit";
-import { requestId } from "../security/request-id";
+import { createRateLimiter } from "../security/rate-limit";
+import { createRequestIdMiddleware } from "../security/request-id";
 import { mapHandler } from "../testing/route";
 import { v } from "../validation/validation";
 import { createApp } from "./app";
@@ -202,7 +202,7 @@ describe("error path carries security headers (F9)", () => {
     const ring = await importKeyRing(["9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf"]);
     const app = new Forge();
     app.use("*", createSecurityHeaders());
-    app.use("*", csrfMintStage({ ring: () => ring, subject: false }));
+    app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "POST", "/submit", () => new Response("should not reach"));
 
     const res = await app.request("/submit", {
@@ -221,7 +221,7 @@ describe("error path carries security headers (F9)", () => {
     type Env = { LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } };
     const app = new Forge<Env>();
     app.use("*", createSecurityHeaders());
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client" }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client" }));
     mapHandler(app, "POST", "/submit", () => new Response("should not reach"));
 
     const res = await app.request(
@@ -273,7 +273,7 @@ describe("invalid env is handled by the app, not thrown out of fetch", () => {
 describe("a throwing app.use guard stays inside the chain", () => {
   it("is caught by the boundary and the response still gets the pending-header flush", async () => {
     const app = new Forge();
-    app.use("*", requestId());
+    app.use("*", createRequestIdMiddleware());
     app.use("*", () => {
       throw new Error("guard exploded");
     });
@@ -290,7 +290,7 @@ describe("a throwing app.use guard stays inside the chain", () => {
 
   it("still lets a non-throwing guard chain serve a normal response", async () => {
     const app = new Forge();
-    app.use("*", requestId());
+    app.use("*", createRequestIdMiddleware());
     app.use("*", createSecurityHeaders());
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
@@ -592,7 +592,7 @@ describe("createApp — ordered wiring", () => {
 });
 
 describe("the request id on an error page", () => {
-  it("renders nothing and sets no header when the requestId middleware never ran", async () => {
+  it("renders nothing and sets no header when createRequestIdMiddleware never ran", async () => {
     const app = createApp();
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("kaboom");
@@ -604,7 +604,7 @@ describe("the request id on an error page", () => {
   });
 
   it("quotes the id the middleware assigned, and echoes it in the header", async () => {
-    const app = createApp({ middleware: (a) => a.use("*", requestId()) });
+    const app = createApp({ middleware: (a) => a.use("*", createRequestIdMiddleware()) });
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("kaboom");
     });
@@ -616,7 +616,7 @@ describe("the request id on an error page", () => {
   });
 
   it("escapes an id a trusted CF-Ray header supplied", async () => {
-    const app = createApp({ middleware: (a) => a.use("*", requestId({ trustCfHeaders: true })) });
+    const app = createApp({ middleware: (a) => a.use("*", createRequestIdMiddleware({ trustCfHeaders: true })) });
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("kaboom");
     });
@@ -628,7 +628,7 @@ describe("the request id on an error page", () => {
   it("carries no id on the out-of-chain path, where no middleware ran", async () => {
     const app = createApp({
       config: createConfig({ dbUrl: { __env: "DB_URL" } }, v.object({ dbUrl: v.string() })),
-      middleware: (a) => a.use("*", requestId()),
+      middleware: (a) => a.use("*", createRequestIdMiddleware()),
     });
     mapHandler(app, "GET", "/", () => new Response("unreachable"));
 
@@ -684,7 +684,7 @@ describe("createApp — the unmatched URL", () => {
   });
 
   it("flows the no-match answer back out through the pending-header flush", async () => {
-    const app = createApp({ middleware: (a) => a.use("*", requestId()) });
+    const app = createApp({ middleware: (a) => a.use("*", createRequestIdMiddleware()) });
 
     const res = await app.request("/missing");
     expect(res.status).toBe(404);
@@ -746,7 +746,7 @@ describe("createApp — a method mismatch, under the default `notFound`", () => 
   });
 
   it("reaches the answer through the middleware chain, so a guard's headers still land on it", async () => {
-    const app = createApp({ middleware: (a) => a.use("*", requestId()) });
+    const app = createApp({ middleware: (a) => a.use("*", createRequestIdMiddleware()) });
     mapHandler(app, "GET", "/page", () => new Response("real route"));
 
     const res = await app.request("/page", { method: "POST" });
@@ -874,7 +874,7 @@ describe("createApp — a method mismatch, under `advertise`", () => {
   });
 
   it("reaches the 405 through the middleware chain, so a guard's headers still land on it", async () => {
-    const app = createApp({ methodMismatch: "advertise", middleware: (a) => a.use("*", requestId()) });
+    const app = createApp({ methodMismatch: "advertise", middleware: (a) => a.use("*", createRequestIdMiddleware()) });
     mapHandler(app, "GET", "/page", () => new Response("real route"));
 
     const res = await app.request("/page", { method: "POST" });

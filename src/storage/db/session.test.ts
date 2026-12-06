@@ -6,7 +6,7 @@ import { createTestContext } from "../../testing/context";
 import { fakeD1 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import { resolveD1Client } from "./bindings";
-import { d1Sessions, incomingBookmark, queryableFor } from "./session";
+import { createD1Sessions, incomingBookmark, queryableFor } from "./session";
 import { sql } from "./sql";
 import type { D1Client, D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1SessionsOptions } from "./types";
 
@@ -23,7 +23,7 @@ function deliveredAs(method: string, init: RequestInit = {}): Request {
 
 function app(db: D1DatabaseLike, bookmark: D1SessionsOptions["bookmark"] | null = { header: "x-d1-bookmark" }) {
   const forge = new Forge<Env>();
-  forge.use("*", d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: bookmark ?? undefined }));
+  forge.use("*", createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: bookmark ?? undefined }));
   const handler = async (context: unknown) => {
     const client = resolveD1Client(context as never, { binding: (c: { env: Env }) => c.env.DB } as never);
     await client?.query(sql`SELECT 1`);
@@ -34,7 +34,7 @@ function app(db: D1DatabaseLike, bookmark: D1SessionsOptions["bookmark"] | null 
   return { forge, env: { DB: db } };
 }
 
-describe("d1Sessions()", () => {
+describe("createD1Sessions()", () => {
   it("starts a safe request on any replica when a carrier is set but the request carries no bookmark", async () => {
     const db = fakeD1();
     const { forge, env } = app(db);
@@ -64,7 +64,7 @@ describe("d1Sessions()", () => {
   it("resumes a GET from the bookmark the POST set in its cookie, across a 303", async () => {
     const db = fakeD1();
     const forge = new Forge<Env>();
-    forge.use("*", d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
+    forge.use("*", createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
     const client = (context: unknown) => resolveD1Client(context as never, { binding: (c: { env: Env }) => c.env.DB } as never);
     mapHandler(forge, "POST", "/signup", async (context) => {
       await client(context)?.execute(sql`INSERT INTO users (email) VALUES (${"a@example.com"})`);
@@ -87,7 +87,10 @@ describe("d1Sessions()", () => {
     for (const method of ["GET", "HEAD", "OPTIONS", "TRACE", "options", "trace", "POST", "PUT", "PATCH", "DELETE", "patch", "delete"]) {
       const db = fakeD1();
       const context = createTestContext(deliveredAs(method, { headers: { "x-d1-bookmark": BOOKMARK_1 } }), { env: { DB: db } });
-      await d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { header: "x-d1-bookmark" } })(context as never, async () => new Response("ok"));
+      await createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { header: "x-d1-bookmark" } })(
+        context as never,
+        async () => new Response("ok"),
+      );
       opened[method] = db.sessions;
     }
     const resumed = [BOOKMARK_1];
@@ -188,12 +191,12 @@ describe("d1Sessions()", () => {
     expect(throughSession).toEqual(["SELECT 1"]);
   });
 
-  it("resolves a binding to the request's session where d1Sessions opened one, else to the binding itself", async () => {
+  it("resolves a binding to the request's session where createD1Sessions opened one, else to the binding itself", async () => {
     const db = fakeD1();
     const other = fakeD1();
     const context = createTestContext(new Request("http://x/"), { env: { DB: db } });
     const resolved: unknown[] = [];
-    await d1Sessions<Env>({ binding: (c) => c.env.DB })(context as never, async () => {
+    await createD1Sessions<Env>({ binding: (c) => c.env.DB })(context as never, async () => {
       resolved.push(queryableFor(context as never, db) === db, queryableFor(context as never, other) === other);
       return new Response("ok");
     });
@@ -241,7 +244,7 @@ describe("d1Sessions()", () => {
       const db = fakeD1();
       const context = createTestContext(new Request("http://x/", { method: "POST" }), { env: { DB: db } });
       const served = new Response("ok");
-      const returned = await d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: carrier })(context as never, async () => served);
+      const returned = await createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: carrier })(context as never, async () => served);
       const merged = mergePendingHeaders(context as never, returned);
       expect(returned).toBe(served);
       expect(merged === null ? null : queued(merged)).toEqual(expected);
@@ -315,7 +318,7 @@ function serving(
   handler: (client: D1Client, context: unknown) => Promise<unknown>,
 ) {
   const forge = new Forge<Env>();
-  forge.use("*", d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: carrier }));
+  forge.use("*", createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: carrier }));
   mapHandler(forge, "GET", "/", async (context) => {
     const client = resolveD1Client(context as never, { binding: (c: { env: Env }) => c.env.DB } as never);
     if (client === null) throw new Error("no client");
@@ -327,7 +330,7 @@ function serving(
 const reported = (outcome: { ok: true; data: unknown } | { ok: false; error: { kind: string; message: string } }) =>
   outcome.ok ? { ok: true, data: outcome.data } : { ok: false, kind: outcome.error.kind, message: outcome.error.message };
 
-describe("d1Sessions() with a bookmark D1 refuses", () => {
+describe("createD1Sessions() with a bookmark D1 refuses", () => {
   it("fails the read on the refused bookmark's own session, and returns no bookmark by header", async () => {
     const stub = refusingBookmark(
       fakeD1(() => [{ id: 1 }]),

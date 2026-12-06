@@ -108,7 +108,7 @@ describe("createErrorPage — page structure", () => {
 describe("createErrorPage — the request id", () => {
   const reference = (body: string): string => fragment(body, '<p class="mt-4 text-sm">', "</p>");
 
-  it("renders no reference when the requestId middleware never ran", async () => {
+  it("renders no reference when createRequestIdMiddleware never ran", async () => {
     const page = createErrorPage();
     const res = page(new Error("x"), createTestContext(new Request("http://test/")));
     expect(reference(await res.text())).toBe("");

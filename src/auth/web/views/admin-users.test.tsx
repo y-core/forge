@@ -7,15 +7,15 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AuthUser } from "../../types";
-import { authPaths } from "../paths";
-import { adminRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAdminRoutes } from "../routes";
 import { attrOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf } from "../web.fixture";
 import { AdminUsersView } from "./admin-users";
 import type { AdminUsersViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"chevron-right">;
 
-const ADMIN = authPaths(adminRoutes("/admin"));
+const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
 
 const CREATED_AT = 1735689600000;
 
@@ -30,6 +30,7 @@ function user(overrides: Partial<AuthUser> = {}): AuthUser {
     webauthnId: null,
     createdAt: CREATED_AT,
     updatedAt: CREATED_AT,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }
@@ -131,7 +132,7 @@ describe("AdminUsersView search and paging", () => {
 
 describe("AdminUsersView paths", () => {
   it("follows the mount point, so no path in the markup is a literal", async () => {
-    const html = await users({ nextCursor: "u9", paths: authPaths(adminRoutes("/staff")) });
+    const html = await users({ nextCursor: "u9", paths: createAuthPaths(defineAdminRoutes("/staff")) });
     expect(attrOf(html, 'data-ref="admin-user-manage"', "href")).toBe("/staff/users/u1/edit");
     expect(attrOf(html, 'data-ref="admin-user-next"', "href")).toBe("/staff/users?after=u9");
     expect(attrOf(html, 'data-ref="admin-user-search"', "action")).toBe("/staff/users");

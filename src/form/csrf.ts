@@ -18,7 +18,7 @@ const CSRF_PURPOSE = "csrf";
 
 const CSRF_MINTER_KEY = "csrf";
 
-/** Typed accessor for the per-request CSRF minter function `csrfMintStage` sets. @public */
+/** Typed accessor for the per-request CSRF minter function `createCsrfMintStage` sets. @public */
 export const csrfMinterCtx = contextVar<(path: string) => Promise<string>>(CSRF_MINTER_KEY);
 
 /** Creates a signed CSRF token embedding the ring's active kid, path, optional subject, timestamp, and 16 random bytes. @public */
@@ -92,7 +92,7 @@ export async function mintCsrf(context: RequestContext<any, any>, path?: string)
   }
   const mint = csrfMinterCtx.get(
     context,
-    "mintCsrf: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount csrfMintStage on it",
+    "mintCsrf: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
   );
   return mint(path);
 }
@@ -139,12 +139,12 @@ function csrfRequests<Bindings>(
   const { tokenField = CSRF_FIELD_DEFAULT, headerName = CSRF_HEADER_DEFAULT } = options;
   const parseOptions: ParseFormDataOptions = options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {};
 
-  assertUnwrappedKeyRing("csrfMintStage", options.ring);
+  assertUnwrappedKeyRing("createCsrfMintStage", options.ring);
   const resolveRing = createKeyRingResolver(options.ring);
 
   if (options.subject === "session") {
     throw new Error(
-      'csrfMintStage: subject "session" is resolved by applyMiddlewareChain\'s `csrf` policy; mounted by hand, pass a resolver reading the session.',
+      'createCsrfMintStage: subject "session" is resolved by applyMiddlewareChain\'s `csrf` policy; mounted by hand, pass a resolver reading the session.',
     );
   }
   const resolveSubject = options.subject === false ? null : options.subject;
@@ -211,11 +211,11 @@ function csrfRequests<Bindings>(
 }
 
 /** Publishes the minter, field and header, and on a mutation arms this policy's verification for `csrfVerifyStage` to run; a token whose target `isUnbound` answers true is path-only. @public */
-export function csrfMintStage<Bindings = Record<string, unknown>>(
+export function createCsrfMintStage<Bindings = Record<string, unknown>>(
   options: CsrfPolicyOptions<Bindings>,
   isUnbound: (target: URL) => boolean = () => false,
 ): Middleware {
-  assertCsrfMaxAge("csrfMintStage", options.maxAgeMs);
+  assertCsrfMaxAge("createCsrfMintStage", options.maxAgeMs);
   const requestFor = csrfRequests(options, isUnbound);
   return (context, next) => {
     const request = requestFor(context);
@@ -225,7 +225,7 @@ export function csrfMintStage<Bindings = Record<string, unknown>>(
   };
 }
 
-/** Runs the verification a `csrfMintStage` armed on this request, at most once, answering a refusal with `answer`; a no-op when nothing is armed. @internal */
+/** Runs the verification a `createCsrfMintStage` armed on this request, at most once, answering a refusal with `answer`; a no-op when nothing is armed. @internal */
 export function csrfVerifyStage(
   // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
   answer: (context: RequestContext<any, any>, refusal: Refusal) => Response | Promise<Response>,

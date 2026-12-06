@@ -1,7 +1,7 @@
 export { resolveObjectStore, validateR2Binding } from "./bindings";
 export { ACTIVE_CONTENT_EXTENSIONS, CONTENT_TYPE_DEFAULT, inferContentType, isActiveContentType } from "./content-type";
-export { signedObjectKey, signedObjectLink } from "./link";
-export { r2Backend } from "./r2-backend";
+export { signedObjectKey, createSignedObjectGuard } from "./link";
+export { createR2Backend } from "./r2-backend";
 export { serveObject } from "./serve";
 export { UnsatisfiableRangeError } from "./errors";
 export { createSignedObjectUrl, MAX_SIGNED_URL_LIFETIME, verifySignedObjectUrl } from "./signing";
@@ -31,6 +31,7 @@ export type {
   SignedUrlFailure,
   SignedUrlOptions,
   SignedUrlVerdict,
+  SignedUrlVerifyOptions,
   StoredObject,
   StoreGetOptions,
   StoreListOptions,

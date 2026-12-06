@@ -2,14 +2,14 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { requestLogger, slowRequestLog } from "./mod";
+import { createRequestLogger, slowRequestLog } from "./mod";
 import type { LogChannel, LogRecord } from "./mod";
 
 function makeApp(thresholdMs: number, withLogger = true): { app: Forge; records: LogRecord[] } {
   const records: LogRecord[] = [];
   const channel: LogChannel = { write: (record) => void records.push(record) };
   const app = new Forge();
-  if (withLogger) app.use("*", requestLogger({ channels: () => [channel] }));
+  if (withLogger) app.use("*", createRequestLogger({ channels: () => [channel] }));
   app.use("*", slowRequestLog({ thresholdMs }));
   mapHandler(app, "GET", "/reports/monthly", () => new Response("ok"));
   return { app, records };

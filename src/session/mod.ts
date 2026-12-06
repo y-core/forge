@@ -8,6 +8,6 @@ export type { SignedCookie, SignedCookieAttributes, SignedCookieReading } from "
 export type { KVSessionStorageOptions, SessionKVBinding } from "./types";
 export { createKVSessionStorage } from "./kv-storage";
 export type { SessionCookieOptions, SessionMiddleware } from "./types";
-export { sessionCtx, sessionMiddleware } from "./session";
+export { sessionCtx, createSessionMiddleware } from "./session";
 export type { SignedCookieOptions } from "./types";
 export { createSignedCookie } from "./cookie";

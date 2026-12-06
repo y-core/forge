@@ -1,7 +1,7 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
-import { createHealthChecks, healthCheck } from "../../app/health";
+import { createHealthChecks, HEALTH_RESULT_HOLD_MS, createHealthCheck } from "../../app/health";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { bindingSetSchema } from "../../context/env-validation";
 import { createLogger } from "../../logging/logger";
@@ -52,7 +52,7 @@ function mounted(options: { now?: () => number; recheckMs?: number } = {}) {
   const db = defineD1Binding({ name: "DB", logger, ...options });
   const app = new Forge();
   applyMiddlewareChain(app, { securityHeaders: {}, requestId: false, bindings: bindingSetSchema([db.spec]), globals: db.globals });
-  mapHandler(app, "GET", "/health", healthCheck({ ...db.health }));
+  mapHandler(app, "GET", "/health", createHealthCheck({ ...db.health }, { access: "allow-unauthenticated" }));
   let pinged = false;
   mapHandler(app, "GET", "/ping", () => {
     pinged = true;
@@ -199,6 +199,8 @@ async function health(app: Forge, env: Record<string, unknown>) {
 }
 
 describe("defineD1Binding()", () => {
+  afterEach(() => setSystemTime());
+
   it("names the binding spec the boot check holds the env to", () => {
     expect(defineD1Binding({ name: "DB" }).spec).toEqual({ name: "DB", methods: ["prepare"], label: "a D1 database binding" });
   });
@@ -244,6 +246,8 @@ describe("defineD1Binding()", () => {
   });
 
   it("re-reads the schema once the interval has passed under one env, so drift after the first check is seen", async () => {
+    let wall = Date.UTC(2026, 0, 1);
+    setSystemTime(new Date(wall));
     let clock = 1_000;
     let recorded = USERS_FINGERPRINT;
     const { app, records } = mounted({ now: () => clock, recheckMs: 60_000 });
@@ -253,8 +257,12 @@ describe("defineD1Binding()", () => {
     expect((await health(app, env)).status).toBe(200);
     recorded = EMPTY_FINGERPRINT;
     clock += 59_999;
+    wall += HEALTH_RESULT_HOLD_MS;
+    setSystemTime(new Date(wall));
     expect((await health(app, env)).status).toBe(200);
     clock += 1;
+    wall += HEALTH_RESULT_HOLD_MS;
+    setSystemTime(new Date(wall));
     expect((await health(app, env)).status).toBe(503);
     expect(records).toEqual(["info match", "warn mismatch"]);
   });
@@ -275,6 +283,8 @@ describe("defineD1Binding()", () => {
   });
 
   it("re-reads on the next health poll after a mismatch, while the monitor reuses the verdict and logs it once", async () => {
+    let wall = Date.UTC(2026, 0, 1);
+    setSystemTime(new Date(wall));
     let recorded = EMPTY_FINGERPRINT;
     const { app, records } = mounted({ now: () => 1_000, recheckMs: 60_000 });
     const db = database(() => recorded);
@@ -287,6 +297,8 @@ describe("defineD1Binding()", () => {
     expect([schemaReads(db), records]).toEqual([[1, 1], ["warn mismatch"]]);
 
     recorded = USERS_FINGERPRINT;
+    wall += HEALTH_RESULT_HOLD_MS;
+    setSystemTime(new Date(wall));
     expect(await health(app, env)).toEqual({ status: 200, body: { ok: true, checks: { DB: true, "DB:schema": true } } });
     expect([schemaReads(db), records]).toEqual([[2, 2], ["warn mismatch"]]);
   });
@@ -375,7 +387,7 @@ describe("defineD1Binding()", () => {
     const db = defineD1Binding({ name: "DB" });
     const checks = createHealthChecks([db.health]);
     const app = new Forge();
-    mapHandler(app, "GET", "/health", checks.handler());
+    mapHandler(app, "GET", "/health", checks.handler({ access: "allow-unauthenticated" }));
     expect(await health(app, { DB: database(() => USERS_FINGERPRINT) })).toEqual({
       status: 200,
       body: { ok: true, checks: { DB: true, "DB:schema": true } },

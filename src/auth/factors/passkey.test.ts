@@ -54,6 +54,7 @@ function fakeChallenges() {
       entries.delete(key);
       return Promise.resolve(ok(held));
     },
+    peek: (key) => Promise.resolve(ok(entries.get(key) ?? null)),
   };
   return { store, entries };
 }
@@ -143,6 +144,7 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
     deactivatedAt: null,
     createdAt: 1,
     updatedAt: 1,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }

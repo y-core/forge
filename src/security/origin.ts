@@ -45,7 +45,7 @@ export function verifyOrigin(request: Request, allowedOrigins: string[]): Origin
 }
 
 /** Middleware that 403s a disallowed or missing origin; safe methods are exempt unless they upgrade to a WebSocket. @public */
-export function originGuard(allowedOrigins: string[]): Middleware {
+export function createOriginGuard(allowedOrigins: string[]): Middleware {
   return async (context, next) => {
     if (isExemptFromOriginCheck(context.request)) return next();
     const result = verifyOrigin(context.request, withExtraOrigins(context, allowedOrigins));

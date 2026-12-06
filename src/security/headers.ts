@@ -55,13 +55,35 @@ const ROOT_RELATIVE_PARSE_BASE = "https://h.invalid";
 
 const PERMISSIONS_POLICY_FEATURES = ["camera", "microphone", "geolocation", "payment"] as const;
 
-function renderAllowlist(sources?: string[]): string {
+const PERMISSIONS_POLICY_KEYWORDS: readonly string[] = ["self", "*", "src"];
+
+// ASCII host labels only (no quote, backslash or whitespace), so an origin cannot close its quoted
+// string and append a feature; `isPermissionsPolicyOrigin` range-checks the port and parses IPv6.
+const PERMISSIONS_POLICY_ORIGIN =
+  /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:\*\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*|(\[[0-9A-Fa-f:.]+\]))(?::(\d{1,5}))?$/;
+
+function isPermissionsPolicyOrigin(source: string): boolean {
+  const match = PERMISSIONS_POLICY_ORIGIN.exec(source);
+  if (!match) return false;
+  const [, ipv6, port] = match;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return false;
+  return ipv6 === undefined || URL.canParse(`http://${ipv6}/`);
+}
+
+function renderAllowlist(feature: string, sources?: string[]): string {
   if (!sources || sources.length === 0) return "()";
-  return `(${sources.map((s) => (s === "self" || s === "*" || s === "src" ? s : `"${s}"`)).join(" ")})`;
+  const rendered = sources.map((source) => {
+    if (PERMISSIONS_POLICY_KEYWORDS.includes(source)) return source;
+    if (isPermissionsPolicyOrigin(source)) return `"${source}"`;
+    throw new Error(
+      `Invalid permissionsPolicy.${feature} entry ${JSON.stringify(source)}: must be self, *, src or an origin scheme://host[:port], optionally *. before the host`,
+    );
+  });
+  return `(${rendered.join(" ")})`;
 }
 
 function buildPermissionsPolicy(o?: PermissionsPolicyOptions): string {
-  return PERMISSIONS_POLICY_FEATURES.map((f) => `${f}=${renderAllowlist(o ? o[f] : undefined)}`).join(", ");
+  return PERMISSIONS_POLICY_FEATURES.map((f) => `${f}=${renderAllowlist(f, o ? o[f] : undefined)}`).join(", ");
 }
 
 const secureHeadersNonce = contextVar<string>("secureHeadersNonce");

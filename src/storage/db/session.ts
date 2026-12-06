@@ -13,7 +13,7 @@ const sessionsCtx = contextVar<Map<D1DatabaseLike, D1DatabaseSession>>("__d1Sess
 // D1's bookmark is four hex groups; local D1 writes the last as 32 digits and a Time Travel bookmark as 16.
 const BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16,64}$/i;
 
-/** What this request's queries for `db` go through: its session where `d1Sessions` opened one, else the binding itself. @internal */
+/** What this request's queries for `db` go through: its session where `createD1Sessions` opened one, else the binding itself. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which session a binding maps to
 export function queryableFor(c: RequestContext<any, any>, db: D1DatabaseLike): D1Queryable {
   return sessionsCtx.getOptional(c)?.get(db) ?? db;
@@ -61,7 +61,7 @@ function watched(session: D1DatabaseSession): { session: D1DatabaseSession; refu
 }
 
 /** Middleware that opens one D1 session per request — on the primary for a write or where no bookmark carrier is set, else from the incoming bookmark or any replica — and returns its bookmark on the response. @public */
-export function d1Sessions<Bindings = Record<string, unknown>>(options: D1SessionsOptions<Bindings>): Middleware {
+export function createD1Sessions<Bindings = Record<string, unknown>>(options: D1SessionsOptions<Bindings>): Middleware {
   return async (context, next) => {
     const c = getAppContext<Bindings>(context);
     const db = options.binding(c);

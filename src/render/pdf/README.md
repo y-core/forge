@@ -741,8 +741,8 @@ draws, `Alternative` is the same content in another form, `Supplement` adds to i
 attachment, and the refusal names the part 3 level to ask for instead. A document that asks for no level may attach files freely.
 
 **Each attachment carries a `name` that no other attachment uses, a `mime` type and a valid `modified` date, at any level or none.** A render that
-lacks any of them is refused on the `attachment` error kind before a byte is written. `auditPdf` reports every one of them under the `attachment`
-rule.
+lacks any of them, or whose `relationship` is not one of the names above, is refused on the `attachment` error kind before a byte is
+written. `auditPdf` reports every one of them under the `attachment` rule.
 
 **The `/ID` covers the attachments.** Renders of one document that differ only in an attached file's bytes, name or MIME type carry different
 identifiers.

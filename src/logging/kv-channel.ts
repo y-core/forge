@@ -78,7 +78,7 @@ function boundMetadata(record: LogRecord): KvLogMetadata {
 }
 
 /** Log channel that writes records to Cloudflare KV under time-ordered keys and reads them back. @public */
-export function kvLogChannel<NS extends KVNamespaceLike = KVNamespaceLike>(kv: NS, options?: KvLogChannelOptions): LogChannel {
+export function createKvLogChannel<NS extends KVNamespaceLike = KVNamespaceLike>(kv: NS, options?: KvLogChannelOptions): LogChannel {
   const prefix = options?.prefix ?? DEFAULT_PREFIX;
   const defaultTtl = options?.defaultTtl ?? DEFAULT_TTL;
   const maxLogs = options?.maxLogs ?? DEFAULT_MAX_LOGS;
@@ -175,6 +175,6 @@ async function purge(kv: KVNamespaceLike, listPrefix: string, maxLogs: number, h
   if (failed.length === 0) return;
   throw new AggregateError(
     failed.map((f) => f.reason),
-    `kvLogChannel: purge could not delete ${failed.map((f) => f.name).join(", ")}`,
+    `createKvLogChannel: purge could not delete ${failed.map((f) => f.name).join(", ")}`,
   );
 }

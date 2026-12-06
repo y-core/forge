@@ -4,7 +4,8 @@ import { memoizePerEnv } from "../context/env-memo";
 import { rebuildResponse } from "../http/rebuild";
 import type { CorsOptions } from "./types";
 
-const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** The RFC 9110 token grammar a header name matches. @internal */
+export const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Compiles origin patterns once into an exact-match set plus the wildcard patterns' regexes. */
 function compileOriginMatcher(patterns: readonly string[]): (origin: string) => boolean {
@@ -38,7 +39,7 @@ interface OriginPolicy {
 function compileOriginPolicy(origins: readonly string[], credentials: boolean): OriginPolicy {
   const wildcard = origins.includes("*");
   if (credentials && wildcard) {
-    throw new Error('cors: cannot use wildcard origin "*" with credentials: true');
+    throw new Error('createCors: cannot use wildcard origin "*" with credentials: true');
   }
   const matchesOrigin = compileOriginMatcher(origins);
   return { acaoConstant: wildcard ? "*" : undefined, isAllowed: (origin) => wildcard || matchesOrigin(origin) };
@@ -67,14 +68,14 @@ function refuseNonTokenHeaderNames(option: string, names: readonly string[], hea
   for (const name of names) {
     if (!HEADER_NAME_TOKEN.test(name)) {
       throw new Error(
-        `cors: ${option} entry ${JSON.stringify(name)} is not a header name — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt ${header}.`,
+        `createCors: ${option} entry ${JSON.stringify(name)} is not a header name — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt ${header}.`,
       );
     }
   }
 }
 
 /** Middleware that adds CORS response headers for allowed origins. @public */
-export function cors<Bindings = Record<string, unknown>>(options: CorsOptions<Bindings>): Middleware {
+export function createCors<Bindings = Record<string, unknown>>(options: CorsOptions<Bindings>): Middleware {
   const {
     origins,
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -89,7 +90,7 @@ export function cors<Bindings = Record<string, unknown>>(options: CorsOptions<Bi
   refuseNonTokenHeaderNames("exposedHeaders", exposedHeaders, "Access-Control-Expose-Headers");
   if (credentials && exposedHeaders.includes("*")) {
     throw new Error(
-      'cors: cannot use wildcard exposedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so it would expose nothing.',
+      'createCors: cannot use wildcard exposedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so it would expose nothing.',
     );
   }
   const exposeHeaderValue = exposedHeaders.length > 0 ? exposedHeaders.join(", ") : undefined;

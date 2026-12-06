@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { requestLogger, slowRequestLog } from "./mod";
+import { createRequestLogger, slowRequestLog } from "./mod";
 import type { LogChannel, LogRecord } from "./mod";
 
 describe("slowRequestLog and a URL carrying a credential", () => {
@@ -10,7 +10,7 @@ describe("slowRequestLog and a URL carrying a credential", () => {
     const records: LogRecord[] = [];
     const channel: LogChannel = { write: (record) => void records.push(record) };
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     app.use("*", slowRequestLog({ thresholdMs: 0 }));
     mapHandler(app, "GET", "/reset", () => new Response("ok"));
 

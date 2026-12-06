@@ -1,7 +1,7 @@
 /** `data-scope` an auth page stamps while its session owes the storage half of a sign-out's `Clear-Site-Data`. @public */
 export const SITE_DATA_SCOPE = "auth-site-data";
 
-/** Endpoint the scope posts to, supplied by `authPaths`. @public */
+/** Endpoint the scope posts to, supplied by `createAuthPaths`. @public */
 export const SITE_DATA_PATH_ATTR = "data-site-data-path";
 
 /** CSRF token minted for `SITE_DATA_PATH_ATTR`, and valid at no other path. @public */

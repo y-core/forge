@@ -16,10 +16,10 @@ export const PASSKEY = {
 /** Which ceremony the scope root runs. @public */
 export const PASSKEY_MODE_ATTR = "data-passkey-mode";
 
-/** Endpoint the controller asks for the ceremony options, supplied by `authPaths`. @public */
+/** Endpoint the controller asks for the ceremony options, supplied by `createAuthPaths`. @public */
 export const PASSKEY_OPTIONS_PATH_ATTR = "data-passkey-options-path";
 
-/** Endpoint the controller posts the finished ceremony to, supplied by `authPaths`. @public */
+/** Endpoint the controller posts the finished ceremony to, supplied by `createAuthPaths`. @public */
 export const PASSKEY_VERIFY_PATH_ATTR = "data-passkey-verify-path";
 
 /** CSRF token minted for `PASSKEY_OPTIONS_PATH_ATTR`, and valid at no other path. @public */

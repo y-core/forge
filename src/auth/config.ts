@@ -27,10 +27,11 @@ export const AUTH_OTP_MAX_ATTEMPTS = 3;
 /** How long one identity's guess window runs from its first guess, in milliseconds. @public */
 export const AUTH_OTP_GUESS_WINDOW_MS = 900_000;
 
-// A cooldown and not a count: any per-identity ceiling is a lockout an attacker spends on the
-// victim's behalf, since issuing needs only an address.
 /** How long one identity must wait between issued codes, in milliseconds. @public */
 export const AUTH_OTP_COOLDOWN_MS = 60_000;
+
+/** How many other browsers may hold one identity's live emailed codes before a new browser's request is refused. @public */
+export const AUTH_OTP_MAX_PENDING = 5;
 
 /** How long one account must wait between address-change requests, in milliseconds. @public */
 export const AUTH_EMAIL_CHANGE_COOLDOWN_MS = 300_000;

@@ -5,7 +5,7 @@ import type { RouteMap } from "@remix-run/fetch-router/routes";
 
 import { createApp } from "../../app/app";
 import { routePaths } from "../../router/filter";
-import { AUTH_ROUTE_GROUPS, accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { AUTH_ROUTE_GROUPS, defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthRouteGroup } from "./types";
 
 /** Every nested map in `routeMap`, as key paths prefixed by `prefix`, deepest last. */
@@ -20,9 +20,9 @@ function nestedGroups(routeMap: RouteMap, prefix: readonly string[]): string[][]
 
 function builtGroups(): string[][] {
   return [
-    ...nestedGroups(authRoutes("/auth"), ["auth"]),
-    ...nestedGroups(accountRoutes("/account"), ["account"]),
-    ...nestedGroups(adminRoutes("/admin"), ["admin"]),
+    ...nestedGroups(defineAuthRoutes("/auth"), ["auth"]),
+    ...nestedGroups(defineAccountRoutes("/account"), ["account"]),
+    ...nestedGroups(defineAdminRoutes("/admin"), ["admin"]),
   ];
 }
 
@@ -79,7 +79,7 @@ describe("AUTH_ROUTE_GROUPS", () => {
   });
 
   it("gives every exempt group a route that actually clears a step-up, so the exemption buys nothing else", () => {
-    const paths = routePaths(authRoutes("/auth"));
+    const paths = routePaths(defineAuthRoutes("/auth"));
 
     expect(paths).toContain("/auth/verify");
     expect(paths).toContain("/auth/verify/passkey/finish");
@@ -95,9 +95,9 @@ describe("AUTH_ROUTE_GROUPS", () => {
   });
 });
 
-describe("authRoutes", () => {
+describe("defineAuthRoutes", () => {
   it("produces every unauthenticated, verification and enrolment path", () => {
-    expect(routePaths(authRoutes("/auth")).sort()).toEqual(
+    expect(routePaths(defineAuthRoutes("/auth")).sort()).toEqual(
       [
         "/auth/signin",
         "/auth/signin",
@@ -114,6 +114,7 @@ describe("authRoutes", () => {
         "/auth/enrol/passkey",
         "/auth/enrol/totp",
         "/auth/enrol/totp",
+        "/auth/enrol/totp/begin",
         "/auth/enrol/passkey/register/begin",
         "/auth/enrol/passkey/register/finish",
       ].sort(),
@@ -121,13 +122,13 @@ describe("authRoutes", () => {
   });
 
   it("moves every path with the mount point", () => {
-    expect(routePaths(authRoutes("/login")).every((path) => path.startsWith("/login/"))).toBe(true);
+    expect(routePaths(defineAuthRoutes("/login")).every((path) => path.startsWith("/login/"))).toBe(true);
   });
 });
 
-describe("accountRoutes", () => {
+describe("defineAccountRoutes", () => {
   it("produces every self-service path", () => {
-    expect(routePaths(accountRoutes("/account")).sort()).toEqual(
+    expect(routePaths(defineAccountRoutes("/account")).sort()).toEqual(
       [
         "/account/passkeys",
         "/account/passkeys/new",
@@ -142,6 +143,8 @@ describe("accountRoutes", () => {
         "/account/totp",
         "/account/totp/replace",
         "/account/totp/replace",
+        "/account/totp/begin",
+        "/account/totp/replace/begin",
         "/account/email-change",
         "/account/email-change",
         "/account/factors",
@@ -156,9 +159,9 @@ describe("accountRoutes", () => {
   });
 });
 
-describe("adminRoutes", () => {
+describe("defineAdminRoutes", () => {
   it("produces every user-management and elevation path", () => {
-    expect(routePaths(adminRoutes("/admin")).sort()).toEqual(
+    expect(routePaths(defineAdminRoutes("/admin")).sort()).toEqual(
       [
         "/admin/users",
         "/admin/users/:id",
@@ -175,7 +178,7 @@ describe("adminRoutes", () => {
 
   it("registers each group on its own, which is what a per-group middleware stack requires", async () => {
     const app = createApp();
-    const routes = adminRoutes("/admin");
+    const routes = defineAdminRoutes("/admin");
     app.map(routes.users, {
       actions: {
         list: () => new Response("users"),

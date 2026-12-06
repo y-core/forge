@@ -9,6 +9,7 @@ import {
   ENUMERATED_BOUND_ATTRS,
   isBindAttrRefused,
   isBoundScriptUrl,
+  isHandlerAttr,
   parseBindAttr,
   safeBindAttrValue,
   URL_BOUND_ATTRS,
@@ -50,6 +51,43 @@ describe("bindTextAttr / bindAttrAttr", () => {
   });
 });
 
+describe("isHandlerAttr", () => {
+  const verdicts = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, isHandlerAttr(name)]));
+  const all = (names: readonly string[], verdict: boolean) => Object.fromEntries(names.map((name) => [name, verdict]));
+
+  it("is true for a bare handler name in any casing", () => {
+    const names = ["onclick", "ONLOAD", "OnError"];
+    expect(verdicts(names)).toEqual(all(names, true));
+  });
+
+  it("is true for every hx-on spelling, prefixed or not, in any casing", () => {
+    const names = [
+      "hx-on:click",
+      "hx-on-click",
+      "hx-on::load",
+      "hx-on_click",
+      "hx-on",
+      "hx-on--before-request",
+      "hx-on:htmx:before-request",
+      "data-hx-on:click",
+      "data-hx-on-click",
+      "HX-ON:CLICK",
+      "Data-Hx-On:Click",
+    ];
+    expect(verdicts(names)).toEqual(all(names, true));
+  });
+
+  it("is false for htmx attributes the renderer still emits", () => {
+    const names = ["hx-vals", "hx-headers", "hx-trigger", "hx-confirm", "hx-get", "data-hx-vals", "hx-vals:inherited"];
+    expect(verdicts(names)).toEqual(all(names, false));
+  });
+
+  it("is false for a data- name whose remainder begins on, and for srcdoc and style", () => {
+    const names = ["data-online", "data-onclick", "srcdoc", "style"];
+    expect(verdicts(names)).toEqual(all(names, false));
+  });
+});
+
 describe("isBindAttrRefused", () => {
   it("refuses a bare handler name in any casing", () => {
     expect(isBindAttrRefused("onclick")).toBe(true);
@@ -69,7 +107,7 @@ describe("isBindAttrRefused", () => {
     expect(isBindAttrRefused("STYLE")).toBe(true);
   });
 
-  it("refuses every hx-on spelling htmx compiles, in any casing, although the renderer admits it", () => {
+  it("refuses every hx-on spelling htmx compiles, in any casing", () => {
     expect(isBindAttrRefused("hx-on:click")).toBe(true);
     expect(isBindAttrRefused("hx-on-click")).toBe(true);
     expect(isBindAttrRefused("data-hx-on:click")).toBe(true);

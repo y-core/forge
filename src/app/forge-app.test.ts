@@ -9,12 +9,15 @@ import { setPendingHeader } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { createLogger } from "../logging/logger";
-import { requestLogger } from "../logging/request-logger";
+import { createRequestLogger } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, LogRecord, Logger } from "../logging/types";
+import { isPartial } from "../render/htmx/htmx-headers";
+import { isHxRequest } from "../render/htmx/hx-request";
 import { get, MatcherResourceError } from "../router/mod";
 import type { MatcherResourceErrorDetails } from "../router/mod";
-import { rateLimit, routeKeySuffix } from "../security/rate-limit";
+import { createCors } from "../security/cors";
+import { createRateLimiter, routeKeySuffix } from "../security/rate-limit";
 import { cfHeadersTrustedCtx } from "../security/request-id";
 import type { RateLimit } from "../security/types";
 import { collectExecutionContext, mockExecutionContext } from "../testing/context";
@@ -1003,9 +1006,9 @@ describe("Forge — the matched route pattern, resolved before app.use middlewar
     const seen: (string | undefined)[] = [];
     const keys: string[] = [];
     const app = new Forge<{ LIMITER: RateLimit }>(capturingLogger([]));
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     app.use("*", (context, next) => (cfHeadersTrustedCtx.set(context, true), next()));
-    app.use("*", rateLimit<{ LIMITER: RateLimit }>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
+    app.use("*", createRateLimiter<{ LIMITER: RateLimit }>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
     app.use("*", recordingGuard(seen));
     mapHandler(app, "GET", "/things/:id", () => new Response("ok"));
     const counter: RateLimit = {
@@ -1389,5 +1392,50 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       after: [after.status, await after.text()],
       ran,
     }).toStrictEqual({ plain: [200, "admin"], rewritten: 500, after: [200, "admin"], ran: ["GET /admin/x", "GET /admin/x"] });
+  });
+});
+
+describe("Forge — a Vary the pending headers extend", () => {
+  it("keeps createCors()'s Origin beside the htmx headers isPartial read, for the fragment and the page", async () => {
+    const app = new Forge();
+    app.use("/x", createCors({ origins: ["https://a.example"] }));
+    mapHandler(app, "GET", "/x", (c) => new Response(isPartial(c) ? "frag" : "page"));
+
+    const fragment = await app.request("/x", { headers: { Origin: "https://a.example", "HX-Request": "true", "HX-Request-Type": "partial" } });
+    const page = await app.request("/x", { headers: { Origin: "https://a.example" } });
+    expect([
+      { body: await fragment.text(), vary: fragment.headers.get("vary") },
+      { body: await page.text(), vary: page.headers.get("vary") },
+    ]).toEqual([
+      { body: "frag", vary: "origin, hx-request, hx-request-type" },
+      { body: "page", vary: "origin, hx-request, hx-request-type" },
+    ]);
+  });
+
+  it("names a header the response already varies on once", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => new Response(isPartial(c) ? "frag" : "page", { headers: { vary: "HX-Request" } }));
+
+    const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect(res.headers.get("vary")).toBe("hx-request, hx-request-type");
+  });
+
+  it("collapses to * when the response already varies on everything", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => new Response(isHxRequest(c) ? "frag" : "page", { headers: { vary: "*" } }));
+
+    const res = await app.request("/", { headers: { "HX-Request": "true" } });
+    expect(res.headers.get("vary")).toBe("*");
+  });
+
+  it("leaves a response's own Vary byte-identical when no Vary is queued", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => {
+      setPendingHeader(c, "x-probe", "1");
+      return new Response("page", { headers: { vary: "Origin" } });
+    });
+
+    const res = await app.request("/");
+    expect({ probe: res.headers.get("x-probe"), vary: res.headers.get("vary") }).toEqual({ probe: "1", vary: "Origin" });
   });
 });

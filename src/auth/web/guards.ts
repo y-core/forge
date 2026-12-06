@@ -317,7 +317,7 @@ function assertStepUpMaxAge(operation: string, option: string, requested: number
 function assertServices<Bindings>(operation: string, services: AuthGuardOptions<Bindings>["services"] | undefined): void {
   if (typeof services === "function") return;
   throw new Error(
-    `${operation}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`authRequestServices\` resolver the pages use.`,
+    `${operation}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`createAuthRequestServices\` resolver the pages use.`,
   );
 }
 
@@ -557,6 +557,38 @@ function coversNothing(table: readonly AuthRouteGroup[], group: AuthRouteGroup):
   return `createAuthGuards: \`rateLimit\` names \`${groupName}\`, whose \`routes\` map holds no route of its own and which no group inherits, so the limit would cover nothing — ${remedy}.`;
 }
 
+const ELEVATE_GROUP = "admin.elevate";
+
+/** Every map under `routeMap` holding a route of its own, as its key path and its first leaf's key and pattern. */
+function leafHolders(routeMap: RouteMap, path: readonly string[]): { path: readonly string[]; leaf: string; pattern: string }[] {
+  const entries = Object.entries(routeMap);
+  const own = entries.find((entry): entry is [string, Route] => entry[1] instanceof Route);
+  const held = own === undefined ? [] : [{ path, leaf: own[0], pattern: own[1].pattern.source }];
+  return [...held, ...entries.flatMap(([key, value]) => (value instanceof Route ? [] : leafHolders(value, [...path, key])))];
+}
+
+function assertGroupCoverage(table: readonly AuthRouteGroup[], routes: AuthRouteMaps): void {
+  const byName = new Map(table.map((group) => [group.path.join("."), group]));
+  const holders = Object.entries(routes).flatMap(([builder, routeMap]: [string, RouteMap | undefined]) =>
+    routeMap === undefined ? [] : leafHolders(routeMap, [builder]),
+  );
+  for (const holder of holders) {
+    const mapName = holder.path.join(".");
+    const route = `\`${mapName}.${holder.leaf}\` (\`${holder.pattern}\`)`;
+    const group = byName.get(mapName);
+    if (group === undefined) {
+      throw new Error(
+        `createAuthGuards: the route ${route} sits in \`${mapName}\`, which no group in the table names, so it would mount with no guard at all — add a group with \`path: ${JSON.stringify(holder.path)}\` to \`groups\`, or move the route into a grouped map.`,
+      );
+    }
+    if (holder.path[0] !== "admin" || mapName === ELEVATE_GROUP || group.admitsNonAdmins === true) continue;
+    if (group.guards.includes("require-admin")) continue;
+    throw new Error(
+      `createAuthGuards: the admin route ${route} falls in group \`${mapName}\`, which lists no \`require-admin\`, so a non-administrator reaches it — move it into a group listing \`require-admin\`, or set \`admitsNonAdmins: true\` on \`${mapName}\` if non-administrators are meant to.`,
+    );
+  }
+}
+
 type AuthGroupLimit<Bindings> = NonNullable<AuthGuardChainOptions<Bindings>["rateLimit"]>[string];
 
 function nearestKeyed<Bindings>(rateLimit: NonNullable<AuthGuardChainOptions<Bindings>["rateLimit"]>, path: readonly string[]): string | undefined {
@@ -611,7 +643,7 @@ function guardMiddleware<Bindings>(
   return requireEnrolment({ ...options.enrolment, medium });
 }
 
-/** The contribution wiring the guard stack the group table declares for every group, plus the configured origin protection on every group that mutates and the rate limit `rateLimit` keys it or its nearest keyed ancestor, keyed per route when inherited, which must cover every group holding a route of its own once passed; it needs the session cookie to outlive `auth.services`' absolute lifetime, and every group carries as `csrfCovers` every route `routes` maps. @public */
+/** The contribution wiring the guard stack the group table declares for every group, plus the configured origin protection on every group that mutates and the rate limit `rateLimit` keys it or its nearest keyed ancestor, keyed per route when inherited, which must cover every group holding a route of its own once passed; every map holding a route needs a group of its own, and an `admin` one `require-admin` unless it sets `admitsNonAdmins` or is `admin.elevate`; it needs the session cookie to outlive `auth.services`' absolute lifetime, and every group carries as `csrfCovers` every route `routes` maps. @public */
 export function createAuthGuards<Bindings = Record<string, unknown>>(
   options: AuthGuardChainOptions<Bindings>,
 ): { readonly guards: readonly MiddlewareGuardGroup<Bindings>[]; readonly sessionMaxAgeAtLeastMs: number } {
@@ -688,6 +720,7 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
       `createAuthGuards: \`rateLimit\` leaves ${unkeyed.map((name) => `\`${name}\``).join(", ")} unlimited — key each group a limit, or set it to \`false\` to mount it without one.`,
     );
   }
+  assertGroupCoverage(table, options.routes);
   const csrfCovers = [
     ...new Set(Object.values(options.routes).flatMap((routeMap: RouteMap | undefined) => (routeMap === undefined ? [] : sampleUrls(routeMap)))),
   ];

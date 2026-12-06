@@ -13,7 +13,7 @@ import { createUnsignedCookie } from "../http/cookie";
 import { mapHandler } from "../testing/route";
 import { createSignedCookie } from "./cookie";
 import { createKVSessionStorage } from "./kv-storage";
-import { sessionCtx, sessionMiddleware } from "./session";
+import { sessionCtx, createSessionMiddleware } from "./session";
 import type { SessionCookieOptions, SessionKVBinding } from "./types";
 
 function fakeKV(): SessionKVBinding {
@@ -38,11 +38,11 @@ const ROTATING_RING = await importKeyRing([NEW_SECRET, OLD_SECRET]);
 
 const sessionCookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, lifetime: 600 });
 
-describe("sessionMiddleware with cookie storage", () => {
+describe("createSessionMiddleware with cookie storage", () => {
   it("creates a new session for requests with no session cookie", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => {
       const session = sessionCtx.get(c);
       return new Response(session.id ? "has-id" : "no-id");
@@ -56,7 +56,7 @@ describe("sessionMiddleware with cookie storage", () => {
   it("sets Set-Cookie when session is dirty", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/login", (c) => {
       const session = sessionCtx.get(c);
       session.set("userId", "42");
@@ -71,7 +71,7 @@ describe("sessionMiddleware with cookie storage", () => {
   it("appends the session cookie without overwriting existing Set-Cookie headers", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/login", (c) => {
       const session = sessionCtx.get(c);
       session.set("userId", "42");
@@ -89,7 +89,7 @@ describe("sessionMiddleware with cookie storage", () => {
   it("does not set Set-Cookie when session is untouched", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.request("/");
@@ -99,7 +99,7 @@ describe("sessionMiddleware with cookie storage", () => {
   it("emits exactly one Set-Cookie when a session is mutated", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/login", (c) => {
       sessionCtx.get(c).set("userId", "42");
       return new Response("ok");
@@ -110,10 +110,10 @@ describe("sessionMiddleware with cookie storage", () => {
   });
 });
 
-describe("sessionMiddleware cookie hardening", () => {
+describe("createSessionMiddleware cookie hardening", () => {
   it("pins HttpOnly and Secure on the session cookie it emits", async () => {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), sessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), sessionCookie));
     mapHandler(app, "POST", "/login", (c) => {
       sessionCtx.get(c).set("userId", "42");
       return new Response("ok");
@@ -127,15 +127,15 @@ describe("sessionMiddleware cookie hardening", () => {
   it("refuses an unsigned cookie at the type level", () => {
     const unsigned = createUnsignedCookie("__session", { path: "/" });
     // @ts-expect-error -- an UnsignedCookie has no `rotating`, so it cannot be a session cookie
-    expect(() => sessionMiddleware(createCookieSessionStorage(), unsigned)).not.toThrow();
+    expect(() => createSessionMiddleware(createCookieSessionStorage(), unsigned)).not.toThrow();
   });
 });
 
-describe("sessionMiddleware destroy", () => {
+describe("createSessionMiddleware destroy", () => {
   it("emits a Set-Cookie when a seeded session is destroyed", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/set", (c) => {
       sessionCtx.get(c).set("userId", "42");
       return new Response("ok");
@@ -154,11 +154,11 @@ describe("sessionMiddleware destroy", () => {
   });
 });
 
-describe("sessionMiddleware with memory storage", () => {
+describe("createSessionMiddleware with memory storage", () => {
   it("persists session data across requests", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/set", (c) => {
       const session = sessionCtx.get(c);
       session.set("role", "admin");
@@ -183,7 +183,7 @@ describe("sessionMiddleware with memory storage", () => {
   it("supports flash values consumed on next read", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/flash", (c) => {
       const session = sessionCtx.get(c);
       session.flash("notice", "Saved!");
@@ -204,11 +204,11 @@ describe("sessionMiddleware with memory storage", () => {
   });
 });
 
-describe("sessionMiddleware id observation", () => {
+describe("createSessionMiddleware id observation", () => {
   it("emits a Set-Cookie when a handler reads only session.id", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
 
     const res = await app.request("/");
@@ -219,7 +219,7 @@ describe("sessionMiddleware id observation", () => {
   it("round-trips the observed id identically on the next request", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
 
     const first = await app.request("/");
@@ -235,7 +235,7 @@ describe("sessionMiddleware id observation", () => {
   it("emits nothing on the next request, where the cookie already reproduces the id", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
 
     const first = await app.request("/");
@@ -248,7 +248,7 @@ describe("sessionMiddleware id observation", () => {
   it("round-trips the observed id identically with cookie storage", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
 
     const first = await app.request("/");
@@ -264,7 +264,7 @@ describe("sessionMiddleware id observation", () => {
   it("emits nothing on the next request with cookie storage", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
 
     const first = await app.request("/");
@@ -277,7 +277,7 @@ describe("sessionMiddleware id observation", () => {
   it("still emits a Set-Cookie with cookie storage when the session also changed", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
     mapHandler(app, "POST", "/set", (c) => {
       const session = sessionCtx.get(c);
@@ -295,7 +295,7 @@ describe("sessionMiddleware id observation", () => {
   it("still clears the cookie when a cookie-storage session is destroyed", async () => {
     const storage = createCookieSessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
     mapHandler(app, "POST", "/logout", (c) => {
       sessionCtx.get(c).destroy();
@@ -314,7 +314,7 @@ describe("sessionMiddleware id observation", () => {
   it("clears with Max-Age=0 even where the cookie was built with a lifetime", async () => {
     const yearly = createSignedCookie("__session", { path: "/", ring: OLD_RING, maxAge: 31_536_000 });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), yearly));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), yearly));
     mapHandler(app, "GET", "/", (c) => new Response(sessionCtx.get(c).id));
     mapHandler(app, "POST", "/logout", (c) => {
       sessionCtx.get(c).destroy();
@@ -331,7 +331,7 @@ describe("sessionMiddleware id observation", () => {
   it("emits nothing when a handler reads the session but never its id", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(String(sessionCtx.get(c).get("role") ?? "none")));
 
     const res = await app.request("/");
@@ -342,7 +342,7 @@ describe("sessionMiddleware id observation", () => {
   it("keeps set/get/flash/destroy working through the wrapper", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/set", (c) => {
       const session = sessionCtx.get(c);
       session.set("role", "admin");
@@ -372,7 +372,7 @@ describe("sessionMiddleware id observation", () => {
   it("still satisfies instanceof Session", async () => {
     const storage = createMemorySessionStorage();
     const app = new Forge();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "GET", "/", (c) => new Response(String(sessionCtx.get(c) instanceof Session)));
 
     expect(await (await app.request("/")).text()).toBe("true");
@@ -393,7 +393,7 @@ function carry(res: Response): string {
 function rotationApp(ring: KeyRing, storage: SessionStorage, options?: SessionCookieOptions, maxAge?: number) {
   const cookie = createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? { lifetime: 3600 } : { maxAge }) });
   const app = new Forge();
-  app.use("*", sessionMiddleware(storage, cookie, options));
+  app.use("*", createSessionMiddleware(storage, cookie, options));
   mapHandler(app, "GET", "/id", (c) => new Response(sessionCtx.get(c).id));
   mapHandler(app, "GET", "/quiet", () => new Response("ok"));
   mapHandler(app, "POST", "/set", (c) => {
@@ -404,7 +404,7 @@ function rotationApp(ring: KeyRing, storage: SessionStorage, options?: SessionCo
   return { app, cookie };
 }
 
-describe("sessionMiddleware key rotation", () => {
+describe("createSessionMiddleware key rotation", () => {
   it("re-issues a cookie signed under a retired key under the active key, preserving the payload", async () => {
     const seed = rotationApp(OLD_RING, createCookieSessionStorage());
     const seeded = await seed.app.request("/set", { method: "POST" });
@@ -554,7 +554,7 @@ describe("sessionMiddleware key rotation", () => {
   });
 });
 
-describe("sessionMiddleware reissue", () => {
+describe("createSessionMiddleware reissue", () => {
   it("re-issues an unchanged session cookie when set", async () => {
     const storage = createCookieSessionStorage();
     const seed = rotationApp(OLD_RING, storage);
@@ -584,7 +584,7 @@ describe("sessionMiddleware reissue", () => {
   it("re-arms Max-Age on an unchanged session", async () => {
     const cookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, maxAge: 600 });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), cookie, { reissue: true }));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), cookie, { reissue: true }));
     mapHandler(app, "POST", "/set", (c) => {
       sessionCtx.get(c).set("role", "admin");
       return new Response("ok");
@@ -599,7 +599,7 @@ describe("sessionMiddleware reissue", () => {
   it("carries tightened attributes to a client holding a valid session", async () => {
     const loose = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Lax", lifetime: 600 });
     const seedApp = new Forge();
-    seedApp.use("*", sessionMiddleware(createCookieSessionStorage(), loose));
+    seedApp.use("*", createSessionMiddleware(createCookieSessionStorage(), loose));
     mapHandler(seedApp, "POST", "/set", (c) => {
       sessionCtx.get(c).set("role", "admin");
       return new Response("ok");
@@ -608,7 +608,7 @@ describe("sessionMiddleware reissue", () => {
 
     const tight = createSignedCookie("__session", { path: "/", ring: OLD_RING, sameSite: "Strict", lifetime: 600 });
     const serveApp = new Forge();
-    serveApp.use("*", sessionMiddleware(createCookieSessionStorage(), tight, { reissue: true }));
+    serveApp.use("*", createSessionMiddleware(createCookieSessionStorage(), tight, { reissue: true }));
     mapHandler(serveApp, "GET", "/quiet", () => new Response("ok"));
 
     const header = (await serveApp.request("/quiet", { headers: { cookie: sent } })).headers.get("set-cookie") ?? "";
@@ -617,7 +617,7 @@ describe("sessionMiddleware reissue", () => {
   });
 });
 
-describe("sessionMiddleware suppression edges", () => {
+describe("createSessionMiddleware suppression edges", () => {
   it("emits nothing when a handler unsets an absent key", async () => {
     const storage = createCookieSessionStorage();
     const seed = rotationApp(OLD_RING, storage);
@@ -625,7 +625,7 @@ describe("sessionMiddleware suppression edges", () => {
 
     const cookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, lifetime: 600 });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), cookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), cookie));
     mapHandler(app, "GET", "/", (c) => {
       sessionCtx.get(c).unset("absent");
       return new Response("ok");
@@ -675,20 +675,22 @@ describe("session primitives (facade re-exports)", () => {
   });
 });
 
-describe("sessionMiddleware — the maxAge it carries", () => {
+describe("createSessionMiddleware — the maxAge it carries", () => {
   it("carries its cookie's maxAge", async () => {
     const cookie = createSignedCookie("__session", { path: "/", ring: OLD_RING, maxAge: 600 });
-    expect(sessionMiddleware(createCookieSessionStorage(), cookie).maxAge).toBe(600);
+    expect(createSessionMiddleware(createCookieSessionStorage(), cookie).maxAge).toBe(600);
   });
 
   it("carries undefined over a cookie built with no maxAge", () => {
-    expect(sessionMiddleware(createCookieSessionStorage(), sessionCookie).maxAge).toBeUndefined();
+    expect(createSessionMiddleware(createCookieSessionStorage(), sessionCookie).maxAge).toBeUndefined();
   });
 });
 
-describe("sessionMiddleware single mount", () => {
-  const DOUBLE_MOUNT = "a session is already set on this request";
-  const SWAPPED = "holds a different session";
+describe("createSessionMiddleware single mount", () => {
+  const DOUBLE_MOUNT =
+    "createSessionMiddleware: a session is already set on this request — a second createSessionMiddleware or createAnonymousSession whose path also matches would replace it, so mount one per request.";
+  const SWAPPED =
+    "createSessionMiddleware: sessionCtx holds a different session from the one this middleware set, so neither is saved — change the session sessionCtx.get(c) returns rather than setting another.";
 
   function countingStorage() {
     const inner = createMemorySessionStorage();
@@ -715,26 +717,26 @@ describe("sessionMiddleware single mount", () => {
   it("throws on entry for a second mount on one path, before any I/O", async () => {
     const second = countingStorage();
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(createMemorySessionStorage(), sessionCookie));
-    app.use("*", sessionMiddleware(second.storage, sessionCookie));
+    app.use("*", createSessionMiddleware(createMemorySessionStorage(), sessionCookie));
+    app.use("*", createSessionMiddleware(second.storage, sessionCookie));
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.request("/");
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain(DOUBLE_MOUNT);
+    expect(await res.text()).toBe(DOUBLE_MOUNT);
     expect(second.counts.read).toBe(0);
   });
 
   it("throws only on requests both overlapping mounts match", async () => {
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(createMemorySessionStorage(), sessionCookie));
-    app.use("/admin/*", sessionMiddleware(createMemorySessionStorage(), sessionCookie));
+    app.use("*", createSessionMiddleware(createMemorySessionStorage(), sessionCookie));
+    app.use("/admin/*", createSessionMiddleware(createMemorySessionStorage(), sessionCookie));
     mapHandler(app, "GET", "/", () => new Response("home"));
     mapHandler(app, "GET", "/admin/x", () => new Response("admin"));
 
     const admin = await app.request("/admin/x");
     expect(admin.status).toBe(500);
-    expect(await admin.text()).toContain(DOUBLE_MOUNT);
+    expect(await admin.text()).toBe(DOUBLE_MOUNT);
     const home = await app.request("/");
     expect(home.status).toBe(200);
     expect(await home.text()).toBe("home");
@@ -746,18 +748,18 @@ describe("sessionMiddleware single mount", () => {
       sessionCtx.set(context, createSession());
       return next();
     });
-    app.use("*", sessionMiddleware(createMemorySessionStorage(), sessionCookie));
+    app.use("*", createSessionMiddleware(createMemorySessionStorage(), sessionCookie));
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.request("/");
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain(DOUBLE_MOUNT);
+    expect(await res.text()).toBe(DOUBLE_MOUNT);
   });
 
   it("throws after the handler on a swapped session, saving nothing", async () => {
     const { storage, counts } = countingStorage();
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/", (c) => {
       sessionCtx.get(c).set("userId", "42");
       sessionCtx.set(c, createSession());
@@ -766,7 +768,7 @@ describe("sessionMiddleware single mount", () => {
 
     const res = await app.request("/", { method: "POST" });
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain(SWAPPED);
+    expect(await res.text()).toBe(SWAPPED);
     expect(res.headers.getSetCookie()).toEqual([]);
     expect(counts.save).toBe(0);
   });
@@ -774,7 +776,7 @@ describe("sessionMiddleware single mount", () => {
   it("still refuses a swap when the handler then threw, saving nothing", async () => {
     const { storage, counts } = countingStorage();
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/", (c) => {
       sessionCtx.get(c).set("userId", "42");
       sessionCtx.set(c, createSession());
@@ -783,7 +785,7 @@ describe("sessionMiddleware single mount", () => {
 
     const res = await app.request("/", { method: "POST" });
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain(SWAPPED);
+    expect(await res.text()).toBe(SWAPPED);
     expect(res.headers.getSetCookie()).toEqual([]);
     expect(counts.save).toBe(0);
   });
@@ -791,7 +793,7 @@ describe("sessionMiddleware single mount", () => {
   it("lets a later middleware's throw through unmasked by the swap check, saving nothing", async () => {
     const { storage, counts } = countingStorage();
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     app.use("*", async (c) => {
       sessionCtx.get(c).set("userId", "42");
       sessionCtx.set(c, createSession());
@@ -809,7 +811,7 @@ describe("sessionMiddleware single mount", () => {
   it("does not treat re-setting the same session as a swap", async () => {
     const { storage, counts } = countingStorage();
     const app = appReportingErrors();
-    app.use("*", sessionMiddleware(storage, sessionCookie));
+    app.use("*", createSessionMiddleware(storage, sessionCookie));
     mapHandler(app, "POST", "/", (c) => {
       const session = sessionCtx.get(c);
       session.set("userId", "42");

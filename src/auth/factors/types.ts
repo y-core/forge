@@ -225,12 +225,18 @@ export interface TotpAppFactorOptions {
   lockoutMs?: number;
 }
 
+/** The authenticator-app factor, which can show the enrolment it has pending without changing it. @public */
+export interface TotpAppFactorService extends EnrollableFactorService<"totp-app"> {
+  peekEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>>;
+}
+
 /** The authenticator-app factor, which can also swap a confirmed enrolment's secret for a new one in place. @public */
-export interface TotpReplaceableFactorService extends EnrollableFactorService<"totp-app"> {
+export interface TotpReplaceableFactorService extends TotpAppFactorService {
   /** Resumes the replacement this session has pending, or mints one; the live secret keeps verifying until `completeReplacement` commits. */
   beginReplacement(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>>;
   /** Commits the pending secret once `presented` is a code from it, revoking every other session; a wrong code spends the pending secret's own budget, never the live row's. */
   completeReplacement(userId: string, presented: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactor, AuthFactorReason>>;
+  peekReplacement(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>>;
 }
 
 /** What an enrolment shows once and never again — the base32 secret and the `otpauth://` URI carrying it. @public */

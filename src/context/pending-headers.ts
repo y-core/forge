@@ -58,6 +58,10 @@ export function mergePendingHeaders(context: RequestContext<any, any>, response:
   }
   for (const [name, value] of pending.entries()) {
     if (name === "set-cookie") continue;
+    if (name === "vary") {
+      headers.append(name, value);
+      continue;
+    }
     const own = name === "content-security-policy" ? response.headers.get(name) : null;
     headers.set(name, value);
     if (own !== null) headers.append(name, own);

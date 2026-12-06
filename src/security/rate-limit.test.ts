@@ -11,7 +11,7 @@ import { createTestContext, mockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import * as securityBarrel from "./mod";
-import { limitRequests, rateLimit, rateLimitCheck, rateLimitsCtx, routeKeySuffix } from "./rate-limit";
+import { limitRequests, createRateLimiter, rateLimitCheck, rateLimitsCtx, routeKeySuffix } from "./rate-limit";
 import { cfHeadersTrustedCtx } from "./request-id";
 import type { RateLimit, RateLimitTable } from "./types";
 
@@ -37,10 +37,10 @@ const trustingCf: Middleware = (context, next) => {
 
 const TRUSTED = { trusted: true };
 
-function makeApp(opts?: Partial<Parameters<typeof rateLimit>[0]>, { trusted = false } = {}) {
+function makeApp(opts?: Partial<Parameters<typeof createRateLimiter>[0]>, { trusted = false } = {}) {
   const app = new Forge<Env>();
   if (trusted) app.use("*", trustingCf);
-  app.use("*", rateLimit<Env>({ binding: "LIMITER", ...opts }));
+  app.use("*", createRateLimiter<Env>({ binding: "LIMITER", ...opts }));
   mapHandler(app, "POST", "/test", () => new Response("ok"));
   return app;
 }
@@ -56,7 +56,7 @@ function makeRelaxedApp() {
   return app;
 }
 
-describe("rateLimit middleware", () => {
+describe("createRateLimiter middleware", () => {
   it("returns 429 when rate limit is exceeded", async () => {
     const app = makeApp({}, TRUSTED);
     const res = await app.request(
@@ -157,7 +157,7 @@ describe("rateLimit middleware", () => {
       },
     };
     const app = new Forge<Env>();
-    app.use("*", trustingCf, rateLimit<Env>({ binding: "LIMITER", keySuffix: (c) => new URL(c.request.url).pathname }));
+    app.use("*", trustingCf, createRateLimiter<Env>({ binding: "LIMITER", keySuffix: (c) => new URL(c.request.url).pathname }));
     mapHandler(app, "POST", "/a", () => new Response("a"));
     mapHandler(app, "POST", "/b", () => new Response("b"));
     const send = (path: string) =>
@@ -169,7 +169,7 @@ describe("rateLimit middleware", () => {
   it("rejects `key` together with `keySuffix` at the type level", () => {
     expect(() =>
       // @ts-expect-error — `key` and `keySuffix` are mutually exclusive
-      rateLimit<Env>({ binding: "LIMITER", key: () => "custom", keySuffix: () => "route" }),
+      createRateLimiter<Env>({ binding: "LIMITER", key: () => "custom", keySuffix: () => "route" }),
     ).toThrow("`key` and `keySuffix` are exclusive");
   });
 
@@ -236,8 +236,8 @@ describe("rateLimit middleware", () => {
   });
 
   it("takes no `dev` option, so only a development build relaxes it", () => {
-    // @ts-expect-error — `rateLimit` takes no `dev` option
-    rateLimit<Env>({ binding: "LIMITER", dev: true });
+    // @ts-expect-error — `createRateLimiter` takes no `dev` option
+    createRateLimiter<Env>({ binding: "LIMITER", dev: true });
   });
 
   it("uses custom key function regardless of the chain's trust", async () => {
@@ -291,7 +291,7 @@ describe("rateLimit middleware", () => {
       refuseHookCtx.set(context, (_c, refusal) => (seen.push(refusal), new Response("chain", { status: 429 })));
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1" }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1" }));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const res = await app.request("/test", { method: "POST" }, { LIMITER: { limit: async () => ({ success: false }) } });
@@ -308,7 +308,7 @@ describe("rateLimit middleware", () => {
       refuseHookCtx.set(context, () => new Response("chain", { status: 429 }));
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", onRefuse: () => new Response("own", { status: 429 }) }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", onRefuse: () => new Response("own", { status: 429 }) }));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const res = await app.request("/test", { method: "POST" }, { LIMITER: { limit: async () => ({ success: false }) } });
@@ -316,7 +316,7 @@ describe("rateLimit middleware", () => {
   });
 });
 
-describe("rateLimit — a failing binding or key", () => {
+describe("createRateLimiter — a failing binding or key", () => {
   let consoleLog: ReturnType<typeof spyOn<Console, "log">> | undefined;
 
   afterEach(() => {
@@ -328,10 +328,10 @@ describe("rateLimit — a failing binding or key", () => {
     return (consoleLog?.mock.calls ?? []).map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
   }
 
-  function countingApp(opts: Partial<Parameters<typeof rateLimit>[0]>) {
+  function countingApp(opts: Partial<Parameters<typeof createRateLimiter>[0]>) {
     const app = new Forge<Env>();
     const reached: string[] = [];
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", ...opts }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", ...opts }));
     mapHandler(app, "POST", "/test", () => {
       reached.push("handler");
       return new Response("ok");
@@ -400,7 +400,7 @@ describe("rateLimit — a failing binding or key", () => {
   });
 });
 
-describe("rateLimit — logging through the request's logger", () => {
+describe("createRateLimiter — logging through the request's logger", () => {
   function loggedApp(key: () => string) {
     const capture = captureLogs();
     const app = new Forge<Env>();
@@ -408,7 +408,7 @@ describe("rateLimit — logging through the request's logger", () => {
       requestLog.set(context, capture.logger);
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key }));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
     return { app, capture };
   }
@@ -453,32 +453,61 @@ describe("rateLimit — logging through the request's logger", () => {
     });
   });
 
-  it("records a keyless limit with no chain trust as key-failed at error, without spending", async () => {
-    const capture = captureLogs();
-    let limitCalls = 0;
-    const app = new Forge<Env>();
-    app.use("*", (context, next) => {
-      requestLog.set(context, capture.logger);
-      return next();
+  const keyless: { name: string; trusted: boolean; headers: Record<string, string>; detail: string }[] = [
+    {
+      name: "records a keyless limit with no chain trust as key-failed at error, naming createRateLimiter and the fix, without spending",
+      trusted: false,
+      headers: { "CF-Connecting-IP": "1.2.3.4" },
+      detail:
+        "createRateLimiter: refusing to key by CF-Connecting-IP, since no chain declared trust in Cloudflare headers. " +
+        "Set `trustCfHeaders: true` on `applyMiddlewareChain` when running behind Cloudflare, or pass a `key` option for non-Cloudflare deployments.",
+    },
+    {
+      name: "records a keyless limit under trust with no CF-Connecting-IP as key-failed at error, naming createRateLimiter, without spending",
+      trusted: true,
+      headers: {},
+      detail: "createRateLimiter: CF-Connecting-IP header is absent and no custom key function was provided.",
+    },
+  ];
+
+  for (const { name, trusted, headers, detail } of keyless) {
+    it(name, async () => {
+      const capture = captureLogs();
+      let limitCalls = 0;
+      const app = new Forge<Env>();
+      app.use("*", (context, next) => {
+        requestLog.set(context, capture.logger);
+        return next();
+      });
+      if (trusted) app.use("*", trustingCf);
+      app.use("*", createRateLimiter<Env>({ binding: "LIMITER" }));
+      mapHandler(app, "POST", "/test", () => new Response("ok"));
+
+      const res = await app.request(
+        "/test",
+        { method: "POST", headers },
+        { LIMITER: { limit: async () => ((limitCalls += 1), { success: true }) } },
+      );
+
+      expect({
+        status: res.status,
+        limitCalls,
+        logged: capture.records.map(({ level, message, data }) => ({
+          level,
+          message,
+          reason: data?.["refusal"],
+          detail: (data?.["thrown"] as { detail?: string } | undefined)?.detail,
+        })),
+      }).toEqual({
+        status: 503,
+        limitCalls: 0,
+        logged: [{ level: "error", message: "security.rate-limit.refused", reason: "key-failed", detail }],
+      });
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER" }));
-    mapHandler(app, "POST", "/test", () => new Response("ok"));
-
-    const res = await app.request(
-      "/test",
-      { method: "POST", headers: { "CF-Connecting-IP": "1.2.3.4" } },
-      { LIMITER: { limit: async () => ((limitCalls += 1), { success: true }) } },
-    );
-
-    expect({
-      status: res.status,
-      limitCalls,
-      logged: capture.records.map(({ level, message, data }) => ({ level, message, reason: data?.["refusal"] })),
-    }).toEqual({ status: 503, limitCalls: 0, logged: [{ level: "error", message: "security.rate-limit.refused", reason: "key-failed" }] });
-  });
+  }
 });
 
-describe("rateLimit — every 503 goes through the hook", () => {
+describe("createRateLimiter — every 503 goes through the hook", () => {
   const outage = new Error("rate limiter unreachable");
   const keyFailure = new Error("tenant header missing");
   const cases: Array<{ reason: "binding-absent" | "key-failed" | "binding-failed"; key: () => string; env: Env; cause: Error | undefined }> = [
@@ -506,7 +535,11 @@ describe("rateLimit — every 503 goes through the hook", () => {
       });
       app.use(
         "*",
-        rateLimit<Env>({ binding: "LIMITER", key, onRefuse: (_c, refusal) => (seen.push(refusal), new Response("try later", { status: 503 })) }),
+        createRateLimiter<Env>({
+          binding: "LIMITER",
+          key,
+          onRefuse: (_c, refusal) => (seen.push(refusal), new Response("try later", { status: 503 })),
+        }),
       );
       mapHandler(app, "POST", "/test", () => (reached.push("handler"), new Response("ok")));
 
@@ -547,7 +580,7 @@ describe("rateLimit — every 503 goes through the hook", () => {
     app.setOnError(() => new Response("boundary", { status: 500 }));
     app.use(
       "*",
-      rateLimit<Env>({
+      createRateLimiter<Env>({
         binding: "LIMITER",
         key: () => "client-1",
         onRefuse: () => {
@@ -562,7 +595,7 @@ describe("rateLimit — every 503 goes through the hook", () => {
   });
 });
 
-describe("rateLimit — identical 429 lines collapse", () => {
+describe("createRateLimiter — identical 429 lines collapse", () => {
   const T0 = new Date("2026-11-23T12:00:00.000Z").getTime();
   const spent: Env = { LIMITER: { limit: async () => ({ success: false }) } };
 
@@ -573,7 +606,7 @@ describe("rateLimit — identical 429 lines collapse", () => {
       requestLog.set(context, capture.logger);
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", ...(hook ? { onRefuse: hook } : {}) }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", ...(hook ? { onRefuse: hook } : {}) }));
     mapHandler(app, "POST", "/a", () => new Response("a"));
     mapHandler(app, "POST", "/b", () => new Response("b"));
     const at = async (offsetMs: number, path: string) => {
@@ -621,7 +654,7 @@ describe("rateLimit — identical 429 lines collapse", () => {
     expect({ hooked: seen.length, written: lines().length }).toEqual({ hooked: 3, written: 1 });
   });
 
-  it("collapses per rateLimit instance, so a second limiter writes its own first 429", async () => {
+  it("collapses per createRateLimiter instance, so a second limiter writes its own first 429", async () => {
     const first = collapsingApp();
     const second = collapsingApp();
     await first.at(0, "/a");
@@ -639,7 +672,7 @@ describe("rateLimit — identical 429 lines collapse", () => {
       requestLog.set(context, capture.logger);
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1" }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1" }));
     mapHandler(app, "POST", "/a", () => new Response("a"));
     setSystemTime(new Date(T0));
     await app.request("/a", { method: "POST" });
@@ -652,7 +685,7 @@ describe("rateLimit — identical 429 lines collapse", () => {
   });
 });
 
-describe("rateLimit — the 429 log line", () => {
+describe("createRateLimiter — the 429 log line", () => {
   it("logs security.rate-limit.refused at warn with no client address or key", async () => {
     const capture = captureLogs();
     const app = new Forge<Env>();
@@ -660,7 +693,7 @@ describe("rateLimit — the 429 log line", () => {
       requestLog.set(context, capture.logger);
       return next();
     });
-    app.use("*", trustingCf, rateLimit<Env>({ binding: "LIMITER", keySuffix: () => "suffix-7" }));
+    app.use("*", trustingCf, createRateLimiter<Env>({ binding: "LIMITER", keySuffix: () => "suffix-7" }));
     mapHandler(app, "POST", "/items/:id", () => new Response("ok"));
 
     const res = await app.request(
@@ -681,12 +714,12 @@ describe("rateLimit — the 429 log line", () => {
   });
 });
 
-describe("rateLimit — the methods it counts", () => {
+describe("createRateLimiter — the methods it counts", () => {
   const SPENT_BODY = "Too many requests. Please try again later.";
 
   function methodApp(methods: readonly string[] | undefined) {
     const app = new Forge<Env>();
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
     mapHandler(app, "GET", "/test", () => new Response("read"));
     mapHandler(app, "POST", "/test", () => new Response("written"));
     mapHandler(app, "PATCH", "/test", () => new Response("patched"));
@@ -757,8 +790,8 @@ describe("rateLimit — the methods it counts", () => {
 
   for (const methods of [["HEAD"], ["head"], ["GET", "HEAD"]]) {
     it(`refuses ${JSON.stringify(methods)} at construction, as HEAD reaches the chain as GET`, () => {
-      expect(() => rateLimit<Env>({ binding: "LIMITER", methods })).toThrow(
-        "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+      expect(() => createRateLimiter<Env>({ binding: "LIMITER", methods })).toThrow(
+        "createRateLimiter: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
       );
     });
   }
@@ -769,7 +802,7 @@ describe("rateLimit — the methods it counts", () => {
   });
 });
 
-describe("rateLimit — the rateLimits table published on the request", () => {
+describe("createRateLimiter — the rateLimits table published on the request", () => {
   function tabledApp(table: RateLimitTable, methods?: readonly string[]) {
     const reached: string[] = [];
     const app = new Forge<Env>();
@@ -778,7 +811,7 @@ describe("rateLimit — the rateLimits table published on the request", () => {
       rateLimitsCtx.set(context, table);
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
     mapHandler(app, "GET", "/test", () => (reached.push("handler"), new Response("ok")));
     return { app, reached };
   }
@@ -804,9 +837,12 @@ describe("rateLimit — the rateLimits table published on the request", () => {
       const res = await app.request("/test", {}, { LIMITER: counter(spent) });
       const body = await res.text();
 
-      expect({ status: res.status, spent, reached }).toEqual({ status: 500, spent: [], reached: [] });
-      expect(body).toContain('"LIMITER"');
-      expect(body).toContain("`rateLimits`");
+      expect({ status: res.status, body, spent, reached }).toEqual({
+        status: 500,
+        body: "createRateLimiter: the binding \"LIMITER\" is not in the chain's `rateLimits` — declare it in wrangler.jsonc's `ratelimits` and regenerate RATELIMITS, or correct the name.",
+        spent: [],
+        reached: [],
+      });
     });
   }
 
@@ -823,7 +859,7 @@ describe("rateLimit — the rateLimits table published on the request", () => {
   });
 });
 
-describe("rateLimit — the 429's Retry-After", () => {
+describe("createRateLimiter — the 429's Retry-After", () => {
   const WINDOWS: RateLimitTable = { LIMITER: { limit: 5, period: 90 } };
   const spent: Env = { LIMITER: { limit: async () => ({ success: false }) } };
 
@@ -834,7 +870,7 @@ describe("rateLimit — the 429's Retry-After", () => {
       if (table) rateLimitsCtx.set(context, table);
       return next();
     });
-    app.use("*", rateLimit<Env>({ binding: "LIMITER", key: () => "client-1", ...(hook ? { onRefuse: hook } : {}) }));
+    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", ...(hook ? { onRefuse: hook } : {}) }));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
     return app;
   }
@@ -979,7 +1015,7 @@ describe("rateLimitCheck", () => {
 
   it("refuses `methods` listing HEAD at construction", () => {
     expect(() => rateLimitCheck<Env>({ binding: "LIMITER", methods: ["head"] })).toThrow(
-      "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+      "createRateLimiter: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
     );
   });
 
@@ -1006,7 +1042,7 @@ describe("routeKeySuffix", () => {
   it("keys a live request by the route it resolved to, not its concrete URL", async () => {
     const keys: string[] = [];
     const app = new Forge<Env>();
-    app.use("*", trustingCf, rateLimit<Env>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
+    app.use("*", trustingCf, createRateLimiter<Env>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
     mapHandler(app, "POST", "/items/:id", () => new Response("ok"));
     const LIMITER: RateLimit = {
       limit: async ({ key }) => {

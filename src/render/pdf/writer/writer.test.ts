@@ -443,6 +443,12 @@ describe("an attachment is an embedded stream behind a file specification the ca
     expect(nameTreeOf(wide).map(({ key }) => key)).toEqual(["(B.txt)", "(b.txt)", "<FEFF0061002D00E9002E007400780074>"]);
   });
 
+  test("escapes a relationship that bypassed the attachment check, so it stays one name and opens no other key", async () => {
+    const hostile: PdfAttachment = { ...LEDGER, name: "hostile.csv", relationship: "Data /JS (x)" as PdfAttachment["relationship"] };
+    const spec = filespecNamed(await parsePdfObjects(await writePdf(attaching([hostile]))), "hostile.csv")?.dict ?? "";
+    expect(/\/AFRelationship (\S+) \/EF /.exec(spec)?.[1]).toBe("/Data#20#2fJS#20#28x#29");
+  });
+
   test("writes no name tree and no associated files where nothing is attached", async () => {
     expect(decoder.decode(await writePdf(attaching([])))).toContain("<< /Type /Catalog /Pages 2 0 R >>");
   });

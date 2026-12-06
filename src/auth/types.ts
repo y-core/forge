@@ -17,6 +17,8 @@ export interface AuthUser {
   readonly deactivatedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** When the account last asked to change its address, or `null` if it never has. */
+  readonly emailChangeRequestedAt: number | null;
 }
 
 /** Which credential a factor represents. @public */
@@ -203,8 +205,14 @@ export interface UserStore {
   create(input: AuthUserInput, at: number): Promise<AuthStoreResult<AuthUser>>;
   setWebAuthnIdIfAbsent(id: string, webauthnId: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthUser | null>>;
   markEmailVerified(id: string, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Moves the address, marks it verified, records `email-changed` and deletes every session the user holds, in one batch. */
-  changeEmail(id: string, email: string, emailKey: string, at: number): Promise<AuthStoreResult<boolean>>;
+  /** Moves the address, marks it verified, records `email-changed` and deletes every session the user holds, in one batch, only while the row holds `held`. */
+  changeEmail(
+    id: string,
+    email: string,
+    emailKey: string,
+    at: number,
+    held: { readonly emailKey: string; readonly requestedAt: number },
+  ): Promise<AuthStoreResult<boolean>>;
   /** Stamps an address-change request unless one was stamped within `cooldownMs`, deciding in the one statement; `false` is the cooldown refusing. */
   claimEmailChange(id: string, at: number, cooldownMs: number): Promise<AuthStoreResult<boolean>>;
 }
@@ -407,6 +415,7 @@ export interface IdentityLinkStore {
 export interface ChallengeStore {
   put(key: string, challenge: AuthChallenge, ttlSeconds: number): Promise<AuthStoreResult<void>>;
   take(key: string): Promise<AuthStoreResult<AuthChallenge | null>>;
+  peek(key: string): Promise<AuthStoreResult<AuthChallenge | null>>;
 }
 
 /** `markConsumed` reports `true` only the first time a key is seen. @public */
@@ -429,8 +438,14 @@ export interface OtpState {
 
 /** The live email code for one identity — the conditional writes the factor rests on. @public */
 export interface OtpStateStore {
-  /** Writes the code bound to the `binding` digest unless one was issued within `cooldownMs`; `false` is the cooldown refusing. */
-  issue(userId: string, state: OtpState, cooldownMs: number, binding: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<boolean>>;
+  /** Writes the code bound to the `binding` digest unless the identity was issued one under any binding within `cooldownMs`, or `maxPending` other bindings hold live codes; `false` is either refusing. */
+  issue(
+    userId: string,
+    state: OtpState,
+    cooldownMs: number,
+    binding: Uint8Array<ArrayBuffer>,
+    maxPending: number,
+  ): Promise<AuthStoreResult<boolean>>;
   /** Spends one guess against the identity's window, opening a new one where `windowMs` has passed since the last opened, and returns the code it was spent against; `null` when there is none bound to `binding` to spend. */
   countAttempt(
     userId: string,

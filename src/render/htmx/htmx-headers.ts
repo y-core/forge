@@ -1,5 +1,6 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
+import { setPendingHeader } from "../../context/pending-headers";
 import { isHxRequest } from "./hx-request";
 import type { HxRequest } from "./types";
 
@@ -25,7 +26,9 @@ export function readHxRequest(c: RequestContext<any, any>): HxRequest {
 /** True for an htmx request that asked for a fragment — a boosted navigation and a history restore ask for a page. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
 export function isPartial(c: RequestContext<any, any>): boolean {
-  return isHxRequest(c) && c.request.headers.get("HX-Request-Type") === "partial";
+  const hx = isHxRequest(c);
+  setPendingHeader(c, "vary", "HX-Request-Type", { append: true });
+  return hx && c.request.headers.get("HX-Request-Type") === "partial";
 }
 
 /** True when the request came from an `hx-boost`ed element. @public */

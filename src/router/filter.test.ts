@@ -4,7 +4,7 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { forMethod, routePaths } from "./filter";
+import { createMethodFilter, routePaths } from "./filter";
 import { get, post, Route, route } from "./mod";
 
 describe("routePaths", () => {
@@ -56,7 +56,7 @@ describe("routePaths", () => {
   });
 });
 
-describe("forMethod", () => {
+describe("createMethodFilter", () => {
   const deny: Middleware = () => new Response("denied", { status: 403 });
 
   function bothMethodsApp(): Forge {
@@ -69,7 +69,7 @@ describe("forMethod", () => {
 
   it("leaves the GET untouched and applies the guard to the POST on a path serving both", async () => {
     const app = bothMethodsApp();
-    app.use("/api/thing", forMethod("POST", deny));
+    app.use("/api/thing", createMethodFilter("POST", deny));
 
     const read = await app.request("/api/thing");
     expect([read.status, await read.text()]).toEqual([200, "get"]);
@@ -77,7 +77,7 @@ describe("forMethod", () => {
     expect((await app.request("/api/thing", { method: "POST" })).status).toBe(403);
   });
 
-  it("bare app.use catches both — the imprecision forMethod exists to close", async () => {
+  it("bare app.use catches both — the imprecision createMethodFilter exists to close", async () => {
     const app = bothMethodsApp();
     app.use("/api/thing", deny);
 
@@ -87,7 +87,7 @@ describe("forMethod", () => {
 
   it("an array of methods matches any member and no others", async () => {
     const app = bothMethodsApp();
-    app.use("/api/thing", forMethod(["POST", "DELETE"], deny));
+    app.use("/api/thing", createMethodFilter(["POST", "DELETE"], deny));
 
     expect((await app.request("/api/thing", { method: "POST" })).status).toBe(403);
     expect((await app.request("/api/thing", { method: "DELETE" })).status).toBe(403);
@@ -99,7 +99,7 @@ describe("forMethod", () => {
     let ran = 0;
     app.use(
       "/api/thing",
-      forMethod("POST", (_context, next) => {
+      createMethodFilter("POST", (_context, next) => {
         ran++;
         return next();
       }),
@@ -120,7 +120,7 @@ describe("forMethod", () => {
     mapHandler(app, "ANY", "/health", () => new Response("ok"));
     mapHandler(app, "POST", "/api/save", () => new Response("saved"));
     for (const path of routePaths(routes, { method: "POST" })) {
-      app.use(path, forMethod("POST", deny));
+      app.use(path, createMethodFilter("POST", deny));
     }
 
     expect((await app.request("/health")).status).toBe(200);

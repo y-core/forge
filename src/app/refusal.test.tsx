@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "bun:test";
 
+import { mergePendingHeaders } from "../context/pending-headers";
 import type { AppContext, Refusal, RefuseHook } from "../context/types";
 import { renderError, renderValidationErrors } from "../render/htmx/fragment";
 import { defaultRefusalResponse } from "../security/refusal";
@@ -165,6 +166,16 @@ describe("refuseAsFragment", () => {
     );
 
     expect(markers).toEqual(["1", "1", "1", "1"]);
+  });
+
+  it("varies the htmx answer and the plain answer on HX-Request", async () => {
+    const hook = refuseAsFragment({ target: "#form-errors", render: expiredPanel });
+
+    const varies = await Promise.all(
+      [contextFor(HTMX), contextFor()].map(async (c) => mergePendingHeaders(c, await answered(hook, c, CSRF_REFUSAL))?.get("vary")),
+    );
+
+    expect(varies).toEqual(["HX-Request", "HX-Request"]);
   });
 });
 

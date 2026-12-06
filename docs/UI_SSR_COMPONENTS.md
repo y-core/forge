@@ -295,9 +295,9 @@ reason — so adding one is visible, not a quiet edit.
 **Stamp `<Announcer />` once, in the page layout, and render no other live region** (`forge-ui-a11y-one-live-region`). It is a visually hidden
 container holding the page's only live regions, one polite and one assertive, and every announcement reaches them through `announce()`
 ([`UI_CLIENT_RUNTIME.md`][ucr-2m] §2m). **It belongs in the first render** ([`10-accessibility.md`][accessibility-5a] §5a). Forge's
-`pageShell` cannot stamp it: `app` has no edge to `ui`, and one element does not earn one, so the application's layout stamps it. A page without it
-still renders, and `announce()` warns once and speaks nothing. It is a scope as well, which announces an error already on the page at load, so it
-needs the client import of §2d.
+`createPageShell` cannot stamp it: `app` has no edge to `ui`, and one element does not earn one, so the application's layout stamps it. A page
+without it still renders, and `announce()` warns once and speaks nothing. It is a scope as well, which announces an error already on the page at
+load, so it needs the client import of §2d.
 
 **Every other component that shows a message is visual**, with no live-region role or `aria-live`. The rule
 `forge-ui-a11y-one-live-region` and how each component reaches `announce()` are [`10-accessibility.md`][accessibility-5a] §5a's.

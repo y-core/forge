@@ -6,7 +6,7 @@ import type { ReadonlyFormData, RelaxTestingSecret, TurnstileResult, TurnstileVe
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-/** Verifies a Cloudflare Turnstile token against the siteverify API. @public */
+/** Verifies a Cloudflare Turnstile token against the siteverify API; throws, before calling it, on a Cloudflare testing secret outside a build armed for development. @public */
 export async function verifyTurnstile(formData: ReadonlyFormData, secretKey: string, options: TurnstileVerifyOptions): Promise<TurnstileResult> {
   return verifyTurnstileWith(formData, secretKey, options, admitsTestingSecret);
 }
@@ -18,6 +18,7 @@ export async function verifyTurnstileWith(
   options: TurnstileVerifyOptions,
   admitsTesting: RelaxTestingSecret,
 ): Promise<TurnstileResult> {
+  const testingSecretAdmitted = admitsTesting(secretKey);
   if (!options.expectedHostname) {
     return err("hostname-mismatch");
   }
@@ -58,7 +59,7 @@ export async function verifyTurnstileWith(
     return err("verification-failed");
   }
 
-  if (admitsTesting(secretKey)) return ok();
+  if (testingSecretAdmitted) return ok();
 
   if (data.hostname !== options.expectedHostname) {
     return err("hostname-mismatch");

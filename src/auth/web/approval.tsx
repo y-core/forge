@@ -60,6 +60,11 @@ export function defineApproval<Bindings = Record<string, unknown>>(options: Appr
       "defineApproval: no `ring` was passed — a session holds a digest of the code it was approved under, so pass the app's key ring and a changed code ends the approval.",
     );
   }
+  if (options.turnstile === undefined) {
+    throw new Error(
+      "defineApproval: no `turnstile` was passed — the prompt answers anyone's guess at a shared code, so pass `turnstile: {}` and each guess costs a solved challenge.",
+    );
+  }
   assertUnwrappedKeyRing("defineApproval", options.ring);
   const ttlMs = authLimit("defineApproval", "ttlMs", options.ttlMs, {
     fallback: APPROVAL_TTL_MS,
@@ -93,7 +98,7 @@ async function renderPrompt<Bindings>(
     csrfToken: await mintCsrf(c, approval.path),
     ...authCsrfHeader(c),
     fieldError,
-    turnstile: approval.turnstile === undefined ? undefined : await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
+    turnstile: await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
   };
   return renderAuthDocument(c, <View {...props} />, { page: "approval", title: "Administrator approval", status });
 }
@@ -103,7 +108,7 @@ async function submitPrompt<Bindings>(c: AppContext<Bindings>, approval: Approva
   if (expected === undefined) return notFound();
   const session = sessionCtx.get(c, NO_SESSION);
 
-  const check = approval.turnstile === undefined ? undefined : await turnstileCheckFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION);
+  const check = await turnstileCheckFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION);
   const parsed = await readAuthSubmission(c, approvalSchema(), check);
   // One refusal for both: telling a failed challenge from a wrong code tells a script which one to solve.
   if (!parsed.ok || !timingSafeEqual(parsed.data.code, expected)) {

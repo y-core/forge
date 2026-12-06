@@ -5,7 +5,7 @@ import { Field } from "./form";
 import { DEFAULT_PDF_MAX_PAGES, LINK_SCHEMES } from "./limits";
 import { Link } from "./link";
 import { attachmentFaults, preparePdfRender } from "./prepare";
-import type { PdfAttachment, PdfDocument, PdfElement, PdfEmbeddedFont, PdfRendererOptions } from "./types";
+import type { PdfAttachment, PdfAttachmentRelationship, PdfDocument, PdfElement, PdfEmbeddedFont, PdfRendererOptions } from "./types";
 
 function documentOf(breaks: number): PdfDocument {
   const row = (): PdfElement => Field({ fields: [{ label: "Surname", value: "Du Toit" }] });
@@ -150,6 +150,21 @@ describe("an attachment is refused where it cannot be written as a well-formed e
       attachments: [{ ...INVOICE, modified: "2026-09-21" as unknown as Date }],
       named: "invoice.xml",
     },
+    {
+      fault: "an attachment whose relationship would open a further PDF name",
+      attachments: [{ ...INVOICE, relationship: "Source /JS (app.alert(1))" as PdfAttachmentRelationship }],
+      named: "invoice.xml",
+    },
+    {
+      fault: "an attachment whose relationship is a PDF/A-3 name in the wrong case",
+      attachments: [{ ...INVOICE, relationship: "source" as PdfAttachmentRelationship }],
+      named: "invoice.xml",
+    },
+    {
+      fault: "an attachment with an empty relationship",
+      attachments: [{ ...INVOICE, relationship: "" as PdfAttachmentRelationship }],
+      named: "invoice.xml",
+    },
   ];
 
   const FACE: PdfEmbeddedFont = {
@@ -193,6 +208,18 @@ describe("an attachment is refused where it cannot be written as a well-formed e
       });
     }
   }
+
+  test("admits each relationship PDF/A-3 defines for an associated file", () => {
+    for (const relationship of ["Source", "Data", "Alternative", "Supplement", "Unspecified"] as const) {
+      expect(attachmentFaults([{ ...INVOICE, relationship }])).toEqual([]);
+    }
+  });
+
+  test("names the refused relationship and the ones a reader accepts", () => {
+    expect(attachmentFaults([{ ...INVOICE, relationship: "Source /JS" as PdfAttachmentRelationship }])).toEqual([
+      "`invoice.xml` has relationship `Source /JS` — set it to one of Source, Data, Alternative, Supplement, Unspecified",
+    ]);
+  });
 
   test("answers nothing for no attachments at all", () => {
     expect(attachmentFaults([])).toEqual([]);

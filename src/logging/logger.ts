@@ -1,4 +1,4 @@
-import { consoleChannel } from "./channels";
+import { createConsoleChannel } from "./channels";
 import { LOG_REDACTION_FAILED } from "./log-clone";
 import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "./redact";
 import { serializeError } from "./serialize-error";
@@ -30,7 +30,7 @@ function reportChannelError(error: unknown): void {
 /** Creates a structured logger that dispatches log records to one or more channels. @public */
 export function createLogger(prefix: string, options?: LoggerOptions): Logger {
   const core: LoggerCore = {
-    channels: options?.channels ?? [consoleChannel()],
+    channels: options?.channels ?? [createConsoleChannel()],
     pending: [],
     onChannelError: options?.onChannelError ?? reportChannelError,
     redact: options?.redact === REDACTION_OFF ? null : (options?.redact ?? DEFAULT_LOG_REDACTION),

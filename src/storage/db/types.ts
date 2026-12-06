@@ -126,7 +126,7 @@ export interface SchemaRecheckOptions {
   now?: (() => number) | undefined;
 }
 
-/** Options for `schemaHealthMonitor`: where the binding is, and which logger takes the record. @public */
+/** Options for `createSchemaHealthMonitor`: where the binding is, and which logger takes the record. @public */
 export interface SchemaHealthMonitorOptions<Bindings = Record<string, unknown>> extends SchemaRecheckOptions {
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined;
   logger?: Logger | undefined;
@@ -140,7 +140,7 @@ export interface D1BindingDefinition extends SchemaRecheckOptions {
   client?: D1ClientOptions | undefined;
 }
 
-/** A D1 binding's pieces, each handed to the seam that mounts it: `spec` to `bindings`, `globals` to `globals`, `health` to `healthCheck`. @public */
+/** A D1 binding's pieces, each handed to the seam that mounts it: `spec` to `bindings`, `globals` to `globals`, `health` to `createHealthCheck`. @public */
 export interface D1BindingMount<Bindings = Record<string, unknown>> {
   readonly spec: BindingSpec;
   readonly globals: Middleware[];
@@ -175,7 +175,7 @@ export interface D1DatabaseLike extends D1Queryable {
   withSession?(constraint: D1SessionConstraint): D1DatabaseSession;
 }
 
-/** Options for `d1Sessions`: where the binding is, and the request header or cookie the bookmark travels in between requests. @public */
+/** Options for `createD1Sessions`: where the binding is, and the request header or cookie the bookmark travels in between requests. @public */
 export interface D1SessionsOptions<Bindings = Record<string, unknown>> {
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined;
   bookmark?: { header: string } | { cookie: string } | undefined;

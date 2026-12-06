@@ -25,8 +25,7 @@ export function defineAction<R extends Route<any, any>, S extends v.GenericSchem
   route: R,
   def: ActionDefinition<S, Bindings, RouteParams<R>, ConfigData>,
 ): RouteHandler<R> {
-  void route;
-  const pipeline = createSubmissionPipeline<S, Bindings, RouteParams<R>, ConfigData>(def);
+  const pipeline = createSubmissionPipeline<S, Bindings, RouteParams<R>, ConfigData>(def, `defineAction(${route.pattern.source})`);
 
   return async (context) => {
     const config = context.get(ConfigKey) as ConfigData;

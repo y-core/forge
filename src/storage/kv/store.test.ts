@@ -2,10 +2,11 @@ import { describe, expect, it, spyOn } from "bun:test";
 
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
+import type { Result } from "../../result/types";
 import { fakeKV } from "../../testing/fakes";
 import { bytesCodec, textCodec } from "./codec";
 import { createKVStore } from "./store";
-import type { KVListResult, KVNamespace, KvCodec } from "./types";
+import type { KVListResult, KVNamespace, KVStore, KvCodec } from "./types";
 
 /** Hands out a copy of a stored `ArrayBuffer` so a caller mutating what it read cannot reach back into the store. */
 function copyOut(value: string | ArrayBuffer): string | ArrayBuffer {
@@ -290,5 +291,135 @@ describe("createKVStore() logging", () => {
     for (const fragment of [sessionKey, "sess_absent_5e6f", "secret", "token", "QX81"]) {
       expect(serialized).not.toContain(fragment);
     }
+  });
+});
+
+describe("createKVStore — a key and a prefix cannot meet across the || separator", () => {
+  const leadingPipe = (key: string) => `KV key must not start with "|": ${key}`;
+  const badPrefix = (prefix: string) => `createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`;
+
+  async function storedNames(kv: KVNamespace): Promise<string[]> {
+    return (await kv.list()).keys.map((key) => key.name);
+  }
+
+  it("refuses the prefix `a|` that would let store `a` read store `a|`'s key `x` back as its own `|x`", async () => {
+    const kv = fakeKV();
+    const outer = createKVStore(kv, { prefix: "a" });
+    expect(() => createKVStore(kv, { prefix: "a|" })).toThrow(badPrefix("a|"));
+    await kv.put("a||x", '"secret"');
+    const read = await outer.get("|x");
+    expect(read.ok).toBe(false);
+    if (read.ok) return;
+    expect(read.error.message).toBe(leadingPipe("|x"));
+  });
+
+  const REFUSED_PREFIXES: { prefix: string; shape: string }[] = [
+    { prefix: "a|", shape: "ends with a single |" },
+    { prefix: "|", shape: "is a lone |" },
+    { prefix: "a||b", shape: "holds the separator inside" },
+    { prefix: "||", shape: "is the separator alone" },
+    { prefix: "a|||", shape: "ends with the separator and one more |" },
+  ];
+
+  for (const { prefix, shape } of REFUSED_PREFIXES) {
+    it(`refuses at construction a prefix that ${shape}: ${JSON.stringify(prefix)}`, () => {
+      expect(() => createKVStore(fakeKV(), { prefix })).toThrow(badPrefix(prefix));
+    });
+  }
+
+  const ADMITTED_PREFIXES: { prefix: string; stored: string }[] = [
+    { prefix: "sess", stored: "sess||k" },
+    { prefix: "tenant:42", stored: "tenant:42||k" },
+    { prefix: "a|b", stored: "a|b||k" },
+    { prefix: "|a", stored: "|a||k" },
+  ];
+
+  for (const { prefix, stored } of ADMITTED_PREFIXES) {
+    it(`admits the prefix ${JSON.stringify(prefix)} and stores its key under ${JSON.stringify(stored)}`, async () => {
+      const kv = fakeKV();
+      const store = createKVStore<string>(kv, { prefix });
+      expect(await store.set("k", "v")).toEqual({ ok: true, data: undefined });
+      expect(await storedNames(kv)).toEqual([stored]);
+      expect(await store.get("k")).toEqual({ ok: true, data: "v" });
+    });
+  }
+
+  const OPERATIONS: { op: string; run: (store: KVStore<string>) => Promise<Result<unknown>> }[] = [
+    { op: "get", run: (store) => store.get("|x") },
+    { op: "getWithMeta", run: (store) => store.getWithMeta("|x") },
+    { op: "set", run: (store) => store.set("|x", "v") },
+    { op: "delete", run: (store) => store.delete("|x") },
+    { op: "getOrSet", run: (store) => store.getOrSet("|x", () => "made") },
+  ];
+
+  for (const { op, run } of OPERATIONS) {
+    for (const prefix of ["a", undefined]) {
+      it(`${op} refuses a key starting with | ${prefix ? "under a prefix" : "with no prefix"}, and writes nothing`, async () => {
+        const kv = fakeKV({ "a||keep": '"kept"', keep: '"kept"' });
+        const res = await run(createKVStore<string>(kv, prefix ? { prefix } : undefined));
+        expect(res.ok).toBe(false);
+        if (res.ok) return;
+        expect(res.error.message).toBe(leadingPipe("|x"));
+        expect(await storedNames(kv)).toEqual(["a||keep", "keep"]);
+      });
+    }
+  }
+
+  it("getOrSet never runs the factory for a refused key", async () => {
+    let calls = 0;
+    const res = await createKVStore<string>(fakeKV(), { prefix: "a" }).getOrSet("|x", () => {
+      calls += 1;
+      return "made";
+    });
+    expect(res.ok).toBe(false);
+    expect(calls).toBe(0);
+  });
+
+  it("admits a key holding a single | that does not lead, and one ending with |", async () => {
+    const kv = fakeKV();
+    const store = createKVStore<string>(kv, { prefix: "a" });
+    await store.set("x|y", "1");
+    await store.set("y|", "2");
+    expect(await storedNames(kv)).toEqual(["a||x|y", "a||y|"]);
+    expect(await store.get("x|y")).toEqual({ ok: true, data: "1" });
+    expect(await store.get("y|")).toEqual({ ok: true, data: "2" });
+  });
+
+  const REFUSED_LIST_PREFIXES: { listPrefix: string; message: string }[] = [
+    { listPrefix: "|x", message: leadingPipe("|x") },
+    { listPrefix: "|", message: leadingPipe("|") },
+    { listPrefix: "x||y", message: 'KV key must not contain "||": x||y' },
+  ];
+
+  for (const { listPrefix, message } of REFUSED_LIST_PREFIXES) {
+    for (const prefix of ["a", undefined]) {
+      it(`list refuses the prefix ${JSON.stringify(listPrefix)} ${prefix ? "under a store prefix" : "with no store prefix"}`, async () => {
+        const kv = fakeKV({ "a||x": '"1"', "a|||x": '"2"' });
+        const res = await createKVStore(kv, prefix ? { prefix } : undefined).list({ prefix: listPrefix });
+        expect(res.ok).toBe(false);
+        if (res.ok) return;
+        expect(res.error.message).toBe(message);
+      });
+    }
+  }
+
+  it("list with prefix `|x` under store `a` no longer reaches a name another store wrote as `a|||x...`", async () => {
+    const kv = fakeKV({ "a|||xsecret": '"theirs"', "a||xmine": '"mine"' });
+    const store = createKVStore(kv, { prefix: "a" });
+    expect((await store.list({ prefix: "|x" })).ok).toBe(false);
+    const mine = await store.list({ prefix: "x" });
+    expect(mine.ok && mine.data.keys.map((key) => key.name)).toEqual(["xmine"]);
+  });
+
+  it("list admits an ordinary prefix, and one ending with | since a key may end with one", async () => {
+    const kv = fakeKV();
+    const store = createKVStore<string>(kv, { prefix: "a" });
+    await store.set("y|", "1");
+    await store.set("y|z", "2");
+    await store.set("yz", "3");
+    const piped = await store.list({ prefix: "y|" });
+    expect(piped.ok && piped.data.keys.map((key) => key.name)).toEqual(["y|", "y|z"]);
+    const plain = await store.list({ prefix: "y" });
+    expect(plain.ok && plain.data.keys.map((key) => key.name)).toEqual(["yz", "y|", "y|z"]);
   });
 });

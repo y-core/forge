@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import { createElement } from "../../render/jsx/element";
 import { render } from "../../testing/render";
@@ -12,9 +12,12 @@ import {
   elementsOf,
   factorChoices,
   factorDemand,
+  fakeAuthSiteverify,
   fakeRecoveryCodeStore,
   HOSTILE_TEXT,
   HOSTILE_TEXT_ESCAPED,
+  restoreAuthSiteverify,
+  solvedTurnstile,
   tagOf,
   textOf,
   valuesOf,
@@ -209,5 +212,45 @@ describe("authFactorAssignments", () => {
       ["mandatory:totp-app", ["totp-app"]],
       ["mandatory:passkey+totp-app", ["passkey", "totp-app"]],
     ]);
+  });
+});
+
+describe("fakeAuthSiteverify", () => {
+  afterEach(restoreAuthSiteverify);
+
+  const verify = (body: Record<string, string>) =>
+    fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: JSON.stringify(body) });
+
+  it("answers every call with the answer it was given, recording each body in order", async () => {
+    const sent = fakeAuthSiteverify(solvedTurnstile("auth-signin", "app.example"));
+    const answers = [await (await verify({ secret: "s", response: "a" })).json(), await (await verify({ secret: "s", response: "b" })).json()];
+    expect({ answers, sent }).toEqual({
+      answers: [
+        { success: true, hostname: "app.example", action: "auth-signin" },
+        { success: true, hostname: "app.example", action: "auth-signin" },
+      ],
+      sent: [
+        { secret: "s", response: "a" },
+        { secret: "s", response: "b" },
+      ],
+    });
+  });
+
+  it("rejects as an unreachable network would when told to", async () => {
+    fakeAuthSiteverify("unreachable");
+    await expect(verify({ secret: "s", response: "a" })).rejects.toThrow("fetch failed");
+  });
+
+  it("puts back the fetch it first replaced, however many times it was installed", () => {
+    const real = globalThis.fetch;
+    fakeAuthSiteverify({ success: false });
+    fakeAuthSiteverify(solvedTurnstile("auth-signup"));
+    const stubbed = globalThis.fetch !== real;
+    restoreAuthSiteverify();
+    expect({ stubbed, restored: globalThis.fetch === real }).toEqual({ stubbed: true, restored: true });
+  });
+
+  it("defaults the solved hostname to the one `app.request(path)` carries", () => {
+    expect(solvedTurnstile("auth-verify")).toEqual({ success: true, hostname: "localhost", action: "auth-verify" });
   });
 });

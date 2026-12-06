@@ -11,7 +11,7 @@ not sent on every response, so the edge can still cache. This namespace gives yo
 session in and saves it out, writing a cookie only when it has to.
 
 ```ts
-import { createAnonymousSession, createSignedCookie, sessionCtx, sessionMiddleware } from "@y-core/forge/session";
+import { createAnonymousSession, createSignedCookie, sessionCtx, createSessionMiddleware } from "@y-core/forge/session";
 ```
 
 The session symbols are a curated re-export of `@remix-run/session`; the cookies and the middleware are forge's own. For exhaustive upstream session
@@ -52,7 +52,7 @@ app.use(
 The session signs under the `APP_KEY` root, whose slots `APP_KEY_A` and `APP_KEY_B` each hold a key that `openssl rand -hex 32` generates
 ([`src/crypto/keyring/README.md`][keyring-readme]). `importKeyRing` throws on a key that fails [`SECURITY_HARDENING.md`][sh-8] §8.
 
-**Mount `createAnonymousSession`, not `sessionMiddleware`, on a Worker** ([`AUTH_MOUNTING.md`][am-1] §1 gives the reason).
+**Mount `createAnonymousSession`, not `createSessionMiddleware`, on a Worker** ([`AUTH_MOUNTING.md`][am-1] §1 gives the reason).
 
 Inside a handler, read the session through its typed accessor. Any mutation marks it dirty, which is what triggers a `Set-Cookie` after the handler
 returns.
@@ -71,14 +71,14 @@ session.destroy(); // clears the session and queues cookie removal
 `sessionCtx.getOptional(c)` returns `Session | undefined` where the middleware may not have run. Register the session middleware before any
 handler that calls `sessionCtx.get`.
 
-**The chain's `session` slot takes only what `createAnonymousSession` or `sessionMiddleware` returns**, and throws on the first request where the
-slot set no session ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). Both return a `SessionMiddleware`, which carries the cookie's `maxAge`.
+**The chain's `session` slot takes only what `createAnonymousSession` or `createSessionMiddleware` returns**, and throws on the first request where
+the slot set no session ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). Both return a `SessionMiddleware`, which carries the cookie's `maxAge`.
 
-**A request passes through one session middleware** ([`AUTH_MOUNTING.md`][am-1] §1). A second `sessionMiddleware` or `createAnonymousSession` whose
-path also matches — one at `*` and another at `/admin/*`, say — throws on every request both match, rather than silently replacing the first one's
-session. So does a handler that puts a different session into `sessionCtx`: the middleware refuses to save a session it did not set, and the request
-answers through the error boundary with nothing persisted. Keep two kinds of state apart as two keys of the one session, or mount the middlewares on
-paths no request shares.
+**A request passes through one session middleware** ([`AUTH_MOUNTING.md`][am-1] §1). A second `createSessionMiddleware` or `createAnonymousSession`
+whose path also matches — one at `*` and another at `/admin/*`, say — throws on every request both match, rather than silently replacing the first
+one's session. So does a handler that puts a different session into `sessionCtx`: the middleware refuses to save a session it did not set, and the
+request answers through the error boundary with nothing persisted. Keep two kinds of state apart as two keys of the one session, or mount the
+middlewares on paths no request shares.
 
 ---
 
@@ -129,7 +129,7 @@ a user object in a cookie, and nothing a visitor may not read: the payload is si
 **A `Set-Cookie` over 4096 bytes throws where it is built**, naming the cookie and the size it measured ([`SECURITY_HARDENING.md`][sh-9a]
 §9a).
 
-`createKVSessionStorage` is also exported standalone for use with `sessionMiddleware` directly, and takes a `prefix` and a `ttlSeconds`
+`createKVSessionStorage` is also exported standalone for use with `createSessionMiddleware` directly, and takes a `prefix` and a `ttlSeconds`
 option. `prefix` defaults to
 `session`, and an empty string is refused because it would key every session under a bare `:id`. A `ttlSeconds` below 60 throws at
 construction, here and in `createAnonymousSession`, because Workers KV refuses a shorter `expirationTtl` and every save would fail.
@@ -207,8 +207,8 @@ nothing.
 
 ## Backing sessions with your own store
 
-Any object implementing `SessionStorage` can back `sessionMiddleware`. If your store is KV, use `createKVSessionStorage`: the example below only
-illustrates the contract, and it leaves out the shipped storage's key prefix, TTL and empty-session handling. The contract is two methods:
+Any object implementing `SessionStorage` can back `createSessionMiddleware`. If your store is KV, use `createKVSessionStorage`: the example below
+only illustrates the contract, and it leaves out the shipped storage's key prefix, TTL and empty-session handling. The contract is two methods:
 `read(cookie)` returns a `Session` for the incoming value, or a fresh one when `cookie` is `null`; `save(session)` deletes the record
 `session.deleteId` names, if any, and returns the cookie value to serialize, `""` when destroyed, or `null` to write no cookie.
 
@@ -248,7 +248,7 @@ loses the new id breaks sign-in.
 ## Storing a non-sensitive value
 
 `createUnsignedCookie` lives in [`@y-core/forge/http`][http-readme], with the shared cookie attribute defaults `createSignedCookie` is built on
-([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). Use it for a theme or a locale, never for a value a client must not forge. `sessionMiddleware`
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). Use it for a theme or a locale, never for a value a client must not forge. `createSessionMiddleware`
 takes only a `SignedCookie` ([`SECURITY_HARDENING.md`][sh-9a] §9a).
 
 ---
@@ -259,7 +259,7 @@ takes only a `SignedCookie` ([`SECURITY_HARDENING.md`][sh-9a] §9a).
 Flashing marks the session dirty, so the value is persisted, surfaced once, and removed on the following save.
 
 **Use `session.flash` when a session store is mounted, and `createFlash` from `@y-core/forge/ui/server` when none is.** Under
-`sessionMiddleware` or `createAnonymousSession` the message rides the session the request already saves, so it costs no second cookie. Without
+`createSessionMiddleware` or `createAnonymousSession` the message rides the session the request already saves, so it costs no second cookie. Without
 either, `createFlash` keeps messages in a signed cookie of their own, cleared on the request that reads them. Queue one with
 `flasher.success(c, text)` or its `info`, `warning` and `error` siblings, and read them back with `flasher.get(c)`.
 
@@ -267,8 +267,8 @@ either, `createFlash` keeps messages in a signed cookie of their own, cleared on
 
 ## Gotchas
 
-**If you pair `sessionMiddleware` with `createCookieSessionStorage`, every `regenerateId(true)` logs a `console.warn`**, and every `auth` sign-in
-calls it. The upstream cookie storage has no record to delete, so it can only warn about the old id. Use
+**If you pair `createSessionMiddleware` with `createCookieSessionStorage`, every `regenerateId(true)` logs a `console.warn`**, and every `auth`
+sign-in calls it. The upstream cookie storage has no record to delete, so it can only warn about the old id. Use
 `createAnonymousSession({ storage: "cookie" })` instead, which keeps the session in the cookie without the warning.
 
 **During a rotation, a cookie still naming the old key is re-issued on any request it makes**, including one that touches nothing in the

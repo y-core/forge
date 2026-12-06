@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { UnsatisfiableRangeError } from "./errors";
-import { r2Backend } from "./r2-backend";
+import { createR2Backend } from "./r2-backend";
 import type { R2Bucket, R2Object, R2ObjectBody } from "./types";
 
 function makeR2Object(key: string, overrides: Partial<R2Object> = {}): R2Object {
@@ -61,10 +61,10 @@ function makeBucket(): R2Bucket & { _store: Map<string, R2Object> } {
   };
 }
 
-describe("r2Backend", () => {
+describe("createR2Backend", () => {
   it("put translates httpMetadata.contentType to StoredObject.contentType", async () => {
     const bucket = makeBucket();
-    const backend = r2Backend(bucket);
+    const backend = createR2Backend(bucket);
     const obj = await backend.put("file.txt", "hello", { contentType: "text/plain" });
     expect(obj.contentType).toBe("text/plain");
     expect(obj.key).toBe("file.txt");
@@ -79,18 +79,18 @@ describe("r2Backend", () => {
         return makeR2Object(key);
       },
     };
-    await r2Backend(bucket).put("file.txt", "hello", { sha256: "abc" });
+    await createR2Backend(bucket).put("file.txt", "hello", { sha256: "abc" });
     expect(seen).toBe("abc");
   });
 
   it("get returns null for missing key", async () => {
-    const backend = r2Backend(makeBucket());
+    const backend = createR2Backend(makeBucket());
     expect(await backend.get("missing")).toBeNull();
   });
 
   it("head returns StoredObject for existing key", async () => {
     const bucket = makeBucket();
-    const backend = r2Backend(bucket);
+    const backend = createR2Backend(bucket);
     await backend.put("doc.pdf", "data");
     const obj = await backend.head("doc.pdf");
     expect(obj).not.toBeNull();
@@ -99,7 +99,7 @@ describe("r2Backend", () => {
 
   it("delete removes a key", async () => {
     const bucket = makeBucket();
-    const backend = r2Backend(bucket);
+    const backend = createR2Backend(bucket);
     await backend.put("temp", "x");
     await backend.delete("temp");
     expect(await backend.head("temp")).toBeNull();
@@ -107,7 +107,7 @@ describe("r2Backend", () => {
 
   it("list returns translated objects", async () => {
     const bucket = makeBucket();
-    const backend = r2Backend(bucket);
+    const backend = createR2Backend(bucket);
     await backend.put("a.txt", "1");
     await backend.put("b.txt", "2");
     const res = await backend.list();
@@ -116,11 +116,11 @@ describe("r2Backend", () => {
   });
 
   it("name is 'r2'", () => {
-    expect(r2Backend(makeBucket()).name).toBe("r2");
+    expect(createR2Backend(makeBucket()).name).toBe("r2");
   });
 });
 
-describe("r2Backend — range refusal translation", () => {
+describe("createR2Backend — range refusal translation", () => {
   function throwingBucket(thrown: unknown): R2Bucket {
     const bucket = makeBucket();
     return { ...bucket, get: () => Promise.reject(thrown) };
@@ -137,24 +137,24 @@ describe("r2Backend — range refusal translation", () => {
 
   for (const variant of variants) {
     it(`translates ${variant.name} into UnsatisfiableRangeError`, async () => {
-      const backend = r2Backend(throwingBucket(variant.thrown));
+      const backend = createR2Backend(throwingBucket(variant.thrown));
       await expect(backend.get("k", { range: { offset: 500 } })).rejects.toBeInstanceOf(UnsatisfiableRangeError);
     });
   }
 
   it("does not translate a TypeError", async () => {
-    const backend = r2Backend(throwingBucket(new TypeError("Incorrect type for the 'offset' field on 'R2GetOptions'")));
+    const backend = createR2Backend(throwingBucket(new TypeError("Incorrect type for the 'offset' field on 'R2GetOptions'")));
     await expect(backend.get("k", { range: { offset: 500 } })).rejects.toBeInstanceOf(TypeError);
   });
 
   it("does not translate an unrelated Error", async () => {
-    const backend = r2Backend(throwingBucket(new Error("bucket unavailable")));
+    const backend = createR2Backend(throwingBucket(new Error("bucket unavailable")));
     await expect(backend.get("k")).rejects.toThrow("bucket unavailable");
   });
 
   it("carries the key and the platform error as the cause", async () => {
     const cause = Object.assign(new Error("get: The requested range is not satisfiable (10039)"), { name: "R2Error" });
-    const backend = r2Backend(throwingBucket(cause));
+    const backend = createR2Backend(throwingBucket(cause));
     try {
       await backend.get("photos/sunset.jpg", { range: { offset: 500 } });
       throw new Error("expected a rejection");
@@ -166,7 +166,7 @@ describe("r2Backend — range refusal translation", () => {
   });
 });
 
-describe("r2Backend — list metadata", () => {
+describe("createR2Backend — list metadata", () => {
   it("asks R2 for httpMetadata and customMetadata, and translates both", async () => {
     let seen: unknown;
     const bucket: R2Bucket = {
@@ -179,7 +179,7 @@ describe("r2Backend — list metadata", () => {
         };
       },
     };
-    const res = await r2Backend(bucket).list({ prefix: "a" });
+    const res = await createR2Backend(bucket).list({ prefix: "a" });
     expect(seen).toEqual(["httpMetadata", "customMetadata"]);
     expect(res.objects[0]?.contentType).toBe("text/plain");
     expect(res.objects[0]?.metadata).toEqual({ owner: "jane" });

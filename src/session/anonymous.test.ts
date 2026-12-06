@@ -10,7 +10,7 @@ import type { KeyRingResolver } from "../crypto/keyring/types";
 import { mapHandler } from "../testing/route";
 import { createAnonymousSession } from "./anonymous";
 import { createSignedCookie } from "./cookie";
-import { sessionCtx, sessionMiddleware } from "./session";
+import { sessionCtx, createSessionMiddleware } from "./session";
 import type { AnonymousSessionOptions, SessionKVBinding } from "./types";
 
 const SECRET = "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6";
@@ -520,7 +520,7 @@ describe("createAnonymousSession single mount", () => {
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     const anonymous = createAnonymousSession<Env>({ ring: envRing, kv: (env) => env.SESSIONS });
-    const explicit = sessionMiddleware(
+    const explicit = createSessionMiddleware(
       createCookieSessionStorage(),
       createSignedCookie("explicit", { ring: await importKeyRing([SECRET]), lifetime: 3600 }),
     );

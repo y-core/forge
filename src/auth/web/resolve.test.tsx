@@ -9,12 +9,15 @@ import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 import { Forge } from "../../app/forge-app";
 import { getAppContext } from "../../context/types";
 import type { AppContext } from "../../context/types";
+import { base32Encode } from "../../crypto/primitives/base32";
+import { sha256 } from "../../crypto/primitives/digest";
 import { csrfMinterCtx } from "../../form/csrf";
+import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import { renderToString } from "../../render/jsx/render-to-string";
 import type { FC, JSXElement } from "../../render/jsx/types";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { fakeAuthD1 } from "../../testing/auth-fakes";
 import { mapHandler } from "../../testing/route";
@@ -22,16 +25,19 @@ import type { FakeAuthFactor } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import { createEmailOtpFactor } from "../factors/email-otp";
 import { createFactorRegistry } from "../factors/registry";
+import { createTotpAppFactor } from "../factors/totp-app";
+import { sealTotpSecret } from "../factors/totp-secret";
 import type { AuthSecondFactorKind, AuthSecondFactorService, EnrollableFactorService } from "../factors/types";
-import type { TotpReplaceableFactorService } from "../factors/types";
+import type { TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { createSigninFlow } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
 import { PASSKEY_OPTIONS_PATH_ATTR, PASSKEY_REDIRECT_ATTR, PASSKEY_SCOPE, PASSKEY_VERIFY_PATH_ATTR } from "../passkey-contract";
 import { createCredentialStore } from "../stores/credentials";
 import { squashSql } from "../stores/events.fixture";
 import { createFactorStore } from "../stores/factors";
-import type { AuthFactorKind, AuthMessage, OtpStateStore } from "../types";
+import type { AuthChallenge, AuthFactor, AuthFactorKind, AuthMessage, ChallengeStore, FactorStore, OtpStateStore } from "../types";
 import { approvalCtx, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
+import { AUTH_SESSION_TOKEN_KEY } from "./identity";
 import {
   loadAccountFactors,
   loadAccountPasskeyEnrol,
@@ -137,8 +143,8 @@ const credentials = [fakeAuthCredential({ id: "c1", userId: "u9", label: "Work l
 
 const totpService = {
   ...fakeFactorService("totp-app"),
-  beginEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
-} as AuthSecondFactorService;
+  peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+} as TotpAppFactorService;
 
 const totpRegistry = createFactorRegistry(fakeFactorStore([]), {
   primary: fakeFactorService("email-otp"),
@@ -753,7 +759,7 @@ describe("resolveAuthView admits a guarded page only for a request `requireAuth`
       admin: fakeAdminUserStore(roster, { list: async () => (listed.push("list"), ok(roster)) }),
     });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, owner.id, stepUpAt));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, owner.id, stepUpAt));
     app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
     if (required) {
       app.use(
@@ -868,6 +874,24 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
     }).toEqual({ none: false, optional: false, app: true, passkey: true });
   });
 
+  it("hands the email-change page the widget its form verifies under, at the site key the options read", async () => {
+    const identity: AuthIdentity = {
+      userId: viewer.id,
+      email: viewer.email,
+      isAdmin: false,
+      sessionId: "s1",
+      stepUpAt: 1,
+      stepUpKind: "email-otp",
+    };
+    const options = optionsWith({ users: fakeAuthUserStore([viewer]) });
+    const app = guardedApp(async (c) => {
+      const view = await resolveAuthView(c, options, { name: "accountEmailChange", guarded: AUTH_VIEW_GUARDS.accountEmailChange });
+      return view.ok ? Response.json(view.data.props.turnstile) : view.error;
+    }, identity);
+
+    expect(await (await app.request("/page")).json()).toEqual({ siteKey: TURNSTILE_TEST_KEYS.site.pass, action: "auth-email-change" });
+  });
+
   it("builds the node off a consumer's own view when the mount replaced this page", async () => {
     const Own: FC<SigninViewProps> = ({ submitPath }) => <section data-view='consumer'>{submitPath}</section>;
     const options = fakeAuthWebOptions({ views: { signin: Own } });
@@ -909,7 +933,7 @@ describe("AuthViewChrome", () => {
 describe("the factors page served as an htmx fragment", () => {
   const factorsCase = CASES.find((one) => one.label === "adminUserFactors");
 
-  it("resolves at level 2, under the h1 of the edit page it is swapped into", async () => {
+  it("resolves at level 2, under the h1 of the edit page it is swapped into, varying the fragment and the page on both htmx headers", async () => {
     if (factorsCase === undefined) throw new Error("no adminUserFactors case");
     const levels = await Promise.all(
       [{ "HX-Request": "true", "HX-Request-Type": "partial" }, {}].map(async (headers) => {
@@ -921,10 +945,14 @@ describe("the factors page served as an htmx fragment", () => {
           admin,
           "/page/:id",
         );
-        return (await (await app.request("/page/u2", { headers })).json()) as { level: number | null };
+        const res = await app.request("/page/u2", { headers });
+        return { ...((await res.json()) as { level: number | null }), vary: res.headers.get("vary") };
       }),
     );
-    expect(levels).toEqual([{ level: 2 }, { level: null }]);
+    expect(levels).toEqual([
+      { level: 2, vary: "hx-request, hx-request-type" },
+      { level: null, vary: "hx-request, hx-request-type" },
+    ]);
   });
 });
 
@@ -1972,6 +2000,7 @@ describe("the authenticator-app replacement page", () => {
   const replaceable = {
     ...totpService,
     beginReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: PENDING }),
+    peekReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: PENDING }),
     completeReplacement: async () => err("unavailable" as const),
   } as TotpReplaceableFactorService;
 
@@ -1994,7 +2023,7 @@ describe("the authenticator-app replacement page", () => {
       settledPath: "/account/passkeys",
       now: () => NOW,
     });
-    const session = sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie);
+    const session = createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie);
     return guardedApp((c) => load(c as never, options), { ...member, stepUpAt }, "/page", [session, guard]).request(path);
   }
 
@@ -2019,13 +2048,13 @@ describe("the authenticator-app replacement page", () => {
   });
 
   // The guard lets a `GET` through on any step-up, so the page is what holds a stale one back.
-  it("sends a stale step-up to verify, returning here, before minting anything", async () => {
-    let begun = 0;
+  it("sends a stale step-up to verify, returning here, before reading anything", async () => {
+    let peeked = 0;
     const counted = {
       ...replaceable,
-      beginReplacement: async (...args: Parameters<TotpReplaceableFactorService["beginReplacement"]>) => {
-        begun++;
-        return replaceable.beginReplacement(...args);
+      peekReplacement: async (...args: Parameters<TotpReplaceableFactorService["peekReplacement"]>) => {
+        peeked++;
+        return replaceable.peekReplacement(...args);
       },
     } as TotpReplaceableFactorService;
     const answers = [];
@@ -2033,20 +2062,20 @@ describe("the authenticator-app replacement page", () => {
       const res = await page(loadTotpReplace, replaceOptions(counted), stepUpAt);
       answers.push(res.headers.get("location"));
     }
-    expect({ answers, begun }).toEqual({
+    expect({ answers, peeked }).toEqual({
       answers: ["/auth/verify?next=%2Faccount%2Ftotp%2Freplace", "/auth/verify?next=%2Faccount%2Ftotp%2Freplace"],
-      begun: 0,
+      peeked: 0,
     });
   });
 
   it("returns to the authenticator page when there is no confirmed app to replace", async () => {
-    const none = { ...replaceable, beginReplacement: async () => err("not-enrolled" as const) } as TotpReplaceableFactorService;
+    const none = { ...replaceable, peekReplacement: async () => err("not-enrolled" as const) } as TotpReplaceableFactorService;
     const res = await page(loadTotpReplace, replaceOptions(none), NOW - 1);
     expect(res.headers.get("location")).toBe("/account/totp");
   });
 
-  it("answers 503 when the pending secret cannot be held", async () => {
-    const down = { ...replaceable, beginReplacement: async () => err("unavailable" as const) } as TotpReplaceableFactorService;
+  it("answers 503 when the pending secret cannot be read", async () => {
+    const down = { ...replaceable, peekReplacement: async () => err("unavailable" as const) } as TotpReplaceableFactorService;
     expect((await page(loadTotpReplace, replaceOptions(down), NOW - 1)).status).toBe(503);
   });
 
@@ -2060,6 +2089,19 @@ describe("the authenticator-app replacement page", () => {
       await linkOn(loadEnrolTotp, replaceOptions()),
       await linkOn(loadTotpEnrol, replaceOptions(totpService)),
     ]).toEqual(["/account/totp/replace", null, null]);
+  });
+
+  it("treats an app that can begin a replacement but not show one pending as not replaceable: no link, and 404 on the page", async () => {
+    const blind: Partial<TotpReplaceableFactorService> = { ...replaceable };
+    delete blind.peekReplacement;
+    const answerOf = async (service: AuthSecondFactorService) => ({
+      link: attrOf(await (await page(loadTotpEnrol, replaceOptions(service), NOW - 1)).text(), 'data-ref="totp-replace"', "href") || null,
+      replace: (await page(loadTotpReplace, replaceOptions(service), NOW - 1)).status,
+    });
+    expect([await answerOf(replaceable), await answerOf(blind as AuthSecondFactorService)]).toEqual([
+      { link: "/account/totp/replace", replace: 200 },
+      { link: null, replace: 404 },
+    ]);
   });
 
   // A second app row is impossible, so "add a new one before you remove the old one" leads a TOTP-only user nowhere.
@@ -2080,5 +2122,200 @@ describe("the authenticator-app replacement page", () => {
     expect(textOf(elementOf(html, "div", 'data-ref="totp-error"'), "div", 'data-slot="alert-description"')).toBe(
       "Your authenticator app was removed before the replacement finished. Add one again below.",
     );
+  });
+});
+
+describe("the authenticator-app pages on a GET, over the real factor", () => {
+  const T = 60_000_000;
+  const REUSE_MS = 15 * 60_000;
+  const SECRET = new Uint8Array(20).fill(7);
+  // The length a minted session token has, so the session reads it as signed in and hands the factor its hash.
+  const SESSION_TOKEN = "t".repeat(43);
+  type Seeded = "none" | { readonly confirmedAt: number | null; readonly createdAt: number };
+
+  /** The authenticator-app pages over a real `createTotpAppFactor` on stores that record every write, `seeded` the one row they hold. */
+  async function totpPages(seeded: Seeded, at: number, service?: (real: TotpReplaceableFactorService) => AuthSecondFactorService) {
+    const keys = await importAuthKeyRing(["2c83943e16eb5c3741d74260b4751de91afeab397689cfd139f7263b21aec037"]);
+    const rows: AuthFactor[] =
+      seeded === "none"
+        ? []
+        : [
+            {
+              id: "f-totp-app",
+              userId: member.userId,
+              kind: "totp-app",
+              secret: await sealTotpSecret(keys, member.userId, SECRET),
+              lastCounter: null,
+              failedAttempts: 0,
+              lastVerifiedAt: null,
+              confirmedAt: seeded.confirmedAt,
+              createdAt: seeded.createdAt,
+              updatedAt: seeded.createdAt,
+            },
+          ];
+    const writes: string[] = [];
+    const base = fakeFactorStore([]);
+    const factorStore: FactorStore = {
+      ...base,
+      listByUser: async (userId) => ok(rows.filter((row) => row.userId === userId)),
+      find: async (userId, kind) => ok(rows.find((row) => row.userId === userId && row.kind === kind) ?? null),
+      listConfirmedKinds: async (userId, kinds) =>
+        ok(rows.filter((row) => row.userId === userId && row.confirmedAt !== null && kinds.includes(row.kind)).map((row) => row.kind)),
+      enrol: (...args) => (writes.push("enrol"), base.enrol(...args)),
+      remove: (...args) => (writes.push("remove"), base.remove(...args)),
+      confirm: (...args) => (writes.push("confirm"), base.confirm(...args)),
+      countAttempt: (...args) => (writes.push("countAttempt"), base.countAttempt(...args)),
+      recordVerification: (...args) => (writes.push("recordVerification"), base.recordVerification(...args)),
+      replaceSecret: (...args) => (writes.push("replaceSecret"), base.replaceSecret(...args)),
+    };
+    const held = new Map<string, AuthChallenge>();
+    const spends: string[] = [];
+    const challenges: ChallengeStore = {
+      put: async (key, challenge) => (spends.push("put"), ok(void held.set(key, challenge))),
+      take: async (key) => {
+        spends.push("take");
+        const taken = held.get(key) ?? null;
+        held.delete(key);
+        return ok(taken);
+      },
+      peek: async (key) => ok(held.get(key) ?? null),
+    };
+    const real = createTotpAppFactor({ keys, factors: factorStore, challenges, issuer: "Forge", account: () => viewer.email });
+    const services = fakeAuthServices({
+      users: fakeAuthUserStore([viewer]),
+      factors: createFactorRegistry(factorStore, {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([service === undefined ? real : service(real)]),
+      }),
+      enrolments: factorStore,
+    });
+    const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => at });
+    const guard = requireFreshStepUp({
+      factors: () => holdingServices([]).factors,
+      enrolmentPaths: { kinds: {} },
+      stepUpPath: "/auth/verify",
+      settledPath: "/account/passkeys",
+      now: () => at,
+    });
+    const session = createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie);
+    const signedInToken: Middleware = (context, next) => {
+      sessionCtx.get(context).set(AUTH_SESSION_TOKEN_KEY, SESSION_TOKEN);
+      return next();
+    };
+    const get = async (load: Loader) => {
+      const app = guardedApp((c) => load(c as never, options), { ...member, stepUpAt: at - 1 }, "/page", [session, signedInToken, guard]);
+      const res = await app.request("/page");
+      return { status: res.status, html: await res.text() };
+    };
+    const beginReplacement = async () => real.beginReplacement(member.userId, at, { binding: null, keep: await sha256(SESSION_TOKEN) });
+    return { rows, writes, held, spends, get, beginReplacement };
+  }
+
+  const pageOf = (html: string) => ({
+    begin: textOf(html, "button", 'data-ref="totp-begin"'),
+    posts: attrOf(html, 'method="post"', "action"),
+    token: attrOf(html, 'data-slot="form-csrf"', "value"),
+    secret: textOf(html, "code", 'data-ref="totp-secret"'),
+  });
+
+  it("offers a button posting to each mount's begin route, with a token bound to it, and writes nothing", async () => {
+    const answers = [];
+    const writes = [];
+    for (const load of [loadTotpEnrol, loadEnrolTotp]) {
+      const pages = await totpPages("none", T);
+      const { status, html } = await pages.get(load);
+      answers.push({ status, ...pageOf(html) });
+      writes.push(...pages.writes);
+    }
+    const offered = { status: 200, begin: "Set up authenticator app", secret: "" };
+    expect({ answers, writes }).toEqual({
+      answers: [
+        { ...offered, posts: "/account/totp/begin", token: "csrf-for:/account/totp/begin" },
+        { ...offered, posts: "/auth/enrol/totp/begin", token: "csrf-for:/auth/enrol/totp/begin" },
+      ],
+      writes: [],
+    });
+  });
+
+  it("leaves an unfinished enrolment past its reuse window exactly as it was, offering to begin again", async () => {
+    const answers = [];
+    for (const load of [loadTotpEnrol, loadEnrolTotp]) {
+      const pages = await totpPages({ confirmedAt: null, createdAt: T }, T + REUSE_MS + 1);
+      const before = structuredClone(pages.rows);
+      const { status, html } = await pages.get(load);
+      answers.push({ status, begin: pageOf(html).begin, writes: pages.writes, rows: pages.rows, unchanged: before });
+    }
+    expect(answers.map(({ status, begin, writes }) => ({ status, begin, writes }))).toEqual([
+      { status: 200, begin: "Set up authenticator app", writes: [] },
+      { status: 200, begin: "Set up authenticator app", writes: [] },
+    ]);
+    for (const answer of answers) expect(answer.rows).toEqual(answer.unchanged);
+  });
+
+  it("shows an unfinished enrolment's secret inside its reuse window, and writes nothing", async () => {
+    const answers = [];
+    for (const load of [loadTotpEnrol, loadEnrolTotp]) {
+      const pages = await totpPages({ confirmedAt: null, createdAt: T }, T + REUSE_MS - 1);
+      const { status, html } = await pages.get(load);
+      answers.push({ status, secret: pageOf(html).secret, writes: pages.writes });
+    }
+    const shown = { status: 200, secret: base32Encode(SECRET), writes: [] };
+    expect(answers).toEqual([shown, shown]);
+  });
+
+  it("offers the replacement's begin with nothing pending, and shows a pending secret without spending it", async () => {
+    const pages = await totpPages({ confirmedAt: 1, createdAt: 1 }, T);
+    const unstarted = await pages.get(loadTotpReplace);
+    const begun = await pages.beginReplacement();
+    const spentToBegin = pages.spends.splice(0);
+    const pending = await pages.get(loadTotpReplace);
+    expect({
+      unstarted: { status: unstarted.status, ...pageOf(unstarted.html) },
+      begun: begun.ok ? (begun.data.options as { secret: string }).secret : null,
+      pending: { status: pending.status, secret: pageOf(pending.html).secret, posts: pageOf(pending.html).posts },
+      spentToBegin,
+      spentByGets: pages.spends,
+      held: pages.held.size,
+      writes: pages.writes,
+    }).toEqual({
+      unstarted: {
+        status: 200,
+        begin: "Set up the new app",
+        posts: "/account/totp/replace/begin",
+        token: "csrf-for:/account/totp/replace/begin",
+        secret: "",
+      },
+      begun: pageOf(pending.html).secret,
+      pending: { status: 200, secret: pageOf(pending.html).secret, posts: "/account/totp/replace" },
+      spentToBegin: ["take", "put"],
+      spentByGets: [],
+      held: 1,
+      writes: [],
+    });
+    expect(pageOf(pending.html).secret).not.toBe("");
+  });
+
+  it("renders a confirmed app as enrolled, and writes nothing", async () => {
+    const pages = await totpPages({ confirmedAt: 1, createdAt: 1 }, T);
+    const { status, html } = await pages.get(loadTotpEnrol);
+    expect({ status, badge: textOf(html, "span", 'data-ref="totp-status"'), writes: pages.writes }).toEqual({
+      status: 200,
+      badge: "Enrolled",
+      writes: [],
+    });
+  });
+
+  it("answers 404 on every page for an offered authenticator app that cannot show what it has pending", async () => {
+    const withoutPeek = (real: TotpReplaceableFactorService) => {
+      const bare: Partial<TotpReplaceableFactorService> = { ...real };
+      delete bare.peekEnrolment;
+      return bare as AuthSecondFactorService;
+    };
+    const statuses = [];
+    for (const load of [loadTotpEnrol, loadEnrolTotp, loadTotpReplace]) {
+      const pages = await totpPages({ confirmedAt: null, createdAt: T }, T, withoutPeek);
+      statuses.push((await pages.get(load)).status);
+    }
+    expect(statuses).toEqual([404, 404, 404]);
   });
 });

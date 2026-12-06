@@ -60,7 +60,7 @@ const RP_NAME = "secondFactors.passkey.rpName";
 const ISSUER = 'secondFactors["totp-app"].issuer';
 
 function offerName(field: typeof RP_NAME | typeof ISSUER, value: unknown): string {
-  const named = `authRequestServices: \`${field}\``;
+  const named = `createAuthRequestServices: \`${field}\``;
   if (typeof value !== "string") throw new Error(`${named} must be a string, not ${value === null ? "null" : typeof value}.`);
   if (value.trim() === "") throw new Error(`${named} must not be empty or whitespace only.`);
   return value;
@@ -70,7 +70,7 @@ function issuerName(value: unknown): string {
   const issuer = offerName(ISSUER, value);
   if (issuer.includes(":")) {
     throw new Error(
-      `authRequestServices: \`${ISSUER}\` must not hold \`:\` — an authenticator reads the label up to the first colon as the issuer.`,
+      `createAuthRequestServices: \`${ISSUER}\` must not hold \`:\` — an authenticator reads the label up to the first colon as the issuer.`,
     );
   }
   return issuer;
@@ -136,7 +136,7 @@ function secondOffering<Bindings>(
 function assertStorePrefixes(prefixes: AuthRequestServicesOptions["prefixes"]): void {
   for (const [store, prefix] of Object.entries(prefixes ?? {}) as [string, unknown][]) {
     if (prefix === undefined) continue;
-    const named = `authRequestServices: \`prefixes.${store}\``;
+    const named = `createAuthRequestServices: \`prefixes.${store}\``;
     if (typeof prefix !== "string") throw new Error(`${named} must be a string — omit it for the default.`);
     const fault = ephemeralPrefixFault(prefix);
     if (fault === "empty") throw new Error(`${named} must not be an empty string — omit it for the default.`);
@@ -205,14 +205,14 @@ async function buildServices<Bindings>(
 }
 
 /** Builds this request's `AuthRequestServices` over one D1 client, once per request, holding one `FactorStore` and one session lifetime throughout. @public */
-export function authRequestServices<Bindings = Record<string, unknown>>(
+export function createAuthRequestServices<Bindings = Record<string, unknown>>(
   options: AuthRequestServicesOptions<Bindings>,
 ): AuthRequestServicesResolver<Bindings> {
-  assertUnwrappedKeyRing("authRequestServices", options.auth.ring);
+  assertUnwrappedKeyRing("createAuthRequestServices", options.auth.ring);
   assertStorePrefixes(options.prefixes);
   assertOfferNames(options.secondFactors);
-  const baseMemo = contextVar<Promise<SessionBase>>("authRequestServices.sessions");
-  const memo = contextVar<Promise<AuthRequestServices>>("authRequestServices");
+  const baseMemo = contextVar<Promise<SessionBase>>("createAuthRequestServices.sessions");
+  const memo = contextVar<Promise<AuthRequestServices>>("createAuthRequestServices");
   const base = (c: AppContext<Bindings>): Promise<SessionBase> => {
     const held = baseMemo.getOptional(c);
     if (held !== undefined) return held;

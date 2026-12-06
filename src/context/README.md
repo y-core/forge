@@ -96,7 +96,7 @@ app.use("*", async (context, next) => {
 
 **Read it before or after `next()` in an `app.use` middleware.** Forge resolves the route before the first `app.use` middleware runs, so a guard
 that refuses the request still sees the pattern of the route it refused. It stays unset when no route matches the URL and method — a 404 or a 405 —
-so read it with `getOptional`. `requestLogger` already records it as `routePattern` ([`src/logging/README.md`][logging-readme]).
+so read it with `getOptional`. `createRequestLogger` already records it as `routePattern` ([`src/logging/README.md`][logging-readme]).
 
 ---
 
@@ -169,7 +169,7 @@ const catalog = await resolveCatalog(c);
 
 **`compute` is handed the `env` and nothing else.** The value is shared by every later request under that `env`, and the signature hands
 `compute` no request, so no request's host, session or headers can reach the cache. `createKeyRingResolver`, `createWebhookSigningResolver` and a
-`cors` origins resolver are built on it.
+`createCors` origins resolver are built on it.
 
 ---
 

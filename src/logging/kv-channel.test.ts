@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { KVListResult, KVNamespace } from "../storage/kv/types";
-import { kvLogChannel } from "./kv-channel";
+import { createKvLogChannel } from "./kv-channel";
 import type { KvLogMetadata } from "./types";
 
 interface StubEntry {
@@ -115,10 +115,10 @@ function logKey(iso: string, rand: string, prefix = "logs"): string {
   return `${prefix}||${String(999_999_999_999_999 - Date.parse(iso)).padStart(15, "0")}||${rand}`;
 }
 
-describe("kvLogChannel — write", () => {
+describe("createKvLogChannel — write", () => {
   it("stores a time-ordered key under the prefix", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord());
 
@@ -129,7 +129,7 @@ describe("kvLogChannel — write", () => {
 
   it("stores the serialised LogRecord as the value", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const record = makeRecord({ message: "stored" });
 
     await channel.write(record);
@@ -140,7 +140,7 @@ describe("kvLogChannel — write", () => {
 
   it("applies expirationTtl from defaultTtl option", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", defaultTtl: 300, purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", defaultTtl: 300, purgeProbability: 0 });
 
     await channel.write(makeRecord());
 
@@ -150,7 +150,7 @@ describe("kvLogChannel — write", () => {
 
   it("stores metadata with level, prefix, message, timestamp", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ level: "warn", prefix: "svc", message: "watch out" }));
 
@@ -163,7 +163,7 @@ describe("kvLogChannel — write", () => {
 
   it("includes requestId in metadata when present in record.data", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ data: { requestId: "req-abc", other: 1 } }));
 
@@ -173,7 +173,7 @@ describe("kvLogChannel — write", () => {
 
   it("keeps metadata inside KV's 1024 serialized bytes when every character expands sixfold", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ message: "\u0001".repeat(256), prefix: "\u0001".repeat(128), data: { requestId: "\u0001".repeat(64) } }));
 
@@ -184,7 +184,7 @@ describe("kvLogChannel — write", () => {
 
   it("keeps an oversized timestamp to its first 64 code points, never splitting an astral character", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ timestamp: "😀a".repeat(1000) }));
 
@@ -195,7 +195,7 @@ describe("kvLogChannel — write", () => {
 
   it("omits requestId from metadata when absent in record.data", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord());
 
@@ -204,7 +204,7 @@ describe("kvLogChannel — write", () => {
   });
 });
 
-describe("kvLogChannel — purge", () => {
+describe("createKvLogChannel — purge", () => {
   it("deletes oldest entries beyond maxLogs when above highWater (purgeProbability:1)", async () => {
     const stub = makeKvStub();
     for (let i = 1; i <= 6; i++) {
@@ -212,7 +212,7 @@ describe("kvLogChannel — purge", () => {
       stub._store.set(logKey(ts, "aaa"), { value: "{}", expirationTtl: 300 });
     }
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
 
     await channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }));
 
@@ -224,7 +224,7 @@ describe("kvLogChannel — purge", () => {
     const stub = makeKvStub();
     stub._store.set(logKey("2026-05-31T01:00:00.000Z", "aaa", "logs"), { value: "{}" });
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 5, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 5, purgeProbability: 1 });
 
     await channel.write(makeRecord());
 
@@ -249,7 +249,7 @@ describe("kvLogChannel — purge", () => {
       },
     } as unknown as KVNamespace & { _store: Map<string, StubEntry> };
 
-    const channel = kvLogChannel(trackingKv, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
+    const channel = createKvLogChannel(trackingKv, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
     await channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }));
 
     expect(typeof capturedListOpts?.limit).toBe("number");
@@ -262,7 +262,7 @@ describe("kvLogChannel — purge", () => {
       stub._store.set(logKey(`2026-05-31T0${i}:00:00.000Z`, "aaa"), { value: "{}" });
     }
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
 
     let settled = false;
     const write = Promise.resolve(channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }))).then(() => {
@@ -297,7 +297,7 @@ describe("kvLogChannel — purge", () => {
       stub._store.set(logKey(`2026-05-31T0${i}:00:00.000Z`, "aaa"), { value: "{}" });
     }
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
 
     const write = Promise.resolve(channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" })));
     let settled = false;
@@ -339,7 +339,7 @@ describe("kvLogChannel — purge", () => {
       },
     } as unknown as typeof base;
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 1, highWater: 2, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 1, highWater: 2, purgeProbability: 1 });
     const outcome = await Promise.resolve(channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }))).then(
       () => undefined,
       (thrown: unknown) => thrown,
@@ -347,7 +347,7 @@ describe("kvLogChannel — purge", () => {
 
     expect(outcome).toBeInstanceOf(AggregateError);
     expect((outcome as AggregateError).errors).toEqual([refusal]);
-    expect((outcome as AggregateError).message).toContain(stuck);
+    expect((outcome as AggregateError).message).toBe(`createKvLogChannel: purge could not delete ${stuck}`);
     const remaining = [...base._store.keys()].sort();
     expect(remaining).toHaveLength(2);
     expect(remaining[0]).toMatch(new RegExp(`^${logKey("2026-05-31T07:00:00.000Z", "[0-9a-f]{8}").replaceAll("|", "\\|")}$`));
@@ -366,7 +366,7 @@ describe("kvLogChannel — purge", () => {
       },
     } as unknown as typeof base;
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 1, highWater: 2, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 1, highWater: 2, purgeProbability: 1 });
     const outcome = await Promise.resolve(channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }))).then(
       () => undefined,
       (thrown: unknown) => thrown,
@@ -384,7 +384,7 @@ describe("kvLogChannel — purge", () => {
       stub._store.set(logKey(`2026-05-31T0${i}:00:00.000Z`, "x"), { value: "{}" });
     }
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 2, highWater: 3, purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 2, highWater: 3, purgeProbability: 0 });
 
     await channel.write(makeRecord());
 
@@ -392,13 +392,13 @@ describe("kvLogChannel — purge", () => {
   });
 });
 
-describe("kvLogChannel — read", () => {
+describe("createKvLogChannel — read", () => {
   it("returns all rows from KV metadata", async () => {
     const stub = makeKvStub();
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "aaa", "logs"), { value: "{}", metadata: makeMeta({ message: "first" }) });
     stub._store.set(logKey("2026-05-31T11:00:00.000Z", "bbb", "logs"), { value: "{}", metadata: makeMeta({ message: "second" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!();
 
     expect(result.rows).toHaveLength(2);
@@ -408,7 +408,7 @@ describe("kvLogChannel — read", () => {
 
   it("returns empty rows when KV has no entries", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!();
     expect(result.rows).toHaveLength(0);
     expect(result.complete).toBe(true);
@@ -421,7 +421,7 @@ describe("kvLogChannel — read", () => {
       metadata: makeMeta({ level: "warn", prefix: "api", message: "slow request", requestId: "req-xyz" }),
     });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!();
     const row = result.rows[0]!;
 
@@ -438,7 +438,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ level: "error" }) });
     stub._store.set(logKey("2026-05-31T10:00:02.000Z", "c", "logs"), { value: "{}", metadata: makeMeta({ level: "warn" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({ level: "error" });
 
     expect(result.rows).toHaveLength(1);
@@ -450,7 +450,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "a", "logs"), { value: "{}", metadata: makeMeta({ level: "debug" }) });
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ level: "error" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({});
 
     expect(result.rows).toHaveLength(2);
@@ -461,7 +461,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "a", "logs"), { value: "{}", metadata: makeMeta({ message: "Email delivery failed" }) });
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ message: "Contact form submitted" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({ q: "email" });
 
     expect(result.rows).toHaveLength(1);
@@ -473,7 +473,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "a", "logs"), { value: "{}", metadata: makeMeta({ prefix: "contact" }) });
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ prefix: "email" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({ q: "contact" });
 
     expect(result.rows).toHaveLength(1);
@@ -485,7 +485,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "a", "logs"), { value: "{}", metadata: makeMeta({ requestId: "cf-ray-12345" }) });
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ requestId: "cf-ray-99999" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({ q: "12345" });
 
     expect(result.rows).toHaveLength(1);
@@ -498,7 +498,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:01.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ level: "info", message: "failed" }) });
     stub._store.set(logKey("2026-05-31T10:00:02.000Z", "c", "logs"), { value: "{}", metadata: makeMeta({ level: "error", message: "ok" }) });
 
-    const channel = kvLogChannel(stub);
+    const channel = createKvLogChannel(stub);
     const result = await channel.read!({ level: "error", q: "failed" });
 
     expect(result.rows).toHaveLength(1);
@@ -511,7 +511,7 @@ describe("kvLogChannel — read", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "a", "app-logs"), { value: "{}", metadata: makeMeta({ message: "in prefix" }) });
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "b", "logs"), { value: "{}", metadata: makeMeta({ message: "outside" }) });
 
-    const channel = kvLogChannel(stub, { prefix: "app-logs" });
+    const channel = createKvLogChannel(stub, { prefix: "app-logs" });
     const result = await channel.read!();
 
     expect(result.rows).toHaveLength(1);
@@ -519,10 +519,10 @@ describe("kvLogChannel — read", () => {
   });
 });
 
-describe("kvLogChannel — readEntry", () => {
+describe("createKvLogChannel — readEntry", () => {
   it("returns the full stored record for a listed key, including data.stack", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0, persistStack: true });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0, persistStack: true });
     await channel.write(makeRecord({ level: "error", message: "client crash", data: { stack: "Error: boom\n  at main.ts:1" } }));
 
     const key = [...stub._store.keys()][0]!;
@@ -534,7 +534,7 @@ describe("kvLogChannel — readEntry", () => {
   });
 
   it("returns null for a missing key", async () => {
-    const channel = kvLogChannel(makeKvStub(), { prefix: "logs" });
+    const channel = createKvLogChannel(makeKvStub(), { prefix: "logs" });
     expect(await channel.readEntry!(logKey("2026-05-31T10:00:00.000Z", "none"))).toBeNull();
   });
 
@@ -542,7 +542,7 @@ describe("kvLogChannel — readEntry", () => {
     const stub = makeKvStub();
     stub._store.set("secrets||token", { value: '{"level":"info"}' });
 
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
 
     expect(await channel.readEntry!("secrets||token")).toBeNull();
   });
@@ -551,16 +551,16 @@ describe("kvLogChannel — readEntry", () => {
     const stub = makeKvStub();
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "bad", "logs"), { value: "not-json" });
 
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
 
     expect(await channel.readEntry!(logKey("2026-05-31T10:00:00.000Z", "bad"))).toBeNull();
   });
 });
 
-describe("kvLogChannel — oversized message truncation", () => {
+describe("createKvLogChannel — oversized message truncation", () => {
   it("truncates message in metadata to 256 characters when message exceeds 256 chars", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const longMessage = "x".repeat(300);
 
     await channel.write(makeRecord({ message: longMessage }));
@@ -572,7 +572,7 @@ describe("kvLogChannel — oversized message truncation", () => {
 
   it("stores the full message in the KV value body even when metadata is truncated", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const longMessage = "y".repeat(300);
 
     await channel.write(makeRecord({ message: longMessage }));
@@ -584,7 +584,7 @@ describe("kvLogChannel — oversized message truncation", () => {
 
   it("keeps message intact in metadata when message is exactly 256 chars", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const exactMessage = "a".repeat(256);
 
     await channel.write(makeRecord({ message: exactMessage }));
@@ -595,7 +595,7 @@ describe("kvLogChannel — oversized message truncation", () => {
   });
 });
 
-describe("kvLogChannel — purge error isolation", () => {
+describe("createKvLogChannel — purge error isolation", () => {
   it("write rejects with the listing error when kv.list throws during purge", async () => {
     const throwingKv = {
       ...makeKvStub(),
@@ -607,16 +607,16 @@ describe("kvLogChannel — purge error isolation", () => {
       },
     } as unknown as KVNamespace & { _store: Map<string, StubEntry> };
 
-    const channel = kvLogChannel(throwingKv, { prefix: "logs", purgeProbability: 1 });
+    const channel = createKvLogChannel(throwingKv, { prefix: "logs", purgeProbability: 1 });
 
     await expect(channel.write(makeRecord())).rejects.toThrow("KV list failed");
   });
 });
 
-describe("kvLogChannel — stack stripping", () => {
+describe("createKvLogChannel — stack stripping", () => {
   it("strips a nested data.thrown.stack from the stored JSON by default", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ level: "error", data: { thrown: { type: "Error", detail: "boom", stack: "Error: boom\n  at main.ts:1" } } }));
 
@@ -628,7 +628,7 @@ describe("kvLogChannel — stack stripping", () => {
 
   it("strips a top-level data.stack from the stored JSON by default", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ data: { stack: "Error: boom", requestId: "req-1" } }));
 
@@ -639,7 +639,7 @@ describe("kvLogChannel — stack stripping", () => {
 
   it("strips stack keys nested inside arrays by default", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(
       makeRecord({
@@ -659,7 +659,7 @@ describe("kvLogChannel — stack stripping", () => {
 
   it("retains data.stack in the stored JSON when persistStack is true", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0, persistStack: true });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0, persistStack: true });
 
     await channel.write(makeRecord({ data: { error: { message: "boom", stack: "Error: boom\n  at main.ts:1" } } }));
 
@@ -670,7 +670,7 @@ describe("kvLogChannel — stack stripping", () => {
 
   it("does not mutate the caller's record when stripping stacks", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const record = makeRecord({ data: { error: { message: "boom", stack: "trace" } } });
 
     await channel.write(record);
@@ -680,7 +680,7 @@ describe("kvLogChannel — stack stripping", () => {
 
   it("keeps `stackDepth` and `Stack`, because the strip matches the SerializedError field exactly", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ data: { stackDepth: 3, Stack: "kept" } }));
 
@@ -690,10 +690,10 @@ describe("kvLogChannel — stack stripping", () => {
   });
 });
 
-describe("kvLogChannel — structured value serialization", () => {
+describe("createKvLogChannel — structured value serialization", () => {
   async function storedData(data: Record<string, unknown>, options?: { persistStack?: boolean }): Promise<Record<string, unknown>> {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0, ...options });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0, ...options });
     await channel.write(makeRecord({ data }));
     const entry = [...stub._store.values()][0]!;
     return (JSON.parse(entry.value) as { data: Record<string, unknown> }).data;
@@ -753,7 +753,7 @@ describe("kvLogChannel — structured value serialization", () => {
     const at = new Date("2026-05-31T10:00:00.000Z");
     const counts = new Map([["a", 1]]);
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const record = makeRecord({ data: { at, counts } });
 
     await channel.write(record);
@@ -799,7 +799,7 @@ describe("kvLogChannel — structured value serialization", () => {
 
   it("persists a URL as origin and path, so a query-string token reaches no record", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ data: { target: new URL("https://app.example.com/reset?token=SECRET#frag") } }));
 
@@ -824,7 +824,7 @@ describe("kvLogChannel — structured value serialization", () => {
   });
 });
 
-describe("kvLogChannel and consoleChannel — one value, one meaning", () => {
+describe("createKvLogChannel and createConsoleChannel — one value, one meaning", () => {
   async function bothSinks(data: Record<string, unknown>): Promise<{ console: Record<string, unknown>; kv: Record<string, unknown> }> {
     const captured: string[] = [];
     const originalLog = console.log;
@@ -832,8 +832,8 @@ describe("kvLogChannel and consoleChannel — one value, one meaning", () => {
     const stub = makeKvStub();
     try {
       const { createLogger } = await import("./logger");
-      const { consoleChannel } = await import("./channels");
-      const log = createLogger("agreement", { channels: [consoleChannel(), kvLogChannel(stub, { purgeProbability: 0 })] });
+      const { createConsoleChannel } = await import("./channels");
+      const log = createLogger("agreement", { channels: [createConsoleChannel(), createKvLogChannel(stub, { purgeProbability: 0 })] });
       log.info("both sinks", data);
       await log.flush();
     } finally {
@@ -867,7 +867,7 @@ describe("kvLogChannel and consoleChannel — one value, one meaning", () => {
   });
 });
 
-describe("kvLogChannel — flush (via createLogger)", () => {
+describe("createKvLogChannel — flush (via createLogger)", () => {
   it("the put promise lands in pending and flush awaits it", async () => {
     const order: string[] = [];
     const slowKv = {
@@ -883,7 +883,7 @@ describe("kvLogChannel — flush (via createLogger)", () => {
     } as unknown as KVNamespace & { _store: Map<string, StubEntry> };
 
     const { createLogger } = await import("./logger");
-    const log = createLogger("flush-kv", { channels: [kvLogChannel(slowKv, { purgeProbability: 0 })] });
+    const log = createLogger("flush-kv", { channels: [createKvLogChannel(slowKv, { purgeProbability: 0 })] });
 
     log.info("trigger");
     order.push("before-flush");
@@ -894,10 +894,10 @@ describe("kvLogChannel — flush (via createLogger)", () => {
   });
 });
 
-describe("kvLogChannel — newest-first ordering", () => {
+describe("createKvLogChannel — newest-first ordering", () => {
   it("writes the exact inverted key segments", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
     await channel.write(makeRecord({ timestamp: "2026-05-31T10:00:00.000Z" }));
 
     const key = [...stub._store.keys()][0]!;
@@ -912,13 +912,13 @@ describe("kvLogChannel — newest-first ordering", () => {
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "aaa"), { value: "{}", metadata: makeMeta({ message: "older" }) });
     stub._store.set(logKey("2026-05-31T10:00:00.001Z", "bbb"), { value: "{}", metadata: makeMeta({ message: "newer" }) });
 
-    const result = await kvLogChannel(stub, { prefix: "logs" }).read!();
+    const result = await createKvLogChannel(stub, { prefix: "logs" }).read!();
     expect(result.rows.map((r) => r.message)).toEqual(["newer", "older"]);
   });
 
   it("does not sort a pre-1970 record above every real record", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
     await channel.write(makeRecord({ timestamp: "1969-07-20T20:17:00.000Z", message: "ancient" }));
     await channel.write(makeRecord({ timestamp: "2026-05-31T10:00:00.000Z", message: "recent" }));
 
@@ -928,7 +928,7 @@ describe("kvLogChannel — newest-first ordering", () => {
 
   it("clamps an instant past the key width to the newest segment rather than a negative one", async () => {
     const stub = makeKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
     await channel.write(makeRecord({ timestamp: "+040000-01-01T00:00:00.000Z", message: "far future" }));
     await channel.write(makeRecord({ timestamp: "2026-05-31T10:00:00.000Z", message: "recent" }));
 
@@ -939,7 +939,7 @@ describe("kvLogChannel — newest-first ordering", () => {
   it("files an unparseable timestamp under the instant it was written", async () => {
     const stub = makeKvStub();
     const before = Date.now();
-    await kvLogChannel(stub, { prefix: "logs" }).write(makeRecord({ timestamp: "not a date" }));
+    await createKvLogChannel(stub, { prefix: "logs" }).write(makeRecord({ timestamp: "not a date" }));
     const after = Date.now();
 
     const segment = Number([...stub._store.keys()][0]!.split("||")[1]);
@@ -951,7 +951,7 @@ describe("kvLogChannel — newest-first ordering", () => {
     const stub = makeKvStub();
     stub._store.set("secrets||session-key", { value: '{"level":"info"}' });
 
-    const channel = kvLogChannel(stub, { prefix: "logs" });
+    const channel = createKvLogChannel(stub, { prefix: "logs" });
     expect(await channel.readEntry!("secrets||session-key")).toBeNull();
   });
 
@@ -961,7 +961,7 @@ describe("kvLogChannel — newest-first ordering", () => {
       stub._store.set(logKey(`2026-05-31T0${i}:00:00.000Z`, "aaa"), { value: "{}" });
     }
 
-    const channel = kvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 4, purgeProbability: 1 });
     await channel.write(makeRecord({ timestamp: "2026-05-31T07:00:00.000Z" }));
 
     const remaining = [...stub._store.keys()].sort();
@@ -970,7 +970,7 @@ describe("kvLogChannel — newest-first ordering", () => {
   });
 });
 
-describe("kvLogChannel — metadata byte cap", () => {
+describe("createKvLogChannel — metadata byte cap", () => {
   function makeStrictKvStub(): KVNamespace & { _store: Map<string, StubEntry> } {
     const stub = makeKvStub();
     const put = stub.put.bind(stub);
@@ -993,7 +993,7 @@ describe("kvLogChannel — metadata byte cap", () => {
 
   it("writes a 256-control-character message within the byte limit", async () => {
     const stub = makeStrictKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ message: "\u0001".repeat(256) }));
 
@@ -1002,7 +1002,7 @@ describe("kvLogChannel — metadata byte cap", () => {
 
   it("caps an oversized prefix", async () => {
     const stub = makeStrictKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ prefix: "p".repeat(4000), message: "short" }));
 
@@ -1013,7 +1013,7 @@ describe("kvLogChannel — metadata byte cap", () => {
 
   it("truncates astral code points on a code-point boundary, never mid-pair", async () => {
     const stub = makeStrictKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
 
     await channel.write(makeRecord({ message: "𝄞".repeat(300) }));
 
@@ -1025,7 +1025,7 @@ describe("kvLogChannel — metadata byte cap", () => {
 
   it("shrinks the message and caps the prefix when both are hostile", async () => {
     const stub = makeStrictKvStub();
-    const channel = kvLogChannel(stub, { prefix: "\u0001".repeat(4000), purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "\u0001".repeat(4000), purgeProbability: 0 });
 
     await channel.write(makeRecord({ message: "\u0001".repeat(4000) }));
 
@@ -1039,7 +1039,7 @@ describe("kvLogChannel — metadata byte cap", () => {
 
   it("keeps the full message in the KV value even when the preview floors", async () => {
     const stub = makeStrictKvStub();
-    const channel = kvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
+    const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const message = "\u0001".repeat(4000);
 
     await channel.write(makeRecord({ message }));
@@ -1049,12 +1049,12 @@ describe("kvLogChannel — metadata byte cap", () => {
   });
 });
 
-describe("kvLogChannel — level narrowing at the trust boundary", () => {
+describe("createKvLogChannel — level narrowing at the trust boundary", () => {
   it("narrows an unknown stored level to info", async () => {
     const stub = makeKvStub();
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "aaa"), { value: "{}", metadata: { ...makeMeta({}), level: "fatal" } });
 
-    const result = await kvLogChannel(stub, { prefix: "logs" }).read!();
+    const result = await createKvLogChannel(stub, { prefix: "logs" }).read!();
     expect(result.rows[0]!.level).toBe("info");
   });
 
@@ -1062,7 +1062,7 @@ describe("kvLogChannel — level narrowing at the trust boundary", () => {
     const stub = makeKvStub();
     stub._store.set(logKey("2026-05-31T10:00:00.000Z", "aaa"), { value: "{}", metadata: { ...makeMeta({}), level: "ERROR" } });
 
-    const result = await kvLogChannel(stub, { prefix: "logs" }).read!();
+    const result = await createKvLogChannel(stub, { prefix: "logs" }).read!();
     expect(result.rows[0]!.level).toBe("error");
   });
 });

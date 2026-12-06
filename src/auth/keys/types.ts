@@ -1,8 +1,11 @@
 import type { KeyRing, KeyRingResolver } from "../../crypto/keyring/types";
 import type { AuthAlgorithm } from "../types";
 
-/** What a token's subkey is derived for. Two purposes never share key material. @public */
-export type AuthTokenPurpose = "identity" | "nonce" | "totpWrap" | "verify";
+/** What an auth subkey is derived for. Two purposes never share key material. @internal */
+export type AuthKeyPurpose = "identity" | "nonce" | "totpWrap" | "verify";
+
+/** The purposes a caller may seal or open a token under; the rest of `AuthKeyPurpose` is forge's own. @public */
+export type AuthTokenPurpose = Extract<AuthKeyPurpose, "identity" | "verify">;
 
 /** Why a token did not decode. Never echoed to a client — see `ERROR_HANDLING.md` §1c. @public */
 export type AuthTokenReason = "expired" | "malformed" | "not-authentic" | "unknown-key" | "unsupported-version";

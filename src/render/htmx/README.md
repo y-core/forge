@@ -78,6 +78,9 @@ type is the reference for its fields. htmx names the `source` and `target` eleme
 element has no id. Match on that shape, not on a bare id. When you need only one header, the accessors `hxSource`, `hxTarget` and `hxCurrentUrl`
 each read one.
 
+**`isHxRequest` and `isPartial` mark the response `Vary` on the header they read**, so a browser or shared cache keeps the page and the fragment
+apart without your setting it. A handler that branches on another htmx header sets `Vary` for it itself ([`HTMX.md`][h-11] §11).
+
 **None of these is an authorization check**, because `HX-Request` is a header that the client sets. The ruling, and what guards a mutation route
 instead, is [`HTMX.md`][h-7] §7's. The guard order is in [Guarding an htmx mutation route](#guarding-an-htmx-mutation-route).
 
@@ -242,9 +245,9 @@ mutation route first, and check the htmx predicate only after it:
 ```ts
 import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
 import { isPartial } from "@y-core/forge/render/htmx";
-import { originProtection } from "@y-core/forge/security";
+import { createOriginProtection } from "@y-core/forge/security";
 
-app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins }));
+app.use("/form/*", createOriginProtection({ allowedOrigins: config.allowedOrigins }));
 // plus the app's CSRF policy, the `csrf` slot of applyMiddlewareChain, on routes that accept a form body
 
 export const handler = (c) => (isPartial(c) ? fragmentResponse(fragment) : htmlResponse(page));
@@ -273,8 +276,9 @@ parameter to `get`.** Build selectors, trigger and `sync` expressions, the
 JSON in `values` and `headers`, and the verbs' URLs from route definitions and static configuration, never from request data
 ([`HTMX.md`][h-7] §7, [`HTMX.md`][h-7a] §7a).
 
-**Write an `hx-on:*` attribute, and any `js:` value of `hx-vals` or `hx-headers`, as literal source of your own**, because htmx runs it as
-JavaScript ([`HTMX.md`][h-7b] §7b). `hxAttrs` JSON-encodes `values` and `headers`, so it cannot emit a `js:` value.
+**The JSX renderer drops every `hx-on` attribute, so write an `hx-on` handler only inside `rawHtml` markup, and it and any `js:` value of `hx-vals`
+or `hx-headers` as literal source of your own**, because htmx runs them as JavaScript ([`HTMX.md`][h-7b] §7b). `hxAttrs` JSON-encodes `values` and
+`headers`, so it cannot emit a `js:` value.
 
 **An empty string is the same as omitting a prop.** Both `hxAttrs` and `hxHeaders` drop `undefined` and `""`, so a value computed as empty produces
 no attribute and no header, not an empty one.
@@ -304,8 +308,9 @@ path and a query.
 [form-readme]: ../../form/README.md
 [h]: ../../../docs/HTMX.md
 [h-10]: ../../../docs/HTMX.md#10-a-page-or-a-fragment--ispartial-reads-hx-request-type
+[h-11]: ../../../docs/HTMX.md#11-responses-vary-on-the-htmx-headers-they-read
 [h-7]: ../../../docs/HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
-[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [h-8]: ../../../docs/HTMX.md#8-the-form-independent-sync-default
 [h-9]: ../../../docs/HTMX.md#9-inheritance-is-explicit--hxattrs-emits-hx-boostinherited

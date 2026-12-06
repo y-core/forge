@@ -219,9 +219,9 @@ it. An attacker can obtain a valid path-scoped token — it is minted on the pub
 under session B with reason `subject-mismatch` → `403`.
 
 **The session goes on the context before the mint stage.** The chain registers `session` ahead of the policy, so under `applyMiddlewareChain`
-this holds by construction. An app that wires `app.use` by hand mounts `csrfMintStage` after its session middleware. Neither `form` nor `session`
-imports the other: the chain, in `app`, resolves `"session"` to the session id and hands `form` the resolved subject, so the composition lives in
-`app` and in an app wired by hand, never in `form`.
+this holds by construction. An app that wires `app.use` by hand mounts `createCsrfMintStage` after its session middleware. Neither `form` nor
+`session` imports the other: the chain, in `app`, resolves `"session"` to the session id and hands `form` the resolved subject, so the composition
+lives in `app` and in an app wired by hand, never in `form`.
 
 **A resolver returning `undefined` is a refusal.** The mutation answers `403` and the policy logs one `[csrf]` warning naming the likely cause
 (session middleware absent, or registered after the mint stage). It does not degrade to a path-only token: silently dropping the binding is
@@ -273,13 +273,16 @@ The split inside that option is deliberate: `tokenField` is fixed when the route
 verification ever reaches the network, while the secret and the verification constraints resolve per request, because a secret lives in a binding
 and the hostname a valid token was minted on is usually the request's own.
 
-**`turnstile: {}` is the whole opt-in, and forge supplies every per-request piece.** The secret is `readTurnstileKey(c, "secretKey")`, read from
-`TURNSTILE_SECRET_KEY` alone and failing closed as §5b states; `expectedHostname` is `c.url.hostname`; `remoteIp` is `CF-Connecting-IP` when the
-request carries one. `secretKey` and `verify` are overrides, `verify` merged over the defaults, and neither carries a relaxation: **the build is the
-only source of one**, so a relaxation is never threaded by hand and never passed by a shared path.
+**`turnstile: { action }` is the whole opt-in, and forge supplies every per-request piece.** `action` is required and checked against Turnstile's
+`[A-Za-z0-9_-]{1,32}` when the route is defined, so a token solved on another form's widget is refused as `action-mismatch`. The secret is
+`readTurnstileKey(c, "secretKey")`, read from `TURNSTILE_SECRET_KEY` alone and failing closed as §5b states; `expectedHostname` is
+`c.url.hostname`; `remoteIp` is `CF-Connecting-IP` only when the chain declared `trustCfHeaders: true` and the request carries one, since a
+request that did not transit Cloudflare writes that header itself. `secretKey` and `expectedHostname` are overrides and `verify` is merged over the
+defaults, without the action or the hostname; none carries a relaxation: **the build is the only source of one**, so a relaxation is never
+threaded by hand and never passed by a shared path.
 
-**`auth`'s anonymous forms reach the same verification step through `AuthWebOptions.turnstile`**, which binds each form's action and token field
-itself ([`AUTH_MOUNTING.md`][am-8] §8).
+**`auth`'s forms reach the same verification step through `AuthWebOptions.turnstile`**, which every auth mount sets and which binds each form's
+action and token field itself ([`AUTH_MOUNTING.md`][am-8] §8).
 
 **The type makes `expectedHostname` mandatory, and an empty one is a refusal.** It is the anti-replay pin: a token minted on an attacker-controlled
 site carries that site's hostname. Called directly with an empty `expectedHostname`, `verifyTurnstile` answers `hostname-mismatch` without calling
@@ -290,17 +293,23 @@ the builds that arm one. They make siteverify answer a fixed `hostname` and no `
 refuse **every** local submission.
 In an armed build,
 `verifyTurnstile` skips the hostname, action and cdata comparisons **only when `secretKey` is one of those literals**; a real secret is compared
-normally there too. Every other build — `wrangler deploy`, and a plain `wrangler dev` — compares every secret normally. The `success` check and
-`expectedHostname`'s fail-closed guard still run.
+normally there too. The `success` check and `expectedHostname`'s fail-closed guard still run.
 
-**There is no env var and no option, so nothing the deployed Worker reads can turn it on.** The testing-secret list lives in
-`src/form/turnstile.dev.ts`, which `verifyTurnstile` reaches only through the `#relax/turnstile` import; its default target refuses every testing
-secret, so a deployed bundle holds neither the list nor the skip ([`NAMESPACES.md`][n-5i] §5i). It is the containment the extra origins
+**Every other build throws on a testing secret before calling siteverify.** Under `wrangler deploy`, and a plain `wrangler dev`, `verifyTurnstile`
+throws an `Error` naming the fix — set the widget's real secret key, or run an armed build with `forge cf dev` — so a deployed Worker left on a
+testing secret answers 500 on every guarded form rather than verifying against a key anyone can solve. A real secret is compared normally.
+
+**There is no env var and no option, so nothing the deployed Worker reads can turn it on.** The skip lives in `src/form/turnstile.dev.ts`, which
+`verifyTurnstile` reaches only through the `#relax/turnstile` import; its default target throws on every testing secret, so a deployed bundle holds
+no skip ([`NAMESPACES.md`][n-5i] §5i). The testing secrets themselves live in `src/form/turnstile-testing-secrets.ts`, a production module, because
+the strict target needs them to refuse one; they are public, so shipping them costs nothing. It is the containment the extra origins
 have ([`SECURITY_HARDENING.md`][sh-3f] §3f): a relaxation computed from an env check in the shared path is ruled out, and the build that deploys
 cannot select the module that holds it.
 
 **`TURNSTILE_TEST_KEYS`, the keys a test passes, are exported from `@y-core/forge/testing/form` and from no runtime subpath**, so no production
-Worker can ship them by accident.
+Worker can ship them by accident. They live in the dev module `src/form/turnstile-keys.dev.ts`: `validate-dev-boundary` fails a production module
+importing it, and the production-bundle test proves no testing site key or dummy token reaches a deployed bundle. `forge cf secret set` refuses a
+testing secret for a deployed Worker ([`src/tooling/cf/README.md`][cf-deployed]).
 
 **`expectedAction` works only when the widget minted the token with one.** The action rides on the token, so `<Turnstile action='…'>`
 ([`UI_CLIENT_RUNTIME.md`][ucr-2f] §2f) is the other half of this option — set one without the other and every token is either refused or unscoped,
@@ -348,12 +357,13 @@ It is the shape an `AuthTurnstileOptions.keys` override returns. **The default r
 `requiredGroup`, and only where it is used**, so a missing or blank key throws `Invalid environment: <KEY>: missing` and the guarded page or
 submission answers 500 — never an unguarded form.
 
-[am-8]: ./AUTH_MOUNTING.md#8-turnstile-on-the-anonymous-forms
+[am-8]: ./AUTH_MOUNTING.md#8-turnstile-on-the-auth-forms
 [b-2c]: ../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route
 [b-3]: ../warden/canon/libs/BOUNDARIES.md#3-validate-at-the-boundary
 [b-4a]: ../warden/canon/libs/BOUNDARIES.md#4a-the-prohibited-field-classes
 [c-7c]: ./CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally
+[cf-deployed]: ../src/tooling/cf/README.md#before-deploying-an-environment
 [cr-3b]: ../warden/canon/shared/CODE_RULES.md#3b-the-validation-facade
 [fe-1c]: ./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases
 [n-5i]: ./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import * as formBarrel from "./mod";
 import { verifyTurnstile, verifyTurnstileWith } from "./turnstile";
-import { TURNSTILE_TEST_KEYS } from "./turnstile-keys";
-import { isTurnstileTestingSecret } from "./turnstile.dev";
+import { TURNSTILE_TEST_KEYS } from "./turnstile-keys.dev";
+import { isTurnstileTestingSecret } from "./turnstile-testing-secrets";
 
 const SECRET = "test-secret-key";
 const TESTING_SECRET = TURNSTILE_TEST_KEYS.secret.pass;
@@ -193,11 +193,26 @@ describe("verifyTurnstile", () => {
     }
   });
 
-  it("does not skip on the testing secret alone, so a build not armed for development never skips it", async () => {
-    mockFetch({ hostname: "example.com", success: true });
+  it("throws on each testing secret in a build not armed for development, before calling siteverify", async () => {
+    let calls = 0;
+    withCapturedRequest(() => {
+      calls++;
+      return new Response(JSON.stringify({ success: true, hostname: "example.com" }));
+    });
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
-    expect(await verifyTurnstile(fd, TESTING_SECRET, { expectedHostname: "localhost" })).toEqual({ ok: false, error: "hostname-mismatch" });
+    for (const secret of Object.values(TURNSTILE_TEST_KEYS.secret)) {
+      await expect(verifyTurnstile(fd, secret, { expectedHostname: "localhost" })).rejects.toThrow(
+        "verifyTurnstile: the secret key is one of Cloudflare's Turnstile testing secrets, which only a build armed for development admits — set the widget's real secret key, or run an armed development build with `forge cf dev`",
+      );
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("throws on a testing secret ahead of every refusal it could otherwise answer: no token, and an empty expectedHostname", async () => {
+    await expect(verifyTurnstile(new FormData(), TESTING_SECRET, { expectedHostname: "" })).rejects.toThrow(
+      "Cloudflare's Turnstile testing secrets",
+    );
   });
 
   it("does not skip in a development build alone, so a real secret is never relaxed", async () => {
@@ -229,16 +244,6 @@ describe("verifyTurnstile", () => {
     expect(await verifyInDevelopment(fd, TESTING_SECRET, options)).toEqual({ ok: true });
   });
 
-  it("still compares the action under a testing secret alone", async () => {
-    mockFetch({ success: true, hostname: HOSTNAME, metadata: { result_with_testing_key: true } });
-    const fd = new FormData();
-    fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
-    expect(await verifyTurnstile(fd, TESTING_SECRET, { expectedHostname: HOSTNAME, expectedAction: "contact" })).toEqual({
-      ok: false,
-      error: "action-mismatch",
-    });
-  });
-
   it("still compares the action in a development build alone", async () => {
     mockFetch({ success: true, hostname: HOSTNAME });
     const fd = new FormData();
@@ -266,10 +271,9 @@ describe("verifyTurnstile", () => {
     const fd = new FormData();
     fd.append("cf-turnstile-response", TURNSTILE_TEST_KEYS.token);
     // @ts-expect-error — `TurnstileVerifyOptions` has no `dev` field
-    expect(await verifyTurnstile(fd, TESTING_SECRET, { expectedHostname: "localhost", dev: true })).toEqual({
-      ok: false,
-      error: "hostname-mismatch",
-    });
+    await expect(verifyTurnstile(fd, TESTING_SECRET, { expectedHostname: "localhost", dev: true })).rejects.toThrow(
+      "Cloudflare's Turnstile testing secrets",
+    );
   });
 
   it("returns hostname-mismatch without calling fetch when expectedHostname is empty (fail-closed runtime guard)", async () => {

@@ -9,7 +9,7 @@ import type { Session } from "@remix-run/session";
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { importKeyRing } from "../../crypto/keyring/ring";
-import { csrfMintStage, mintCsrf, verifyCsrfToken } from "../../form/csrf";
+import { createCsrfMintStage, mintCsrf, verifyCsrfToken } from "../../form/csrf";
 import type { JSXNode } from "../../render/jsx/types";
 import { brandSessionMiddleware, sessionCtx } from "../../session/session";
 import { createTestContext } from "../../testing/context";
@@ -37,7 +37,7 @@ function fakeIdentity(overrides: Partial<AuthIdentity> = {}): AuthIdentity {
   return { userId: "u1", email: "ada@example.com", isAdmin: false, sessionId: "s1", stepUpAt: null, stepUpKind: null, ...overrides };
 }
 
-const sessionPolicy = csrfMintStage({ ring: () => importKeyRing([HEX_SECRET]), subject: (c) => sessionCtx.get(c).id });
+const sessionPolicy = createCsrfMintStage({ ring: () => importKeyRing([HEX_SECRET]), subject: (c) => sessionCtx.get(c).id });
 
 interface NavSeed {
   readonly identity?: AuthIdentity;

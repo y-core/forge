@@ -1,25 +1,34 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
-import { TURNSTILE_TEST_KEYS } from "./turnstile-keys";
-import { admitsTestingSecret, isTurnstileTestingSecret } from "./turnstile.dev";
+import { verifyTurnstileWith } from "./turnstile";
+import { TURNSTILE_TESTING_SECRETS } from "./turnstile-testing-secrets";
+import { admitsTestingSecret } from "./turnstile.dev";
 
-const PUBLISHED_TESTING_SECRETS = Object.values(TURNSTILE_TEST_KEYS.secret);
+const realFetch = globalThis.fetch;
 
-describe("isTurnstileTestingSecret", () => {
-  it("admits each of Cloudflare's published testing secrets", () => {
-    for (const secret of PUBLISHED_TESTING_SECRETS) {
-      expect(isTurnstileTestingSecret(secret)).toBe(true);
-    }
-  });
-
-  it("refuses a real secret and a lookalike", () => {
-    expect(isTurnstileTestingSecret("0x4AAAAAAA-real-secret")).toBe(false);
-    expect(isTurnstileTestingSecret("1x0000000000000000000000000000000AB")).toBe(false);
-  });
+afterEach(() => {
+  globalThis.fetch = realFetch;
 });
 
 describe("admitsTestingSecret", () => {
-  it("refuses every published testing secret in a run that does not arm the development build", () => {
-    expect(PUBLISHED_TESTING_SECRETS.map(admitsTestingSecret)).toEqual([false, false, false]);
+  it("throws before siteverify is called on every published testing secret, in a run that does not arm the development build", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return Response.json({ success: true, hostname: "example.com" });
+    }) as unknown as typeof fetch;
+    const fd = new FormData();
+    fd.append("cf-turnstile-response", "solved");
+
+    for (const secret of Object.values(TURNSTILE_TESTING_SECRETS)) {
+      await expect(verifyTurnstileWith(fd, secret, { expectedHostname: "example.com" }, admitsTestingSecret)).rejects.toThrow(
+        "Cloudflare's Turnstile testing secrets",
+      );
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("answers false for a real secret in that run", () => {
+    expect(admitsTestingSecret("0x4AAAAAAA-real-secret")).toBe(false);
   });
 });

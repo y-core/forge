@@ -51,6 +51,45 @@ export const TotpEnrolView: FC<TotpEnrolViewProps> = ({
   const Heading = `h${level ?? 1}` as "h1";
   const digits = codeDigits ?? DEFAULT_CODE_DIGITS;
   const period = codePeriodSeconds ?? DEFAULT_CODE_PERIOD_SECONDS;
+  if (state.status === "unstarted") {
+    return (
+      <Card id={AUTH_TOTP_ID} class={cn("mx-auto w-full max-w-md", cls)}>
+        <Card.Header>
+          <Card.Title>
+            <Heading class='text-xl'>{state.mode === "replace" ? "Replace your authenticator app" : "Add an authenticator app"}</Heading>
+          </Card.Title>
+          <Card.Description>
+            {state.mode === "replace" ? (
+              <span data-ref='totp-replacing'>Your current app keeps working until you confirm a code from the new one.</span>
+            ) : (
+              <span data-ref='totp-unstarted'>Setting it up shows a secret to store in your app, then asks for a code from it.</span>
+            )}
+          </Card.Description>
+        </Card.Header>
+        <Card.Content class='flex flex-col gap-6'>
+          {error === undefined ? null : (
+            <Alert tone='destructive' data-ref='totp-error'>
+              <AppIcon name='alert' class='size-4' />
+              <Alert.Title>Your authenticator app changed</Alert.Title>
+              <Alert.Description>{error}</Alert.Description>
+            </Alert>
+          )}
+          {fieldError === undefined ? null : (
+            <Alert tone='destructive' data-ref='totp-restart'>
+              <AppIcon name='alert' class='size-4' />
+              <Alert.Title>Start the setup again</Alert.Title>
+              <Alert.Description>{fieldError}</Alert.Description>
+            </Alert>
+          )}
+          <Form action={state.beginPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+            <Button type='submit' data-ref='totp-begin'>
+              {state.mode === "replace" ? "Set up the new app" : "Set up authenticator app"}
+            </Button>
+          </Form>
+        </Card.Content>
+      </Card>
+    );
+  }
   return state.status === "enrolled" ? (
     <Card id={AUTH_TOTP_ID} class={cn("mx-auto w-full max-w-md", cls)}>
       <Card.Header>

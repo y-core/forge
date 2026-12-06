@@ -8,10 +8,10 @@ import { createHandlerFactory } from "../../../src/app/handler-factory";
 import { setPendingHeader } from "../../../src/context/pending-headers";
 import { getAppContext } from "../../../src/context/types";
 import { isWebSocketUpgrade } from "../../../src/http/upgrade";
-import { cors } from "../../../src/security/cors";
+import { createCors } from "../../../src/security/cors";
 import { createSecurityHeaders } from "../../../src/security/headers";
 import { resolveD1Client } from "../../../src/storage/db/bindings";
-import { d1Sessions } from "../../../src/storage/db/session";
+import { createD1Sessions } from "../../../src/storage/db/session";
 import { sql } from "../../../src/storage/db/sql";
 import type { D1DatabaseLike } from "../../../src/storage/db/types";
 
@@ -34,12 +34,12 @@ const { definePage } = createHandlerFactory();
 const app = new Forge();
 
 app.use("*", createSecurityHeaders());
-app.use("*", cors({ origins: ["https://example.com"] }));
+app.use("*", createCors({ origins: ["https://example.com"] }));
 app.use("*", async (context, next) => {
   setPendingHeader(context, "set-cookie", "seen=1; Path=/", { append: true });
   return next();
 });
-app.use("/d1-live", d1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
+app.use("/d1-live", createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
 
 app.map(
   routes,

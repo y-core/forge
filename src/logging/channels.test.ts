@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { consoleChannel, withLevels, withMinLevel, withRedaction } from "./channels";
+import { createConsoleChannel, withLevels, withMinLevel, withRedaction } from "./channels";
 import type { LogChannel, LogRecord } from "./types";
 import { LOG_LEVELS, levelAtLeast, parseLogLevel, parseLogLevels } from "./types";
 
@@ -21,16 +21,16 @@ function makeRecord(overrides?: Partial<LogRecord>): LogRecord {
   return { level: "info", prefix: "test", message: "hello", timestamp: "2026-01-01T00:00:00.000Z", ...overrides };
 }
 
-describe("consoleChannel", () => {
+describe("createConsoleChannel", () => {
   it("emits a single JSON line", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord());
     expect(captured).toHaveLength(1);
     expect(() => JSON.parse(captured[0]!)).not.toThrow();
   });
 
   it("includes level, prefix, message, and timestamp", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ level: "warn", prefix: "svc", message: "oops", timestamp: "2026-01-01T00:00:00.000Z" }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.level).toBe("warn");
@@ -40,7 +40,7 @@ describe("consoleChannel", () => {
   });
 
   it("spreads data fields at the top level", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ data: { userId: "u1", count: 3 } }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.userId).toBe("u1");
@@ -49,25 +49,25 @@ describe("consoleChannel", () => {
   });
 
   it("omits data key when no data provided", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord());
     const obj = JSON.parse(captured[0]!);
     expect("data" in obj).toBe(false);
   });
 
   it("returns void (sync channel)", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     const result = ch.write(makeRecord());
     expect(result).toBeUndefined();
   });
 
   it("has no read method", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     expect(ch.read).toBeUndefined();
   });
 
   it("reserved fields win — caller-supplied level in data cannot forge the real level", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ level: "error", message: "real message", data: { level: "debug", message: "forged" } }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.level).toBe("error");
@@ -75,7 +75,7 @@ describe("consoleChannel", () => {
   });
 
   it("narrows a URL to origin and path, so its query and fragment are never printed", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ data: { target: new URL("https://app.example.com/reset?token=SECRET#frag") } }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.target).toBe("https://app.example.com/reset");
@@ -83,7 +83,7 @@ describe("consoleChannel", () => {
   });
 
   it("narrows a URL nested below the top level too", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ data: { hops: [{ to: new URL("https://api.example.com/v1?key=SECRET") }] } }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.hops[0].to).toBe("https://api.example.com/v1");
@@ -91,7 +91,7 @@ describe("consoleChannel", () => {
   });
 
   it("reserved fields win — caller-supplied timestamp in data is overridden by the record timestamp", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
     void ch.write(makeRecord({ timestamp: "2026-01-01T00:00:00.000Z", data: { timestamp: "fake" } }));
     const obj = JSON.parse(captured[0]!);
     expect(obj.timestamp).toBe("2026-01-01T00:00:00.000Z");
@@ -378,17 +378,17 @@ describe("parseLogLevels", () => {
   });
 });
 
-describe("consoleChannel — a record built by hand rather than by dispatch", () => {
+describe("createConsoleChannel — a record built by hand rather than by dispatch", () => {
   it("throws on a cyclic data payload, the sync failure the logger absorbs per channel", () => {
     const node: Record<string, unknown> = { id: 1 };
     node.self = node;
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
 
     expect(() => ch.write(makeRecord({ data: { node } }))).toThrow(TypeError);
   });
 
   it("narrows a URL that never passed through the logger's clone", () => {
-    const ch = consoleChannel();
+    const ch = createConsoleChannel();
 
     void ch.write(makeRecord({ data: { to: new URL("https://app.example.com/reset?token=SECRET") } }));
 

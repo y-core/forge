@@ -60,7 +60,7 @@ export function createSchemaHealthMemo(recheckMs: number): SchemaHealthMemo {
   };
 }
 
-/** The schema `healthCheck` predicate over a given memo, reusing only a healthy verdict. @internal */
+/** The schema `createHealthCheck` predicate over a given memo, reusing only a healthy verdict. @internal */
 export function schemaHealthCheckFrom<Bindings = Record<string, unknown>>(
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined,
   memo: SchemaHealthMemo,
@@ -75,8 +75,8 @@ export function schemaHealthCheckFrom<Bindings = Record<string, unknown>>(
   };
 }
 
-/** A `healthCheck` predicate that fails only on a fingerprint mismatch, re-reading after `recheckMs`; an absent binding also fails. @public */
-export function schemaHealthCheck<Bindings = Record<string, unknown>>(
+/** A `createHealthCheck` predicate that fails only on a fingerprint mismatch, re-reading after `recheckMs`; an absent binding also fails. @public */
+export function createSchemaHealthCheck<Bindings = Record<string, unknown>>(
   binding: (c: AppContext<Bindings>) => D1DatabaseLike | undefined,
   options: SchemaRecheckOptions = {},
 ): (c: AppContext<Bindings>) => Promise<boolean> {
@@ -84,7 +84,7 @@ export function schemaHealthCheck<Bindings = Record<string, unknown>>(
 }
 
 /** Middleware that logs the schema health once per isolate and again after each `recheckMs`, at `warn` on a mismatch, and always calls `next()`. @public */
-export function schemaHealthMonitor<Bindings = Record<string, unknown>>(options: SchemaHealthMonitorOptions<Bindings>): Middleware {
+export function createSchemaHealthMonitor<Bindings = Record<string, unknown>>(options: SchemaHealthMonitorOptions<Bindings>): Middleware {
   return schemaHealthMonitorFrom(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
 }
 

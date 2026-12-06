@@ -27,8 +27,8 @@ export interface AuthFlowChallenge {
   readonly expiresAt: number;
 }
 
-/** Why an address change was refused. @public */
-export type AuthEmailChangeReason = "consumed" | "deactivated" | "expired" | "too-soon" | "unavailable" | "unchanged" | "unrecognised";
+/** Why an address change was refused; `stale` is a link a newer request or a completed change has replaced. @public */
+export type AuthEmailChangeReason = "consumed" | "deactivated" | "expired" | "stale" | "too-soon" | "unavailable" | "unchanged" | "unrecognised";
 
 /** Where the confirmation link a change request mailed went, and when it stops working. @public */
 export interface AuthEmailChangeRequest {

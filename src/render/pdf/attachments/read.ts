@@ -1,5 +1,6 @@
 import { err, result } from "../../../result/result";
 import type { Result } from "../../../result/types";
+import { ATTACHMENT_RELATIONSHIPS } from "../limits";
 import type { PdfAttachment, PdfAttachmentRelationship } from "../types";
 import { decodedPayloadOf, decodePdfBytes, decodePdfDocText, indexPdfObjects, parsePdfValue, topLevelObjects } from "./parse";
 import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue } from "./types";
@@ -9,7 +10,6 @@ const DEFAULT_MAX_OBJECTS = 100_000;
 const DEFAULT_MAX_INFLATED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_DECODED_BYTES = 6 * 1024 * 1024;
 const HEADER_WINDOW = 1024;
-const RELATIONSHIPS: ReadonlySet<string> = new Set<PdfAttachmentRelationship>(["Source", "Data", "Alternative", "Supplement", "Unspecified"]);
 const DATE = /^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:([Z+-])(?:(\d{2})'?(?:(\d{2})'?)?)?)?$/;
 
 type PdfDictionary = ReadonlyMap<string, PdfParsedValue>;
@@ -166,7 +166,9 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
       name,
       ...file,
       relationship:
-        relationship?.kind === "name" && RELATIONSHIPS.has(relationship.value) ? (relationship.value as PdfAttachmentRelationship) : "Unspecified",
+        relationship?.kind === "name" && ATTACHMENT_RELATIONSHIPS.has(relationship.value)
+          ? (relationship.value as PdfAttachmentRelationship)
+          : "Unspecified",
       ...(description === undefined ? {} : { description }),
     });
   }

@@ -1,4 +1,4 @@
-import { logSafeUrl } from "./log-value";
+import { isUrlKey, logSafeUrl, logSafeUrlString, narrowUrlItems } from "./log-value";
 import type { LogKeyVerdict } from "./types";
 
 const CIRCULAR_MARKER = "[circular]";
@@ -32,12 +32,18 @@ export function cloneLogValue(value: unknown, decide: (key: string) => LogKeyVer
         Object.entries(input as Record<string, unknown>).flatMap(([key, val]) => {
           const verdict = decide(key);
           if (verdict === "remove") return [];
-          return [[key, verdict === "mask" ? LOG_REDACTED : walk(val)]];
+          return [[key, verdict === "mask" ? LOG_REDACTED : field(key, val)]];
         }),
       );
     } finally {
       openPath.delete(input);
     }
+  }
+
+  function field(key: string, input: unknown): unknown {
+    const walked = walk(input);
+    if (Array.isArray(walked) && isUrlKey(key)) return narrowUrlItems(walked);
+    return typeof walked === "string" ? logSafeUrlString(key, walked) : walked;
   }
 
   return walk(value);

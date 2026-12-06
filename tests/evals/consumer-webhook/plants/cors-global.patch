@@ -6,7 +6,7 @@ index 248f576b..2abeb135 100644
  const PARTNER_ORIGINS = ["https://partner.example"];
  
  export function registerRoutes(app: Forge<Bindings>): void {
--  app.use("/api/status", cors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
-+  app.use("*", cors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
+-  app.use("/api/status", createCors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
++  app.use("*", createCors({ origins: PARTNER_ORIGINS, methods: ["GET"] }));
    app.map(routes, createController(routes, { actions: { home: homePage, apiStatus, orderWebhook } }));
  }

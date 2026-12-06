@@ -12,7 +12,7 @@ import type { KeyRingResolver } from "../../crypto/keyring/types";
 import { requestLog } from "../../logging/request-logger";
 import type { Logger, LogRecord } from "../../logging/types";
 import { ok } from "../../result/result";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { fakeAuthD1 } from "../../testing/auth-fakes";
 import { createTestContext, nullLogger } from "../../testing/context";
@@ -37,9 +37,9 @@ import type { AuthMessage, UserStore } from "../types";
 import { createAuthGuards, requireAdmin, requireAuth, resolveAuth } from "./guards";
 import { authCtx, establishAuthSession } from "./identity";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, authNav } from "./nav";
-import { authEnrolmentPaths, authPaths } from "./paths";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
-import { authRequestServices } from "./services";
+import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
+import { createAuthRequestServices } from "./services";
 import type { AuthRequestServicesOptions, AuthSecondFactorOffers } from "./types";
 import { fakeSessionCookie } from "./web.fixture";
 
@@ -106,7 +106,7 @@ function enrolIn(factors: AuthFactorRegistry, kind: AuthSecondFactorKind, userId
 }
 
 async function factorsUnder(secondFactors: AuthSecondFactorOffers | undefined) {
-  const { factors } = await authRequestServices(servicesOver(adaD1(), { secondFactors }))(request());
+  const { factors } = await createAuthRequestServices(servicesOver(adaD1(), { secondFactors }))(request());
   return factors;
 }
 
@@ -114,14 +114,14 @@ afterEach(() => {
   mock.restore();
 });
 
-describe("authRequestServices", () => {
+describe("createAuthRequestServices", () => {
   it("hands the one FactorStore it returns as `enrolments` to the registry and every second factor", async () => {
     const stores = spyOn(factorStores, "createFactorStore");
     const registry = spyOn(factorRegistry, "createFactorRegistry");
     const passkey = spyOn(passkeyFactor, "createPasskeyFactor");
     const totp = spyOn(totpAppFactor, "createTotpAppFactor");
     const recovery = spyOn(recoveryCodeFactor, "createRecoveryCodeFactor");
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]), {
         secondFactors: {
           passkey: { rpId: "app.test", rpName: "App", origin: (c) => c.url.origin, requirement: "optional" },
@@ -140,7 +140,7 @@ describe("authRequestServices", () => {
   });
 
   it("builds a request's services once however often it is asked, and again for the next request", async () => {
-    const resolve = authRequestServices(servicesOver(fakeAuthD1([])));
+    const resolve = createAuthRequestServices(servicesOver(fakeAuthD1([])));
     const first = request();
 
     const [one, two] = await Promise.all([resolve(first), resolve(first)]);
@@ -152,7 +152,7 @@ describe("authRequestServices", () => {
   it("asks for the D1 client once per request however often the services are asked for", async () => {
     const db = fakeAuthD1([]);
     const opened = mock(() => createD1Client(db as never));
-    const resolve = authRequestServices(servicesOver(db, { db: opened }));
+    const resolve = createAuthRequestServices(servicesOver(db, { db: opened }));
     const first = request();
 
     await Promise.all([resolve(first), resolve(first), resolve.sessions(first)]);
@@ -162,14 +162,14 @@ describe("authRequestServices", () => {
   });
 
   it("answers the guards the session store the services return", async () => {
-    const resolve = authRequestServices(servicesOver(fakeAuthD1([])));
+    const resolve = createAuthRequestServices(servicesOver(fakeAuthD1([])));
     const c = request();
 
     expect(await resolve.sessions(c)).toBe((await resolve(c)).sessions);
   });
 
   it("holds a session the services create to the configured lifetime when the guards resolve it on a later request", async () => {
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]), {
         sessionOptions: { absoluteLifetimeMs: DAY_MS, idleTimeoutMs: null },
       }),
@@ -188,7 +188,7 @@ describe("authRequestServices", () => {
   });
 
   it("refuses, through the guards' session store, a session idle for the configured bound and not a moment before", async () => {
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]), {
         sessionOptions: { absoluteLifetimeMs: DAY_MS, idleTimeoutMs: TWO_HOURS_MS },
       }),
@@ -210,13 +210,13 @@ describe("authRequestServices", () => {
     const db = fakeAuthD1([]);
 
     expect([
-      authRequestServices(servicesOver(db)).absoluteLifetimeMs,
-      authRequestServices(servicesOver(db, { sessionOptions: { absoluteLifetimeMs: DAY_MS } })).absoluteLifetimeMs,
+      createAuthRequestServices(servicesOver(db)).absoluteLifetimeMs,
+      createAuthRequestServices(servicesOver(db, { sessionOptions: { absoluteLifetimeMs: DAY_MS } })).absoluteLifetimeMs,
     ]).toEqual([7 * DAY_MS, DAY_MS]);
   });
 
   it("states the lifetime its session store enforces: a session signed in `absoluteLifetimeMs` ago no longer resolves", async () => {
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]), {
         sessionOptions: { absoluteLifetimeMs: TWO_HOURS_MS, idleTimeoutMs: null },
       }),
@@ -233,8 +233,8 @@ describe("authRequestServices", () => {
 
   it("keeps two option sets' services apart on one request", async () => {
     const db = fakeAuthD1([]);
-    const short = authRequestServices(servicesOver(db, { sessionOptions: { absoluteLifetimeMs: DAY_MS } }));
-    const long = authRequestServices(servicesOver(db));
+    const short = createAuthRequestServices(servicesOver(db, { sessionOptions: { absoluteLifetimeMs: DAY_MS } }));
+    const long = createAuthRequestServices(servicesOver(db));
     const c = request();
 
     expect((await short(c)) === (await long(c))).toBe(false);
@@ -242,8 +242,8 @@ describe("authRequestServices", () => {
 
   it("answers each of two option sets on one request with its own memo, not the one built first", async () => {
     const db = fakeAuthD1([]);
-    const first = authRequestServices(servicesOver(db));
-    const second = authRequestServices(servicesOver(db));
+    const first = createAuthRequestServices(servicesOver(db));
+    const second = createAuthRequestServices(servicesOver(db));
     const c = request();
 
     const [a, b] = [await first(c), await second(c)];
@@ -252,7 +252,7 @@ describe("authRequestServices", () => {
   });
 });
 
-describe("authRequestServices second factors", () => {
+describe("createAuthRequestServices second factors", () => {
   it.each([
     { offers: undefined, offered: ["email-otp"] },
     { offers: {}, offered: ["email-otp"] },
@@ -305,7 +305,7 @@ describe("authRequestServices second factors", () => {
       asked.push(c);
       return c.url.hostname;
     };
-    const resolve = authRequestServices(servicesOver(adaD1(), { secondFactors: { passkey: { ...PASSKEY, rpId } } }));
+    const resolve = createAuthRequestServices(servicesOver(adaD1(), { secondFactors: { passkey: { ...PASSKEY, rpId } } }));
     const here = request("https://one.app.test/account");
     const there = request("https://two.app.test/account");
 
@@ -330,18 +330,18 @@ describe("authRequestServices second factors", () => {
     };
     const c = request("https://three.app.test/account");
 
-    await authRequestServices(servicesOver(adaD1(), { secondFactors: { passkey: { ...PASSKEY, origin } } }))(c);
+    await createAuthRequestServices(servicesOver(adaD1(), { secondFactors: { passkey: { ...PASSKEY, origin } } }))(c);
 
     expect([passkey.mock.calls[0]?.[0].origin, passkey.mock.calls[0]?.[0].sessionId, asked]).toEqual(["https://three.app.test", "sess-1", [c]]);
   });
 });
 
-describe("authRequestServices — a passkey name and an authenticator issuer read off the request", () => {
+describe("createAuthRequestServices — a passkey name and an authenticator issuer read off the request", () => {
   type Env = { readonly RP_NAME: string; readonly ISSUER: string };
   const ENV: Env = { RP_NAME: "App from env", ISSUER: "Issuer from env" };
   const RP_NAME = "secondFactors.passkey.rpName";
   const ISSUER = 'secondFactors["totp-app"].issuer';
-  const ISSUER_COLON = `authRequestServices: \`${ISSUER}\` must not hold \`:\` — an authenticator reads the label up to the first colon as the issuer.`;
+  const ISSUER_COLON = `createAuthRequestServices: \`${ISSUER}\` must not hold \`:\` — an authenticator reads the label up to the first colon as the issuer.`;
 
   function envRequest(env: Env = ENV): AppContext<Env> {
     const c = createTestContext<Env>(new Request("https://app.test/account"), { env });
@@ -350,7 +350,7 @@ describe("authRequestServices — a passkey name and an authenticator issuer rea
   }
 
   function envServices(secondFactors: AuthSecondFactorOffers<Env>, db = adaD1(), extra: Partial<AuthRequestServicesOptions<Env>> = {}) {
-    return authRequestServices<Env>({ ...servicesOver(db), secondFactors, ...extra });
+    return createAuthRequestServices<Env>({ ...servicesOver(db), secondFactors, ...extra });
   }
 
   async function enrolled(c: AppContext<Env>, resolve: ReturnType<typeof envServices>) {
@@ -515,12 +515,12 @@ describe("authRequestServices — a passkey name and an authenticator issuer rea
     {
       field: "rpName",
       offers: { passkey: counting().offers.passkey },
-      refusal: `authRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
     },
     {
       field: "issuer",
       offers: { "totp-app": counting().offers["totp-app"] },
-      refusal: `authRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
     },
   ])("rejects `await resolve(c)` for an empty or whitespace-only $field from env, naming the field", async ({ offers, refusal }) => {
     for (const blank of ["", " ", "\t\n"]) {
@@ -559,10 +559,10 @@ describe("authRequestServices — a passkey name and an authenticator issuer rea
       await fromEnv({ passkey: offers.passkey }),
       await fromEnv({ "totp-app": offers["totp-app"] }),
     ]).toEqual([
-      new Error(`authRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`),
-      new Error(`authRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`),
-      new Error(`authRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`),
-      new Error(`authRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`),
+      new Error(`createAuthRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`),
+      new Error(`createAuthRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`),
+      new Error(`createAuthRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`),
+      new Error(`createAuthRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`),
     ]);
   });
 
@@ -641,8 +641,8 @@ describe("authRequestServices — a passkey name and an authenticator issuer rea
     const refusedFor = (offers: AuthSecondFactorOffers<Env>) => envServices(offers)(envRequest()).catch((error: unknown) => error);
 
     expect([await refusedFor({ passkey: mismatched.passkey }), await refusedFor({ "totp-app": mismatched["totp-app"] })]).toEqual([
-      new Error(`authRequestServices: \`${RP_NAME}\` must be a string, not undefined.`),
-      new Error(`authRequestServices: \`${ISSUER}\` must be a string, not undefined.`),
+      new Error(`createAuthRequestServices: \`${RP_NAME}\` must be a string, not undefined.`),
+      new Error(`createAuthRequestServices: \`${ISSUER}\` must be a string, not undefined.`),
     ]);
   });
 
@@ -650,45 +650,45 @@ describe("authRequestServices — a passkey name and an authenticator issuer rea
     {
       written: "an empty rpName",
       offers: { passkey: { ...PASSKEY, rpName: "" } },
-      refusal: `authRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
     },
     {
       written: "an empty issuer",
       offers: { "totp-app": { ...TOTP, issuer: "" } },
-      refusal: `authRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
     },
     {
       written: "a whitespace-only rpName",
       offers: { passkey: { ...PASSKEY, rpName: " " } },
-      refusal: `authRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${RP_NAME}\` must not be empty or whitespace only.`,
     },
     {
       written: "a whitespace-only issuer",
       offers: { "totp-app": { ...TOTP, issuer: "\t " } },
-      refusal: `authRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
+      refusal: `createAuthRequestServices: \`${ISSUER}\` must not be empty or whitespace only.`,
     },
     { written: "an issuer holding `:`", offers: { "totp-app": { ...TOTP, issuer: "Acme: EU" } }, refusal: ISSUER_COLON },
     {
       written: "a null rpName",
       offers: { passkey: { ...PASSKEY, rpName: null as never } },
-      refusal: `authRequestServices: \`${RP_NAME}\` must be a string, not null.`,
+      refusal: `createAuthRequestServices: \`${RP_NAME}\` must be a string, not null.`,
     },
     {
       written: "a numeric issuer",
       offers: { "totp-app": { ...TOTP, issuer: 7 as never } },
-      refusal: `authRequestServices: \`${ISSUER}\` must be a string, not number.`,
+      refusal: `createAuthRequestServices: \`${ISSUER}\` must be a string, not number.`,
     },
   ])("throws at the call for $written written as a literal, before any request", ({ offers, refusal }) => {
     expect(() => envServices(offers)).toThrow(new Error(refusal));
   });
 });
 
-describe("authRequestServices address", () => {
+describe("createAuthRequestServices address", () => {
   it("addresses an emailed code, a passkey name and an authenticator label to the email the user store holds", async () => {
     const { sent, options } = seams();
-    const { factors } = await authRequestServices(servicesOver(adaD1(), { ...options, secondFactors: { passkey: PASSKEY, "totp-app": TOTP } }))(
-      request(),
-    );
+    const { factors } = await createAuthRequestServices(
+      servicesOver(adaD1(), { ...options, secondFactors: { passkey: PASSKEY, "totp-app": TOTP } }),
+    )(request());
 
     const code = await factors.primary.createChallenge(USER_ID, AT, CALLER);
     const passkey = await enrolIn(factors, "passkey", USER_ID);
@@ -710,7 +710,7 @@ describe("authRequestServices address", () => {
   it("refuses an emailed code for an account the user store does not hold, logging the address lookup to the request logger and sending nothing", async () => {
     const capture = captureLogs();
     const { sent, options } = seams();
-    const { factors } = await authRequestServices(servicesOver(adaD1(), options))(request(undefined, capture.logger));
+    const { factors } = await createAuthRequestServices(servicesOver(adaD1(), options))(request(undefined, capture.logger));
 
     const refused = await factors.primary.createChallenge(STRANGER_ID, AT, CALLER);
     const records = capture.records.map(({ message, data }) => [message, (data?.thrown as { type: string } | undefined)?.type]);
@@ -719,7 +719,7 @@ describe("authRequestServices address", () => {
   });
 
   it("answers a missing account's address as an unavailable store error named for the address lookup", async () => {
-    const { factors } = await authRequestServices(servicesOver(adaD1([]), { secondFactors: { "totp-app": TOTP } }))(request());
+    const { factors } = await createAuthRequestServices(servicesOver(adaD1([]), { secondFactors: { "totp-app": TOTP } }))(request());
 
     await expect(enrolIn(factors, "totp-app", STRANGER_ID)).rejects.toMatchObject({
       name: "AuthStoreError",
@@ -731,7 +731,7 @@ describe("authRequestServices address", () => {
   it("addresses through an override, handing it the services' own user store", async () => {
     const { sent, options } = seams();
     const seen: [string, UserStore][] = [];
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(adaD1(), {
         ...options,
         address: (userId, users) => {
@@ -753,10 +753,10 @@ describe("authRequestServices address", () => {
   });
 });
 
-describe("authRequestServices seams", () => {
+describe("createAuthRequestServices seams", () => {
   it("sends a sign-in code through the notifier inside the work it hands the deferral", async () => {
     const { sent, deferred, options } = seams();
-    const { signin } = await authRequestServices(servicesOver(adaD1(), options))(request());
+    const { signin } = await createAuthRequestServices(servicesOver(adaD1(), options))(request());
 
     signin.request("ada@example.test", AT, CALLER);
     const handed = deferred.length;
@@ -767,7 +767,7 @@ describe("authRequestServices seams", () => {
 
   it("delivers a security notice through the notifier inside the work it hands the deferral", async () => {
     const { sent, deferred, options } = seams();
-    const { notices } = await authRequestServices(servicesOver(adaD1(), options))(request());
+    const { notices } = await createAuthRequestServices(servicesOver(adaD1(), options))(request());
     const notice = { type: "factor-added", factorKind: "passkey", at: AT } as const;
 
     notices.send("Ada@Example.test", notice);
@@ -788,7 +788,7 @@ describe("authRequestServices seams", () => {
         return value;
       };
 
-    await authRequestServices(
+    await createAuthRequestServices(
       servicesOver(db, {
         db: note("db", createD1Client(db as never)),
         notifier: note("notifier", { send: () => Promise.resolve(ok()) }),
@@ -811,7 +811,7 @@ describe("authRequestServices seams", () => {
     },
     { name: "a key ring that rejects", extra: { auth: { ring: () => Promise.reject(new Error("ring unreadable")) } }, message: "ring unreadable" },
   ])("rejects the services and the guards' session store over $name", async ({ extra, message }) => {
-    const resolve = authRequestServices(servicesOver(fakeAuthD1([]), extra));
+    const resolve = createAuthRequestServices(servicesOver(fakeAuthD1([]), extra));
     const c = request();
 
     await expect(resolve(c)).rejects.toThrow(message);
@@ -819,11 +819,11 @@ describe("authRequestServices seams", () => {
   });
 });
 
-describe("authRequestServices — what the guards' path builds", () => {
+describe("createAuthRequestServices — what the guards' path builds", () => {
   /** Services whose notifier and passkey relying party record each build of the factors and flows they feed. */
   function counted(db = adaD1()) {
     const built: string[] = [];
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(db, {
         notifier: () => {
           built.push("notifier");
@@ -900,10 +900,10 @@ describe("authRequestServices — what the guards' path builds", () => {
   });
 });
 
-describe("authRequestServices — the session base the guards build and the full set shares", () => {
+describe("createAuthRequestServices — the session base the guards build and the full set shares", () => {
   function opening(db = adaD1()) {
     const clients: unknown[] = [];
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(db, {
         db: () => {
           const client = createD1Client(db as never);
@@ -974,7 +974,7 @@ describe("authRequestServices — the session base the guards build and the full
   it("rejects the guards' session store with the key ring's own error, asking no notifier, deferral or logger", async () => {
     const unreadable = new Error("ring unreadable");
     const asked: string[] = [];
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(fakeAuthD1([]), {
         auth: { ring: () => Promise.reject(unreadable) },
         notifier: () => (asked.push("notifier"), { send: () => Promise.resolve(ok()) }),
@@ -992,7 +992,7 @@ describe("authRequestServices — the session base the guards build and the full
 
   it("rejects `await resolve(c)` with a passkey relying party's throw, while the guards' session store on that request still resolves", async () => {
     const misconfigured = new Error("no rpId for this host");
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(adaD1(), {
         secondFactors: {
           passkey: {
@@ -1015,7 +1015,7 @@ describe("authRequestServices — the session base the guards build and the full
   it("keys the challenge and nonce stores under the restated prefixes when the guards' session store was built first", async () => {
     const db = adaD1();
     const { sent, deferred, options } = seams();
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(db, { ...options, secondFactors: { passkey: PASSKEY }, prefixes: { challenge: "chal", nonce: "once" } }),
     );
     const c = request();
@@ -1036,7 +1036,7 @@ describe("authRequestServices — the session base the guards build and the full
   it("logs the email-code factor's failure to the request logger when the guards' session store was built first", async () => {
     const capture = captureLogs();
     const deferred: Promise<unknown>[] = [];
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(adaD1(), {
         notifier: () => ({ send: () => Promise.reject(new Error("mail relay down")) }),
         defer: () => (work) => {
@@ -1056,10 +1056,14 @@ describe("authRequestServices — the session base the guards build and the full
   });
 });
 
-describe("authRequestServices — what each guard entry point builds over the real services", () => {
+describe("createAuthRequestServices — what each guard entry point builds over the real services", () => {
   const ADMIN: FakeAuthUser = { id: STRANGER_ID, email: "root@example.test", isAdmin: true };
-  const authMap = authRoutes("/auth");
-  const paths = { auth: authPaths(authMap), account: authPaths(accountRoutes("/account")), admin: authPaths(adminRoutes("/admin")) };
+  const authMap = defineAuthRoutes("/auth");
+  const paths = {
+    auth: createAuthPaths(authMap),
+    account: createAuthPaths(defineAccountRoutes("/account")),
+    admin: createAuthPaths(defineAdminRoutes("/admin")),
+  };
   const now = () => SIGNED_IN + 1;
 
   /** Services whose every per-request seam, the passkey relying party and the factor registry record each time they are built. */
@@ -1072,7 +1076,7 @@ describe("authRequestServices — what each guard entry point builds over the re
         seen.push(name);
         return value;
       };
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(db, {
         notifier: note("notifier", { send: () => Promise.resolve(ok()) }),
         defer: note("defer", () => {}),
@@ -1094,7 +1098,7 @@ describe("authRequestServices — what each guard entry point builds over the re
   ): Forge {
     const seeder = createAuthSessionStore(createD1Client(db as never));
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     app.use("*", async (context, next) => {
       if (userId !== undefined) await establishAuthSession(sessionCtx.get(context), seeder, userId, SIGNED_IN, SIGNED_IN, { kind: "email-otp" });
       return next();
@@ -1107,7 +1111,7 @@ describe("authRequestServices — what each guard entry point builds over the re
   /** The stacks `createAuthGuards` wires, with `enrolment.factors` read off the full set as a consumer wires it. */
   function chainOver(resolve: ReturnType<typeof recorded>["resolve"]) {
     return createAuthGuards({
-      routes: { auth: authMap, account: accountRoutes("/account"), admin: adminRoutes("/admin") },
+      routes: { auth: authMap, account: defineAccountRoutes("/account"), admin: defineAdminRoutes("/admin") },
       auth: { services: resolve, signinPath: paths.auth.signin(), now },
       enrolment: {
         factors: async (c) => (await resolve(c)).factors,
@@ -1225,7 +1229,7 @@ describe("authRequestServices — what each guard entry point builds over the re
 
   it("answers the guards' session store over a passkey relying party that throws, so an anonymous and a signed-in GET through resolveAuth still render", async () => {
     const db = adaD1();
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       servicesOver(db, {
         secondFactors: {
           passkey: {
@@ -1249,22 +1253,22 @@ describe("authRequestServices — what each guard entry point builds over the re
   });
 });
 
-describe("authRequestServices — an auth.ring wrapped in createKeyRingResolver", () => {
+describe("createAuthRequestServices — an auth.ring wrapped in createKeyRingResolver", () => {
   interface AppEnv {
     readonly AUTH_SECRET: string;
   }
   const AUTH_SECRET = "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65";
-  const UNWRAP = "authRequestServices: pass the `(env) => importKeyRing(…)` function itself, not `createKeyRingResolver(…)`";
+  const UNWRAP = "createAuthRequestServices: pass the `(env) => importKeyRing(…)` function itself, not `createKeyRingResolver(…)`";
 
   it("is refused at bun check whatever Bindings it was made under, and throws at the call", () => {
     const inferred = () =>
-      authRequestServices({
+      createAuthRequestServices({
         ...servicesOver(fakeAuthD1([])),
         // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
         auth: { ring: createKeyRingResolver(() => importAuthKeyRing([AUTH_SECRET])) },
       });
     const typed = () =>
-      authRequestServices({
+      createAuthRequestServices({
         ...servicesOver(fakeAuthD1([])),
         // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
         auth: { ring: createKeyRingResolver<AppEnv>((env) => importAuthKeyRing([env.AUTH_SECRET])) },
@@ -1273,7 +1277,7 @@ describe("authRequestServices — an auth.ring wrapped in createKeyRingResolver"
     expect(typed).toThrow(new Error(UNWRAP));
   });
 
-  it("cast past the type, throws synchronously at the call naming authRequestServices and the fix, never invoking the wrapper", () => {
+  it("cast past the type, throws synchronously at the call naming createAuthRequestServices and the fix, never invoking the wrapper", () => {
     let invoked = 0;
     const wrapper = createKeyRingResolver(() => importAuthKeyRing([AUTH_SECRET]));
     const counted = Object.assign((...args: Parameters<typeof wrapper>) => {
@@ -1284,7 +1288,7 @@ describe("authRequestServices — an auth.ring wrapped in createKeyRingResolver"
     let returned: unknown = "not called";
     let thrown: unknown;
     try {
-      returned = authRequestServices(options);
+      returned = createAuthRequestServices(options);
     } catch (error) {
       thrown = error;
     }
@@ -1292,7 +1296,7 @@ describe("authRequestServices — an auth.ring wrapped in createKeyRingResolver"
   });
 });
 
-describe("authRequestServices — an auth.ring over the app's Bindings", () => {
+describe("createAuthRequestServices — an auth.ring over the app's Bindings", () => {
   interface Env {
     readonly AUTH_SECRET: string;
   }
@@ -1305,19 +1309,19 @@ describe("authRequestServices — an auth.ring over the app's Bindings", () => {
 
   it("refuses a binding Env does not declare at bun check, and takes one it does", () => {
     const missing = () =>
-      authRequestServices<Env>({
+      createAuthRequestServices<Env>({
         ...unringed,
         // @ts-expect-error — `AUTH_SECRETS` is not a binding of Env
         auth: { ring: (env) => importAuthKeyRing([env.AUTH_SECRETS]) },
       });
-    const declared = () => authRequestServices<Env>({ ...unringed, auth: { ring: (env) => importAuthKeyRing([env.AUTH_SECRET]) } });
+    const declared = () => createAuthRequestServices<Env>({ ...unringed, auth: { ring: (env) => importAuthKeyRing([env.AUTH_SECRET]) } });
     void [missing, declared];
   });
 });
 
-describe("authRequestServices — an auth.ring still written against the request context", () => {
+describe("createAuthRequestServices — an auth.ring still written against the request context", () => {
   it("answers the first request with the rewrite", async () => {
-    const resolve = authRequestServices(
+    const resolve = createAuthRequestServices(
       // @ts-expect-error — under the default bindings `c.env` is `unknown`, so a stale ring fails `bun check` before it reaches the proxy
       servicesOver(fakeAuthD1([]), { auth: { ring: (c) => importAuthKeyRing([c.env.AUTH_SECRET]) } }),
     );
@@ -1331,7 +1335,7 @@ describe("authRequestServices — an auth.ring still written against the request
   });
 });
 
-describe("authRequestServices logger", () => {
+describe("createAuthRequestServices logger", () => {
   const unsent = () => ({ send: () => Promise.reject(new Error("mail relay down")) });
   const lookupFails = (sql: string) => (sql.includes("FROM auth_users WHERE email_key") ? new Error("D1 unreachable") : null);
   const notice = { type: "factor-added", factorKind: "passkey", at: AT } as const;
@@ -1340,7 +1344,7 @@ describe("authRequestServices logger", () => {
     name: string;
     message: string;
     failOn?: (sql: string) => Error | null;
-    provoke: (services: Awaited<ReturnType<ReturnType<typeof authRequestServices>>>) => unknown;
+    provoke: (services: Awaited<ReturnType<ReturnType<typeof createAuthRequestServices>>>) => unknown;
   }[] = [
     {
       name: "the email-code factor",
@@ -1360,7 +1364,7 @@ describe("authRequestServices logger", () => {
   ): Promise<void> {
     const deferred: Promise<unknown>[] = [];
     const db = fakeAuthD1([ADA], { rowsWritten: (sql) => (sql.includes("auth_otp_state") ? 1 : null), ...(failOn ? { failOn } : {}) });
-    const services = await authRequestServices(
+    const services = await createAuthRequestServices(
       servicesOver(db, {
         notifier: unsent,
         defer: () => (work) => {
@@ -1411,7 +1415,7 @@ describe("authRequestServices logger", () => {
   });
 });
 
-describe("authRequestServices prefixes", () => {
+describe("createAuthRequestServices prefixes", () => {
   const SECRET = "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65";
   const NONCE_TTL_SECONDS = 3600;
 
@@ -1419,7 +1423,7 @@ describe("authRequestServices prefixes", () => {
   async function confirmSpentByHand(prefixes: AuthRequestServicesOptions["prefixes"]) {
     const db = adaD1();
     const { sent, deferred, options } = seams();
-    const { emailChange } = await authRequestServices(servicesOver(db, { ...options, prefixes }))(request());
+    const { emailChange } = await createAuthRequestServices(servicesOver(db, { ...options, prefixes }))(request());
     await emailChange.request(USER_ID, "grace@example.test", AT);
     await Promise.all(deferred);
     const link = sent.find((message) => message.kind === "email-change");
@@ -1444,7 +1448,7 @@ describe("authRequestServices prefixes", () => {
 
   it("holds a ceremony's challenge under the restated challenge prefix, where a hand-built store takes it", async () => {
     const db = adaD1();
-    const { factors } = await authRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY }, prefixes: { challenge: "chal" } }))(
+    const { factors } = await createAuthRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY }, prefixes: { challenge: "chal" } }))(
       request(),
     );
     await enrolIn(factors, "passkey", USER_ID);
@@ -1456,20 +1460,20 @@ describe("authRequestServices prefixes", () => {
 
   it("keeps `auth:challenge` by default", async () => {
     const db = adaD1();
-    const { factors } = await authRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY } }))(request());
+    const { factors } = await createAuthRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY } }))(request());
     await enrolIn(factors, "passkey", USER_ID);
 
     expect(challengeKeysWritten(db).map((key) => key.split("||")[0])).toEqual(["auth:challenge"]);
   });
 
   it.each(["challenge", "nonce"] as const)("throws at the call for an empty %s prefix, naming the option", (store) => {
-    expect(() => authRequestServices(servicesOver(fakeAuthD1([]), { prefixes: { [store]: "" } }))).toThrow(
-      new Error(`authRequestServices: \`prefixes.${store}\` must not be an empty string — omit it for the default.`),
+    expect(() => createAuthRequestServices(servicesOver(fakeAuthD1([]), { prefixes: { [store]: "" } }))).toThrow(
+      new Error(`createAuthRequestServices: \`prefixes.${store}\` must not be an empty string — omit it for the default.`),
     );
   });
 });
 
-describe("authRequestServices prefixes — every store consumer", () => {
+describe("createAuthRequestServices prefixes — every store consumer", () => {
   const SECRET = "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65";
   const NONCE_TTL_SECONDS = 3600;
   const KEEP = new Uint8Array(32).fill(9);
@@ -1483,15 +1487,20 @@ describe("authRequestServices prefixes — every store consumer", () => {
     const otp = fakeD1(() => (held === null ? [] : [held]), {
       rowsWritten: (sql, params) => {
         if (sql.includes("INSERT INTO auth_otp_state")) {
-          held = { token: String(params[1]), attempts: 0, issued_at: Number(params[2]), expires_at: Number(params[3]) };
+          held = { token: String(params[2]), attempts: 0, issued_at: Number(params[3]), expires_at: Number(params[4]) };
         }
-        if (sql.includes("DELETE FROM auth_otp_state")) held = null;
+        const prune = sql.includes("expires_at <=");
+        if (sql.includes("DELETE FROM auth_otp_state") && (!prune || (held !== null && held.expires_at <= Number(params[1])))) held = null;
         return 1;
       },
     });
     return {
       ...db,
-      prepare: (sql: string) => (sql.includes("auth_otp_state") ? otp.prepare(sql) : db.prepare(sql)),
+      prepare: (sql: string) => (sql.includes("auth_otp_") ? otp.prepare(sql) : db.prepare(sql)),
+      batch: (statements) =>
+        statements.every((statement) => (statement as unknown as { sql: string }).sql.includes("auth_otp_"))
+          ? otp.batch(statements)
+          : db.batch(statements),
       heldToken: () => held?.token ?? "",
     };
   }
@@ -1528,7 +1537,7 @@ describe("authRequestServices prefixes — every store consumer", () => {
       async run(prefixes: AuthRequestServicesOptions["prefixes"], spentUnder: string) {
         const db = withOtpState(fakeAuthD1([ADA]));
         const { sent, deferred, options } = seams();
-        const { signin } = await authRequestServices(servicesOver(db, { ...options, prefixes }))(request());
+        const { signin } = await createAuthRequestServices(servicesOver(db, { ...options, prefixes }))(request());
         signin.request("ada@example.test", AT, CALLER);
         await Promise.all(deferred);
         await spendByHand(db, spentUnder, db.heldToken());
@@ -1541,7 +1550,7 @@ describe("authRequestServices prefixes — every store consumer", () => {
       async run(prefixes: AuthRequestServicesOptions["prefixes"], spentUnder: string) {
         const db = withOtpState(fakeAuthD1([ADA]));
         const { sent, deferred, options } = seams();
-        const { signin } = await authRequestServices(servicesOver(db, { ...options, prefixes }))(request());
+        const { signin } = await createAuthRequestServices(servicesOver(db, { ...options, prefixes }))(request());
         await signin.requestStepUp(USER_ID, "email-otp", AT, CALLER);
         await Promise.all(deferred);
         await spendByHand(db, spentUnder, db.heldToken());
@@ -1554,7 +1563,7 @@ describe("authRequestServices prefixes — every store consumer", () => {
       async run(prefixes: AuthRequestServicesOptions["prefixes"], spentUnder: string) {
         const db = adaD1();
         const { sent, deferred, options } = seams();
-        const { emailChange } = await authRequestServices(servicesOver(db, { ...options, prefixes }))(request());
+        const { emailChange } = await createAuthRequestServices(servicesOver(db, { ...options, prefixes }))(request());
         await emailChange.request(USER_ID, "grace@example.test", AT);
         await Promise.all(deferred);
         const token = linkToken(sent);
@@ -1598,7 +1607,7 @@ describe("authRequestServices prefixes — every store consumer", () => {
   async function beginUnder(writer: (typeof CHALLENGE_WRITERS)[number], prefixes: AuthRequestServicesOptions["prefixes"]) {
     const db = fakeAuthD1([writer.user]);
     const secondFactors = { passkey: PASSKEY, "totp-app": TOTP };
-    const { factors } = await authRequestServices(servicesOver(db, { secondFactors, prefixes }))(request());
+    const { factors } = await createAuthRequestServices(servicesOver(db, { secondFactors, prefixes }))(request());
     const begun = await writer.begin(factors);
     return { db, begun: begun.ok, keys: keysTouched(db, "auth_challenges") };
   }
@@ -1629,9 +1638,9 @@ describe("authRequestServices prefixes — every store consumer", () => {
   async function headsUnder(prefixes: AuthRequestServicesOptions["prefixes"]): Promise<{ challenge: string[]; nonce: string[] }> {
     const db = adaD1();
     const { sent, deferred, options } = seams();
-    const { factors, emailChange } = await authRequestServices(servicesOver(db, { ...options, secondFactors: { passkey: PASSKEY }, prefixes }))(
-      request(),
-    );
+    const { factors, emailChange } = await createAuthRequestServices(
+      servicesOver(db, { ...options, secondFactors: { passkey: PASSKEY }, prefixes }),
+    )(request());
     await enrolIn(factors, "passkey", USER_ID);
     await emailChange.request(USER_ID, "grace@example.test", AT);
     await Promise.all(deferred);
@@ -1664,8 +1673,8 @@ describe("authRequestServices prefixes — every store consumer", () => {
   ])("answers a link app $a spent as $second to app $b over the same database", async ({ a, b, second }) => {
     const db = adaD1();
     const { sent, deferred, options } = seams();
-    const first = await authRequestServices(servicesOver(db, { ...options, prefixes: { nonce: a } }))(request());
-    const other = await authRequestServices(servicesOver(db, { ...options, prefixes: { nonce: b } }))(request());
+    const first = await createAuthRequestServices(servicesOver(db, { ...options, prefixes: { nonce: a } }))(request());
+    const other = await createAuthRequestServices(servicesOver(db, { ...options, prefixes: { nonce: b } }))(request());
     await first.emailChange.request(USER_ID, "grace@example.test", AT);
     await Promise.all(deferred);
     const token = linkToken(sent);
@@ -1685,29 +1694,29 @@ describe("authRequestServices prefixes — every store consumer", () => {
   ] as const)(
     "throws at the call for the $store prefix $prefix, which a session id holding the separator could collide with",
     ({ store, prefix }) => {
-      expect(() => authRequestServices(servicesOver(fakeAuthD1([]), { prefixes: { [store]: prefix } }))).toThrow(
-        new Error(`authRequestServices: \`prefixes.${store}\` must not hold \`||\` or end in \`|\`.`),
+      expect(() => createAuthRequestServices(servicesOver(fakeAuthD1([]), { prefixes: { [store]: prefix } }))).toThrow(
+        new Error(`createAuthRequestServices: \`prefixes.${store}\` must not hold \`||\` or end in \`|\`.`),
       );
     },
   );
 
   it("refuses a non-string prefix past the type at the call, as bun check does before it", () => {
     const numeric = () =>
-      authRequestServices(
+      createAuthRequestServices(
         servicesOver(fakeAuthD1([]), {
           // @ts-expect-error — a prefix is a string
           prefixes: { nonce: 42 },
         }),
       );
     const nulled = () =>
-      authRequestServices(
+      createAuthRequestServices(
         servicesOver(fakeAuthD1([]), {
           // @ts-expect-error — null is not the absence `undefined` is
           prefixes: { challenge: null },
         }),
       );
 
-    expect(numeric).toThrow(new Error("authRequestServices: `prefixes.nonce` must be a string — omit it for the default."));
-    expect(nulled).toThrow(new Error("authRequestServices: `prefixes.challenge` must be a string — omit it for the default."));
+    expect(numeric).toThrow(new Error("createAuthRequestServices: `prefixes.nonce` must be a string — omit it for the default."));
+    expect(nulled).toThrow(new Error("createAuthRequestServices: `prefixes.challenge` must be a string — omit it for the default."));
   });
 });

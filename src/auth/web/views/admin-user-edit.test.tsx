@@ -7,15 +7,15 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AdminUserOutcome, AuthUser } from "../../types";
-import { authPaths } from "../paths";
-import { adminRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAdminRoutes } from "../routes";
 import { attrOf, attrsOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
 import { AdminUserEditView, AUTH_ADMIN_USER_EDIT_ID } from "./admin-user-edit";
 import type { AdminUserEditViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ADMIN = authPaths(adminRoutes("/admin"));
+const ADMIN = createAuthPaths(defineAdminRoutes("/admin"));
 
 const CREATED_AT = 1735689600000;
 
@@ -40,6 +40,7 @@ function user(overrides: Partial<AuthUser> = {}): AuthUser {
     webauthnId: null,
     createdAt: CREATED_AT,
     updatedAt: CREATED_AT,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }
@@ -198,7 +199,7 @@ describe("AdminUserEditView paths", () => {
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
-    const html = await account({ paths: authPaths(adminRoutes("/staff")) });
+    const html = await account({ paths: createAuthPaths(defineAdminRoutes("/staff")) });
     expect(elementsOf(html, "form", 'hx-patch="/staff/users/u1"').length).toBe(2);
     expect(attrOf(html, 'hx-delete="/staff/users/u1"', "hx-delete")).toBe("/staff/users/u1");
   });

@@ -19,7 +19,7 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_STAND_IN_TTL_MS } from "../config";
 import { AUTH_KEY_DOMAIN } from "./ring";
-import type { AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./types";
+import type { AuthKeyPurpose, AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./types";
 
 /** The only frame version this codec writes or accepts. @public */
 export const AUTH_TOKEN_VERSION = 1;
@@ -27,11 +27,11 @@ export const AUTH_TOKEN_VERSION = 1;
 const TIMESTAMP_BYTES = 8;
 const HEADER_BYTES = 1 + KEY_RING_KID_BYTES + AEAD_NONCE_BYTES + TIMESTAMP_BYTES * 2;
 
-function resolveAeadKey(ring: KeyRing, kid: string, purpose: AuthTokenPurpose): Promise<CryptoKey> | undefined {
+function resolveAeadKey(ring: KeyRing, kid: string, purpose: AuthKeyPurpose): Promise<CryptoKey> | undefined {
   return resolveKeyRingKey(ring, { domain: AUTH_KEY_DOMAIN, kid, purpose }, "aead");
 }
 
-function resolveHmacKey(ring: KeyRing, kid: string, purpose: AuthTokenPurpose): Promise<CryptoKey> | undefined {
+function resolveHmacKey(ring: KeyRing, kid: string, purpose: AuthKeyPurpose): Promise<CryptoKey> | undefined {
   return resolveKeyRingKey(ring, { domain: AUTH_KEY_DOMAIN, kid, purpose }, "hmac");
 }
 
@@ -46,6 +46,16 @@ export function assertAuthKeyId(operation: string, kid: string): void {
   }
 }
 
+const TOKEN_PURPOSES: ReadonlySet<string> = new Set<AuthTokenPurpose>(["identity", "verify"]);
+
+// The type alone does not hold an untyped caller off forge's own subkeys: a token sealed under one
+// would reuse the key that wraps TOTP secrets, or the nonce-store HMAC key, as a token key.
+function assertTokenPurpose(operation: string, purpose: string): void {
+  if (!TOKEN_PURPOSES.has(purpose)) {
+    throw new Error(`${operation}: purpose "${purpose}" is not a token purpose — use "identity" or "verify"`);
+  }
+}
+
 /** Seals a payload into a versioned, authenticated, base64url token bound to one purpose. @public */
 export async function encodeAuthToken(
   ring: KeyRing,
@@ -54,6 +64,11 @@ export async function encodeAuthToken(
   ttlMs: number,
   options: AuthTokenOptions = {},
 ): Promise<string> {
+  assertTokenPurpose("encodeAuthToken", purpose);
+  return await sealAuthToken(ring, purpose, payload, ttlMs, options);
+}
+
+async function sealAuthToken(ring: KeyRing, purpose: AuthKeyPurpose, payload: string, ttlMs: number, options: AuthTokenOptions): Promise<string> {
   if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new Error("encodeAuthToken: ttlMs must be a positive number of milliseconds");
   const kid = ring.activeKeyId;
   assertAuthKeyId("encodeAuthToken", kid);
@@ -83,10 +98,10 @@ export async function encodeAuthToken(
 
 const STAND_IN_PAYLOAD_BYTES = 24;
 
-const standInCache = new WeakMap<KeyRing, Map<AuthTokenPurpose, Promise<string>>>();
+const standInCache = new WeakMap<KeyRing, Map<AuthKeyPurpose, Promise<string>>>();
 
 /** A frame to open where a cost-constant path found no stored token to open. @internal */
-export function authStandInToken(ring: KeyRing, purpose: AuthTokenPurpose): Promise<string> {
+export function authStandInToken(ring: KeyRing, purpose: AuthKeyPurpose): Promise<string> {
   let perRing = standInCache.get(ring);
   if (!perRing) {
     perRing = new Map();
@@ -97,7 +112,7 @@ export function authStandInToken(ring: KeyRing, purpose: AuthTokenPurpose): Prom
   return cachePendingUntilRejected(
     perRing,
     purpose,
-    encodeAuthToken(ring, purpose, base64urlEncode(randomBytes(STAND_IN_PAYLOAD_BYTES)), AUTH_STAND_IN_TTL_MS),
+    sealAuthToken(ring, purpose, base64urlEncode(randomBytes(STAND_IN_PAYLOAD_BYTES)), AUTH_STAND_IN_TTL_MS, {}),
   );
 }
 
@@ -128,6 +143,7 @@ export async function decodeAuthToken(
   token: string,
   options: AuthTokenOptions = {},
 ): Promise<Result<AuthTokenClaims, AuthTokenReason>> {
+  assertTokenPurpose("decodeAuthToken", purpose);
   const bytes = frameOf(token);
   if (!bytes) return err("malformed");
   if (bytes[0] !== AUTH_TOKEN_VERSION) return err("unsupported-version");

@@ -1,18 +1,19 @@
 import { describe, expect, it } from "bun:test";
 
+import { resolveKeyRingSubkey } from "../../crypto/keyring/subkey";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
+import { base64urlDecode, base64urlEncode, bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
 import { AUTH_KV_MIN_TTL_SECONDS } from "../config";
-import { importAuthKeyRing } from "./ring";
+import { AUTH_KEY_DOMAIN, importAuthKeyRing } from "./ring";
 import { AUTH_TOKEN_VERSION, authNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken, tokenKeyId } from "./token";
-import type { AuthTokenPurpose } from "./types";
+import type { AuthKeyPurpose, AuthTokenPurpose } from "./types";
 
 const SECRET_A = "a70bf50e531ce1a817561f2f5d5b6645d4e806becf58ccc5e8cf6b8045a090a8";
 const SECRET_B = "49e2bb7eab54cf09b409ffafd3fa8a8a955a60eb972faacaefbed3dbd3207132";
 const NOW = 1_760_000_000_000;
 const TTL = 900_000;
 
-const PURPOSES: readonly AuthTokenPurpose[] = ["verify", "identity", "totpWrap", "nonce"];
+const PURPOSES: readonly AuthTokenPurpose[] = ["verify", "identity"];
 
 const FIELDS: readonly { name: string; offset: number }[] = [
   { name: "version", offset: 0 },
@@ -381,10 +382,160 @@ describe("authStandInToken", () => {
   it("re-seals after a rejected seal rather than answering every later caller with the rejection", async () => {
     const ring = await ringOf(SECRET_B);
     await withImportKeyRejectingOnce(async () => {
-      await expect(authStandInToken(ring, "nonce")).rejects.toThrow("transient WebCrypto failure");
+      await expect(authStandInToken(ring, "identity")).rejects.toThrow("transient WebCrypto failure");
     });
-    const resealed = authStandInToken(ring, "nonce");
-    expect(await decodeAuthToken(ring, "nonce", await resealed)).toMatchObject({ ok: true });
-    expect(authStandInToken(ring, "nonce")).toBe(resealed);
+    const resealed = authStandInToken(ring, "identity");
+    expect(await decodeAuthToken(ring, "identity", await resealed)).toMatchObject({ ok: true });
+    expect(authStandInToken(ring, "identity")).toBe(resealed);
+  });
+});
+
+describe("encodeAuthToken and decodeAuthToken — purposes reserved to forge", () => {
+  const RESERVED = ["totpWrap", "nonce"] as const;
+
+  it("seals and opens under each token purpose", async () => {
+    const ring = await ringOf(SECRET_A);
+    for (const purpose of PURPOSES) {
+      const token = await encodeAuthToken(ring, purpose, "x", TTL, { now: NOW });
+      const decoded = await decodeAuthToken(ring, purpose, token, { now: NOW });
+      expect(`${purpose}: ${decoded.ok ? decoded.data.payload : decoded.error}`).toBe(`${purpose}: x`);
+    }
+  });
+
+  it("refuses to seal under a reserved purpose an untyped caller passes", async () => {
+    const ring = await ringOf(SECRET_A);
+    for (const purpose of RESERVED) {
+      await expect(encodeAuthToken(ring, purpose as unknown as AuthTokenPurpose, "x", TTL, { now: NOW })).rejects.toThrow(
+        `encodeAuthToken: purpose "${purpose}" is not a token purpose — use "identity" or "verify"`,
+      );
+    }
+  });
+
+  // A frame really sealed under the reserved subkey, so the refusal is the purpose check and not a malformed token.
+  it("refuses to open under a reserved purpose an untyped caller passes, even a frame that subkey sealed", async () => {
+    const ring = await ringOf(SECRET_A);
+    for (const purpose of RESERVED) {
+      const frame = await authStandInToken(ring, purpose);
+      await expect(decodeAuthToken(ring, purpose as never, frame)).rejects.toThrow(
+        `decodeAuthToken: purpose "${purpose}" is not a token purpose — use "identity" or "verify"`,
+      );
+    }
+  });
+
+  it("refuses before deriving or importing the reserved subkey", async () => {
+    const ring = await ringOf(SECRET_B);
+    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform methods for counters
+    const subtle = crypto.subtle as any;
+    const original = { importKey: subtle.importKey, sign: subtle.sign };
+    const calls = { importKey: 0, sign: 0 };
+    subtle.importKey = (...args: unknown[]) => {
+      calls.importKey++;
+      return original.importKey.apply(crypto.subtle, args);
+    };
+    subtle.sign = (...args: unknown[]) => {
+      calls.sign++;
+      return original.sign.apply(crypto.subtle, args);
+    };
+    try {
+      await expect(encodeAuthToken(ring, "totpWrap" as never, "x", TTL)).rejects.toThrow("encodeAuthToken: purpose");
+      await expect(decodeAuthToken(ring, "nonce" as never, "AAAA")).rejects.toThrow("decodeAuthToken: purpose");
+      expect(calls).toEqual({ importKey: 0, sign: 0 });
+    } finally {
+      subtle.importKey = original.importKey;
+      subtle.sign = original.sign;
+    }
+  });
+});
+
+// node:crypto hkdfSync over SECRET_A, salt "y-core/forge/auth/v1", info "y-core/forge/auth/v1/<purpose>" — the derivation
+// every stored token, TOTP seal and nonce key was made under; verify and nonce reproduce the release-pinned answers above.
+const SUBKEYS_A: Readonly<Record<AuthKeyPurpose, string>> = {
+  identity: "252a77c8f2383fcab260416e90ede3462e4cbe5f93bd60f9f9e642bb6c82d02d",
+  nonce: "f9b12d2a6ef956e924764cdded32f8387829b83384587c5e8634185dee1d34b7",
+  totpWrap: "5d5d5f0ff8c24dcb4835f034d87f46ba6fe9e1cba9fa437e80e0ff6f1fd2bde3",
+  verify: "6741a8b05d8f8257353ba287ee68d23e5ceb5c87fd3b433d9a61df9b76b271d0",
+};
+
+const KEY_PURPOSES = Object.keys(SUBKEYS_A) as AuthKeyPurpose[];
+
+const AUTH_HEADER_BYTES = 35;
+
+// Opens a token frame with WebCrypto directly, under raw key bytes and the AAD of the purpose it claims.
+async function openFrameUnder(keyHex: string, aadPurpose: AuthKeyPurpose, token: string): Promise<string | null> {
+  const bytes = base64urlDecode(token);
+  const key = await crypto.subtle.importKey("raw", hexToBytes(keyHex), { name: "AES-GCM" }, false, ["decrypt"]);
+  const additionalData = new TextEncoder().encode(`${aadPurpose}\0${base64urlEncode(bytes.slice(0, AUTH_HEADER_BYTES))}`);
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(7, 19), additionalData }, key, bytes.slice(AUTH_HEADER_BYTES));
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null;
+  }
+}
+
+describe("auth subkeys — unchanged derivation for every purpose", () => {
+  it("derives the known-answer subkey for each of the four purposes", async () => {
+    const ring = await ringOf(SECRET_A);
+    const derived: Record<string, string> = {};
+    for (const purpose of KEY_PURPOSES) {
+      const subkey = await resolveKeyRingSubkey(ring, { domain: AUTH_KEY_DOMAIN, kid: ring.activeKeyId, purpose });
+      derived[purpose] = subkey ? bytesToHex(subkey) : "no subkey";
+    }
+    expect(derived).toEqual({ ...SUBKEYS_A });
+  });
+
+  it("seals each purpose's frame under that purpose's known-answer key", async () => {
+    const ring = await ringOf(SECRET_A);
+    const payloads: Record<string, string> = {};
+    for (const purpose of KEY_PURPOSES) {
+      const opened = await openFrameUnder(SUBKEYS_A[purpose], purpose, await authStandInToken(ring, purpose));
+      // The stand-in payload is 24 random bytes, base64url-encoded.
+      payloads[purpose] = opened !== null && /^[A-Za-z0-9_-]{32}$/.test(opened) ? "opened" : `refused: ${String(opened)}`;
+    }
+    expect(payloads).toEqual({ identity: "opened", nonce: "opened", totpWrap: "opened", verify: "opened" });
+  });
+
+  it("keys the nonce store with an HMAC under the known-answer nonce subkey", async () => {
+    const ring = await ringOf(SECRET_A);
+    const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
+    const key = await crypto.subtle.importKey("raw", hexToBytes(SUBKEYS_A.nonce), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const expected = base64urlEncode(new Uint8Array(await crypto.subtle.sign("HMAC", key, base64urlDecode(token))));
+    expect(await authNonceKey(ring, token)).toEqual({ ok: true, data: expected });
+  });
+});
+
+describe("auth subkeys — cross-purpose isolation across all four purposes", () => {
+  // The AAD is held to the sealing purpose, so only the key bytes can tell one purpose from another.
+  it("opens a frame sealed under one purpose with that purpose's key and no other", async () => {
+    const ring = await ringOf(SECRET_A);
+    const opened: string[] = [];
+    const expected: string[] = [];
+    for (const minted of KEY_PURPOSES) {
+      const frame = await authStandInToken(ring, minted);
+      for (const keyOf of KEY_PURPOSES) {
+        const result = await openFrameUnder(SUBKEYS_A[keyOf], minted, frame);
+        opened.push(`${minted} under ${keyOf} key: ${result === null ? "refused" : "opened"}`);
+        expected.push(`${minted} under ${keyOf} key: ${keyOf === minted ? "opened" : "refused"}`);
+      }
+    }
+    expect(opened).toEqual(expected);
+  });
+
+  it("refuses a frame sealed under a reserved purpose when read as either token purpose", async () => {
+    const ring = await ringOf(SECRET_A);
+    const refused: string[] = [];
+    for (const minted of ["totpWrap", "nonce"] as const) {
+      const frame = await authStandInToken(ring, minted);
+      for (const read of PURPOSES) {
+        const decoded = await decodeAuthToken(ring, read, frame);
+        refused.push(`${minted} read as ${read}: ${decoded.ok ? "accepted" : decoded.error}`);
+      }
+    }
+    expect(refused).toEqual([
+      "totpWrap read as verify: not-authentic",
+      "totpWrap read as identity: not-authentic",
+      "nonce read as verify: not-authentic",
+      "nonce read as identity: not-authentic",
+    ]);
   });
 });

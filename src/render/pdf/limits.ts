@@ -1,4 +1,4 @@
-import type { PdfRendererOptions } from "./types";
+import type { PdfAttachmentRelationship, PdfRendererOptions } from "./types";
 
 /** The page ceiling a render is held to when the caller names none. */
 export const DEFAULT_PDF_MAX_PAGES = 64;
@@ -17,6 +17,15 @@ export const MAX_PDF_IMAGE_BYTES = 16 * 1024 * 1024;
 // seals the binding rather than the contents — so anything sharing the isolate could push to it.
 /** The URI schemes a link annotation may target; every other one is refused by name. */
 export const LINK_SCHEMES: readonly string[] = Object.freeze(["http", "https", "mailto"]);
+
+/** The `/AFRelationship` names PDF/A-3 defines; an attachment naming any other is refused. @internal */
+export const ATTACHMENT_RELATIONSHIPS: ReadonlySet<string> = new Set<PdfAttachmentRelationship>([
+  "Source",
+  "Data",
+  "Alternative",
+  "Supplement",
+  "Unspecified",
+]);
 
 /** The fewest lines a paragraph leaves at the foot of a page before it is moved whole. */
 export const DEFAULT_ORPHANS = 2;

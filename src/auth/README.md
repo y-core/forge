@@ -30,11 +30,11 @@ seams you supply are [`AUTH_MOUNTING.md`][am] §1 to §3, and what each flow the
 ## Getting started
 
 Everything the auth pages run against is built **per request** — a passkey ceremony is bound to this request's session, and every store needs a
-binding off `c.env`. `authRequestServices` builds all of it from one D1 client and the seams only you can supply:
+binding off `c.env`. `createAuthRequestServices` builds all of it from one D1 client and the seams only you can supply:
 
 ```ts
 import { AUTH_OTP_TTL_MS, importAuthKeyRing } from "@y-core/forge/auth";
-import { authRequestServices } from "@y-core/forge/auth/web";
+import { createAuthRequestServices } from "@y-core/forge/auth/web";
 import { createConfig, defineSecrets } from "@y-core/forge/config";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { v } from "@y-core/forge/validation";
@@ -46,7 +46,7 @@ const authKey = secret("AUTH_KEY");
 const authKeys = createConfig({ authKey }, v.object({ authKey: authKey.schema }));
 
 // Module scope: each call holds its own per-request memo, so build it once per option set.
-const resolveServices = authRequestServices<Env>({
+const resolveServices = createAuthRequestServices<Env>({
   auth: { ring: (env) => importAuthKeyRing(authKeys.get(env).authKey) },
   db: (c) => createD1Client(c.env.DB),
   notifier: () => notifier,
@@ -79,8 +79,8 @@ signed in. Both go through the one store it builds per request, so one lifetime 
 absoluteLifetimeMs, idleTimeoutMs }` once; which values reach AAL2 is [`AUTH_MOUNTING.md`][am-5] §5.
 
 Every store is built over the one client `db` returns, and one `FactorStore` is handed to the registry, the `enrolments` and every second factor.
-The account pages read all of a user's factors from `enrolments` in one read. `authRequestServices` is the supported way to build the services:
-the store and flow constructors it calls are exported, and their TSDoc is their only documentation.
+The account pages read all of a user's factors from `enrolments` in one read. `createAuthRequestServices` is the supported way to build the
+services: the store and flow constructors it calls are exported, and their TSDoc is their only documentation.
 
 **Back the session with `storage: "cookie"`.** A signed-in identity lives in D1, so the session only carries that row's token beside the visitor's
 own state. Give the cookie a `maxAge` of at least the session's absolute lifetime — `createAnonymousSession`'s default `maxAge` passes, and the
@@ -93,17 +93,17 @@ answers a `Result` ([`FORGE_ERRORS.md`][fe-5e] §5e).
 
 ## Mounting the auth pages
 
-Build each route map once, turn the maps into href builders with `authPaths`, put the guards into the middleware chain, then register the pages.
-This is the common case; [`src/auth/web/mount.test.ts`](./web/mount.test.ts) is the whole mount, driven end to end:
+Build each route map once, turn the maps into href builders with `createAuthPaths`, put the guards into the middleware chain, then register the
+pages. This is the common case; [`src/auth/web/mount.test.ts`](./web/mount.test.ts) is the whole mount, driven end to end:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import {
-  accountRoutes,
-  adminRoutes,
+  defineAccountRoutes,
+  defineAdminRoutes,
   authEnrolmentPaths,
-  authPaths,
-  authRoutes,
+  createAuthPaths,
+  defineAuthRoutes,
   createAuthGuards,
   registerAccount,
   registerAdmin,
@@ -115,12 +115,12 @@ import { createAnonymousSession } from "@y-core/forge/session";
 
 const csrfRing = (bindings: object) => importKeyRing(appKeys.get(bindings).appKey);
 
-const authMap = authRoutes("/auth");
-const accountMap = accountRoutes("/account");
-const adminMap = adminRoutes("/admin");
-const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+const authMap = defineAuthRoutes("/auth");
+const accountMap = defineAccountRoutes("/account");
+const adminMap = defineAdminRoutes("/admin");
+const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
-const options: AuthWebOptions<Env> = { resolveServices, paths, icon };
+const options: AuthWebOptions<Env> = { resolveServices, paths, icon, turnstile: {} };
 
 applyMiddlewareChain<Env>(app, {
   securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
@@ -146,8 +146,8 @@ registerAccount(app, accountMap, options);
 registerAdmin(app, adminMap, options);
 ```
 
-**Leave out a builder to leave out its pages.** Each of `authRoutes`, `accountRoutes` and `adminRoutes` is optional, and its `register*` call
-goes with it. Why the chain comes before the routes, and the one order that works, is [`AUTH_MOUNTING.md`][am-1] §1.
+**Leave out a builder to leave out its pages.** Each of `defineAuthRoutes`, `defineAccountRoutes` and `defineAdminRoutes` is optional, and its
+`register*` call goes with it. Why the chain comes before the routes, and the one order that works, is [`AUTH_MOUNTING.md`][am-1] §1.
 
 **Name a `settledPath` your deployment serves.** The passkeys page answers 404 where no passkey factor is offered (see
 [Choosing which factors a deployment offers](#choosing-which-factors-a-deployment-offers)).
@@ -187,7 +187,8 @@ Consequences worth knowing before you pick:
 
 - **A mandatory factor cannot be removed once it is the user's last of its kind.** The `totp` page offers replacing the app in place instead,
   and the `passkeys` page asks for another passkey first ([`AUTH_FLOWS.md`][af-3c] §3c). An optional factor can always be removed.
-- **Optional factors are added from the account pages**, so mount `accountRoutes`. Only a mandatory factor sends anyone to the enrollment pages.
+- **Optional factors are added from the account pages**, so mount `defineAccountRoutes`. Only a mandatory factor sends anyone to the enrollment
+  pages.
 - **`offered` order is the order owed factors are enrolled in**, and the listing order on the verify page and the account pages. Two
   mandatory kinds are enrolled one after the other, never chosen between.
 - **Sign-up tells the visitor a second factor follows** wherever any offered factor is mandatory.
@@ -271,8 +272,8 @@ Forge aborts `signal` once its delivery deadline passes, and a `send` that rejec
 rolled back. **Watch `auth.email-otp.deliver.failed`:** the factor logs it at `error`, with what `send` answered, whenever a code could not be
 delivered. Nobody else sees that failure, because sign-in and sign-up send their codes after the response. Every store failure the factor meets is
 logged the same way, as `auth.email-otp.<step>.failed`, and a flow's own deferred failure as `auth.signin.issue.failed` or
-`auth.signup.issue.failed`. `authRequestServices` sends all of them, and the notices' failures, to the request logger, or to the console without
-one; its `logger` option chooses another. A factor or flow built by hand takes `logger` in its own options.
+`auth.signup.issue.failed`. `createAuthRequestServices` sends all of them, and the notices' failures, to the request logger, or to the console
+without one; its `logger` option chooses another. A factor or flow built by hand takes `logger` in its own options.
 
 ---
 
@@ -366,6 +367,9 @@ The **error** channel is a union of a reason string and a class, so the two arms
 **success** value is discriminated on `status`, and a `forwarded` page shall say a step is left — [`AUTH_FLOWS.md`][af-5] §5 owns both stages,
 and why a completed move signs every session out.
 
+**`refusalPage` maps a reason to your own copy, never to the reason itself.** `stale` is a link a newer request or a completed change replaced:
+tell the visitor "This link was replaced by a newer request — use the latest email." The other reasons read as an invalid or expired link.
+
 On the request side, render `AuthEmailChangeRequest.sentTo` and never the address the visitor typed: which address was mailed
 depends on whether the account's own is verified.
 
@@ -417,6 +421,7 @@ const approval = defineApproval<Env>({
   origin: { allowedOrigins: ["https://app.example"] },
   rateLimit: { binding: "APPROVAL_LIMITER" },
   ring: csrfRing,
+  turnstile: {},
 });
 
 const authGuards = createAuthGuards<Env>({ ...guardOptions, approval });
@@ -441,8 +446,8 @@ group of your own can also list `require-approval`, and it does not need `requir
 
 **Decide the window and the bot defense when you define the approval.** `ttlMs` is how long a presented code holds; leave it out and the window is
 `APPROVAL_TTL_MS`. `rateLimit` shall be given, because the prompt is open to anyone and answers guesses at a shared code; forge picks no numbers.
-Pass `turnstile: {}` to challenge it: it reads its keys and pins its token as `AuthWebOptions.turnstile` does, and takes the same `keys` and
-`verify` overrides, but no `flows`. `view` replaces the prompt's markup with your own component, which receives `ApprovalViewProps`.
+`turnstile` shall be given too, `{}` for every default: it reads its keys and pins its token as `AuthWebOptions.turnstile` does, and takes the
+same `keys` and `verify` overrides. `view` replaces the prompt's markup with your own component, which receives `ApprovalViewProps`.
 
 **A route that answers JSON gets a 403 instead of a redirect.** Pass `requireApproval(approval, { medium: "json" })` for it.
 
@@ -460,6 +465,12 @@ than the sign-in, so on a group without `require-auth` it holds until `ttlMs` ru
 [`AUTH_MOUNTING.md`][am-2] §2 says why each group is guarded as it is). How its `rateLimit` keys each group is [`AUTH_MOUNTING.md`][am-1] §1's. The
 guard primitives, `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`, are
 exported from `@y-core/forge/auth/web` for a page you route yourself; each one's TSDoc says whom it admits.
+
+**Every `auth`, `account` or `admin` map that holds a route needs a group of its own in the group table, the shipped one or the one you pass as
+`groups`.** A group guards only its own map's direct routes, so `createAuthGuards` throws at registration on a route whose map no group names, and
+on an `admin` route whose group lists no `require-admin`. A route added to a map the table already names, such as the `auth` or `account` root,
+needs nothing new. Put an admin page in a nested map with a group listing the guards it needs, such as `["admin", "reports"]` with `admin.users`'
+guards. An `admin` group non-administrators are meant to reach sets `admitsNonAdmins: true`.
 
 **Mount `requireAuth` before any other guard except `resolveAuth`.** It puts the identity on `authCtx`, and every guard after it reads that
 identity, so a wrong order fails on the first request rather than at construction.
@@ -516,7 +527,7 @@ the name you pass as `returnParam`:
   back on the page holding the form. A header on another origin, or no header, records nothing.
 - A request without htmx records its own URL when it is a GET or HEAD, and nothing otherwise, because a POST's URL has no page to return to.
 
-**`resolveAuth` and `requireAuth` take `services`, the `authRequestServices` resolver.** An anonymous request never asks it for the session
+**`resolveAuth` and `requireAuth` take `services`, the `createAuthRequestServices` resolver.** An anonymous request never asks it for the session
 store, so a page view with no one signed in reads nothing from D1. A guard built without one throws rather than admit every visitor as anonymous.
 
 Between requests, a sign-in is written in one place per fact: `establishAuthSession`, `markAuthStepUp`, `revokeOtherAuthSessions`,
@@ -601,8 +612,8 @@ export const createNote = defineAction(routes.createNote, {
 });
 ```
 
-A `GET` route or one without a `schema` mounts `rateLimit` from `@y-core/forge/security` in its controller `middleware` with the same options. A
-guard group's own `rateLimit` cannot do this: it runs before the group's guards, when no token has been admitted yet.
+A `GET` route or one without a `schema` mounts `createRateLimiter` from `@y-core/forge/security` in its controller `middleware` with the same
+options. A guard group's own `rateLimit` cannot do this: it runs before the group's guards, when no token has been admitted yet.
 
 **Restrict a token to some of your own records in your own table**, keyed by the token's `id` — a notebook allowlist, say. Forge's table holds
 only what verifying the token needs.
@@ -692,6 +703,7 @@ const options: AuthWebOptions<Env> = {
   resolveServices,
   paths,
   icon,
+  turnstile: {},
   views: { signin: (props) => <MySignin {...props} /> },
 };
 ```
@@ -876,8 +888,10 @@ branching, never for a client.
 ([`CRYPTOGRAPHY.md`][c-7b] §7b). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
 token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "authKeyId — the known answer" pins the key id.
 
-**Every `AuthTokenPurpose` is taken, and `identity` in particular is not a spare** — it is the email-change purpose. A new use needs a
-purpose of its own, which is a change to this namespace rather than a call you can make.
+**`AuthTokenPurpose` is `"identity" | "verify"`, both are taken, and `identity` in particular is not a spare** — it is the email-change
+purpose. A new use needs a purpose of its own, which is a change to this namespace rather than a call you can make. The ring's other subkeys,
+`totpWrap` for sealed TOTP secrets and `nonce` for `authNonceKey`, are forge's own: `encodeAuthToken` and `decodeAuthToken` throw on either,
+so no key bytes serve two uses.
 
 `authNonceKey(ring, token)` derives the key to spend a token against a `NonceStore`.
 
@@ -966,7 +980,7 @@ applies again to a ring built by hand. Generate each with `openssl rand -hex 32`
 ## Replacing a user's authenticator app
 
 A user whose phone is lost or replaced swaps the app for a new one from the account pages, without removing it first. That matters wherever the app
-is mandatory, because removing it would be refused. Mount `accountRoutes` and the `totp` page links to the replacement page. The one thing the
+is mandatory, because removing it would be refused. Mount `defineAccountRoutes` and the `totp` page links to the replacement page. The one thing the
 factor needs from you is a `ChallengeStore` to hold the new secret until a code from it confirms the swap:
 
 ```ts
@@ -1000,12 +1014,12 @@ is noticing a lost key, and resetting an account nothing else can reach.
 
 **Treat `auth.factor.unusable` as a key to put back.** The verify page logs it at warn, with the factor's `kind`, when an authenticator-app
 secret will not open under the ring — in practice, a secret dropped from the ring while enrollments were still sealed under it. It is written
-through `requestLog`, so it reaches your logs only where `requestLogger` from `@y-core/forge/logging` is mounted. Append the dropped secret to the
-end of the ring, keeping the active one first, and every enrollment still under it works again, with nobody re-enrolling.
+through `requestLog`, so it reaches your logs only where `createRequestLogger` from `@y-core/forge/logging` is mounted. Append the dropped secret to
+the end of the ring, keeping the active one first, and every enrollment still under it works again, with nobody re-enrolling.
 
 **Reset an account only for a user who has nothing left to step up with.** Once every second factor and every recovery code is gone, only an
 administrator can let them back in. A user who lost their authenticator app but can still step up replaces it themselves
-([Replacing a user's authenticator app](#replacing-a-users-authenticator-app)). The admin factors page, `adminRoutes`'
+([Replacing a user's authenticator app](#replacing-a-users-authenticator-app)). The admin factors page, `defineAdminRoutes`'
 `users.factors`, carries the reset control. From a route of your own the same write is `resetFactors` on the `AdminUserStore` you hand
 `resolveServices`.
 
@@ -1071,7 +1085,7 @@ async function purgeKeepingTwoYears(env: Env) {
 ```
 
 `createChallengeStore(db, { prefix })` and `createNonceStore(db, { prefix })` namespace their key text inside those shared tables. Omit `prefix`
-for the default; an empty string, or one holding `||` or ending in `|`, is **refused**. `authRequestServices` takes the same two as
+for the default; an empty string, or one holding `||` or ending in `|`, is **refused**. `createAuthRequestServices` takes the same two as
 `prefixes: { challenge, nonce }`. **Restate the prefixes a hand-built store used when you move to it**: a nonce spent under another prefix is
 unspent under forge's, so a token spent just before the deploy can be spent once more.
 
@@ -1166,6 +1180,11 @@ guards read, over that `fakeAuthD1` — and `markAuthStepUp` after it for a sess
 mutation, seed nothing: carry the cookie from the page `GET` to the `POST` as a browser does, and the id the CSRF token was minted under is the
 id the `POST` is verified against.
 
+**Every sign-in, sign-up, verify, resend and email-change `POST` carries a Turnstile token**, and so does the approval prompt's. A test answers for
+siteverify itself and never reaches Cloudflare: give the mount ordinary keys through `turnstile.keys`, replace `fetch` with one that answers
+`{ success: true, hostname, action }` for the form's own action and the request's hostname, post any non-empty `cf-turnstile-response`, and
+restore `fetch` after the test.
+
 **The CSRF check answers before the auth guards do**, in the order the guard policy table gives ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e), so an
 anonymous, tokenless `POST` to a ceremony endpoint answers **`403` as plain text**, not the `401` JSON that group's medium implies. Assert the 403
 for a tokenless request and the 401 only for one carrying a valid token, or the test asserts the wrong layer.
@@ -1211,14 +1230,14 @@ that changes nothing.
 
 To answer the other refusals your own way, see [Answering a refusal yourself][form-readme-refusal].
 
-**Where a sign-out route sits outside `createAuthGuards`, put the same recovery in a hook with `authCsrfRefusal`.** It answers a CSRF-refused
+**Where a sign-out route sits outside `createAuthGuards`, put the same recovery in a hook with `createAuthCsrfRecovery`.** It answers a CSRF-refused
 sign-out `POST` and declines everything else, so chain your own answer after it:
 
 ```ts
-import { authCsrfRefusal } from "@y-core/forge/auth/web";
+import { createAuthCsrfRecovery } from "@y-core/forge/auth/web";
 import type { RefuseHook } from "@y-core/forge/context";
 
-const signoutRecovery = authCsrfRefusal(paths.auth);
+const signoutRecovery = createAuthCsrfRecovery(paths.auth);
 const onRefuse: RefuseHook = async (c, refusal) => (await signoutRecovery(c, refusal)) ?? refusedPage(c, refusal);
 ```
 
@@ -1228,8 +1247,8 @@ The confirm page is replaceable like any other, through `views.signoutConfirm`.
 
 ## Challenging bots on the sign-in and sign-up forms
 
-Set `turnstile` and the sign-in, sign-up and verify pages carry an invisible Cloudflare Turnstile challenge, and refuse a submission that arrives
-without a solved token:
+Every auth mount sets `turnstile`. The sign-in, sign-up, verify and email-change pages carry an invisible Cloudflare Turnstile challenge and refuse
+a submission that arrives without a token solved for that form. `{}` takes every default:
 
 ```ts
 import type { AuthWebOptions } from "@y-core/forge/auth/web";
@@ -1238,17 +1257,9 @@ const options: AuthWebOptions<Env> = { ...rest, turnstile: {} };
 ```
 
 Forge reads `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` off the request's bindings, and a missing or blank one answers 500 naming it rather
-than leaving a form unguarded. It pins each token to the request's own hostname, sends `CF-Connecting-IP` as the remote address when the request
-carries one, and picks each form's action and token field itself ([`INPUT_VALIDATION.md`][iv-4a] §4a). The page needs the client imports and the
-CSP in [`AUTH_MOUNTING.md`][am-3] §3, or every guarded form is refused.
-
-**Guard fewer forms by naming the ones you want.** Leave `flows` out and every form it can cover is guarded:
-
-```ts
-import type { AuthWebOptions } from "@y-core/forge/auth/web";
-
-const options: AuthWebOptions<Env> = { ...rest, turnstile: { flows: ["signup", "resend"] } };
-```
+than leaving a form unguarded. It pins each token to the request's own hostname, sends `CF-Connecting-IP` as the remote address when the chain sets
+`trustCfHeaders: true` and the request carries one, and picks each form's action and token field itself ([`INPUT_VALIDATION.md`][iv-4a] §4a).
+The page needs the client imports and the CSP in [`AUTH_MOUNTING.md`][am-3] §3, or every guarded form is refused.
 
 **Override a default only where a deployment differs.** `keys` replaces the bindings read, and `verify` is merged over the defaults — a site served
 on more than one hostname pins the one its widget is registered for:
@@ -1274,14 +1285,18 @@ script stays `forge assets build && forge cf dev`, and nothing changes in `turns
 { "dev": { "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" } } }
 ```
 
-A test reads the same keys from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them.
+Code that needs these keys reads them from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them. A test
+posting a guarded form uses ordinary keys and stubs siteverify instead, as "Testing a mount" says.
 
 In an armed Worker ([armed builds][cf-dev]), the hostname, action and cdata checks are skipped for a testing secret and for
-nothing else, so a real secret in `provided.json` is still checked in full ([`INPUT_VALIDATION.md`][iv-4a] §4a).
+nothing else, so a real secret in `provided.json` is still checked in full. Any other build throws on a testing secret before calling siteverify,
+so a guarded form answers 500 until the Worker has its real secret key, and `forge cf secret set` refuses a testing secret for a deployed Worker
+([`INPUT_VALIDATION.md`][iv-4a] §4a).
 
-**A view you replace through `views` renders the widget itself.** Its props carry `turnstile`, and on the verify page `resendTurnstile`, whenever
-that form is guarded. A replacement whose forms swap a refusal into the view the way the shipped ones do gives its root `AUTH_SIGNIN_ID`,
-`AUTH_SIGNUP_ID` or `AUTH_VERIFY_ID`. Which forms can be guarded, and what a refusal answers, is [`AUTH_MOUNTING.md`][am-8] §8.
+**A view you replace through `views` renders the widget itself.** Its props carry `turnstile`, and on the verify page `resendTurnstile` whenever
+the page offers a resend. A replacement whose forms swap a refusal into the view the way the shipped ones do gives its root `AUTH_SIGNIN_ID`,
+`AUTH_SIGNUP_ID`, `AUTH_VERIFY_ID` or `AUTH_EMAIL_CHANGE_ID`, and a prompt passed as `defineApproval`'s `view` gives its root
+`AUTH_APPROVAL_ID`. Which forms are guarded, and what a refusal answers, is [`AUTH_MOUNTING.md`][am-8] §8.
 
 ---
 
@@ -1348,7 +1363,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [am-5]: ../../docs/AUTH_MOUNTING.md#5-what-mounting-costs-you
 [am-6]: ../../docs/AUTH_MOUNTING.md#6-embedding-an-auth-view-in-your-own-page
 [am-7]: ../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
-[am-8]: ../../docs/AUTH_MOUNTING.md#8-turnstile-on-the-anonymous-forms
+[am-8]: ../../docs/AUTH_MOUNTING.md#8-turnstile-on-the-auth-forms
 [b-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
 [c-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
 [c-7b]: ../../docs/CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte

@@ -10,7 +10,7 @@ You store files a Worker receives or produces — uploads, reports, images — i
 store validates each key, infers a safe content type, serves an object as a ready `Response`, and answers each call with a `Result`.
 
 ```ts
-import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
 ```
 
 ---
@@ -34,12 +34,13 @@ To run without the bucket in development, pass `required: false` as [`src/storag
 
 ## Storing and serving files from R2
 
-`createObjectStore` takes an `ObjectStorageBackend`, not a bucket; `r2Backend` adapts one. Serving is built in, so a download route is two calls.
+`createObjectStore` takes an `ObjectStorageBackend`, not a bucket; `createR2Backend` adapts one. Serving is built in, so a download route is two
+calls.
 
 ```ts
-import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
 
-const assets = createObjectStore(r2Backend(c.env.ASSETS), { prefix: "uploads" });
+const assets = createObjectStore(createR2Backend(c.env.ASSETS), { prefix: "uploads" });
 
 async function uploadAndServe() {
   const put = await assets.put("avatars/42.png", imageBytes, { contentType: "image/png" });
@@ -74,9 +75,9 @@ and the statuses and headers `serveObject` produces, are [`STORAGE_BINDINGS.md`]
 The free `serveObject(backend, request, key, options?)` is the same machinery without the `Result` wrapper — a bare `Response`:
 
 ```ts
-import { r2Backend, serveObject } from "@y-core/forge/storage/r2";
+import { createR2Backend, serveObject } from "@y-core/forge/storage/r2";
 
-const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, key, { contentDisposition: "attachment" });
+const download = () => serveObject(createR2Backend(c.env.ASSETS), c.request, key, { contentDisposition: "attachment" });
 ```
 
 ---
@@ -87,9 +88,9 @@ const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, key, { co
 `prefix` relative to the store's own and strips the store's prefix from every key it returns. `delete` takes one key or an array of keys.
 
 ```ts
-import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
 
-const assets = createObjectStore(r2Backend(c.env.ASSETS), { prefix: "uploads" });
+const assets = createObjectStore(createR2Backend(c.env.ASSETS), { prefix: "uploads" });
 
 const avatar = await assets.get("avatars/42.png"); // ObjectBody | null
 if (avatar.ok && avatar.data) console.log(await avatar.data.text());
@@ -112,7 +113,7 @@ read through `secret("APP_KEY")` in a config store, which refuses a missing or m
 ```ts
 import { createConfig, defineSecrets } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
-import { createSignedObjectUrl, MAX_SIGNED_URL_LIFETIME, r2Backend, serveObject, verifySignedObjectUrl } from "@y-core/forge/storage/r2";
+import { createSignedObjectUrl, MAX_SIGNED_URL_LIFETIME, createR2Backend, serveObject, verifySignedObjectUrl } from "@y-core/forge/storage/r2";
 import { v } from "@y-core/forge/validation";
 
 const { secret } = defineSecrets({
@@ -123,30 +124,35 @@ const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
 
 const ring = await importKeyRing(appKeys.get(c.env).appKey); // a secret binding — never a literal
 
-const url = await createSignedObjectUrl(ring, c.request.url, "avatars/42.png", { expiresInSeconds: 600 });
+const url = await createSignedObjectUrl(ring, new URL("/download", c.request.url).href, "avatars/42.png", { expiresInSeconds: 600 });
 
 // On the receiving route:
 async function receive() {
   const verdict = await verifySignedObjectUrl(ring, c.request.url);
   if (!verdict.ok) return new Response("Forbidden", { status: 403 }); // log verdict.error; do not echo it
-  return serveObject(r2Backend(c.env.ASSETS), c.request, verdict.data);
+  return serveObject(createR2Backend(c.env.ASSETS), c.request, verdict.data);
 }
 ```
+
+**A link is bound to the path of the URL it was minted on**, so mint it on the URL of the route that verifies it: a link minted for one route is
+refused as `"invalid-signature"` by another route sharing the ring. To accept one link on several paths, pass the same `scope` string to
+`createSignedObjectUrl`, `verifySignedObjectUrl` and `createSignedObjectGuard`, and the link is bound to that name instead of its path. An empty
+`scope` throws.
 
 `expiresInSeconds` takes its default from [`signing.ts`](signing.ts) and shall be a whole number of seconds from 1 up to
 `MAX_SIGNED_URL_LIFETIME`, or signing throws. The refusal reasons, what the HMAC covers, the order the checks run in, and why the reason belongs in
 your logs rather than in the response are [`STORAGE_BINDINGS.md`][sb-3c] §3c's.
 
-To guard a whole download route, mount `signedObjectLink` in front of it. It verifies the request URL, refuses a bad link with a bare 403 and
+To guard a whole download route, mount `createSignedObjectGuard` in front of it. It verifies the request URL, refuses a bad link with a bare 403 and
 logs the reason, and hands the handler the verified key through `signedObjectKey`. Pass `onRefuse` to answer a refusal another way.
 
 ```ts
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
-import { r2Backend, serveObject, signedObjectKey, signedObjectLink } from "@y-core/forge/storage/r2";
+import { createR2Backend, serveObject, signedObjectKey, createSignedObjectGuard } from "@y-core/forge/storage/r2";
 
-app.use("/download/*", signedObjectLink<Bindings>({ ring: (env) => importKeyRing(appKeys.get(env).appKey) }));
+app.use("/download/*", createSignedObjectGuard<Bindings>({ ring: (env) => importKeyRing(appKeys.get(env).appKey) }));
 // In the handler:
-const download = () => serveObject(r2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
+const download = () => serveObject(createR2Backend(c.env.ASSETS), c.request, signedObjectKey.get(c));
 ```
 
 **Signed URLs sign under the `APP_KEY` ring** ([`STORAGE_BINDINGS.md`][sb-3c] §3c), which CSRF shares; the `signed-url` subkey keeps a CSRF
@@ -175,10 +181,10 @@ point, and the price. Re-issue the links you still need under the new key. The r
 ([`src/storage/kv/README.md`][kv-test]):
 
 ```ts
-import { createObjectStore, r2Backend } from "@y-core/forge/storage/r2";
+import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
 import { fakeR2 } from "@y-core/forge/testing";
 
-const store = createObjectStore(r2Backend(fakeR2({ "uploads/a.txt": "hello" })));
+const store = createObjectStore(createR2Backend(fakeR2({ "uploads/a.txt": "hello" })));
 ```
 
 Seed it with the full stored key: a store with `prefix: "uploads"` keeps `a.txt` at `uploads/a.txt`.

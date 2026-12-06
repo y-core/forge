@@ -512,6 +512,75 @@ describe("createSecurityHeaders — permissions-policy", () => {
   });
 });
 
+describe("createSecurityHeaders — permissions-policy allowlist entries", () => {
+  const entryMessage = (feature: string, entry: string) =>
+    `Invalid permissionsPolicy.${feature} entry ${JSON.stringify(entry)}: must be self, *, src or an origin scheme://host[:port], optionally *. before the host`;
+
+  it("refuses a quote that would close the origin and append microphone=(*) to the header", () => {
+    const injected = 'https://a.example"), microphone=(*), x=("';
+    expect(() => applySecurityHeaders(new Response("x"), { permissionsPolicy: { camera: [injected] } })).toThrow(entryMessage("camera", injected));
+    expect(() => createSecurityHeaders({ permissionsPolicy: { camera: [injected] } })).toThrow(entryMessage("camera", injected));
+  });
+
+  const REFUSED: { entry: string; shape: string }[] = [
+    { entry: 'https://a.example"', shape: "a double quote" },
+    { entry: "https://a\\.example", shape: "a backslash" },
+    { entry: "https://a.example https://b.example", shape: "a space" },
+    { entry: "https://a.example\t", shape: "a tab" },
+    { entry: "https://a.example\r\nx-injected: 1", shape: "a CRLF header break" },
+    { entry: "https://a.example\u0000", shape: "a NUL" },
+    { entry: "https://a.example\u007f", shape: "a DEL" },
+    { entry: "a.example", shape: "no scheme" },
+    { entry: "//a.example", shape: "a scheme-relative origin" },
+    { entry: "https://", shape: "no host" },
+    { entry: "https://a.example/", shape: "a path" },
+    { entry: "https://a.example?x=1", shape: "a query" },
+    { entry: "https://user@a.example", shape: "userinfo" },
+    { entry: "https://a.example:", shape: "an empty port" },
+    { entry: "https://a.example:443x", shape: "a non-numeric port" },
+    { entry: "https://*", shape: "a bare wildcard host" },
+    { entry: "https://a.*.example", shape: "a wildcard inside the host" },
+    { entry: "https://a..example", shape: "an empty host label" },
+    { entry: "https://a.example:0", shape: "port 0" },
+    { entry: "https://a.example:99999", shape: "a port above 65535" },
+    { entry: "https://-", shape: "a hyphen-only host" },
+    { entry: "https://-a.example", shape: "a label starting with a hyphen" },
+    { entry: "https://a-.example", shape: "a label ending with a hyphen" },
+    { entry: "https://[:::]", shape: "a malformed IPv6 literal" },
+    { entry: "'self'", shape: "the CSP spelling of self" },
+    { entry: "none", shape: "a keyword Permissions-Policy does not define" },
+    { entry: "", shape: "an empty entry" },
+  ];
+
+  for (const { entry, shape } of REFUSED) {
+    it(`refuses an origin with ${shape}, naming the feature and the entry`, () => {
+      expect(() => createSecurityHeaders({ permissionsPolicy: { microphone: ["self", entry] } })).toThrow(entryMessage("microphone", entry));
+    });
+  }
+
+  it("names each feature the bad entry was configured under", () => {
+    for (const feature of ["camera", "microphone", "geolocation", "payment"] as const) {
+      expect(() => createSecurityHeaders({ permissionsPolicy: { [feature]: ["a.example"] } })).toThrow(entryMessage(feature, "a.example"));
+    }
+  });
+
+  it("renders the keywords bare and each valid origin quoted, wildcard, port and IPv6 included", async () => {
+    const headers = await headersFor(
+      createSecurityHeaders({
+        permissionsPolicy: {
+          camera: ["self", "src"],
+          microphone: ["*"],
+          geolocation: ["https://a.example", "https://*.example.com", "http://localhost:8080"],
+          payment: ["https://[::1]:8443", "https://[2001:db8::1]", "https://*.pay.example:443"],
+        },
+      }),
+    );
+    expect(headers.get("permissions-policy")).toBe(
+      'camera=(self src), microphone=(*), geolocation=("https://a.example" "https://*.example.com" "http://localhost:8080"), payment=("https://[::1]:8443" "https://[2001:db8::1]" "https://*.pay.example:443")',
+    );
+  });
+});
+
 describe("mergeSecurityHeaders — permissionsPolicy", () => {
   it("merges features independently, extra overrides base per-feature", () => {
     const base = { permissionsPolicy: { camera: ["self"] as string[] } };

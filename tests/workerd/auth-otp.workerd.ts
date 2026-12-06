@@ -11,6 +11,7 @@ import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 const MAX_ATTEMPTS = 3;
 const WINDOW_MS = 900_000;
 const COOLDOWN_MS = 60_000;
+const MAX_PENDING = 5;
 const OPENED_AT = 1_700_000_000_000;
 const CODE = { token: "sealed-code-1", attempts: 0, issuedAt: OPENED_AT, expiresAt: OPENED_AT + 10 * WINDOW_MS };
 
@@ -34,12 +35,15 @@ test.beforeEach(() => db.reset());
 
 async function issued(binding: Uint8Array<ArrayBuffer>): Promise<string> {
   const userId = await signedUp(db, OPENED_AT);
-  expect(await otp.issue(userId, CODE, COOLDOWN_MS, binding)).toEqual({ ok: true, data: true });
+  expect(await otp.issue(userId, CODE, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
   return userId;
 }
 
 async function window(userId: string): Promise<{ attempts: number; window_started_at: number | null; token: string } | null> {
-  return db.binding.prepare("SELECT attempts, window_started_at, token FROM auth_otp_state WHERE user_id = ?").bind(uuidToBytes(userId)).first();
+  return db.binding
+    .prepare("SELECT attempts, window_started_at, token FROM auth_otp_state JOIN auth_otp_budget USING (user_id) WHERE user_id = ?")
+    .bind(uuidToBytes(userId))
+    .first();
 }
 
 async function spend(userId: string, binding: Uint8Array<ArrayBuffer>, count: number): Promise<void> {
@@ -91,7 +95,7 @@ test.describe("countAttempt", () => {
     await spend(userId, binding, MAX_ATTEMPTS);
     const reissuedAt = OPENED_AT + COOLDOWN_MS;
     const reissue = { ...CODE, token: "sealed-code-2", issuedAt: reissuedAt };
-    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding)).toEqual({ ok: true, data: true });
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
     expect(await otp.countAttempt(userId, MAX_ATTEMPTS, reissuedAt + 1, WINDOW_MS, binding)).toEqual({ ok: true, data: null });
     expect(await window(userId)).toEqual({ attempts: MAX_ATTEMPTS, window_started_at: OPENED_AT, token: reissue.token });
   });
@@ -103,7 +107,7 @@ test.describe("countAttempt", () => {
     expect(await otp.discard(userId, CODE.token)).toEqual({ ok: true, data: undefined });
     expect(await otp.read(userId, OPENED_AT + 1, binding)).toEqual({ ok: true, data: null });
     const reissue = { ...CODE, token: "sealed-code-2", issuedAt: OPENED_AT + 1 };
-    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding)).toEqual({ ok: true, data: true });
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
     expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + 2, WINDOW_MS, binding)).toEqual({ ok: true, data: null });
     expect(await window(userId)).toEqual({ attempts: MAX_ATTEMPTS, window_started_at: OPENED_AT, token: reissue.token });
   });
@@ -117,21 +121,37 @@ test.describe("countAttempt", () => {
     expect(await window(userId)).toEqual({ attempts: 1, window_started_at: OPENED_AT, token: CODE.token });
   });
 
-  test("a row holding no binding is matched by no guess", async () => {
+  test("the schema refuses a code with no binding", async () => {
     const userId = await signedUp(db, OPENED_AT);
-    await db.binding
+    const unbound = await db.binding
       .prepare("INSERT INTO auth_otp_state (user_id, token, issued_at, expires_at) VALUES (?, ?, ?, ?)")
       .bind(uuidToBytes(userId), CODE.token, CODE.issuedAt, CODE.expiresAt)
-      .run();
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT, WINDOW_MS, tokenHash())).toEqual({ ok: true, data: null });
-    expect(await window(userId)).toEqual({ attempts: 0, window_started_at: null, token: CODE.token });
+      .run()
+      .then(
+        () => "written",
+        () => "refused",
+      );
+    expect(unbound).toBe("refused");
+    expect(await window(userId)).toBeNull();
+  });
+
+  test("a re-issue from another binding leaves the first binding's code readable, and the guess window stays the identity's", async () => {
+    const [first, second] = [tokenHash(), tokenHash()];
+    const userId = await issued(first);
+    await spend(userId, first, MAX_ATTEMPTS - 1);
+    const reissue = { ...CODE, token: "sealed-code-2", issuedAt: OPENED_AT + COOLDOWN_MS };
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, second, MAX_PENDING)).toEqual({ ok: true, data: true });
+    const at = OPENED_AT + COOLDOWN_MS;
+    expect(await otp.read(userId, at, first)).toEqual({ ok: true, data: { ...CODE, attempts: MAX_ATTEMPTS - 1 } });
+    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, at, WINDOW_MS, second)).toEqual({ ok: true, data: { ...reissue, attempts: MAX_ATTEMPTS } });
+    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, at, WINDOW_MS, first)).toEqual({ ok: true, data: null });
   });
 });
 
 test("the CHECK refuses a binding that is not 32 bytes, as the caller's fault", async () => {
   const userId = await signedUp(db, OPENED_AT);
   for (const length of [31, 33]) {
-    const refused = await otp.issue(userId, CODE, COOLDOWN_MS, new Uint8Array(length));
+    const refused = await otp.issue(userId, CODE, COOLDOWN_MS, new Uint8Array(length), MAX_PENDING);
     expect([refused.ok, !refused.ok && refused.error.code]).toEqual([false, "invalid"]);
   }
   expect(await window(userId)).toBeNull();

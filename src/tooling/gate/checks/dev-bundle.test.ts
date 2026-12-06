@@ -53,6 +53,27 @@ function metafile(inputs: Record<string, number>): BundleMetafile {
 
 const messages = (result: { findings: readonly { message: string }[] }): string[] => result.findings.map((finding) => finding.message);
 
+const TESTING_KEYS_MODULE = "src/form/turnstile-keys.dev.ts";
+
+// Spelled out rather than imported, so this test reads no testing key from the module whose absence it proves.
+const TESTING_SITE_KEYS_AND_TOKEN = [
+  "1x00000000000000000000AA",
+  "2x00000000000000000000AB",
+  "1x00000000000000000000BB",
+  "3x00000000000000000000FF",
+  "XXXX.DUMMY.TOKEN.XXXX",
+];
+
+/** The text esbuild emits for `entry` under `conditions`, as wrangler would bundle it. */
+async function bundledText(root: string, entry: string, conditions?: readonly string[]): Promise<string> {
+  const { build } = await import("esbuild");
+  const result = await build(workerBuildOptions(root, entry, conditions));
+  return result.outputFiles.map((file) => file.text).join("\n");
+}
+
+/** Which testing site keys and dummy token `text` holds; the testing secrets are expected there, in the strict refusal. */
+const testingKeysIn = (text: string): string[] => TESTING_SITE_KEYS_AND_TOKEN.filter((key) => text.includes(key));
+
 describe("checkDevBundle — the judgement, over a fixed metafile", () => {
   it("passes a bundle that holds production modules alone", async () => {
     const config = project({ "src/worker.ts": "export default {};\n" });
@@ -536,6 +557,17 @@ describe("forge's own production barrels", () => {
     expect(inputs.includes("src/relax/armed.ts")).toBe(false);
   });
 
+  it("bundle no Turnstile testing keys module, testing site key or dummy token, holding the testing secrets only to refuse them", async () => {
+    const inputs = await bundledInputs();
+    const text = await bundledText(FORGE_ROOT, ENTRY);
+
+    expect({
+      keysModule: inputs.includes(TESTING_KEYS_MODULE),
+      strictRefusal: inputs.includes("src/form/turnstile-testing-secrets.ts"),
+      keys: testingKeysIn(text),
+    }).toEqual({ keysModule: false, strictRefusal: true, keys: [] });
+  });
+
   it("bundle every hook's development module, and the arming check, under `forge-dev`", async () => {
     const inputs = await bundledInputs([...WRANGLER_CONDITIONS, "forge-dev"]);
 
@@ -577,7 +609,9 @@ describe("the `#relax` imports map, bundled for real", () => {
       stubs: STRICT_STUBS.filter((stub) => inputs.includes(stub)),
       dev: inputs.filter((input) => /\.dev\.tsx?$/.test(input)),
       armingCheck: inputs.includes("src/relax/armed.ts"),
-    }).toEqual({ stubs: STRICT_STUBS, dev: [], armingCheck: false });
+      keysModule: inputs.includes(TESTING_KEYS_MODULE),
+      keys: testingKeysIn(await bundledText(FORGE_ROOT, ENTRY)),
+    }).toEqual({ stubs: STRICT_STUBS, dev: [], armingCheck: false, keysModule: false, keys: [] });
   });
 
   it("resolves every alias to its development module under `forge-dev`, with the arming check beside them", async () => {
@@ -612,7 +646,13 @@ describe("the `#relax` imports map, bundled for real", () => {
     }
   }
 
-  const STRICT = { absentLimiter: false, missingFetchMetadata: false, extraOrigins: [], testingSecret: false, disclosed: null };
+  const STRICT = {
+    absentLimiter: false,
+    missingFetchMetadata: false,
+    extraOrigins: [],
+    testingSecrets: ["thrown", "thrown", "thrown"],
+    disclosed: null,
+  };
 
   it("answers strict from the `forge-dev` bundle when the build defines no `__FORGE_DEV__`", async () => {
     expect(await runBundle(DEV_CONDITIONS, {})).toEqual(STRICT);
@@ -623,7 +663,7 @@ describe("the `#relax` imports map, bundled for real", () => {
       absentLimiter: true,
       missingFetchMetadata: true,
       extraOrigins: ["https://preview.example", "http://localhost:8787"],
-      testingSecret: true,
+      testingSecrets: [true, true, true],
       disclosed: "refused",
     });
   });
@@ -669,23 +709,23 @@ describe("each public hook, bundled through its barrel and run", () => {
   }
 
   const STRICT: Verdicts = {
-    rateLimit: 503,
+    createRateLimiter: 503,
     checkCrossOriginProtection: false,
-    crossOriginProtection: 403,
-    originGuard: 403,
-    originProtection: 403,
-    verifyTurnstile: false,
+    createCrossOriginProtection: 403,
+    createOriginGuard: 403,
+    createOriginProtection: 403,
+    verifyTurnstile: "thrown",
     createErrorPage: "<p>An unexpected error occurred.</p>",
     fallback: fallbackDocument("An unexpected error occurred."),
   };
 
   it("relaxes every hook, and both error pages disclose, from the `forge-dev` bundle when the build defines `__FORGE_DEV__` as `true`", async () => {
     expect(await runHooks(DEV_CONDITIONS, { __FORGE_DEV__: "true" })).toEqual({
-      rateLimit: 200,
+      createRateLimiter: 200,
       checkCrossOriginProtection: true,
-      crossOriginProtection: 200,
-      originGuard: 200,
-      originProtection: 200,
+      createCrossOriginProtection: 200,
+      createOriginGuard: 200,
+      createOriginProtection: 200,
       verifyTurnstile: true,
       createErrorPage: "<p>refused</p>",
       fallback: fallbackDocument("refused"),

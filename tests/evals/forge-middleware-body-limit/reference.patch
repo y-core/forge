@@ -225,8 +225,8 @@ index 229c10cd..98c7e220 100644
 +export { bodyLimit } from "./body-limit";
  export { parseWebhookSecrets, WebhookSecretSchema } from "./config";
  export { isSafeMethod, requireFormContentType } from "./content-type";
- export { checkCrossOriginProtection, crossOriginProtection, originProtection } from "./cop";
-@@ -17,6 +18,7 @@ export { requestId, requestIdCtx } from "./request-id";
+ export { checkCrossOriginProtection, createCrossOriginProtection, createOriginProtection } from "./cop";
+@@ -17,6 +18,7 @@ export { createRequestIdMiddleware, requestIdCtx } from "./request-id";
  export type {
    ApplySecurityHeadersOptions,
    BaseUrlConfig,

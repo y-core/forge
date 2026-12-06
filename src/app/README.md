@@ -12,7 +12,7 @@ bindings, config, middleware, routing, a document to render into, and an answer 
 This README is for a developer who writes a Worker's entry point, a route handler, or the document every page renders into.
 
 ```ts
-import { applyMiddlewareChain, createApp, createHandlerFactory, healthCheck } from "@y-core/forge/app";
+import { applyMiddlewareChain, createApp, createHandlerFactory, createHealthCheck } from "@y-core/forge/app";
 ```
 
 ---
@@ -24,7 +24,7 @@ import { applyMiddlewareChain, createApp, createHandlerFactory, healthCheck } fr
 
 ```ts
 import { applyMiddlewareChain, createApp, type AssetsFetcher } from "@y-core/forge/app";
-import { consoleChannel } from "@y-core/forge/logging";
+import { createConsoleChannel } from "@y-core/forge/logging";
 import { NONCE } from "@y-core/forge/security";
 
 import type { KVNamespace } from "@y-core/forge/storage/kv";
@@ -43,7 +43,7 @@ export default createApp<Bindings>({
   config: appConfig,
   middleware: (app) =>
     applyMiddlewareChain(app, {
-      logging: { channels: () => [consoleChannel()] },
+      logging: { channels: () => [createConsoleChannel()] },
       securityHeaders: { scriptSrc: ["'self'", NONCE] },
       bindings: EnvSchema,
     }),
@@ -73,18 +73,18 @@ when.
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { consoleChannel } from "@y-core/forge/logging";
+import { createConsoleChannel } from "@y-core/forge/logging";
 import { NONCE } from "@y-core/forge/security";
-import { sessionMiddleware } from "@y-core/forge/session";
+import { createSessionMiddleware } from "@y-core/forge/session";
 
 applyMiddlewareChain<Bindings>(app, {
   requestId: true, // on unless you set it false — the id the 500 page quotes
   trustCfHeaders: true, // behind Cloudflare only: every rateLimit keys by CF-Connecting-IP; a group's throws at registration without it
-  logging: { channels: (c) => [consoleChannel()] },
+  logging: { channels: (c) => [createConsoleChannel()] },
   securityHeaders: { scriptSrc: ["'self'", NONCE] }, // the one required member
   bindings: EnvSchema,
   rateLimits: RATELIMITS, // generated beside EnvSchema by `forge cf gen env`
-  session: sessionMiddleware(storage, sessionCookie),
+  session: createSessionMiddleware(storage, sessionCookie),
   csrf: { ring: csrfRing, subject: "session" }, // the app's one policy, bound to the session above
   guards: [
     {
@@ -100,20 +100,23 @@ applyMiddlewareChain<Bindings>(app, {
 binding specs. The second is a key of `rateLimits`. Pass an array to stack limits, which run in order, and `methods` to count only some methods.
 What throws at registration and how a limit refuses are the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
-**`session` takes only the `SessionMiddleware` that `createAnonymousSession` or `sessionMiddleware` returns**, and a request it leaves without a
-session throws. `subject: "session"` binds every CSRF token to that session's id, and a chain given it with no session slot throws at
+**`session` takes only the `SessionMiddleware` that `createAnonymousSession` or `createSessionMiddleware` returns**, and a request it leaves without
+a session throws. `subject: "session"` binds every CSRF token to that session's id, and a chain given it with no session slot throws at
 registration ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
 
 The encoded chain, the guard-major grouping that keeps one rate limiter per group, and the global-before-route-level rule are
 [`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e's and [§3a][ram-3a]'s; why the nonce provider leads the chain is [§3d][ram-3d]'s.
 
+**Every WebSocket upgrade is checked against the request's own origin**, whichever group covers its route. Pass `upgradeOrigin` the other origins
+a socket serves, as an array or `(c) => string[]`, or `false` to drop the check ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
+
 **`app.use` is the direct form**, for middleware the chain has no field for. `"*"` matches every request, `"/admin/*"` matches `/admin` and
 everything beneath it, and an array of paths registers each handler **once**, matching any of them.
 
 ```ts
-import { requestId } from "@y-core/forge/security";
+import { createRequestIdMiddleware } from "@y-core/forge/security";
 
-app.use("*", requestId());
+app.use("*", createRequestIdMiddleware());
 app.use(["/admin/*", "/internal/*"], adminOnly);
 ```
 
@@ -192,13 +195,13 @@ with a group spread into another contribution.
 
 ```ts
 import { applyMiddlewareChain, type MiddlewareContribution } from "@y-core/forge/app";
-import { sessionMiddleware } from "@y-core/forge/session";
+import { createSessionMiddleware } from "@y-core/forge/session";
 import { defineD1Binding } from "@y-core/forge/storage/db";
 
 const db = defineD1Binding<Bindings>({ name: "DB" });
 const databaseMiddleware: MiddlewareContribution<Bindings> = { bindings: [db.spec] };
 const authMiddleware: MiddlewareContribution<Bindings> = {
-  session: sessionMiddleware(storage, sessionCookie),
+  session: createSessionMiddleware(storage, sessionCookie),
 };
 
 applyMiddlewareChain(app, {
@@ -240,14 +243,16 @@ export const routes = route({
   addNote: { method: "POST", pattern: "/tasks/:id/notes" },
   contact: { method: "POST", pattern: "/api/contact" },
   health: { method: "GET", pattern: "/api/health" },
+  healthDeep: { method: "GET", pattern: "/api/health/deep" },
 });
 
 // register.ts
 import type { Forge } from "@y-core/forge/app";
-import { healthCheck } from "@y-core/forge/app";
+import { createHealthCheck, serveLiveness } from "@y-core/forge/app";
 import { createController } from "@y-core/forge/router";
 
 import { addNote, contactAction, requireTaskMember, taskPage } from "./controllers";
+import { monitorAccess } from "./health";
 
 export function registerRoutes(app: Forge<Bindings>): void {
   const controller = createController(routes, {
@@ -255,7 +260,8 @@ export function registerRoutes(app: Forge<Bindings>): void {
       task: taskPage, // a bare handler
       addNote: { middleware: [requireTaskMember], handler: addNote }, // a check that reads c.params, so it needs the route matched
       contact: contactAction,
-      health: healthCheck<Bindings>({ kv: (c) => Boolean(c.env.MY_KV) }),
+      health: serveLiveness,
+      healthDeep: createHealthCheck<Bindings>({ kv: (c) => Boolean(c.env.MY_KV) }, { access: monitorAccess }),
     },
   });
 
@@ -390,19 +396,23 @@ without you supplying anything. Optional hooks replace them one for one, and eac
 before the schema sees it — no schema declares it. CSRF, origin and address-keyed rate-limit guards decide from the request envelope and belong
 in the chain or the controller's `middleware` array ([`ROUTING_AND_MIDDLEWARE.md`][ram-2b] §2b).
 
-`turnstile: {}` reads the secret from `TURNSTILE_SECRET_KEY`, pins the request's own hostname and forwards `CF-Connecting-IP`; `secretKey` and
-`verify` override those defaults, `verify` merged over them:
+`turnstile: { action }` binds a token to this form. `action` is required: it is the value the form's widget renders as `data-action`, 1 to 32 of
+`A-Z`, `a-z`, `0-9`, `-` and `_`, and a missing or malformed one throws when the route is defined, naming the route. A token solved on another
+widget carries another action and is refused as `action-mismatch`. Forge reads the secret from `TURNSTILE_SECRET_KEY` and pins the request's own
+hostname. It sends `CF-Connecting-IP` to siteverify as the remote address only when the chain sets `trustCfHeaders: true`: outside Cloudflare a
+client writes that header itself. `secretKey` replaces the secret, `expectedHostname: (c, config) => string` replaces the hostname, and `verify`
+merges further constraints over the defaults; it cannot set the action or the hostname, which have their own options:
 
 ```ts
 defineAction(routes.contact, {
   schema: ContactSchema,
-  turnstile: { verify: () => ({ expectedHostname: "example.com" }) },
+  turnstile: { action: "contact", expectedHostname: () => "example.com" },
   handle: async (data) => sendContact(data),
 });
 ```
 
 **`rateLimit` limits a submission by who sent it or what it targets.** It runs first in the guard step: after the chain's CSRF verify and the
-route's own identity check, ahead of Turnstile and the schema, with `c.params` resolved. It takes the same options as `rateLimit` from
+route's own identity check, ahead of Turnstile and the schema, with `c.params` resolved. It takes the same options as `createRateLimiter` from
 [`@y-core/forge/security`][security-readme], or an array of them that is spent in order until one refuses. It refuses as every rate limit
 does ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). A limit keyed by address belongs on a guard group, ahead of CSRF, so a route that needs
 both splits them ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f):
@@ -431,7 +441,8 @@ const addNote = defineAction(routes.addNote, {
 createController(routes, { actions: { addNote: { middleware: [requireMember], handler: addNote } } });
 ```
 
-A `GET` page or a route without a `schema` has no guard step, so it mounts `rateLimit` from `@y-core/forge/security` in its `middleware` array.
+A `GET` page or a route without a `schema` has no guard step, so it mounts `createRateLimiter` from `@y-core/forge/security` in its `middleware`
+array.
 
 ---
 
@@ -464,12 +475,12 @@ createApp<Bindings>({
 `slot.mount` is an open string, so a shell that branches on it needs a default arm. `app.setShell(shell)` registers
 one after construction ([`ROUTING_AND_MIDDLEWARE.md`][ram-6a] §6a).
 
-**When the whole chrome is a stylesheet and a script**, `pageShell` is the shell:
+**When the whole chrome is a stylesheet and a script**, `createPageShell` is the shell:
 
 ```ts
-import { createApp, pageShell } from "@y-core/forge/app";
+import { createApp, createPageShell } from "@y-core/forge/app";
 
-createApp<Bindings>({ shell: pageShell({ stylesheet: "/assets/app.css", script: "/assets/app.js" }) });
+createApp<Bindings>({ shell: createPageShell({ stylesheet: "/assets/app.css", script: "/assets/app.js" }) });
 ```
 
 **Render your own pages through the same shell** with `renderShell`, naming the slot yourself:
@@ -553,25 +564,54 @@ The routes then match the stripped path, so declare them without the prefix. A `
 
 ## Reporting whether the app is healthy
 
-`healthCheck` takes named predicates, runs them concurrently, and answers `{ ok, checks }` as JSON — `200` when all pass, `503` otherwise, always
-`no-store`. A predicate that throws or rejects counts as `false`, so a probe needs no error handling of its own. A predicate still pending
-after `timeoutMs` counts as `false` too, so a hung binding cannot hang the probe. `healthCheck(checks, { timeoutMs })` sets it, and
-[`health.ts`][health-source] holds the default.
+**Map two routes: a public liveness route, and a deep route behind an access check.** `serveLiveness` answers `200` with `{ ok: true }` and
+`no-store`, runs no check and reads nothing from the request, so anything may poll it. The deep route runs your checks only for a request
+its `access` admits. Both are bare handlers in the controller's `actions` map ([`ROUTING_AND_MIDDLEWARE.md`][ram-2c] §2c).
+
+`createHealthCheck` takes named predicates, runs them concurrently, and answers `{ ok, checks }` as JSON — `200` when all pass, `503` otherwise,
+always `no-store`. A predicate that throws or rejects counts as `false`, so a probe needs no error handling of its own. A predicate still
+pending after `timeoutMs` counts as `false` too, so a hung binding cannot hang the probe. `createHealthCheck(checks, { access, timeoutMs })` sets
+it, and [`health.ts`][health-source] holds the default.
+
+**`access` is required.** A request it refuses gets `403 Forbidden` before any check runs, and an `access` that throws fails the request
+through the app's error handler. `"allow-unauthenticated"` opts out explicitly. For an uptime monitor, `createSharedSecretCheck` from
+`@y-core/forge/security` admits a request carrying a secret in a header you name ([Admitting an uptime monitor with a shared
+secret][security-monitor]), read from a config store ([Reading a secret in a config store][config-secrets]):
 
 ```ts
-import { healthCheck } from "@y-core/forge/app";
+import { createHealthCheck, serveLiveness } from "@y-core/forge/app";
+import { createSharedSecretCheck } from "@y-core/forge/security";
 
-const health = healthCheck<Bindings>({
-  kv: (c) => Boolean(c.env.MY_KV),
-  r2: async (c) => (await c.env.MY_BUCKET.head("__probe")) !== null,
-});
+import { keys } from "./config";
+
+export const monitorAccess = createSharedSecretCheck<Bindings>("x-health-secret", (env) => keys.get(env).healthSecret);
+
+const actions = {
+  /* … */
+  health: serveLiveness,
+  healthDeep: createHealthCheck<Bindings>(
+    { kv: (c) => Boolean(c.env.MY_KV), r2: async (c) => (await c.env.MY_BUCKET.head("__probe")) !== null },
+    { access: monitorAccess },
+  ),
+};
 ```
 
-It is a bare handler in the controller's `actions` map, with no route middleware ([`ROUTING_AND_MIDDLEWARE.md`][ram-2c] §2c).
+**The deep result is held for 30 seconds per `env`.** Requests in that window, concurrent ones included, share one run of the checks, so a
+monitor polling every few seconds costs one run per window. Each check is handed the context of the request that started the run, so a check
+reads bindings, never the request. A failing result is held as long as a passing one.
 
-**`createHealthChecks` lets each feature slice bring its own checks.** The slice that owns a binding exports its checks as a plain object, and
-the app root passes the list of them. The route maps `handler()`, which takes the same options as `healthCheck`. The JSON lists checks in list
-order, and a name two slices both use throws when the app root builds it.
+**Cloudflare Access keeps the secret out of an outside monitor.** Put the deep route behind an Access application and give the
+monitor a service token: it sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`, and Access refuses anyone else before the Worker
+runs. Pass `"allow-unauthenticated"` then only while every hostname that serves the Worker, `workers.dev` and preview URLs included, is
+behind that application.
+
+**Or check from inside, with a cron trigger.** Its `scheduled` handler calls the app's own `fetch` with a request carrying the header and
+logs a non-`200`, so the secret never leaves the account. That request carries no `CF-Connecting-IP`, so keep the deep path out of any rate
+limit keyed on the client address, which refuses it with `503`.
+
+**`createHealthChecks` lets each feature slice bring its own checks.** The slice that owns a binding exports its checks as a plain object,
+and the app root passes the list of them. The route maps `handler(options)`, which takes the same options as `createHealthCheck`, `access`
+included. The JSON lists checks in list order, and a name two slices both use throws when the app root builds it.
 
 ```ts
 import { createHealthChecks } from "@y-core/forge/app";
@@ -583,7 +623,7 @@ export const storageChecks = { kv: (c: AppContext<Bindings>) => Boolean(c.env.MY
 // the app root
 const health = createHealthChecks<Bindings>([storageChecks, authChecks]);
 // …and in the controller's actions map:
-const actions = { /* … */ health: health.handler({ timeoutMs: 2_000 }) };
+const actions = { /* … */ healthDeep: health.handler({ access: monitorAccess, timeoutMs: 2_000 }) };
 ```
 
 ---
@@ -657,7 +697,7 @@ thrown message appears **only** in an armed Worker ([armed builds][cf-dev]), so 
 Worker never says. It takes no
 option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page.
 
-A `Reference: <id>` line appears when the `requestId` middleware ran, matching the `x-request-id` header for a user to quote. Neither page mints an
+A `Reference: <id>` line appears when `createRequestIdMiddleware` ran, matching the `x-request-id` header for a user to quote. Neither page mints an
 id, so without that middleware the line is absent.
 
 The page is Tailwind-classed markup that `forge.css` does not scan. If your stylesheet does not import the page's `@source` lines, the page
@@ -729,6 +769,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [cf-readme]: ../tooling/cf/README.md
 [config-readme]: ../config/README.md
+[config-secrets]: ../config/README.md#reading-a-secret-in-a-config-store
 [fe]: ../../docs/FORGE_ERRORS.md
 [fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
@@ -750,7 +791,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [ram-1f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1f-matcher-resource-budgets
 [ram-2a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2a-full-page-routes-with-definepage
 [ram-2b]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2b-action-only-routes-with-defineaction
-[ram-2c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2c-health-check-route-with-healthcheck
+[ram-2c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2c-health-routes--serveliveness-and-createhealthcheck
 [ram-2d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2d-the-shared-submission-pipeline
 [ram-3a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3a-global-vs-route-level-middleware
 [ram-3d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
@@ -764,6 +805,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [ram-6c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6c-fragments-never-reach-the-shell
 [ram-6d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6d-the-meta-descriptor
 [router-readme]: ../router/README.md
+[security-monitor]: ../security/README.md#admitting-an-uptime-monitor-with-a-shared-secret
 [security-readme]: ../security/README.md
 [ui-readme]: ../ui/README.md#compose-the-bar-from-contributions
 [validation-readme]: ../validation/README.md

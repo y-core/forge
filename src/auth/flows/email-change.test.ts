@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import type { KeyRing } from "../../crypto/keyring/types";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { utf8Encode } from "../../crypto/primitives/bytes";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
@@ -37,6 +39,7 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
     deactivatedAt: null,
     createdAt: 1,
     updatedAt: 1,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }
@@ -51,7 +54,6 @@ function fakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean; una
   const rows = [...seed];
   const writes: EmailWrite[] = [];
   const verified: string[] = [];
-  const claims = new Map<string, number>();
   const store: UserStore = {
     findById: (id) => Promise.resolve(ok(rows.find((row) => row.id === id) ?? null)),
     findByEmailKey: (emailKey) => Promise.resolve(ok(rows.find((row) => row.emailKey === emailKey) ?? null)),
@@ -62,22 +64,24 @@ function fakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean; una
       verified.push(id);
       return Promise.resolve(ok(true));
     },
-    changeEmail: (id, email, emailKey, at) => {
+    changeEmail: (id, email, emailKey, at, held) => {
       if (options.conflict) {
         return Promise.resolve(err(new AuthStoreError("conflict", "users.changeEmail", { constraint: "auth_users.email_key" })));
       }
       if (options.unavailable) return Promise.resolve(err(new AuthStoreError("unavailable", "users.changeEmail")));
-      writes.push({ id, email, emailKey });
       const index = rows.findIndex((row) => row.id === id);
       const row = rows[index];
-      if (index < 0 || !row) return Promise.resolve(ok(false));
+      if (index < 0 || !row || row.emailKey !== held.emailKey || row.emailChangeRequestedAt !== held.requestedAt) return Promise.resolve(ok(false));
+      writes.push({ id, email, emailKey });
       rows[index] = { ...row, email, emailKey, emailVerifiedAt: at, updatedAt: at };
       return Promise.resolve(ok(true));
     },
     claimEmailChange: (id, at, cooldownMs) => {
-      const last = claims.get(id);
-      if (last !== undefined && last > at - cooldownMs) return Promise.resolve(ok(false));
-      claims.set(id, at);
+      const index = rows.findIndex((row) => row.id === id);
+      const row = rows[index];
+      if (!row) return Promise.resolve(ok(false));
+      if (row.emailChangeRequestedAt !== null && row.emailChangeRequestedAt > at - cooldownMs) return Promise.resolve(ok(false));
+      rows[index] = { ...row, emailChangeRequestedAt: at };
       return Promise.resolve(ok(true));
     },
   };
@@ -152,11 +156,37 @@ function capturingLogger() {
   return { logger, records };
 }
 
+/** A payload in the flow's own encoding: each field base64url, joined by `.`. */
+function payloadOf(...fields: readonly string[]): string {
+  return fields.map((field) => base64urlEncode(utf8Encode(field))).join(".");
+}
+
 function tokenOf(sent: readonly AuthMessage[]): string {
   const first = sent[0];
   if (first?.kind !== "email-change") throw new Error("no confirmation mail was sent");
   return new URL(first.url).searchParams.get("token") ?? "";
 }
+
+const STAMP = String(AT);
+
+const MALFORMED_PAYLOADS = [
+  `move ${USER_ID} new@example.com`,
+  `approve ${USER_ID} new@example.com`,
+  payloadOf("move", USER_ID, "person@example.com", STAMP),
+  payloadOf("move", USER_ID, "person@example.com", STAMP, "new@example.com", "extra"),
+  payloadOf("move", USER_ID, "person@example.com", STAMP, ""),
+  payloadOf("verify", USER_ID, "person@example.com", STAMP, "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", `0${STAMP}`, "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", "1.5", "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", "", "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", "17e11", "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", ` ${STAMP}`, "new@example.com"),
+  payloadOf("move", USER_ID, "person@example.com", "Infinity", "new@example.com"),
+  // "bW92ZR" decodes to "move" but sets bits the canonical "bW92ZQ" leaves clear.
+  `bW92ZR.${payloadOf(USER_ID, "person@example.com", STAMP, "new@example.com")}`,
+  `${payloadOf("move", USER_ID, "person@example.com", STAMP)}.${base64urlEncode(utf8Encode("new@example.com"))}=`,
+  `${payloadOf("move", USER_ID, "person@example.com", STAMP)}.new@example.com`,
+];
 
 describe("createEmailChangeFlow — requesting", () => {
   it("mails the confirmation link to the address the account already holds, off the caller's clock", async () => {
@@ -250,7 +280,13 @@ describe("createEmailChangeFlow — confirming", () => {
     const approve = await requested(built);
     await built.flow.confirm(approve, AT + 500);
     expect(await built.flow.confirm(approve, AT + 600)).toEqual({ ok: false, error: "consumed" });
-    const forged = await encodeAuthToken(ring, "identity", `approve ${USER_ID} new@example.com`, TTL_MS, { now: AT });
+    const forged = await encodeAuthToken(
+      ring,
+      "identity",
+      payloadOf("approve", USER_ID, "person@example.com", String(AT), "new@example.com"),
+      TTL_MS,
+      { now: AT },
+    );
     const outcome = await built.flow.confirm(forged, AT + 700);
     expect(outcome.ok && outcome.data.status).toBe("forwarded");
     expect(built.users.writes).toEqual([]);
@@ -291,10 +327,22 @@ describe("createEmailChangeFlow — confirming", () => {
     const flipped = `${token.slice(0, -2)}${token.slice(-2) === "AA" ? "AB" : "AA"}`;
     expect(await built.flow.confirm(flipped, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
 
-    const foreign = await encodeAuthToken(otherRing, "identity", `move ${USER_ID} evil@example.com`, TTL_MS, { now: AT });
+    const foreign = await encodeAuthToken(
+      otherRing,
+      "identity",
+      payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+      TTL_MS,
+      { now: AT },
+    );
     expect(await built.flow.confirm(foreign, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
 
-    const wrongPurpose = await encodeAuthToken(ring, "verify", `move ${USER_ID} evil@example.com`, TTL_MS, { now: AT });
+    const wrongPurpose = await encodeAuthToken(
+      ring,
+      "verify",
+      payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+      TTL_MS,
+      { now: AT },
+    );
     expect(await built.flow.confirm(wrongPurpose, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
     expect(built.users.writes).toEqual([]);
   });
@@ -329,15 +377,28 @@ describe("createEmailChangeFlow — confirming", () => {
         ok: true,
         data: {
           status: "moved",
-          user: { ...userRow(), email: "new@example.com", emailKey: "new@example.com", emailVerifiedAt: AT + 1_000, updatedAt: AT + 1_000 },
+          user: {
+            ...userRow(),
+            email: "new@example.com",
+            emailKey: "new@example.com",
+            emailVerifiedAt: AT + 1_000,
+            updatedAt: AT + 1_000,
+            emailChangeRequestedAt: AT,
+          },
         },
       },
     });
   });
 
   it("names the user out of the token, so a link only ever moves the account it was issued for", async () => {
-    const built = scene([userRow({ id: OTHER_ID, email: "other@example.com", emailKey: "other@example.com" })]);
-    const token = await encodeAuthToken(ring, "identity", `move ${OTHER_ID} moved@example.com`, TTL_MS, { now: AT });
+    const built = scene([userRow({ id: OTHER_ID, email: "other@example.com", emailKey: "other@example.com", emailChangeRequestedAt: AT })]);
+    const token = await encodeAuthToken(
+      ring,
+      "identity",
+      payloadOf("move", OTHER_ID, "other@example.com", String(AT), "moved@example.com"),
+      TTL_MS,
+      { now: AT },
+    );
     const confirmed = await built.flow.confirm(token, AT + 1_000);
     expect(confirmed.ok && confirmed.data.status === "moved" && confirmed.data.user.id).toBe(OTHER_ID);
     expect(built.users.writes).toEqual([{ id: OTHER_ID, email: "moved@example.com", emailKey: "moved@example.com" }]);
@@ -369,14 +430,152 @@ describe("createEmailChangeFlow — confirming", () => {
     }
   });
 
-  it("refuses a payload with no stage, no address, or a stage it did not write", async () => {
+  it("refuses a payload with a field missing or extra, a field not in canonical base64url, a stage it did not write, a stamp that is not a whole number, or the space-separated format links carried before", async () => {
     const built = scene();
-    for (const payload of [USER_ID, `${USER_ID} new@example.com`, `move ${USER_ID}`, `move ${USER_ID} `, `verify ${USER_ID} new@example.com`]) {
+    for (const payload of MALFORMED_PAYLOADS) {
       const malformed = await encodeAuthToken(ring, "identity", payload, TTL_MS, { now: AT });
       expect(`${payload}: ${JSON.stringify(await built.flow.confirm(malformed, AT + 1_000))}`).toBe(
         `${payload}: {"ok":false,"error":"unrecognised"}`,
       );
     }
+  });
+});
+
+describe("createEmailChangeFlow — links a newer request or a completed change replaced", () => {
+  const LATER = AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS;
+
+  /** The link the `index`th confirmation mail carried. */
+  function linkAt(built: ReturnType<typeof scene>, index: number): string {
+    return tokenOf(built.mail.sent.slice(index));
+  }
+
+  async function requestAt(built: ReturnType<typeof scene>, address: string, at: number): Promise<string> {
+    const sent = built.mail.sent.length;
+    expect((await built.flow.request(USER_ID, address, at)).ok).toBe(true);
+    await settle(built);
+    return linkAt(built, sent);
+  }
+
+  async function forwardedFrom(built: ReturnType<typeof scene>, approve: string, at: number): Promise<string> {
+    const sent = built.mail.sent.length;
+    const forwarded = await built.flow.confirm(approve, at);
+    if (!forwarded.ok || forwarded.data.status !== "forwarded") throw new Error(`the approval was not forwarded: ${JSON.stringify(forwarded)}`);
+    await Promise.all(built.scheduled);
+    return linkAt(built, sent);
+  }
+
+  it("refuses an approve link from an earlier request as stale once a newer one is made, and completes the newer one", async () => {
+    const built = scene();
+    const earlier = await requestAt(built, "first@example.com", AT);
+    const newer = await requestAt(built, "second@example.com", LATER);
+    const mailed = built.mail.sent.length;
+
+    expect(await built.flow.confirm(earlier, LATER + 1)).toEqual({ ok: false, error: "stale" });
+    expect(built.mail.sent).toHaveLength(mailed);
+
+    const move = await forwardedFrom(built, newer, LATER + 2);
+    const moved = await built.flow.confirm(move, LATER + 3);
+    expect(moved.ok && moved.data.status === "moved" && moved.data.user.email).toBe("second@example.com");
+    expect(built.users.writes).toEqual([{ id: USER_ID, email: "second@example.com", emailKey: "second@example.com" }]);
+  });
+
+  it("refuses a move link from an earlier request as stale once a newer one is made, leaving the row and sending no notice", async () => {
+    const built = scene();
+    const earlierMove = await forwardedFrom(built, await requestAt(built, "first@example.com", AT), AT + 1);
+    const newer = await requestAt(built, "second@example.com", LATER);
+    const mailed = built.mail.sent.length;
+
+    expect(await built.flow.confirm(earlierMove, LATER + 1)).toEqual({ ok: false, error: "stale" });
+    expect({ writes: built.users.writes, email: built.users.rows[0]?.email, mailed: built.mail.sent.length }).toEqual({
+      writes: [],
+      email: "person@example.com",
+      mailed,
+    });
+
+    const moved = await built.flow.confirm(await forwardedFrom(built, newer, LATER + 2), LATER + 3);
+    expect(moved.ok && moved.data.status === "moved" && moved.data.user.email).toBe("second@example.com");
+  });
+
+  it("refuses a move link from an earlier request as stale for an unverified account too, whose one link goes to the new address", async () => {
+    const built = scene([userRow({ emailVerifiedAt: null })]);
+    const earlier = await requestAt(built, "first@example.com", AT);
+    const newer = await requestAt(built, "second@example.com", LATER);
+    expect(await built.flow.confirm(earlier, LATER + 1)).toEqual({ ok: false, error: "stale" });
+    expect((await built.flow.confirm(newer, LATER + 2)).ok).toBe(true);
+    expect(built.users.rows[0]?.email).toBe("second@example.com");
+  });
+
+  it("refuses every link still outstanding as stale once a change completes, at either stage", async () => {
+    const built = scene();
+    const earlierApprove = await requestAt(built, "first@example.com", AT);
+    const earlierMove = await forwardedFrom(built, await requestAt(built, "second@example.com", LATER), LATER + 1);
+    const newer = await requestAt(built, "third@example.com", LATER + AUTH_EMAIL_CHANGE_COOLDOWN_MS);
+    const newerMove = await forwardedFrom(built, newer, LATER + AUTH_EMAIL_CHANGE_COOLDOWN_MS + 1);
+    expect((await built.flow.confirm(newerMove, LATER + AUTH_EMAIL_CHANGE_COOLDOWN_MS + 2)).ok).toBe(true);
+
+    const after = LATER + AUTH_EMAIL_CHANGE_COOLDOWN_MS + 3;
+    expect({
+      approve: await built.flow.confirm(earlierApprove, after),
+      move: await built.flow.confirm(earlierMove, after),
+      writes: built.users.writes.map((write) => write.email),
+    }).toEqual({ approve: { ok: false, error: "stale" }, move: { ok: false, error: "stale" }, writes: ["third@example.com"] });
+  });
+
+  it("refuses a link naming the request the row still holds, once the address it was minted against has moved", async () => {
+    const built = scene();
+    const move = await forwardedFrom(built, await requestAt(built, "new@example.com", AT), AT + 1);
+    expect((await built.flow.confirm(move, AT + 2)).ok).toBe(true);
+    expect(built.users.rows[0]?.emailChangeRequestedAt).toBe(AT);
+
+    const sealed = (stage: string) =>
+      encodeAuthToken(ring, "identity", payloadOf(stage, USER_ID, "person@example.com", STAMP, "other@example.com"), TTL_MS, { now: AT });
+    expect(await built.flow.confirm(await sealed("approve"), AT + 3)).toEqual({ ok: false, error: "stale" });
+    expect(await built.flow.confirm(await sealed("move"), AT + 4)).toEqual({ ok: false, error: "stale" });
+    expect(built.users.writes.map((write) => write.email)).toEqual(["new@example.com"]);
+  });
+
+  it("refuses an approve or a move link as stale when the account has no change request outstanding, writing and mailing nothing", async () => {
+    const built = scene();
+    expect(built.users.rows[0]?.emailChangeRequestedAt).toBeNull();
+    const sealed = (stage: string) =>
+      encodeAuthToken(ring, "identity", payloadOf(stage, USER_ID, "person@example.com", STAMP, "new@example.com"), TTL_MS, { now: AT });
+    expect({
+      approve: await built.flow.confirm(await sealed("approve"), AT + 1),
+      move: await built.flow.confirm(await sealed("move"), AT + 2),
+      writes: built.users.writes,
+      mailed: built.mail.sent.length + built.scheduled.length,
+    }).toEqual({ approve: { ok: false, error: "stale" }, move: { ok: false, error: "stale" }, writes: [], mailed: 0 });
+  });
+
+  it("carries an address holding the separator, spaces and another field's encoding as one field, landing exactly that address", async () => {
+    const address = `x ${payloadOf("move", OTHER_ID)} .y@example.com`;
+    const built = scene([userRow(), userRow({ id: OTHER_ID, email: "other@example.com", emailKey: "other@example.com" })]);
+    const approve = await requestAt(built, address, AT);
+    expect(await built.flow.inspect(approve, AT + 1)).toEqual({ ok: true, data: { stage: "approve", address } });
+
+    const move = await forwardedFrom(built, approve, AT + 2);
+    expect(await built.flow.inspect(move, AT + 3)).toEqual({ ok: true, data: { stage: "move", address } });
+    expect((await built.flow.confirm(move, AT + 4)).ok).toBe(true);
+    expect(built.users.writes).toEqual([{ id: USER_ID, email: address, emailKey: address.toLowerCase() }]);
+  });
+
+  it("sends the same mails as before: the approve link to the held address, the move link to the new one, the notice to the old", async () => {
+    const built = scene();
+    const move = await forwardedFrom(built, await requestAt(built, "new@example.com", AT), AT + 500);
+    await built.flow.confirm(move, AT + 1_000);
+    await Promise.all(built.scheduled);
+    const confirmUrl = "https://example.com/account/email/confirm?token=";
+    expect(
+      built.mail.sent.map((message) =>
+        message.kind === "email-change"
+          ? { to: message.to, kind: message.kind, link: message.url.startsWith(confirmUrl), expiresAt: message.expiresAt }
+          : message,
+      ),
+    ).toEqual([
+      { to: "person@example.com", kind: "email-change", link: true, expiresAt: AT + TTL_MS },
+      { to: "new@example.com", kind: "email-change", link: true, expiresAt: AT + 500 + TTL_MS },
+      { to: "person@example.com", kind: "security-event", notice: { type: "email-changed", factorKind: null, at: AT + 1_000 } },
+    ]);
   });
 });
 
@@ -677,7 +876,13 @@ describe("createEmailChangeFlow — inspecting a link", () => {
         },
       },
     );
-    const token = await encodeAuthToken(ring, "identity", `approve ${USER_ID} new@example.com`, TTL_MS, { now: AT });
+    const token = await encodeAuthToken(
+      ring,
+      "identity",
+      payloadOf("approve", USER_ID, "person@example.com", String(AT), "new@example.com"),
+      TTL_MS,
+      { now: AT },
+    );
     expect(await built.flow.inspect(token, AT + 500)).toEqual({ ok: true, data: { stage: "approve", address: "new@example.com" } });
   });
 
@@ -694,8 +899,22 @@ describe("createEmailChangeFlow — inspecting a link", () => {
     const cases = [
       { name: "altered", token: `${token.slice(0, -2)}${token.slice(-2) === "AA" ? "AB" : "AA"}` },
       { name: "padded", token: `${token}=` },
-      { name: "foreign ring", token: await encodeAuthToken(otherRing, "identity", `move ${USER_ID} evil@example.com`, TTL_MS, { now: AT }) },
-      { name: "wrong purpose", token: await encodeAuthToken(ring, "verify", `move ${USER_ID} evil@example.com`, TTL_MS, { now: AT }) },
+      {
+        name: "foreign ring",
+        token: await encodeAuthToken(
+          otherRing,
+          "identity",
+          payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"),
+          TTL_MS,
+          { now: AT },
+        ),
+      },
+      {
+        name: "wrong purpose",
+        token: await encodeAuthToken(ring, "verify", payloadOf("move", USER_ID, "person@example.com", String(AT), "evil@example.com"), TTL_MS, {
+          now: AT,
+        }),
+      },
       { name: "empty", token: "" },
     ];
     for (const { name, token: candidate } of cases) {
@@ -703,9 +922,9 @@ describe("createEmailChangeFlow — inspecting a link", () => {
     }
   });
 
-  it("refuses a payload with no stage, no address, or a stage it did not write", async () => {
+  it("refuses a payload with a field missing or extra, a field not in canonical base64url, a stage it did not write, a stamp that is not a whole number, or the space-separated format links carried before", async () => {
     const built = scene();
-    for (const payload of [USER_ID, `${USER_ID} new@example.com`, `move ${USER_ID}`, `move ${USER_ID} `, `verify ${USER_ID} new@example.com`]) {
+    for (const payload of MALFORMED_PAYLOADS) {
       const malformed = await encodeAuthToken(ring, "identity", payload, TTL_MS, { now: AT });
       expect(`${payload}: ${JSON.stringify(await built.flow.inspect(malformed, AT + 1_000))}`).toBe(
         `${payload}: {"ok":false,"error":"unrecognised"}`,

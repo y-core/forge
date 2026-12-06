@@ -54,7 +54,7 @@ import { buildRequest, createTestContext, fakeKV } from "@y-core/forge/testing";
 const c = createTestContext(buildRequest("/settings", { formData: { theme: "dark" } }), { env: { SETTINGS_KV: fakeKV() } });
 ```
 
-`definePage`, `defineAction` and `rateLimit` write their records to the context's request logger, so under that default they log nothing.
+`definePage`, `defineAction` and `createRateLimiter` write their records to the context's request logger, so under that default they log nothing.
 
 Pass `logger` when the assertion is about what was logged. `captureLogs()` returns a `logger` whose records collect in `records`. They are redacted
 the way a production logger's are, and the records of child loggers are included:
@@ -69,7 +69,7 @@ expect(capture.records.map((record) => record.message)).toEqual(["admin.viewed"]
 ```
 
 A logger the app builds for itself, such as `createD1Client`'s, takes `capture.logger` through its own `logger` option. `capture.channel` is
-the same sink as a bare `LogChannel`, for `requestLogger({ channels: () => [capture.channel] })`.
+the same sink as a bare `LogChannel`, for `createRequestLogger({ channels: () => [capture.channel] })`.
 
 Pass `executionCtx` when the assertion is about `waitUntil`: `collectExecutionContext()` keeps each deferred promise in `pending` and awaits
 them through `drain()`. `mockExecutionContext()` drops them, so pass it only when the test ignores deferred work.
@@ -111,10 +111,10 @@ A spec that goes through the app's composition root logs through the request log
 
 ```ts
 import { applyMiddlewareChain, createApp } from "@y-core/forge/app";
-import { consoleChannel, type LogChannel } from "@y-core/forge/logging";
+import { createConsoleChannel, type LogChannel } from "@y-core/forge/logging";
 import { NONCE } from "@y-core/forge/security";
 
-export function buildApp(logChannels: () => LogChannel[] = () => [consoleChannel()]) {
+export function buildApp(logChannels: () => LogChannel[] = () => [createConsoleChannel()]) {
   return createApp<Bindings>({
     middleware: (app) =>
       applyMiddlewareChain(app, {
@@ -142,7 +142,7 @@ expect(capture.records.map((record) => record.message)).toContain("request.compl
 ```
 
 The app chooses the parameter's name and shape. Build any other logger the app constructs, such as the one it hands `createD1Client`, from the same
-channels. `authRequestServices` logs its flows through the request logger, so these channels reach its records too.
+channels. `createAuthRequestServices` logs its flows through the request logger, so these channels reach its records too.
 
 ---
 
@@ -464,7 +464,7 @@ const served = await serveWorker({ config: "./wrangler.jsonc", entry: "./tests/w
 ```
 
 The Worker is served strict, as it deploys. Every `#relax/*` import resolves to its strict module, so an absent rate limiter answers 503 and
-Turnstile refuses Cloudflare's testing secrets. A spec that drives a journey through a relaxation — a sign-in or a contact form submitted with the
+Turnstile throws on Cloudflare's testing secrets. A spec that drives a journey through a relaxation — a sign-in or a contact form submitted with the
 testing sitekey — passes `dev: true` to serve the Worker as `forge cf dev` builds it. Opt in per harness, only where the spec needs it:
 
 ```ts

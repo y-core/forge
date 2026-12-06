@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { TURNSTILE_TEST_KEYS } from "./turnstile-keys";
+import { TURNSTILE_TEST_KEYS } from "./turnstile-keys.dev";
 
 describe("TURNSTILE_TEST_KEYS", () => {
   it("carries Cloudflare's published testing keys and dummy token, by outcome", () => {

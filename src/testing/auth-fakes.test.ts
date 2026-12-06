@@ -181,6 +181,19 @@ describe("fakeAuthD1 through the challenge store", () => {
     const again = await store.take("ceremony");
     expect(again.ok && again.data).toBeNull();
   });
+
+  it("peeks a live challenge as often as asked without spending it, and peeks a lapsed one as nothing", async () => {
+    const store = stores(ACCOUNTS).challenges;
+    await store.put("live", { challenge: "c1", sessionId: "s1" }, 300);
+    await store.put("lapsed", { challenge: "c2", sessionId: "s2" }, 0);
+    const answers = [await store.peek("live"), await store.peek("live"), await store.take("live"), await store.peek("lapsed")];
+    expect(answers.map((answer) => answer.ok && answer.data)).toEqual([
+      { challenge: "c1", sessionId: "s1" },
+      { challenge: "c1", sessionId: "s1" },
+      { challenge: "c1", sessionId: "s1" },
+      null,
+    ]);
+  });
 });
 
 describe("fakeAuthD1 through the nonce store", () => {
@@ -387,12 +400,50 @@ describe("fakeAuthD1 through the session store", () => {
     expect({ returned: step.ok && step.data.length, held }).toEqual({ returned: 2, held: [false, false, true] });
   });
 
-  it("deletes every row of a user whose address moves", async () => {
+  it("deletes every row of a user whose address moves, and reads the account at its new address", async () => {
     const { sessions, users } = sessionStores();
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
     await sessions.create({ tokenHash: OTHER, ...live }, null);
-    await users.changeEmail(ADA, "moved@example.com", "moved@example.com", 2_000);
+    await users.claimEmailChange(ADA, 1_000, 300_000);
+    expect(
+      await users.changeEmail(ADA, "moved@example.com", "moved@example.com", 2_000, { emailKey: "ada@example.com", requestedAt: 1_000 }),
+    ).toEqual(ok(true));
     expect([await sessions.resolve(TOKEN, 2_000), await sessions.resolve(OTHER, 2_000)]).toEqual([ok(null), ok(null)]);
+    const found = await users.findById(ADA);
+    expect(found.ok && [found.data?.email, found.data?.emailKey, found.data?.emailVerifiedAt, found.data?.emailChangeRequestedAt]).toEqual([
+      "moved@example.com",
+      "moved@example.com",
+      2_000,
+      1_000,
+    ]);
+  });
+
+  it("moves nothing and keeps every row when the account no longer holds the address key or request stamp named", async () => {
+    const { sessions, users } = sessionStores();
+    await sessions.create({ tokenHash: TOKEN, ...live }, null);
+    await users.claimEmailChange(ADA, 1_000, 300_000);
+    const moves = [
+      await users.changeEmail(ADA, "moved@example.com", "moved@example.com", 2_000, { emailKey: "ada@example.com", requestedAt: 999 }),
+      await users.changeEmail(ADA, "moved@example.com", "moved@example.com", 2_000, { emailKey: "other@example.com", requestedAt: 1_000 }),
+    ];
+    const resolved = await sessions.resolve(TOKEN, 2_000);
+    expect({ moves, held: resolved.ok && resolved.data !== null }).toEqual({ moves: [ok(false), ok(false)], held: true });
+  });
+
+  it("moves nothing and keeps every row for an account that never claimed a change, as a NULL stamp matches no bound value", async () => {
+    const { sessions, users } = sessionStores();
+    await sessions.create({ tokenHash: TOKEN, ...live }, null);
+    const moved = await users.changeEmail(ADA, "moved@example.com", "moved@example.com", 2_000, {
+      emailKey: "ada@example.com",
+      requestedAt: 1_000,
+    });
+    const resolved = await sessions.resolve(TOKEN, 2_000);
+    const found = await users.findById(ADA);
+    expect({ moved, held: resolved.ok && resolved.data !== null, email: found.ok && found.data?.email }).toEqual({
+      moved: ok(false),
+      held: true,
+      email: "Ada@Example.com",
+    });
   });
 
   it("deletes every row of a user whose factors an administrator resets", async () => {

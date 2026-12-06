@@ -7,8 +7,9 @@ audience: consumer
 # HTMX integration
 
 > Owns the rulings behind forge's server-side HTMX surface — the trust posture on emitted attribute values, the ruling that `isHxRequest` is **not**
-> a security boundary (§7), which attribute forge marks as inherited (§9), and how a handler tells a page request from a fragment request (§10). The
-> exports, their signatures, and every usage example are owned by `src/render/htmx/README.md`.
+> a security boundary (§7), which attribute forge marks as inherited (§9), how a handler tells a page request from a fragment request (§10), and why
+> a response that read an htmx header varies on it (§11). The exports, their signatures, and every usage example are owned by
+> `src/render/htmx/README.md`.
 >
 > Reader: a developer who emits `hx-*` attributes from a handler or a component, or who reviews whether one is safe.
 >
@@ -21,13 +22,15 @@ audience: consumer
 ## 0. Quick Reference
 
 - §7 Trust posture — developers supply selectors and JSON values: why trust is the only defense for them
-- §7a URL-valued hx attributes are deliberately unsanitized: why `"#"` is the wrong refusal here, why `bindAttr` removes a request attribute bound
-  to a script URL instead, and the runtime layers beneath that reason
-- §7b Evaluated htmx attributes run as script: `hx-on:*`, `js:`-prefixed values and trigger filters — the construction rule, the CSP and
-  Trusted Types beneath it, and why `hx-on:*` stays untyped
+- §7a URL-valued hx attributes are never rewritten: why `"#"` is the wrong refusal here, why the renderer and `bindAttr` remove a request attribute
+  carrying a script URL instead, and the runtime layers beneath that reason
+- §7b Evaluated htmx attributes run as script: `hx-on:*`, `js:`-prefixed values and trigger filters — the construction rule, why the renderer drops
+  every `hx-on` spelling, and the CSP and Trusted Types beneath it
 - §8 The form-independent sync default: why `closest form` is not a safe default
 - §9 Inheritance is explicit — hxAttrs emits hx-boost:inherited: the one attribute forge marks as reaching descendants
 - §10 A page or a fragment — `isPartial` reads `HX-Request-Type`: why a history restore needs a page, and what an absent value means
+- §11 Responses vary on the htmx headers they read: why `isHxRequest` and `isPartial` queue `Vary`, and what the other accessors leave to the
+  handler
 
 ---
 
@@ -53,24 +56,27 @@ The URL-valued props those same helpers forward — `get`, `post` and the rest �
 obligation for a different reason.
 
 **`isHxRequest` is a UX routing hint and never a security boundary**, because `HX-Request` is a header any caller can set: it decides _how to
-render_, never _whether the caller is allowed_. Neither it nor the attribute values substitute for `originProtection`/`crossOriginProtection` and
-the app's CSRF policy on mutation routes.
+render_, never _whether the caller is allowed_. Neither it nor the attribute values substitute for
+`createOriginProtection`/`createCrossOriginProtection` and the app's CSRF policy on mutation routes.
 
-### 7a. URL-valued hx attributes are deliberately unsanitized
+### 7a. URL-valued hx attributes are never rewritten
 
 The URL-valued htmx props — the request verbs, `pushUrl` and `replaceUrl` — carry addresses rather than selectors, so §7's argument does not reach
-them: escaping a URL does not break it, and a sanitizer would not corrupt a legitimate value. They are nonetheless emitted verbatim. The attribute
-names the JSX renderer routes through `safeUrl` are owned by `src/render/jsx/render-to-string.ts`, and no `hx-*` name is among them. **That is a
-decision, not an oversight, and the reason is what `safeUrl` does on rejection.**
+them: escaping a URL does not break it, and a sanitizer would not corrupt a legitimate value. They are nonetheless emitted verbatim or not at all.
+The attribute names the JSX renderer routes through `safeUrl` are owned by `src/render/jsx/render-to-string.ts`, and no `hx-*` name is among them.
+**That is a decision, not an oversight, and the reason is what `safeUrl` does on rejection.**
 
 **`safeUrl` maps a rejected URL to `"#"`, and `"#"` is not inert on an `hx-*` attribute**: on an `hx-get` it names the current page, so htmx would
 issue a real request and swap the response, turning a loud refusal into a silent wrong success.
 
-**A request attribute driven by a signal is removed while its value is a script URL, and never collapsed to `"#"`**, because a signal seeded from
-`data-island-state` is as reachable as a request parameter. `bindAttr` owns which attributes and spellings it tests. Removal fails closed where
-`"#"` would fail open, and the next safe value writes the attribute back.
+**A request attribute whose value is a script URL is removed, and never collapsed to `"#"`.** The JSX renderer drops one at render time, and
+`bindAttr` removes one driven by a signal, because a signal seeded from `data-island-state` is as reachable as a request parameter. Both apply
+`isBoundScriptUrl` (`src/ui/contracts/bind-contract.ts`), which owns the test: every spelling of a request verb, `data-hx-` and the `:inherited`
+and `:append` suffixes included, whose value begins `js:` or `javascript:` once whitespace and control characters are stripped. `hx-push-url` and
+`hx-replace-url` are outside it and render verbatim. Removal fails closed where `"#"` would fail open, and the next safe value writes a bound
+attribute back.
 
-Further runtime layers sit **underneath** that reason. Neither is the control, and neither would justify the attributes being unsanitized on its
+Further runtime layers sit **underneath** that removal. Neither is the control, and neither would justify the attributes being unsanitized on its
 own:
 
 - **`forge-htmx` refuses a request URL that begins `js:` or `javascript:`.** htmx 4 evaluates such a URL as script instead of fetching it, so the
@@ -82,7 +88,8 @@ own:
   at all.
 
 The caller's obligation is therefore identical to §7's even though the argument differs. What changes is the remedy available when that obligation
-is broken. For a selector no remedy exists. For a URL a remedy exists, and the reason above rejects it.
+is broken. For a selector no remedy exists. For a URL the reason above rejects `"#"`, and removal reaches only a script URL, so a hostile
+same-origin path still reaches the request builder.
 
 <!-- rule:forge-render-url-attrs-no-hx --> `src/render/jsx/render-to-string.test.ts` pins the exclusion: an element that carries one value on both
 `href` and `hx-push-url` renders `href="#"` beside an unchanged `hx-push-url`. The assertion fails the moment the two are treated alike.
@@ -99,8 +106,8 @@ it is script, and the only thing that decides whether it is safe is who wrote it
   the type surface tells the two forms apart.
 - **An `hx-trigger` filter in square brackets, and an `hx-confirm` whose value begins `js:`.** Each is an expression that htmx evaluates when the
   trigger fires.
-- **A verb attribute whose URL begins `js:` or `javascript:`.** `forge-htmx` refuses it before htmx evaluates it (§7a), so the rule below is not the
-  only thing standing in front of it.
+- **A verb attribute whose URL begins `js:` or `javascript:`.** The renderer drops it and `forge-htmx` refuses it before htmx evaluates it (§7a),
+  so the rule below is not the only thing standing in front of it.
 
 <!-- rule:forge-htmx-evaluated-literal --> Literal authorship is the one control, and it is the same for each. It is not a stronger version of §7's
 trust obligation. It is the same obligation at the point where it carries the most weight, because here a broken obligation is direct evaluation
@@ -108,10 +115,14 @@ rather than a misrouted swap.
 
 **`hxAttrs` cannot emit a `js:` value** — its `values` and `headers` are JSON-encoded (`src/render/htmx/htmx-attrs.ts`) — so the exposure is a
 hand-written attribute. `<Form>` likewise refuses to merge a CSRF token into an `hx-headers` value it cannot parse as JSON (`src/ui/core/form.tsx`).
+The renderer emits a hand-written one as a raw string. That exemption is listed in [`FORGE_REVIEW.md`][fr-6] §6, the other half of the record that
+[`BOUNDARIES.md`][b-5c] §5c requires.
 
-**The renderer emits `hx-on:*` verbatim.** The JSX renderer's `on*` filter drops attributes whose lowercased name begins `on`, and `hx-on:click`
-deliberately falls outside it. Escaping does not help, because htmx reads the attribute after the parser decodes entities. The exemption is listed
-in [`FORGE_REVIEW.md`][fr-6] §6, the other half of the record that [`BOUNDARIES.md`][b-5c] §5c requires.
+**The renderer drops every `hx-on` spelling, as it drops a bare `on*` name.** `hx-on:click`, `hx-on-click`, `hx-on::load`, `hx-on_click`, a bare
+`hx-on` and each `data-hx-on` form are dropped in any casing, by the same `isHandlerAttr` (`src/ui/contracts/bind-contract.ts`) through which
+`bindAttr` refuses them. Escaping could not make an emitted one safe, because htmx reads the attribute after the parser decodes entities, so the
+name is all a renderer can judge. No prop or option restores one: markup written through `rawHtml` or `SafeHtml` is the trusted bypass, and an
+`hx-on` handler there answers to the construction rule above alone. A custom htmx `config.prefix` other than `data-hx-` is outside the drop.
 
 A CSP without `'unsafe-eval'` is the **second** layer — a backstop, not a permission model. htmx compiles an `hx-on:*` body with `new Function`,
 which only `'unsafe-eval'` permits. By default, forge's emitted policy carries that source in no directive. The **string** `'unsafe-eval'` is
@@ -128,9 +139,9 @@ Under enforced Trusted Types it is refused even with `UNSAFE_EVAL`, because `for
 ([`SECURITY_HARDENING.md`][sh-2g] §2g). A `<script>` in swapped content passes through the policy's `createScript`, and the default CSP refuses it
 unless nonced.
 
-<!-- rule:forge-jsx-no-hx-on-type --> **The absence from the JSX attribute types is not a guard.** TypeScript does not check a JSX attribute whose
-name contains a hyphen (§9), so `hx-on:click` compiles on any element today. Typing it would add autocomplete and no check.
-`src/render/jsx/render-to-string.test.ts` asserts that `hx-on:click` renders verbatim.
+<!-- rule:forge-jsx-no-hx-on-type --> **The JSX attribute types leave `hx-on` out, because the renderer drops it.** TypeScript does not check a JSX
+attribute whose name contains a hyphen (§9), so `hx-on:click` still compiles on any element; typing it would advertise an attribute that never
+renders. `src/render/jsx/render-to-string.test.ts` asserts that every `hx-on` spelling is dropped.
 
 ---
 
@@ -167,6 +178,21 @@ only `partial` reads as a fragment, and an absent or unrecognized value reads as
 
 **`isPartial` is a rendering hint on the same terms as `isHxRequest`** (§7). `HX-Request-Type` is a header the client sets, so it decides how to
 render and never whether the caller is allowed.
+
+---
+
+## 11. Responses vary on the htmx headers they read
+
+**`isHxRequest` and `isPartial` queue `Vary` for the htmx headers they read**, because one URL answers both a page and a fragment, and a cache keyed
+on the URL alone serves whichever it stored. A `private` page is still kept by the browser's HTTP cache and back-forward cache, so the default page
+`scope` does not prevent it. `isHxRequest` queues `HX-Request`, and `isPartial` queues `HX-Request` and `HX-Request-Type` on every call, an
+htmx-less request included, because the page it answers is a variant too. The value rides the pending-header channel
+([`SECURITY_HARDENING.md`][sh-2a] §2a), so it reaches the response whichever builder made it, and it is appended to a `Vary` the response or
+`createCors()` already set.
+
+**A handler that branches on any other htmx header sets `Vary` for it itself.** `isBoosted`, `hxSource`, `hxTarget` and `hxCurrentUrl` queue
+nothing, and `readHxRequest` queues only `HX-Request`. A `definePage` with `cache` adds both htmx names on its own, so a cached page varies even
+when its view reads the headers directly. `src/render/htmx/htmx-headers.test.ts` and `src/app/forge-app.test.ts` pin the behavior.
 
 ---
 

@@ -4,8 +4,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
-import { attrOf, tagOf, textOf } from "../web.fixture";
-import { ApprovalView } from "./approval";
+import { attrOf, attrsOf, elementOf, tagOf, textOf } from "../web.fixture";
+import { ApprovalView, AUTH_APPROVAL_ID } from "./approval";
 import type { ApprovalViewProps } from "./types";
 
 function prompt(props: Partial<ApprovalViewProps> = {}) {
@@ -45,6 +45,26 @@ describe("ApprovalView", () => {
       before: html.indexOf('data-sitekey="site-key"') < html.indexOf('data-ref="approval-submit"'),
       absent: tagOf(await prompt(), 'data-sitekey="site-key"'),
     }).toEqual({ widget: "approval", before: true, absent: "" });
+  });
+
+  it("submits over htmx into its own card beside the submit-mode challenge, keeping the native action", async () => {
+    const html = await prompt({ turnstile: { siteKey: "site-key", action: "approval" } });
+    const form = attrsOf(html, 'data-slot="form"');
+    expect({
+      action: form.action,
+      post: form["hx-post"],
+      target: form["hx-target"],
+      swap: form["hx-swap"],
+      card: attrsOf(html, 'data-slot="card"').id,
+      challenge: attrOf(elementOf(html, "form", 'data-slot="form"'), 'data-sitekey="site-key"', "data-challenge"),
+    }).toEqual({
+      action: "/approve?next=%2Fadmin",
+      post: "/approve?next=%2Fadmin",
+      target: `#${AUTH_APPROVAL_ID}`,
+      swap: "outerHTML",
+      card: "auth-approval",
+      challenge: "submit",
+    });
   });
 
   it("takes its heading level and its width from the host page", async () => {

@@ -114,16 +114,28 @@ export async function createPasskeyKeyPair(algorithm: AuthAlgorithm): Promise<Pa
   };
 }
 
-/** Builds one authenticator-data blob, with the attested credential segment when a key is supplied. @internal */
-export async function fakeAuthenticatorData(fixture: AuthenticatorDataFixture): Promise<Uint8Array<ArrayBuffer>> {
+/** What an authenticator-data fixture carries after its last segment: the extensions map, written as given. */
+type WithExtensions = { readonly extensions?: Map<CeremonyCborValue, CeremonyCborValue> };
+
+/** Builds one authenticator-data blob, the attested segment and then the extensions map each when supplied. @internal */
+export async function fakeAuthenticatorData(fixture: AuthenticatorDataFixture & WithExtensions): Promise<Uint8Array<ArrayBuffer>> {
   const header = [...(await sha256(fixture.rpId)), fixture.flags];
   const counter = new Uint8Array(4);
   new DataView(counter.buffer).setUint32(0, fixture.signCount ?? 0, false);
-  if (!fixture.credentialId || !fixture.cosePublicKey) return new Uint8Array([...header, ...counter]);
+  const extensions = fixture.extensions ? [...ceremonyCborEncode(fixture.extensions)] : [];
+  if (!fixture.credentialId || !fixture.cosePublicKey) return new Uint8Array([...header, ...counter, ...extensions]);
 
   const length = new Uint8Array(2);
   new DataView(length.buffer).setUint16(0, fixture.credentialId.byteLength, false);
-  return new Uint8Array([...header, ...counter, ...new Uint8Array(16).fill(0x11), ...length, ...fixture.credentialId, ...fixture.cosePublicKey]);
+  return new Uint8Array([
+    ...header,
+    ...counter,
+    ...new Uint8Array(16).fill(0x11),
+    ...length,
+    ...fixture.credentialId,
+    ...fixture.cosePublicKey,
+    ...extensions,
+  ]);
 }
 
 /** Builds one `clientDataJSON` blob, exactly as the browser would serialise it. @internal */
@@ -132,13 +144,14 @@ export function fakeClientData(fields: { type: string; challenge: string; origin
 }
 
 /** Builds the registration credential a browser would post for one ceremony. @internal */
-export async function fakePasskeyRegistration(fixture: PasskeyRegistrationFixture): Promise<PasskeyRegistrationCredential> {
+export async function fakePasskeyRegistration(fixture: PasskeyRegistrationFixture & WithExtensions): Promise<PasskeyRegistrationCredential> {
   const authData = await fakeAuthenticatorData({
     rpId: fixture.rpId,
-    flags: fixture.flags ?? PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at,
+    flags: fixture.flags ?? PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at | (fixture.extensions ? PASSKEY_FLAG.ed : 0),
     ...(fixture.signCount === undefined ? {} : { signCount: fixture.signCount }),
     credentialId: fixture.credentialId,
     cosePublicKey: fixture.key.cosePublicKey,
+    ...(fixture.extensions ? { extensions: fixture.extensions } : {}),
   });
   const attestation = ceremonyCborEncode(
     new Map<CeremonyCborValue, CeremonyCborValue>([

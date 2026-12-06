@@ -42,6 +42,18 @@ export async function signedUp(db: TestD1, at: number, account: { verifiedAt?: n
   return created.data.id;
 }
 
+/** Claims an address change for `userId` at `at`, answering the address key and request stamp a link minted then would carry. */
+export async function claimedEmailChange(db: TestD1, userId: string, at: number): Promise<{ emailKey: string; requestedAt: number }> {
+  const users = createUserStore(createD1Client(db.binding));
+  const found = await users.findById(userId);
+  if (!found.ok) throw found.error;
+  if (!found.data) throw new Error(`claimedEmailChange: no account ${userId}`);
+  const claimed = await users.claimEmailChange(userId, at, 60_000);
+  if (!claimed.ok) throw claimed.error;
+  if (!claimed.data) throw new Error(`claimedEmailChange: the cooldown refused ${userId}`);
+  return { emailKey: found.data.emailKey, requestedAt: at };
+}
+
 export interface SessionRow {
   tokenHash: Uint8Array<ArrayBuffer>;
   userId: string;

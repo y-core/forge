@@ -32,17 +32,17 @@ function bindHref(leaf: Route): (...args: Parameters<Route["href"]>) => string {
 }
 
 /** Reads every href back off a built route map, so no path literal is written twice. @public */
-export function authPaths<routes extends RouteMap>(routeMap: routes): AuthPathMap<routes> {
+export function createAuthPaths<routes extends RouteMap>(routeMap: routes): AuthPathMap<routes> {
   const paths: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(routeMap)) {
-    paths[name] = value instanceof Route ? bindHref(value) : authPaths(value);
+    paths[name] = value instanceof Route ? bindHref(value) : createAuthPaths(value);
   }
   return paths as AuthPathMap<routes>;
 }
 
 // Total over the kinds a user enrols in deliberately — email-OTP's enrolment is a verified address
 // and has no page — so a chain wired from this cannot own an enrolment it has nowhere to send.
-/** Every enrolment page `authRoutes` mounts, keyed by the factor kind it enrols. @public */
+/** Every enrolment page `defineAuthRoutes` mounts, keyed by the factor kind it enrols. @public */
 export function authEnrolmentPaths(paths: AuthEntryPaths): AuthEnrolmentPaths {
   return { kinds: { passkey: paths.enrol.passkey(), "totp-app": paths.enrol.totp() } };
 }

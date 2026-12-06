@@ -6,8 +6,7 @@ import { createRoutes, Route } from "@remix-run/fetch-router/routes";
 import { Forge } from "../../../src/app/forge-app";
 import { createHandlerFactory } from "../../../src/app/handler-factory";
 import { importKeyRing } from "../../../src/crypto/keyring/ring";
-import { csrfMintStage, mintCsrf } from "../../../src/form/csrf";
-import { TURNSTILE_TEST_KEYS } from "../../../src/form/turnstile-keys";
+import { createCsrfMintStage, mintCsrf } from "../../../src/form/csrf";
 import { v } from "../../../src/validation/validation";
 
 interface Env {
@@ -33,7 +32,7 @@ const routes = createRoutes({
 
 const app = new Forge<Env>();
 
-app.use("/api/*", csrfMintStage({ ring: (bindings: Env) => importKeyRing([bindings.CSRF_SECRET]), subject: false, maxBytes: MAX_BYTES }));
+app.use("/api/*", createCsrfMintStage({ ring: (bindings: Env) => importKeyRing([bindings.CSRF_SECRET]), subject: false, maxBytes: MAX_BYTES }));
 
 app.map(
   routes,
@@ -49,7 +48,7 @@ app.map(
       guarded: defineAction(routes.guarded, {
         schema: ContactSchema,
         maxBytes: MAX_BYTES,
-        turnstile: { secretKey: () => TURNSTILE_TEST_KEYS.secret.pass, verify: () => ({ expectedHostname: "example.com" }) },
+        turnstile: { action: "guarded", secretKey: () => "workers-form-secret", expectedHostname: () => "example.com" },
         handle: (data) => new Response(`<p>Thanks, ${data.name}.</p>`, { headers: { "content-type": "text/html" } }),
       }),
     },

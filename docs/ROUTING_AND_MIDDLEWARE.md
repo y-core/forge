@@ -28,7 +28,7 @@ audience: consumer
 - §2 Page and action route patterns: the handler factories
 - §2a Full-Page Routes with definePage: loader, view, the render state, and the optional schema
 - §2b Action-Only Routes with defineAction: the handle terminal step and the derive-only drop rule
-- §2c Health Check Route with healthCheck: the bare-handler case
+- §2c Health routes — serveLiveness and createHealthCheck: the public liveness route, the deep route's required access, and its 30-second hold
 - §2d The shared submission pipeline: one sequence, two terminal steps, and where the builders diverge
 - §2e A page or action names its route: the handler factory's route argument, and why the builders come only from the factory
 - §3 Middleware composition and ordering: global versus route-level
@@ -48,7 +48,7 @@ audience: consumer
 - §5c View — definePage Render Function: no I/O in a view
 - §5d The AppContext Surface: what a handler reads from `c`
 - §6 The page shell: one registered document shell, and why a mountable takes no chrome options
-- §6a Registering a shell: `createApp({ shell })`, `pageShell`, and the bare floor
+- §6a Registering a shell: `createApp({ shell })`, `createPageShell`, and the bare floor
 - §6b A mountable takes no Chrome options: the ruling, and the generics it removes
 - §6c Fragments never reach the shell: the rule `renderShell` makes structural
 - §6d The meta descriptor: a typed shape rather than a merged tag array, and what renders it
@@ -142,8 +142,8 @@ a route-pattern upgrade.
 
 ## 2. Page and action route patterns
 
-A route's handler comes from `@y-core/forge/app` — `definePage` and `defineAction` from the app's `createHandlerFactory` (§2e), or `healthCheck` —
-or is any plain `(c: AppContext<Bindings>) => Response`.
+A route's handler comes from `@y-core/forge/app` — `definePage` and `defineAction` from the app's `createHandlerFactory` (§2e), or `serveLiveness`
+and `createHealthCheck` — or is any plain `(c: AppContext<Bindings>) => Response`.
 
 ### 2a. Full-page routes with `definePage`
 
@@ -156,7 +156,7 @@ safe method — `OPTIONS`, `TRACE` — runs neither `action` nor `loader`.** On 
 page, so it gets the app's method-mismatch answer (§1e): the `404` by default, a `405` under `"advertise"`. On a page mapped to `ANY`, the page
 answers its own `405` with `Allow`, in either mode. Each `405` is plain text with the baseline hardening headers, the `404` is the app's `notFound`
 answer, and none carries the page's `cache` or `headers`. The guards in front of a page admit
-every safe method unchecked: `originProtection` and `requireFreshStepUp` read the shared set in `http/method`. The CSRF policy, deliberately
+every safe method unchecked: `createOriginProtection` and `requireFreshStepUp` read the shared set in `http/method`. The CSRF policy, deliberately
 stricter, exempts only `GET` and `HEAD`. A page treating `OPTIONS` as a mutation would therefore run its action past the origin and step-up checks.
 
 **Declaring a `schema` puts `action` behind the shared submission pipeline (§2d), with no way around it.** Only a passing body reaches `action`, as
@@ -188,10 +188,26 @@ field, which a strict schema refuses, pointing at the missing middleware instead
 always drops the default field name makes an unguarded route look guarded and still breaks a route that renamed the field; **a blanket `403`** on
 the variable's absence refuses routes that legitimately run no CSRF guard, and claims a token was checked and rejected when none was.
 
-### 2c. Health check route with `healthCheck`
+### 2c. Health routes — `serveLiveness` and `createHealthCheck`
 
-**`healthCheck` is already a `RequestHandler`, so register it as a bare handler** with no surrounding route middleware; its TSDoc holds the
-response it answers.
+**A health check is two routes, each a bare handler with no route middleware.** `serveLiveness` answers a constant `200` and runs no check,
+so the public route costs nothing and reveals nothing. `createHealthCheck` runs the deep checks behind a required `access`, and a request it
+refuses gets `403` before any check runs. Their TSDoc holds the responses they answer.
+
+**On Workers nothing acts on a health check**: no orchestrator restarts an isolate or drains a location on a failed probe. The deep checks
+serve external monitoring and post-deploy smoke tests, which can authenticate, and nothing needs the public route to check anything.
+
+**`access` is typed as `loadLogViewer`'s is, for the same reason**: a deep check spends D1, KV or R2 calls and tells a stranger how fresh the
+backups are. Leaving it out fails to type-check and throws when the handler is built, and `"allow-unauthenticated"` is the explicit opt-out.
+`createSharedSecretCheck` from `security` is the access an uptime monitor can satisfy ([`NAMESPACES.md`][n-5n] §5n).
+
+**The deep result is held for 30 seconds per `env`, in the handler's closure.** Requests racing on a cold entry share one run, and the first
+request after the window starts the next. `access` runs on every request before the hold is read, so a held result never answers a request
+it refuses. A failing result is held as long as a passing one, since nothing acts on it before a monitor's next poll.
+
+Rejected: **`caches.default`**, whose entry is shared per data center by URL and outlives a deploy, so a post-deploy smoke test could read
+the previous version's verdict. **HMAC request signing**, which a monitor could only satisfy by running code, where a static header is what
+any uptime monitor can send.
 
 ### 2d. The shared submission pipeline
 
@@ -274,7 +290,7 @@ an origin check, an address-keyed rate limit and CSRF verification belong to a c
 ### 3d. Security middleware placement
 
 <!-- rule:forge-security-headers-first --> `createSecurityHeaders` sets the per-request CSP nonce, and `getNonce` reads `""` before it has run. Only
-request identity (`requestId`) precedes it; `requestLogger` follows it (apps `BOUNDARIES.md` §2a).
+request identity (`createRequestIdMiddleware`) precedes it; `createRequestLogger` follows it (apps `BOUNDARIES.md` §2a).
 
 **Middleware adds response headers through the pending-header channel** (or by returning a `Response`), never by mutating an already-sent response.
 The app's outermost header pass flushes them once.
@@ -284,8 +300,9 @@ The app's outermost header pass flushes them once.
 `applyMiddlewareChain(app, options)` is the primary way to register the global chain. **It encodes the canonical order once, and this is the
 normative statement of that order; every other page defers here**:
 
-    before[] → requestId() → createSecurityHeaders(securityHeaders) → requestLogger(logging)
-      → validateBindings(bindings) → session → csrf mint (the policy's paths, outside its exclude) → globals[]
+    before[] → createRequestIdMiddleware() → createSecurityHeaders(securityHeaders) → createRequestLogger(logging)
+      → validateBindings(bindings) → upgrade origin (a WebSocket upgrade only) → session
+      → csrf mint (the policy's paths, outside its exclude) → globals[]
       → every matching group's shape[] → origin → rateLimit
       → csrf verify (in the first matching group with an origin check, a rate limit or guards) → every matching group's guards[]
       → [Forge] csrf verify of anything still armed
@@ -297,6 +314,7 @@ normative statement of that order; every other page defers here**:
 | Session | `session`, the root's or one contribution's | no slot | throws: `500` | `Unhandled error` |
 | CSRF | the root's `csrf` alone | `paths: ["*"]`; all but `GET`, `HEAD`, a CORS preflight; 24 h token | `403`; `413`/`400` for the body | `security.csrf.refused` |
 | Origin | a group's `origin` | off; safe methods pass; no signal refused | `403` | `security.origin.refused` |
+| Upgrade origin | the root's `upgradeOrigin` | on: a WebSocket upgrade from the request's own origin only | `403` | `security.origin.refused` |
 | Rate limit, by address | a group's `rateLimit` | off; every method; by client IP | `429`, `Retry-After`; `503` | `security.rate-limit.refused` |
 | Rate limit, by user or param | the builders' `rateLimit` (§2d) | off; every method | `429`, `Retry-After`; `503` | `security.rate-limit.refused` |
 | Administrator | `requireAdmin` in `guards[]` or `middleware` | off | `403` | `security.admin.refused` |
@@ -321,7 +339,11 @@ normative statement of that order; every other page defers here**:
   token, so an endpoint taking a tokenless mutation — one a server or tool calls, such as an MCP or JSON API endpoint, or a state-free `POST` such
   as a preview — goes on the policy's `exclude`, where nothing is minted or armed, or it answers `403`. On a page that a narrowed `paths` or an
   `exclude` leaves uncovered, `authNav` gives a signed-in viewer a link to the sign-out confirm page in place of the form.
-- **`cors` answers a preflight from where [`SECURITY_HARDENING.md`][sh-3a] §3a places it**: an `OPTIONS` carrying both `Origin` and
+- **Every WebSocket upgrade is origin-checked, in a guard group or not.** The stage runs `createOriginProtection` on an upgrade alone, allowing the
+  request's own origin and the dev build's extra origins; a plain request passes it untouched. `upgradeOrigin` adds origins, as an array or a
+  per-request resolver, and `false` drops the stage. An upgrade inside a group with `origin` meets both checks, so an origin that group admits
+  still needs `upgradeOrigin` ([`SECURITY_HARDENING.md`][sh-3e] §3e).
+- **`createCors` answers a preflight from where [`SECURITY_HARDENING.md`][sh-3a] §3a places it**: an `OPTIONS` carrying both `Origin` and
   `Access-Control-Request-Method` gets its answer without `next` being called. The CSRF policy never arms a preflight and a group's `origin` check
   passes it, but a group's rate limit counts it and its `guards` run on it, so a guard that refuses uncredentialed requests blocks every preflighted
   cross-origin request unless it passes the preflight: a browser sends a preflight without cookies.
@@ -361,11 +383,11 @@ verify stage clears that slot before it checks, so later stages find nothing arm
 once, which lets every group with an origin check, a rate limit or `guards[]` carry a verify stage. **Where it lands is
 [`BOUNDARIES.md`][b-2c] §2c's order**, origin and rate limit before CSRF: a group with neither, and no `guards[]`, has nothing to
 verify after and could run ahead of a group registered later, so it carries none and the router's final stage covers it. An app wiring `app.use` by
-hand mounts `csrfMintStage` after its session, and the final stage is its verify.
+hand mounts `createCsrfMintStage` after its session, and the final stage is its verify.
 
 **A route with checks of its own splits them at the verify.** A guard group on the chain's `guards[]`, whose `paths` cover the route, holds what
 exists before routing: `origin` and an address-keyed `rateLimit`, with the verify after them. The route holds what needs the route matched: in its
-`middleware` array the identity check and a membership check reading `c.params`, then the `rateLimit` keyed by that identity or param — the
+`middleware` array the identity check and a membership check reading `c.params`, then the `createRateLimiter` keyed by that identity or param — the
 `defineAction` or `definePage` stage on a submission route, `middleware` on any other ([`SECURITY_HARDENING.md`][sh-4e] §4e). CSRF therefore runs
 before the membership check's store read; an origin check or address-keyed limit left on the route would run after the final verify, too late.
 
@@ -408,9 +430,9 @@ Rejected:
 
 ### 3h. The session is a typed chain slot
 
-**The chain's `session` slot takes only a `SessionMiddleware`, the branded value `createAnonymousSession` and `sessionMiddleware` return, and after
-it runs the chain checks that a session is on the context. The CSRF policy binds to that session with `subject: "session"`, the app root owns the
-policy, and nothing else is derived from the session.**
+**The chain's `session` slot takes only a `SessionMiddleware`, the branded value `createAnonymousSession` and `createSessionMiddleware` return, and
+after it runs the chain checks that a session is on the context. The CSRF policy binds to that session with `subject: "session"`, the app root owns
+the policy, and nothing else is derived from the session.**
 
 **"Session" means the visitor's `Session` on `sessionCtx`.** The auth session is the D1 row its token names, a flash is a one-read message, and a D1
 bookmark is replica state; none of them is the slot.
@@ -432,7 +454,7 @@ the slot, and [`AUTH_MOUNTING.md`][am-1] §1 holds them.**
 The session, CSRF, auth and app key rings rotate independently, and the slot derives none of them from another.
 
 **Cookie primitives live in `http`, which owns headers:** `createUnsignedCookie` and the shared attribute defaults, which `createSignedCookie`,
-`d1Sessions` and the flash cookie build on. `createSignedCookie` stays in `session`, because it needs `crypto/keyring`.
+`createD1Sessions` and the flash cookie build on. `createSignedCookie` stays in `session`, because it needs `crypto/keyring`.
 
 Rejected:
 
@@ -509,9 +531,9 @@ replaces an earlier one. The shell is provisioned onto the request context besid
 shell is a closure, so it keeps **the app's per-request context and layout inside it**; forge sees only `JSXNode` in and `JSXNode` out. Writing one
 is [`src/app/README.md`][app-readme]'s.
 
-**`pageShell({ stylesheet, script, lang })` is the form for a deployment whose whole chrome is a stylesheet**, so reaching for the shell does not
-mean writing a layout component. **It loads each `script` as a module in `<head>`, never in `<body>`**, because a `<script src>` in a body that a
-boosted navigation swaps in breaks that navigation under Trusted Types ([`SECURITY_HARDENING.md`][sh-2g] §2g).
+**`createPageShell({ stylesheet, script, lang })` is the form for a deployment whose whole chrome is a stylesheet**, so reaching for the shell does
+not mean writing a layout component. **It loads each `script` as a module in `<head>`, never in `<body>`**, because a `<script src>` in a body that
+a boosted navigation swaps in breaks that navigation under Trusted Types ([`SECURITY_HARDENING.md`][sh-2g] §2g).
 
 **An app that registers no shell renders a bare document** — doctype, `<head>`, the slot's title, content in `<body>`. That is the floor, not a
 placeholder: handing a mount's content straight to `renderPage` would leave the page no `<head>`, and so no title and no stylesheet.
@@ -544,9 +566,9 @@ own mounts:** `auth/web` states `{ title, robots: "noindex" }` from inside the l
 to keep its tag from colliding with a consumer's base. **Every page forge mounts is `noindex`**: a sign-in, account or admin page and a log viewer
 each say who a deployment's users are, and none is a page a search result should land on.
 
-**`metaTags(meta, { nonce })` turns a descriptor into markup** and `pageShell` calls it, so the bare floor and a consumer's shell render the same
-tags in the same order and no shell re-implements the escaping. **`mergeMeta(base, page)` merges a page over the site's base**, shallow at the top
-and one level deep for `og` and `twitter`, since a plain spread drops a base `og` whole once a page states one of its fields; `extra` is
+**`metaTags(meta, { nonce })` turns a descriptor into markup** and `createPageShell` calls it, so the bare floor and a consumer's shell render the
+same tags in the same order and no shell re-implements the escaping. **`mergeMeta(base, page)` merges a page over the site's base**, shallow at the
+top and one level deep for `og` and `twitter`, since a plain spread drops a base `og` whole once a page states one of its fields; `extra` is
 concatenated base-first.
 
 What the descriptor deliberately does not do:
@@ -626,11 +648,12 @@ because that is the only host whose surface was enumerated. The dynamic-redirect
 [iv-1d]: ./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-2c]: ./INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
 [iv-3a]: ./INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
+[n-5n]: ./NAMESPACES.md#5n-security--a-shared-secret-header-check-by-local-ruling
 [router-readme]: ../src/router/README.md#typing-a-helper-from-a-routes-params
 [sh]: ./SECURITY_HARDENING.md
 [sh-2d]: ./SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization
 [sh-2g]: ./SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
-[sh-3a]: ./SECURITY_HARDENING.md#3a-cors-middleware-for-api-routes
+[sh-3a]: ./SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
 [sh-3e]: ./SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-4d]: ./SECURITY_HARDENING.md#4d-rate-limit-key-selection
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

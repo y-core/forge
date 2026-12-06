@@ -40,7 +40,6 @@ export type ApprovalViewProps = AuthViewChrome & {
   readonly csrfHeader?: string | undefined;
   /** A refused code, in the web layer's words — a wrong code and a failed challenge read alike. */
   readonly fieldError?: string | undefined;
-  /** The challenge rendered before the submit button, absent when the approval guards none. */
   readonly turnstile?: AuthTurnstileWidget | undefined;
 };
 
@@ -126,6 +125,7 @@ export type EmailChangeViewProps = AuthViewChrome & {
   /** The new address the visitor already typed, kept across a refusal. */
   readonly email?: string | undefined;
   readonly fieldError?: string | undefined;
+  readonly turnstile?: AuthTurnstileWidget | undefined;
   /** A refusal about the attempt as a whole. */
   readonly error?: string | undefined;
   /** Set once the confirmation has gone out, so the page reports the outcome rather than repeating the form. */
@@ -195,7 +195,7 @@ export type PasskeyListViewProps = AuthViewChrome & {
   /** Set when passkeys are mandatory and the visitor holds one, which disables removing it. */
   readonly mandatory: boolean;
   readonly paths: AuthAccountPaths;
-  /** Where a passkey is enrolled — an `authRoutes` path, which `accountRoutes` does not carry. */
+  /** Where a passkey is enrolled — a `defineAuthRoutes` path, which `defineAccountRoutes` does not carry. */
   readonly enrolPath: string;
   /** Set when the visitor holds exactly one passkey, so losing that device leaves only a recovery code. */
   readonly backupPrompt: boolean;
@@ -262,7 +262,6 @@ export type SigninViewProps = AuthViewChrome & {
   readonly fieldError?: string | undefined;
   /** A refusal about the attempt as a whole: a rate limit, a refused code. */
   readonly error?: string | undefined;
-  /** The challenge rendered before the submit button, absent when the deployment guards no sign-in. */
   readonly turnstile?: AuthTurnstileWidget | undefined;
   readonly icon: ForgeIcon<"alert" | "mail">;
 };
@@ -280,14 +279,13 @@ export type SignupViewProps = AuthViewChrome & {
   readonly error?: string | undefined;
   /** Whether the visitor adds a second factor after confirming the address, which they do where one is required of everyone. */
   readonly addsSecondFactor: boolean;
-  /** The challenge rendered before the submit button, absent when the deployment guards no sign-up. */
   readonly turnstile?: AuthTurnstileWidget | undefined;
   readonly icon: ForgeIcon<"alert">;
 };
 
 /** Where the owed storage clear is posted, and the token and header that authorise it. @public */
 export type AuthSiteDataProps = {
-  /** The POST-only route from `authPaths(...).auth.signoutSiteData()`. */
+  /** The POST-only route from `createAuthPaths(...).auth.signoutSiteData()`. */
   readonly path: string;
   readonly csrfToken: string;
   /** The header the app's CSRF policy checks the token on, stated even when it is the default. */
@@ -296,7 +294,7 @@ export type AuthSiteDataProps = {
 
 /** What the control that ends a session needs, and the knobs a host places it with. @public */
 export type AuthSignoutProps = {
-  /** Where the form posts, from `authPaths(...).auth.signout()`. */
+  /** Where the form posts, from `createAuthPaths(...).auth.signout()`. */
   readonly action: string;
   /** The token authorising that POST; without one the CSRF policy refuses it. */
   readonly csrfToken: string;
@@ -315,7 +313,7 @@ export type AuthSignoutProps = {
 
 /** What the sign-out confirmation page renders. @public */
 export type SignoutConfirmViewProps = AuthViewChrome & {
-  /** Where the form posts, from `authPaths(...).auth.signout()`. */
+  /** Where the form posts, from `createAuthPaths(...).auth.signout()`. */
   readonly submitPath: string;
   readonly csrfToken: string;
   /** The header the app's CSRF policy checks the token on, when the app renamed it. */
@@ -324,6 +322,7 @@ export type SignoutConfirmViewProps = AuthViewChrome & {
 
 /** Which authenticator-app page state is rendering; only the enrolling one carries the secret. @public */
 export type TotpEnrolState =
+  | { readonly status: "unstarted"; readonly mode: "enrol" | "replace"; readonly beginPath: string }
   | ({ readonly status: "enrolling" } & TotpAppEnrolment)
   | ({ readonly status: "replacing" } & TotpAppEnrolment)
   | { readonly status: "enrolled"; readonly enrolledAt: number };
@@ -389,9 +388,8 @@ export type VerifyViewProps = AuthViewChrome & {
   readonly fieldError?: string | undefined;
   /** A refusal about the attempt as a whole: too many tries, an expired sign-in. */
   readonly error?: string | undefined;
-  /** The challenge on the code form, absent when the deployment guards no verification. */
   readonly turnstile?: AuthTurnstileWidget | undefined;
-  /** The challenge on the resend form, absent when the deployment guards no resend. */
+  /** The challenge on the resend form, present whenever `resendPath` is. */
   readonly resendTurnstile?: AuthTurnstileWidget | undefined;
   readonly icon: ForgeIcon<"alert" | "key" | "mail">;
 };

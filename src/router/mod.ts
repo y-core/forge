@@ -17,4 +17,4 @@ export { joinPatterns } from "@remix-run/route-pattern/join";
 export type { MatcherResourceErrorDetails } from "@remix-run/route-pattern/match";
 export { MatcherResourceError } from "@remix-run/route-pattern/match";
 export type { RouteFilter, RouteParams } from "./types";
-export { forMethod, routePaths } from "./filter";
+export { createMethodFilter, routePaths } from "./filter";

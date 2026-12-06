@@ -2,10 +2,16 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import type { KeyRing } from "../../crypto/keyring/types";
 import { ok } from "../../result/result";
+import { createD1Client } from "../../storage/db/client";
+import type { D1Database } from "../../storage/db/types";
+import { nullLogger } from "../../testing/context";
+import { fakeD1 } from "../../testing/fakes";
+import { AUTH_OTP_MAX_PENDING } from "../config";
 import { createEmailOtpFactor } from "../factors/email-otp";
 import { fakeFactorCaller } from "../factors/factors.fixture";
 import { importAuthKeyRing } from "../keys/ring";
 import { encodeAuthToken } from "../keys/token";
+import { createOtpStateStore } from "../stores/otp-state";
 import type { AuthNotifier, NonceStore, OtpState, OtpStateStore, UserStore } from "../types";
 import { issueAuthDecoy, verifyAuthDecoy } from "./decoy";
 import type { AuthDecoyStores } from "./types";
@@ -62,8 +68,8 @@ function recording(shape: Shape, keys: KeyRing = ring): { stores: AuthDecoyStore
   } as UserStore;
 
   const state: OtpStateStore = {
-    issue: (userId, _state, _cooldownMs, binding) => {
-      calls.push(`state.issue:${userId}:${binding.byteLength}`);
+    issue: (userId, _state, _cooldownMs, binding, maxPending) => {
+      calls.push(`state.issue:${userId}:${binding.byteLength}:${maxPending}`);
       return Promise.resolve(ok(true));
     },
     countAttempt: (userId, _maxAttempts, _at, _windowMs, binding) => {
@@ -144,8 +150,8 @@ describe("issueAuthDecoy", () => {
     });
     await factor.createChallenge(REAL_USER_ID, AT, fakeFactorCaller());
     expect({ decoy: world.calls, real: real.calls }).toEqual({
-      decoy: [`state.issue:${DECOY_USER_ID}:32`],
-      real: [`state.issue:${REAL_USER_ID}:32`],
+      decoy: [`state.issue:${DECOY_USER_ID}:32:${AUTH_OTP_MAX_PENDING}`],
+      real: [`state.issue:${REAL_USER_ID}:32:${AUTH_OTP_MAX_PENDING}`],
     });
   });
 
@@ -220,5 +226,45 @@ describe("verifyAuthDecoy", () => {
 
     expect(world.calls).not.toContain("nonces.markConsumed");
     expect(world.calls).not.toContain(`state.clear:${DECOY_USER_ID}`);
+  });
+});
+
+describe("the decoy against the SQL store", () => {
+  /** The decoy's stores with the real SQL `OtpStateStore` over a recording database, and each statement it bound, squashed with its parameter count. */
+  function overSql(rows: () => unknown[]): { stores: AuthDecoyStores; statements: () => string[] } {
+    const db = fakeD1(rows, { rowsWritten: () => 1 });
+    const state = createOtpStateStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
+    return {
+      stores: { ...recording(LIVE).stores, state },
+      statements: () => db.calls.map((call) => `${call.sql.replace(/\s+/g, " ").trim()} [${call.params.length}]`),
+    };
+  }
+
+  function factorOver(stores: AuthDecoyStores) {
+    return createEmailOtpFactor({
+      keys: ring,
+      state: stores.state,
+      nonces: stores.nonces,
+      notifier: NOTIFIER,
+      address: () => ok("ada@example.com"),
+    });
+  }
+
+  it("issues the SQL a real challenge issues, statement for statement", async () => {
+    const decoy = overSql(() => []);
+    await issueAuthDecoy(decoy.stores, AT);
+    const real = overSql(() => []);
+    await factorOver(real.stores).createChallenge(REAL_USER_ID, AT, fakeFactorCaller());
+    expect(decoy.statements()).toHaveLength(3);
+    expect(decoy.statements()).toEqual(real.statements());
+  });
+
+  it("verifies with the SQL a refused verification spends", async () => {
+    const decoy = overSql(() => []);
+    await verifyAuthDecoy(decoy.stores, AT);
+    const real = overSql(() => []);
+    await factorOver(real.stores).verifyChallenge(REAL_USER_ID, "000000", AT, fakeFactorCaller());
+    expect(decoy.statements()).toHaveLength(3);
+    expect(decoy.statements()).toEqual(real.statements());
   });
 });

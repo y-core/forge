@@ -43,6 +43,34 @@ describe("setPendingHeader / mergePendingHeaders", () => {
     expect(headers?.get("content-security-policy")).toBe("sandbox");
   });
 
+  it("appends a queued Vary after the response's own instead of replacing it", () => {
+    const c = createTestContext(new Request("http://test/"));
+    setPendingHeader(c, "vary", "HX-Request", { append: true });
+
+    const headers = mergePendingHeaders(c, new Response("body", { headers: { vary: "Origin" } }));
+
+    expect(headers?.get("vary")).toBe("Origin, HX-Request");
+  });
+
+  it("joins every queued Vary in order on a response that has none", () => {
+    const c = createTestContext(new Request("http://test/"));
+    setPendingHeader(c, "vary", "HX-Request", { append: true });
+    setPendingHeader(c, "vary", "HX-Request-Type", { append: true });
+
+    const headers = mergePendingHeaders(c, new Response("body"));
+
+    expect(headers?.get("vary")).toBe("HX-Request, HX-Request-Type");
+  });
+
+  it("leaves a response's own Vary untouched when only other headers are queued", () => {
+    const c = createTestContext(new Request("http://test/"));
+    setPendingHeader(c, "referrer-policy", "no-referrer");
+
+    const headers = mergePendingHeaders(c, new Response("body", { headers: { vary: "Origin" } }));
+
+    expect(headers?.get("vary")).toBe("Origin");
+  });
+
   it("returns null when no headers are pending", () => {
     const c = createTestContext(new Request("http://test/"));
 

@@ -1,6 +1,6 @@
 ---
 title: Transport-Layer Hardening
-description: "Transport-layer hardening for a Forge app: CSP with per-request nonces, cross-origin guards, CORS, rate limiting, request identity, and webhook signing and verification."
+description: "Transport-layer hardening for a Forge app: CSP with per-request nonces, cross-origin guards, CORS, rate limiting, request identity, a shared-secret header check, and webhook signing and verification."
 audience: consumer
 ---
 
@@ -8,12 +8,12 @@ audience: consumer
 
 Hardening at the HTTP layer: which scripts the browser may run, which origins may talk to you, how often one client may send requests, and what to
 call this request in the logs — all decided before your handler sees the request. Webhooks are the exception, because they are signed on the way out
-and verified inside the handler that receives them.
+and verified inside the handler that receives them. So is the shared-secret check, which a deep health route runs as its `access`.
 
 This namespace works on the raw HTTP layer only; it knows nothing about users, sessions or application state ([`BOUNDARIES.md`][b-2] §2).
 
 ```ts
-import { cors, createSecurityHeaders, getNonce, NONCE, originProtection, rateLimit, requestId } from "@y-core/forge/security";
+import { createCors, createSecurityHeaders, getNonce, NONCE, createOriginProtection, createRateLimiter, createRequestIdMiddleware } from "@y-core/forge/security";
 ```
 
 **CSRF tokens are not here.** Minting and verifying them is `@y-core/forge/form`'s work; the origin guards below are a complementary defense, not a
@@ -26,31 +26,31 @@ token mechanism. See [Combining the guards against CSRF][sec-anchor].
 A request id and the security headers belong at app level, on every route.
 
 ```ts
-import { createSecurityHeaders, NONCE, requestId } from "@y-core/forge/security";
+import { createSecurityHeaders, NONCE, createRequestIdMiddleware } from "@y-core/forge/security";
 
-app.use("*", requestId());
+app.use("*", createRequestIdMiddleware());
 app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", NONCE] }));
 ```
 
 `createSecurityHeaders` mints a fresh nonce per request, substitutes it wherever the `NONCE` placeholder appears in your directives, and queues the
 whole header set onto the response. Which headers are in that set, and why each default is what it is, are [`SECURITY_HARDENING.md`][sh-2e] §2e's.
 
-Where `createSecurityHeaders` goes relative to `requestId` and to anything that reads the nonce is
+Where `createSecurityHeaders` goes relative to `createRequestIdMiddleware` and to anything that reads the nonce is
 [`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d's.
 
-Everything else is route-scoped. Compose the chain with `applyMiddlewareChain` (`@y-core/forge/app`), which registers `requestId` and the
-security headers in the canonical order for you ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e) and replaces the two `app.use` lines above. Put a
-mutating route's origin check on a guard group, and register `cors` after the chain:
+Everything else is route-scoped. Compose the chain with `applyMiddlewareChain` (`@y-core/forge/app`), which registers `createRequestIdMiddleware`
+and the security headers in the canonical order for you ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e) and replaces the two `app.use` lines above. Put
+a mutating route's origin check on a guard group, and register `createCors` after the chain:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { cors, NONCE } from "@y-core/forge/security";
+import { createCors, NONCE } from "@y-core/forge/security";
 
 applyMiddlewareChain(app, {
   securityHeaders: { scriptSrc: ["'self'", NONCE] },
   guards: [{ paths: ["/form/*"], origin: { allowedOrigins: config.allowedOrigins } }],
 });
-app.use("/api/*", cors({ origins: ["https://app.example.com"] }));
+app.use("/api/*", createCors({ origins: ["https://app.example.com"] }));
 ```
 
 ---
@@ -146,7 +146,7 @@ The choice you are making is how much you hand back:
 | --- | --- |
 | `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
 | `UNSAFE_HASHES` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
-| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's `hx-on:*` compilation ([`HTMX.md`][h-7b] §7b) |
+| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's compilation of a `js:` value and of an `hx-on` handler in `rawHtml` markup ([`HTMX.md`][h-7b] §7b) |
 | `UNSAFE_INLINE` | Every inline `<script>` and `<style>` — the whole nonce contract |
 
 The table runs from narrowest to widest. Take the first row that covers your need, never a wider one.
@@ -367,7 +367,7 @@ The option only tightens the default, so a value that would leak more is a type 
 
 ## Guarding a mutating route
 
-Use `originProtection` by default: it applies Fetch Metadata **and** an `Origin`/`Referer` allowlist, exempting safe methods
+Use `createOriginProtection` by default: it applies Fetch Metadata **and** an `Origin`/`Referer` allowlist, exempting safe methods
 (`GET`, `HEAD`, `OPTIONS`, `TRACE`) before either.
 
 Put it on a guard group's `origin`, which runs ahead of the group's CSRF verify:
@@ -389,9 +389,9 @@ An app with no chain mounts the middleware itself. Mounted with `app.use` after 
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f):
 
 ```ts
-import { originProtection } from "@y-core/forge/security";
+import { createOriginProtection } from "@y-core/forge/security";
 
-app.use("/form/*", originProtection({ allowedOrigins: config.allowedOrigins }));
+app.use("/form/*", createOriginProtection({ allowedOrigins: config.allowedOrigins }));
 ```
 
 > **List the app's own origin in `allowedOrigins`**, or its own same-origin mutations are refused.
@@ -428,12 +428,12 @@ applyMiddlewareChain(app, {
 });
 ```
 
-The single-signal tiers `originProtection` is built from are exported too — `crossOriginProtection` (Fetch Metadata only) and `originGuard` (the
-allowlist only, taking a plain `string[]`). Which to reach for, why `same-site` is refused alongside `cross-site`, and why `Sec-Fetch-Site` is a
-veto rather than a pass are [`SECURITY_HARDENING.md`][sh-3e] §3e's. **Pick one tier per route; do not stack them.**
+The single-signal tiers `createOriginProtection` is built from are exported too — `createCrossOriginProtection` (Fetch Metadata only) and
+`createOriginGuard` (the allowlist only, taking a plain `string[]`). Which to reach for, why `same-site` is refused alongside `cross-site`, and why
+`Sec-Fetch-Site` is a veto rather than a pass are [`SECURITY_HARDENING.md`][sh-3e] §3e's. **Pick one tier per route; do not stack them.**
 
-`crossOriginProtection()` fails closed on a request carrying no `Sec-Fetch-Site` at all. Under [`forge cf dev`][cf-dev] it accepts one instead,
-so a local tool that sends no Fetch Metadata can still post; it takes no option for this.
+`createCrossOriginProtection()` fails closed on a request carrying no `Sec-Fetch-Site` at all. Under [`forge cf dev`][cf-dev] it accepts one
+instead, so a local tool that sends no Fetch Metadata can still post; it takes no option for this.
 
 For a one-off check inside a handler rather than a route-wide middleware, the pure predicates behind the middleware take plain inputs and return
 plain results:
@@ -450,15 +450,16 @@ function refuseForeign(request: Request): Response | undefined {
 `checkCrossOriginProtection` is the Fetch-Metadata equivalent. Both answer a `GuardResult` from `@y-core/forge/result`, so the reason code is in
 `.error`. `same-site` is reported apart from `cross-site`, so a handler can tell a sibling subdomain from an unrelated origin.
 
-**A WebSocket route takes the same guard.** A `GET` carrying `Upgrade: websocket` is never exempt, because the handshake opens a cookie-bearing
-channel a foreign page could otherwise hold open. Cover the upgrade route with a guard group like any mutating one:
+**A WebSocket route takes the same guard, and the chain applies it for you.** A `GET` carrying `Upgrade: websocket` is never exempt, because the
+handshake opens a cookie-bearing channel a foreign page could otherwise hold open. `applyMiddlewareChain` checks every upgrade against the
+request's own origin, in a guard group or not; list any other origin the socket serves in `upgradeOrigin`:
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
-  guards: [{ paths: ["/live"], origin: { allowedOrigins: config.allowedOrigins } }],
+  upgradeOrigin: config.allowedOrigins,
 });
 ```
 
@@ -483,31 +484,31 @@ a guard of your own.
 ## Opening an API to another origin
 
 ```ts
-import { cors } from "@y-core/forge/security";
+import { createCors } from "@y-core/forge/security";
 
-app.use("/api/*", cors({ origins: ["https://app.example.com", "https://*.preview.example.com"] }));
+app.use("/api/*", createCors({ origins: ["https://app.example.com", "https://*.preview.example.com"] }));
 ```
 
-Register it with `app.use` after `applyMiddlewareChain`, where it works behind any guard group ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e). `cors`
-answers preflights with `204` and adds the CORS headers to allowed responses. An `origins` entry is either an exact origin or a single-label
-subdomain wildcard: `*` expands to one DNS label and stops at `.`, `/`, `:`, `@`, `?` and `#`, so `https://a/b.example.com` does not match
-`https://*.example.com`. `matchOrigin(origin, patterns)` is the same test, exported for custom origin logic.
+Register it with `app.use` after `applyMiddlewareChain`, where it works behind any guard group ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
+`createCors` answers preflights with `204` and adds the CORS headers to allowed responses. An `origins` entry is either an exact origin or a
+single-label subdomain wildcard: `*` expands to one DNS label and stops at `.`, `/`, `:`, `@`, `?` and `#`, so `https://a/b.example.com` does not
+match `https://*.example.com`. `matchOrigin(origin, patterns)` is the same test, exported for custom origin logic.
 
 Where the allowlist comes from validated config, pass a resolver instead of a list. It may be sync or async, and runs once per `env` object; the
 compiled matcher is reused until the env changes, and a rejected resolution is retried on the next request.
 
 ```ts
-import { cors } from "@y-core/forge/security";
+import { createCors } from "@y-core/forge/security";
 
-app.use("/api/*", cors<Bindings>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));
+app.use("/api/*", createCors<Bindings>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));
 ```
 
 A cross-origin script reads only the CORS-safelisted response headers unless you name the others:
 
 ```ts
-import { cors } from "@y-core/forge/security";
+import { createCors } from "@y-core/forge/security";
 
-app.use("/api/*", cors({ origins: ["https://app.example.com"], exposedHeaders: ["ETag", "X-Total-Count"] }));
+app.use("/api/*", createCors({ origins: ["https://app.example.com"], exposedHeaders: ["ETag", "X-Total-Count"] }));
 ```
 
 The rest of the options are the trade-offs you are choosing between: `methods` and `allowedHeaders` (what the preflight advertises),
@@ -518,16 +519,17 @@ its first resolution, which answers that request with a `500`. The CORS spec mak
 credentialed response reads the second `*` as a header literally named `*`. An `allowedHeaders` or `exposedHeaders` entry that is not a header-name
 token throws too.
 
-**Mount `cors` per route.** How it marks `Vary: Origin`, and why it offers no Private Network Access, are [`SECURITY_HARDENING.md`][sh-3a] §3a's.
+**Mount `createCors` per route.** How it marks `Vary: Origin`, and why it offers no Private Network Access, are [`SECURITY_HARDENING.md`][sh-3a]
+§3a's.
 
 ---
 
 ## Rate limiting a route
 
 ```ts
-import { rateLimit } from "@y-core/forge/security";
+import { createRateLimiter } from "@y-core/forge/security";
 
-const rateLimitGuard = rateLimit<AppEnv>({ binding: "RATE_LIMITER" }); // keyed by CF-Connecting-IP under the chain's trustCfHeaders
+const rateLimitGuard = createRateLimiter<AppEnv>({ binding: "RATE_LIMITER" }); // keyed by CF-Connecting-IP under the chain's trustCfHeaders
 ```
 
 Declare the binding in `wrangler.jsonc`:
@@ -556,12 +558,12 @@ The key decides _what_ is throttled. Pick it for the abuse you are defending aga
 | Per-route pattern | `keySuffix: routeKeySuffix`, keyed `<ip>:<pattern>` | A route with ids in its URL, where a per-pathname key would mint a budget per id |
 
 ```ts
-import { rateLimit } from "@y-core/forge/security";
+import { createRateLimiter } from "@y-core/forge/security";
 import { sessionCtx } from "@y-core/forge/session";
 
-const perSession = rateLimit<AppEnv>({
+const perSession = createRateLimiter<AppEnv>({
   binding: "RATE_LIMITER",
-  key: (c) => sessionCtx.get(c).id, // register sessionMiddleware BEFORE this guard
+  key: (c) => sessionCtx.get(c).id, // register createSessionMiddleware BEFORE this guard
 });
 ```
 
@@ -571,15 +573,15 @@ whatever the chain's trust.
 To keep the client-IP key and extend it, pass `keySuffix` rather than reading `CF-Connecting-IP` yourself:
 
 ```ts
-import { rateLimit } from "@y-core/forge/security";
+import { createRateLimiter } from "@y-core/forge/security";
 
-const perRoute = rateLimit<AppEnv>({
+const perRoute = createRateLimiter<AppEnv>({
   binding: "RATE_LIMITER",
   keySuffix: (c) => new URL(c.request.url).pathname, // keyed "<ip>:<pathname>"
 });
 ```
 
-`rateLimit` throws at construction when `keySuffix` comes with a `key`.
+`createRateLimiter` throws at construction when `keySuffix` comes with a `key`.
 
 `routeKeySuffix` keys on the matched route's pattern instead — `/admin/users/:id`, never `/admin/users/1` — so a client cannot mint a fresh budget
 by varying an id, and every request no route matches shares the one suffix `"<unmatched>"`. Forge resolves the pattern before the first `app.use`
@@ -594,15 +596,15 @@ rate limit, are [§5c][sh-5c]'s.
 ## Correlating requests in logs
 
 ```ts
-import { requestId, requestIdCtx } from "@y-core/forge/security";
+import { createRequestIdMiddleware, requestIdCtx } from "@y-core/forge/security";
 
-app.use("*", requestId({ trustCfHeaders: true })); // behind Cloudflare — adopt CF-Ray
+app.use("*", createRequestIdMiddleware({ trustCfHeaders: true })); // behind Cloudflare — adopt CF-Ray
 
 const id = requestIdCtx.getOptional(c); // string | undefined
 ```
 
-`requestId` assigns an id, stores it under `requestIdCtx`, and queues `x-request-id` onto the response. Register it at the top of the stack so
-everything downstream — `requestLogger` above all — can correlate by it.
+`createRequestIdMiddleware` assigns an id, stores it under `requestIdCtx`, and queues `x-request-id` onto the response. Register it at the top of
+the stack so everything downstream — `createRequestLogger` above all — can correlate by it.
 
 By default it always mints a `crypto.randomUUID()` and **ignores** any inbound `CF-Ray`, because off Cloudflare that header is whatever the client
 sent. With `trustCfHeaders: true` it adopts `CF-Ray`, falling back to a UUID when the header is absent, empty or whitespace-only.
@@ -616,16 +618,16 @@ parsed origin, hostname and protocol, plus the derived `allowedOrigins`. It refu
 `http://127.0.0.1` for local development.
 
 ```ts
-import { BaseUrlConfigSchema, cors } from "@y-core/forge/security";
+import { BaseUrlConfigSchema, createCors } from "@y-core/forge/security";
 import { v } from "@y-core/forge/validation";
 
 function mountApi(env: Bindings): void {
   const config = v.parse(BaseUrlConfigSchema, env.SITE_ORIGIN);
-  app.use("/api/*", cors({ origins: config.allowedOrigins }));
+  app.use("/api/*", createCors({ origins: config.allowedOrigins }));
 }
 ```
 
-Feed the same `config.allowedOrigins` into `originGuard` and `originProtection` and one env change moves all three together.
+Feed the same `config.allowedOrigins` into `createOriginGuard` and `createOriginProtection` and one env change moves all three together.
 
 Without the schema, `parseUrl(input)` gives the `ParsedUrl` and `deriveAllowedOrigins(parsed, options?)` the list. `{ includeWww: true }` adds the
 `www.` variant of a non-`www` hostname, carrying the base origin's port — so a `SITE_ORIGIN` on a non-default port grants the `www` host on that
@@ -639,8 +641,8 @@ deriveAllowedOrigins(parseUrl("https://example.com:8443"), { includeWww: true })
 ```
 
 **Only an armed build can admit more origins.** In one ([`src/tooling/cf/README.md`][cf-dev] lists the armed builds),
-`originProtection` and `originGuard` admit, beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated. Set it
-in `.forge/settings.json`, which `forge cf dev` passes to wrangler as a `--var`:
+`createOriginProtection` and `createOriginGuard` admit, beside their allowlist, the origins the `FORGE_DEV_ORIGINS` binding lists, comma-separated.
+Set it in `.forge/settings.json`, which `forge cf dev` passes to wrangler as a `--var`:
 
 ```json
 { "dev": { "vars": { "FORGE_DEV_ORIGINS": "https://localhost:8787" } } }
@@ -653,6 +655,28 @@ redundant default port — and `https:` or an `http://localhost` / `http://127.0
 throws on the guarded request, so a typo answers 500 rather than quietly admitting nothing. A deployed Worker ignores the binding even when one is
 set, and `deriveAllowedOrigins` never reads it. Under the standard posture none is needed; what the binding may hold, and how the set
 reaches the guards, are [`SECURITY_HARDENING.md`][sh-3f] §3f's.
+
+---
+
+## Admitting an uptime monitor with a shared secret
+
+`createSharedSecretCheck(name, secret)` returns an access check that admits a request whose `name` header equals the secret, compared in
+constant time. A missing header, a different value and a repeated header are each refused. It is the `access` a deep health route takes
+([Reporting whether the app is healthy][app-health]), and any uptime monitor that can send a custom header satisfies it.
+
+```ts
+import { createSharedSecretCheck } from "@y-core/forge/security";
+
+const monitorAccess = createSharedSecretCheck<Env>("x-health-secret", (env) => keys.get(env).healthSecret);
+```
+
+**The secret is read from `env` on every request and held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule** —
+`openssl rand -hex 32` gives one. Declare it in `src/app/secrets.ts` and read it through a config store ([Declaring your
+secrets][config-secrets]). A secret that fails the rule throws on every request that reaches the check, so a misconfigured deployment fails
+loudly instead of refusing everyone. A `name` that is not a header-name token throws when the check is built.
+
+**It names no caller.** Everyone holding the secret is admitted alike, and rotating it means updating every monitor at once. A credential
+issued per caller is an API key, which is `@y-core/forge/auth`'s ([`NAMESPACES.md`][n-5n] §5n).
 
 ---
 
@@ -722,7 +746,8 @@ async function receive(request: Request): Promise<Response> {
 **`verify` consumes the request body.** `verified.data.body` is the only copy. Validate the parsed value before trusting its shape — a valid
 signature proves who sent it, not what it contains. Deduplicate on `verified.data.id`.
 
-The reason for a refusal is in `.error`, for your log ([`FORGE_ERRORS.md`][fe-3e] §3e).
+The reason for a refusal is in `.error`, for your log ([`FORGE_ERRORS.md`][fe-3e] §3e). A `webhook-id` containing `.` is refused as
+`"invalid-signature"` before any signature is computed, as `sign` refuses to mint one.
 
 The defaults are a five-minute skew window (`toleranceSeconds: 300`) and a 1 MiB body (`maxBytes: 1_048_576`); return either from
 the resolver's options to change it. An oversized body is refused from its `Content-Length` before any byte is read, and metered as it streams in
@@ -748,8 +773,8 @@ the resolver builds a fresh signer with the new list.
 
 | Layer | Mechanism | Where |
 | --- | --- | --- |
-| Token-based CSRF | Per-session token mint and verify | `@y-core/forge/form` — `csrfMintStage`, `mintCsrf` |
-| Origin-based CSRF | Fetch Metadata and the origin allowlist | Here — `originProtection`, `crossOriginProtection`, `originGuard` |
+| Token-based CSRF | Per-session token mint and verify | `@y-core/forge/form` — `createCsrfMintStage`, `mintCsrf` |
+| Origin-based CSRF | Fetch Metadata and the origin allowlist | Here — `createOriginProtection`, `createCrossOriginProtection`, `createOriginGuard` |
 | Content-type defense | Refuse a non-form body on a form route | Here — `requireFormContentType` |
 
 A typical form route combines all three: `requireFormContentType()`, one origin tier, and the form namespace's CSRF verify. The origin guards
@@ -790,11 +815,13 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
   tiering (§3e), `allowedOrigins` in dev (§3f), rate-limit key selection (§4d), and the Cloudflare header trust boundary (§5c)
 - [`WORKERS_PLATFORM.md`][wp-4e] §4e — the https-everywhere dev transport posture the origin guards depend on
 
+[app-health]: ../app/README.md#reporting-whether-the-app-is-healthy
 [app-readme-bindings]: ../app/README.md#validating-bindings-before-anything-reads-them
 [assets-readme]: ../tooling/assets/README.md
 [assets-serving]: ../tooling/assets/README.md#serving-assets-without-the-worker
 [b-2]: ../../warden/canon/libs/BOUNDARIES.md#2-transport-versus-application-security-layer
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
+[config-secrets]: ../config/README.md#declaring-your-secrets
 [fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary
 [form-readme]: ../form/README.md
@@ -802,6 +829,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [html-readme]: ../html/README.md
 [http-readme]: ../http/README.md
 [n-5l]: ../../docs/NAMESPACES.md#5l-security--webhook-message-authentication-by-local-ruling
+[n-5n]: ../../docs/NAMESPACES.md#5n-security--a-shared-secret-header-check-by-local-ruling
 [ram-3d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3d-security-middleware-placement
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
@@ -815,8 +843,8 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 [sh-2e]: ../../docs/SECURITY_HARDENING.md#2e-default-header-set
 [sh-2f]: ../../docs/SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
 [sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
-[sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-cors-middleware-for-api-routes
-[sh-3d]: ../../docs/SECURITY_HARDENING.md#3d-crossoriginprotection--fetch-metadata
+[sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
+[sh-3d]: ../../docs/SECURITY_HARDENING.md#3d-createcrossoriginprotection--fetch-metadata
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-3f]: ../../docs/SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4d]: ../../docs/SECURITY_HARDENING.md#4d-rate-limit-key-selection

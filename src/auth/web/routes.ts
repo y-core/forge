@@ -19,7 +19,7 @@ export const AUTH_ROUTE_GROUPS: readonly AuthRouteGroup[] = [
 ];
 
 /** Builds the unauthenticated sign-in, sign-up and enrolment routes under `basePath`. @public */
-export function authRoutes<base extends string>(basePath: base) {
+export function defineAuthRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     signin: get("/signin"),
     signinSubmit: post("/signin"),
@@ -38,13 +38,14 @@ export function authRoutes<base extends string>(basePath: base) {
       passkey: get("/enrol/passkey"),
       totp: get("/enrol/totp"),
       totpEnrol: post("/enrol/totp"),
+      totpBegin: post("/enrol/totp/begin"),
       ceremony: { begin: post("/enrol/passkey/register/begin"), finish: post("/enrol/passkey/register/finish") },
     },
   });
 }
 
 /** Builds the signed-in self-service routes — factor management, email change and the session list — under `basePath`. @public */
-export function accountRoutes<base extends string>(basePath: base) {
+export function defineAccountRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     passkeys: get("/passkeys"),
     passkeyEnrol: get("/passkeys/new"),
@@ -55,9 +56,11 @@ export function accountRoutes<base extends string>(basePath: base) {
     passkeyRemove: del("/passkeys/:id"),
     totp: get("/totp"),
     totpEnrol: post("/totp"),
+    totpBegin: post("/totp/begin"),
     totpRemove: del("/totp"),
     totpReplace: get("/totp/replace"),
     totpReplaceConfirm: post("/totp/replace"),
+    totpReplaceBegin: post("/totp/replace/begin"),
     factors: get("/factors"),
     recoveryCodes: get("/recovery-codes"),
     recoveryCodesGenerate: post("/recovery-codes"),
@@ -71,7 +74,7 @@ export function accountRoutes<base extends string>(basePath: base) {
 }
 
 /** Builds the admin user-management routes and the deliberately not admin-gated elevation routes under `basePath`. @public */
-export function adminRoutes<base extends string>(basePath: base) {
+export function defineAdminRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     users: {
       list: get("/users"),

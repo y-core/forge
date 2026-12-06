@@ -10,14 +10,15 @@ import { importKeyRing } from "../../crypto/keyring/ring";
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { sha256 } from "../../crypto/primitives/digest";
 import { hotpCode } from "../../crypto/primitives/hotp";
-import { createCsrfToken, csrfMintStage, csrfMinterCtx } from "../../form/csrf";
+import { createCsrfToken, createCsrfMintStage, csrfMinterCtx } from "../../form/csrf";
 import { csrfFieldCtx } from "../../form/csrf-context";
 import { parseFormData } from "../../form/parse-form-data";
-import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys";
+import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import type { CsrfFailure, CsrfPolicyOptions } from "../../form/types";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { cfHeadersTrustedCtx } from "../../security/request-id";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createTestContext, nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
 import type { TestAction } from "../../testing/types";
@@ -30,7 +31,7 @@ import { createFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
 import { sealTotpSecret } from "../factors/totp-secret";
 import type { AuthSecondFactorKind, AuthSecondFactorRequirement, AuthSecondFactorService, RecoveryCodeFactorService } from "../factors/types";
-import type { AuthFactorReason, TotpReplaceableFactorService } from "../factors/types";
+import type { AuthFactorCaller, AuthFactorReason, TotpAppEnrolment, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
 import { createSigninFlow } from "../flows/signin";
 import type { AuthSigninFlow } from "../flows/types";
@@ -54,7 +55,7 @@ import type {
   UserStore,
 } from "../types";
 import {
-  authCsrfRefusal,
+  createAuthCsrfRecovery,
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
@@ -73,6 +74,7 @@ import {
   createTotpManageActions,
   createVerifyActions,
 } from "./actions";
+import { APPROVAL_TURNSTILE_ACTION } from "./approval";
 import { requireApproval, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
 import {
   AUTH_PENDING_SIGNIN_SESSION_KEY,
@@ -83,8 +85,10 @@ import {
   NO_SESSION,
   resolveAuthIdentity,
 } from "./identity";
-import { authEnrolmentPaths, authPaths } from "./paths";
-import { authRoutes } from "./routes";
+import { AUTH_TURNSTILE_ACTIONS } from "./options";
+import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
+import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import {
   admitAuthIdentity,
@@ -106,6 +110,9 @@ import {
   fakeAuthSignupFlow,
   fakeAuthUser,
   fakeAuthUserStore,
+  FAKE_TURNSTILE,
+  FAKE_TURNSTILE_KEYS,
+  fakeAuthSiteverify,
   fakeAuthWebOptions,
   fakeChallengeStore,
   fakeFactorRegistry,
@@ -116,10 +123,15 @@ import {
   fakeRecoveryCodeService,
   fakeSecondFactorOffering,
   fakeSessionCookie,
+  restoreAuthSiteverify,
   signedInSession,
+  SOLVED_TURNSTILE_FIELD,
+  solvedTurnstile,
   tagOf,
   textOf,
 } from "./web.fixture";
+
+afterEach(restoreAuthSiteverify);
 
 interface Seed {
   readonly userId?: string;
@@ -158,7 +170,7 @@ function seededRequireAuth(now: () => number): Middleware {
 /** A `Forge` app with a seeded session and a deterministic CSRF minter, but no CSRF verification. */
 function actionApp(seed: Seed = {}): Forge {
   const app = new Forge();
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     const session = sessionCtx.get(context);
     let identity: AuthIdentity | undefined;
@@ -217,6 +229,17 @@ function formBody(fields: Record<string, string>, method = "POST"): RequestInit 
   return { method, body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } };
 }
 
+/** `formBody(fields)` carrying a token siteverify answers as solved for `action`, as the guarded form posts it once its challenge passes. */
+function solvedBody(action: string, fields: Record<string, string>, method = "POST"): RequestInit {
+  fakeAuthSiteverify(solvedTurnstile(action));
+  return formBody({ ...fields, ...SOLVED_TURNSTILE_FIELD }, method);
+}
+
+/** `fakeAuthWebOptions` under ordinary Turnstile keys, which a guarded post verifies against the stubbed siteverify. */
+function postingOptions(overrides: Partial<AuthWebOptions> = {}): AuthWebOptions {
+  return fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE, ...overrides });
+}
+
 function jsonBody(body: unknown): RequestInit {
   return { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } };
 }
@@ -227,34 +250,34 @@ const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
 
 function optionsWith(overrides: Partial<AuthRequestServices>): AuthWebOptions {
   const services = fakeAuthServices({ sessions: actionSessions, ...overrides });
-  return fakeAuthWebOptions({ resolveServices: () => services });
+  return postingOptions({ resolveServices: () => services });
 }
 
 describe("createSigninActions", () => {
   it("redirects to the verification page once the challenge is asked for", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: "ada@example.com" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "ada@example.com" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
 
   it("re-renders the page at 422 for an address the schema refuses", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: "not-an-address" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "not-an-address" }));
     expect(res.status).toBe(422);
     expect(res.headers.get("location")).toBeNull();
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
   it("keeps the refused address in the field of the 422 re-render, so the visitor can correct it", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: "ada@example" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "ada@example" }));
     expect(res.status).toBe(422);
     expect(attrOf(await res.text(), 'id="field-email"', "value")).toBe("ada@example");
   });
@@ -265,10 +288,10 @@ describe("createSigninActions", () => {
     ["an inherited method", "constructor"],
   ] as const) {
     it(`refuses ${kind} sent as an undeclared field at 422 with the generic copy, not a message looked up by its name`, async () => {
-      const options = fakeAuthWebOptions();
+      const options = postingOptions();
       const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-      const res = await app.request("/auth/signin", formBody({ email: "ada@example.com", [name]: "x" }));
+      const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "ada@example.com", [name]: "x" }));
       expect(res.status).toBe(422);
       const html = await res.text();
       expect(elementOf(html, "p", 'data-slot="field-error"')).toBe(
@@ -281,16 +304,16 @@ describe("createSigninActions", () => {
   }
 
   it("accepts the body a browser posts, CSRF field and all", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ _csrf: "csrf-for:/auth/signin", email: "ada@example.com" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { _csrf: "csrf-for:/auth/signin", email: "ada@example.com" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
 
   it("rethrows a body-cap conflict rather than turning it into a field refusal", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = actionApp();
     app.use("*", async (c, next) => {
       await parseFormData(c, { maxBytes: 4 }).catch(() => {});
@@ -298,15 +321,15 @@ describe("createSigninActions", () => {
     });
     mounted(app, "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: "ada@example.com" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "ada@example.com" }));
     expect(res.status).toBe(500);
   });
 
   it("answers an oversize body at 413, re-rendering the form, which is the visitor's to fix", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: `${"x".repeat(AUTH_FORM_MAX_BYTES)}@example.com` }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: `${"x".repeat(AUTH_FORM_MAX_BYTES)}@example.com` }));
     expect({ status: res.status, error: textOf(await res.text(), "p", 'id="field-email-error"') }).toEqual({
       status: 413,
       error: "That form was too large to read. Please try again.",
@@ -326,15 +349,13 @@ describe("createSigninActions", () => {
       await parseFormData(c, { maxBytes: 1 << 20 });
       return next();
     });
-    mounted(
-      app,
-      "POST",
-      "/auth/signin",
-      createSigninActions(fakeAuthWebOptions({ resolveServices: () => fakeAuthServices({ signin }) })).signinSubmit,
-    );
+    mounted(app, "POST", "/auth/signin", createSigninActions(postingOptions({ resolveServices: () => fakeAuthServices({ signin }) })).signinSubmit);
 
-    const oversize = await app.request("/auth/signin", formBody({ email: "ada@example.com", padding: "x".repeat(AUTH_FORM_MAX_BYTES) }));
-    const normal = await app.request("/auth/signin", formBody({ email: "grace@example.com" }));
+    const oversize = await app.request(
+      "/auth/signin",
+      solvedBody("auth-signin", { email: "ada@example.com", padding: "x".repeat(AUTH_FORM_MAX_BYTES) }),
+    );
+    const normal = await app.request("/auth/signin", solvedBody("auth-signin", { email: "grace@example.com" }));
     expect({ oversize: oversize.status, normal: normal.status, requested }).toEqual({
       oversize: 413,
       normal: 303,
@@ -345,39 +366,42 @@ describe("createSigninActions", () => {
   it("fails the request with the shared no-session message when no session middleware ran, rather than starting a sign-in", async () => {
     const app = new Forge(nullLogger);
     app.setOnError((error) => new Response(error.message, { status: 500 }));
-    mounted(app, "POST", "/auth/signin", createSigninActions(fakeAuthWebOptions()).signinSubmit);
+    mounted(app, "POST", "/auth/signin", createSigninActions(postingOptions()).signinSubmit);
 
-    const res = await app.request("/auth/signin", formBody({ email: "ada@example.com" }));
+    const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: "ada@example.com" }));
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: NO_SESSION });
   });
 });
 
 describe("createSignupActions", () => {
   it("accepts the body a browser posts — the CSRF field is dropped and nothing else is injected", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signup", createSignupActions(options).signupSubmit);
 
-    const res = await app.request("/auth/signup", formBody({ _csrf: "csrf-for:/auth/signup", email: "ada@example.com" }));
+    const res = await app.request("/auth/signup", solvedBody("auth-signup", { _csrf: "csrf-for:/auth/signup", email: "ada@example.com" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
 
   it("still refuses a body carrying a field the schema never declared", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signup", createSignupActions(options).signupSubmit);
 
-    const res = await app.request("/auth/signup", formBody({ _csrf: "csrf-for:/auth/signup", email: "ada@example.com", stray: "" }));
+    const res = await app.request(
+      "/auth/signup",
+      solvedBody("auth-signup", { _csrf: "csrf-for:/auth/signup", email: "ada@example.com", stray: "" }),
+    );
     expect(res.status).toBe(422);
     expect(res.headers.get("location")).toBeNull();
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
   it("answers a new address and a known one alike, with the same redirect", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signup", createSignupActions(options).signupSubmit);
 
     for (const email of ["ada@example.com", "nobody@example.com"]) {
-      const res = await app.request("/auth/signup", formBody({ email }));
+      const res = await app.request("/auth/signup", solvedBody("auth-signup", { email }));
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe("/auth/verify");
     }
@@ -395,7 +419,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const options = completing({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/enrol/passkey");
   });
@@ -404,7 +428,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const options = completing({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify?next=%2Faccount%2Ftotp", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify?next=%2Faccount%2Ftotp", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/enrol/passkey?next=%2Faccount%2Ftotp");
   });
@@ -413,7 +437,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const options = completing({ status: "step-up-required", kinds: ["totp-app"] });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
@@ -426,16 +450,16 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    expect((await app.request("/auth/verify", formBody({ code: "12345678" }))).status).toBe(303);
+    expect((await app.request("/auth/verify", solvedBody("auth-verify", { code: "12345678" }))).status).toBe(303);
     // A six-digit code is the wrong shape for this factor, however correct it looks.
-    expect((await app.request("/auth/verify", formBody({ code: "123456" }))).status).toBe(422);
+    expect((await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }))).status).toBe(422);
   });
 
   it("redirects a settled sign-in to the same-origin return-to the request carried", async () => {
     const options = completing({ status: "satisfied" });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify?next=%2Faccount%2Ftotp", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify?next=%2Faccount%2Ftotp", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/totp");
   });
@@ -444,7 +468,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const options = completing({ status: "satisfied" });
     const app = mounted(actionApp(), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/signin");
   });
@@ -459,7 +483,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
       const options = optionsWith({ signin: fakeAuthSigninFlow({ complete: async () => err(reason) }) });
       const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-      const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       expect({ status: res.status, notice: textOf(await res.text(), "div", 'data-slot="alert-description"') }).toEqual({ status: 422, notice });
     });
   }
@@ -484,7 +508,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
       const options = optionsWith({ users, factors, signin });
       const app = mounted(actionApp({ pendingEmail: member.email }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-      const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       return { status: res.status, retryAfter: res.headers.get("retry-after"), body: await res.text() };
     }
 
@@ -512,7 +536,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const options = completing({ status: "satisfied" });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "12" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "12" }));
     expect(res.status).toBe(422);
     expect(res.headers.get("location")).toBeNull();
   });
@@ -531,7 +555,7 @@ describe("createVerifyActions on a step-up", () => {
     const landing = async (mandatory: readonly AuthSecondFactorKind[]) => {
       const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey", "totp-app"], mandatory) });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
-      const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       return { status: res.status, location: res.headers.get("location") };
     };
     expect({ app: await landing(["totp-app"]), both: await landing(["passkey", "totp-app"]) }).toEqual({
@@ -548,7 +572,7 @@ describe("createVerifyActions on a step-up", () => {
     });
     const app = mounted(actionApp({ userId: "u9", stepUpWrites }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/passkeys");
     expect(stepUpWrites).toEqual([1_000]);
@@ -559,7 +583,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith(stepUpServices);
     const app = mounted(actionApp({ userId: "u9", stepUpWrites }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(422);
     expect(stepUpWrites).toEqual([]);
   });
@@ -574,7 +598,7 @@ describe("createVerifyActions on a step-up", () => {
     });
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify?factor=recovery-code", formBody({ code: "A".repeat(65) }));
+    const res = await app.request("/auth/verify?factor=recovery-code", solvedBody("auth-verify", { code: "A".repeat(65) }));
     expect(res.status).toBe(422);
     expect(textOf(await res.text(), "p", 'id="field-code-error"')).toBe("That is not a recovery code. Enter one exactly as you saved it.");
   });
@@ -603,7 +627,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith({ ...holdingBoth, signin: fakeAuthSigninFlow({ stepUp: async () => err("unusable" as const) }) });
     const app = loggedApp({ userId: "u9", stepUpWrites }, options, warnings);
 
-    const res = await app.request("/auth/verify?factor=totp-app", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify?factor=totp-app", solvedBody("auth-verify", { code: "123456" }));
     const html = await res.text();
     expect({
       status: res.status,
@@ -625,7 +649,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith({ ...holdingBoth, signin: fakeAuthSigninFlow({ stepUp: async () => err("unrecognised" as const) }) });
     const app = loggedApp({ userId: "u9" }, options, warnings);
 
-    const res = await app.request("/auth/verify?factor=totp-app", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify?factor=totp-app", solvedBody("auth-verify", { code: "123456" }));
     expect({ status: res.status, warnings }).toEqual({ status: 422, warnings: [] });
   });
 
@@ -641,7 +665,7 @@ describe("createVerifyActions on a step-up", () => {
       const options = optionsWith({ ...holdingBoth, signin: fakeAuthSigninFlow({ stepUp: async () => err(reason) }) });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-      const res = await app.request(`/auth/verify?factor=${factor}`, formBody({ code }));
+      const res = await app.request(`/auth/verify?factor=${factor}`, solvedBody("auth-verify", { code }));
       const html = await res.text();
       expect({
         status: res.status,
@@ -680,7 +704,7 @@ describe("createVerifyActions on a step-up", () => {
 
     for (const { window, primary, retryAfter } of answers) {
       it(`re-renders the verify page and its failure panel at 429 for a factor stating ${window}, never its resend cooldown`, async () => {
-        const res = await emailedStepUp("too-many-attempts", primary).request("/auth/verify", formBody({ code: "123456" }));
+        const res = await emailedStepUp("too-many-attempts", primary).request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
         const html = await res.text();
         expect({
           status: res.status,
@@ -704,7 +728,7 @@ describe("createVerifyActions on a step-up", () => {
 
     it("answers an emailed code that did not match at 422 with no Retry-After, though the factor states a window", async () => {
       const primary = { ...fakeFactorService("email-otp"), attemptWindowMs: 900_000 };
-      const res = await emailedStepUp("unrecognised", primary).request("/auth/verify", formBody({ code: "123456" }));
+      const res = await emailedStepUp("unrecognised", primary).request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       expect({
         status: res.status,
         retryAfter: res.headers.get("retry-after"),
@@ -799,7 +823,7 @@ describe("createVerifyActions on a step-up", () => {
         const code = factor === "totp-app" ? await wrongTotpCode() : "ABCD-EFGH-IJKL-MNOP-QRST-UVWX";
         const answers = [];
         for (let ordinal = 0; ordinal < 2; ordinal++) {
-          const res = await app.request(`/auth/verify?factor=${factor}`, formBody({ code }));
+          const res = await app.request(`/auth/verify?factor=${factor}`, solvedBody("auth-verify", { code }));
           answers.push({ status: res.status, retryAfter: res.headers.get("retry-after") });
         }
         expect(answers).toEqual([
@@ -820,7 +844,7 @@ describe("createVerifyActions on a step-up", () => {
     });
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(optionsWith({ ...holdingBoth, signin })).submit);
 
-    await app.request("/auth/verify?factor=recovery-code", formBody({ code: " abcd-efgh " }));
+    await app.request("/auth/verify?factor=recovery-code", solvedBody("auth-verify", { code: " abcd-efgh " }));
     expect(presented).toEqual(["recovery-code:abcd-efgh"]);
   });
 
@@ -830,7 +854,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith({ ...holdingBoth, signin });
     const app = mounted(actionApp({ userId: "u9", stepUpWrites }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
-    const res = await app.request("/auth/verify?factor=recovery-code&next=%2Fapp", formBody({ code: "ABCD-EFGH" }));
+    const res = await app.request("/auth/verify?factor=recovery-code&next=%2Fapp", solvedBody("auth-verify", { code: "ABCD-EFGH" }));
     expect({ status: res.status, location: res.headers.get("location"), stepUpWrites }).toEqual({
       status: 303,
       location: "/account/factors?recovered=1",
@@ -842,7 +866,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith(stepUpServices);
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
 
-    const res = await app.request("/auth/verify/resend", formBody({}));
+    const res = await app.request("/auth/verify/resend", solvedBody("auth-resend", {}));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify?resent=1000");
   });
@@ -851,7 +875,7 @@ describe("createVerifyActions on a step-up", () => {
     const options = optionsWith(stepUpServices);
     const answer = async (pendingEmail: string) => {
       const app = mounted(actionApp({ pendingEmail }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
-      const res = await app.request("/auth/verify/resend", formBody({}));
+      const res = await app.request("/auth/verify/resend", solvedBody("auth-resend", {}));
       return { status: res.status, location: res.headers.get("location"), body: await res.text() };
     };
 
@@ -940,7 +964,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     ] as const) {
       it(`leaves ${held} as it was on ${outcome}`, async () => {
         const seed: Seed = stepUpAt === null ? { userId: "u9" } : { userId: "u9", stepUpAt };
-        expect(await marked(verifySubmit(services), "/auth/verify", url, formBody({ code }), seed)).toEqual({
+        expect(await marked(verifySubmit(services), "/auth/verify", url, solvedBody("auth-verify", { code }), seed)).toEqual({
           status,
           location,
           stepUpWrites: [],
@@ -952,7 +976,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
 
   it("replaces an earlier mark with the moment a step-up code verified", async () => {
     const services = { ...secondFactor(["totp-app"], "optional"), signin: acceptingStepUp };
-    const result = await marked(verifySubmit(services), "/auth/verify", "/auth/verify", formBody({ code: "123456" }), {
+    const result = await marked(verifySubmit(services), "/auth/verify", "/auth/verify", solvedBody("auth-verify", { code: "123456" }), {
       userId: "u9",
       stepUpAt: EARLIER,
     });
@@ -967,7 +991,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     const stepped: AuthFactorKind[] = [];
     const signin = fakeAuthSigninFlow({ stepUp: async (userId, kind, _code, at) => (stepped.push(kind), ok({ kind, userId, verifiedAt: at })) });
     const services = { ...secondFactor([], "optional"), signin };
-    const result = await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", formBody({ code: "123456" }), {
+    const result = await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", solvedBody("auth-verify", { code: "123456" }), {
       userId: "u9",
       stepUpAt: EARLIER,
     });
@@ -982,7 +1006,10 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
 
   it("leaves an earlier mark as it was when a step-up code is resent", async () => {
     const action = createVerifyActions(optionsWith({ ...secondFactor(["totp-app"], "optional"), signin: acceptingStepUp })).resend;
-    const result = await marked(action, "/auth/verify/resend", "/auth/verify/resend", formBody({}), { userId: "u9", stepUpAt: EARLIER });
+    const result = await marked(action, "/auth/verify/resend", "/auth/verify/resend", solvedBody("auth-resend", {}), {
+      userId: "u9",
+      stepUpAt: EARLIER,
+    });
     expect({ status: result.status, stepUpWrites: result.stepUpWrites, stepUpAt: result.stepUpAt }).toEqual({
       status: 303,
       stepUpWrites: [],
@@ -1022,12 +1049,9 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
   ]) {
     it(`records no step-up on ${outcome}`, async () => {
       const services = { ...secondFactor(["totp-app"], "optional"), signin };
-      expect(await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", formBody({ code: "123456" }), seed)).toEqual({
-        status,
-        location,
-        stepUpWrites: [],
-        stepUpAt,
-      });
+      expect(
+        await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", solvedBody("auth-verify", { code: "123456" }), seed),
+      ).toEqual({ status, location, stepUpWrites: [], stepUpAt });
     });
   }
 
@@ -1037,7 +1061,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     });
     const services = { ...secondFactor([], "optional"), signin };
     expect(
-      await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", formBody({ code: "123456" }), {
+      await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", solvedBody("auth-verify", { code: "123456" }), {
         pendingEmail: "grace@example.com",
       }),
     ).toEqual({ status: 303, location: "/app", stepUpWrites: [], stepUpAt: VERIFIED_AT });
@@ -1127,7 +1151,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
 
 describe("createSignoutActions", () => {
   it("drops the session and returns to the sign-in page", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(options).signout);
 
     const res = await app.request("/auth/signout", formBody({}));
@@ -1136,7 +1160,7 @@ describe("createSignoutActions", () => {
   });
 
   it("sends no Clear-Site-Data by default", async () => {
-    const options = fakeAuthWebOptions();
+    const options = postingOptions();
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(options).signout);
 
     const res = await app.request("/auth/signout", formBody({}));
@@ -1153,7 +1177,7 @@ describe("createSignoutActions", () => {
     ["keeping visitor data", KEEP_VISITOR_DATA, []],
   ] as const) {
     it(`clears only the cache on the navigation when signoutClearsSiteData is set, ${mode}`, async () => {
-      const options = { ...fakeAuthWebOptions(), signoutClearsSiteData: true, ...extra };
+      const options = { ...postingOptions(), signoutClearsSiteData: true, ...extra };
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(options).signout);
 
       const res = await app.request("/auth/signout", formBody({}));
@@ -1161,7 +1185,7 @@ describe("createSignoutActions", () => {
     });
 
     it(`clears only the cache on an htmx sign-out too, ${mode}`, async () => {
-      const options = { ...fakeAuthWebOptions(), signoutClearsSiteData: true, ...extra };
+      const options = { ...postingOptions(), signoutClearsSiteData: true, ...extra };
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(options).signout);
 
       const res = await app.request("/auth/signout", {
@@ -1173,7 +1197,7 @@ describe("createSignoutActions", () => {
     });
 
     it(`${owed.length === 0 ? "sets no owed-storage mark" : "sets the owed-storage mark"} when signoutClearsSiteData is set, ${mode}`, async () => {
-      const options = { ...fakeAuthWebOptions(), signoutClearsSiteData: true, ...extra };
+      const options = { ...postingOptions(), signoutClearsSiteData: true, ...extra };
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(options).signout);
 
       expect(owedCookies(await app.request("/auth/signout", formBody({})))).toEqual([...owed]);
@@ -1181,7 +1205,7 @@ describe("createSignoutActions", () => {
   }
 
   it("sets no owed-storage mark by default", async () => {
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(fakeAuthWebOptions()).signout);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(postingOptions()).signout);
 
     expect(owedCookies(await app.request("/auth/signout", formBody({})))).toEqual([]);
   });
@@ -1221,7 +1245,7 @@ describe("createSignoutActions", () => {
   const answerOf = (res: Response) => [res.status, res.headers.get("clear-site-data"), owedCookies(res)];
 
   it("clears the site's storage once after a sign-out that destroyed the session, expiring the mark it carried", async () => {
-    const answers = await siteDataAfterSignout({ ...fakeAuthWebOptions(), signoutClearsSiteData: true }, 2);
+    const answers = await siteDataAfterSignout({ ...postingOptions(), signoutClearsSiteData: true }, 2);
     expect(answers.map(answerOf)).toEqual([
       [204, '"storage"', [OWED_CLEARED]],
       [204, null, []],
@@ -1229,7 +1253,7 @@ describe("createSignoutActions", () => {
   });
 
   it("with keepVisitorData, clears the site's storage once, on the first site-data post after a sign-out that owes it, touching no mark", async () => {
-    const answers = await siteDataAfterSignout({ ...fakeAuthWebOptions(), signoutClearsSiteData: true, ...KEEP_VISITOR_DATA }, 2);
+    const answers = await siteDataAfterSignout({ ...postingOptions(), signoutClearsSiteData: true, ...KEEP_VISITOR_DATA }, 2);
     expect(answers.map(answerOf)).toEqual([
       [204, '"storage"', []],
       [204, null, []],
@@ -1237,12 +1261,12 @@ describe("createSignoutActions", () => {
   });
 
   it("clears no storage on a site-data post after a sign-out that owes none", async () => {
-    const answers = await siteDataAfterSignout(fakeAuthWebOptions(), 1);
+    const answers = await siteDataAfterSignout(postingOptions(), 1);
     expect(answers.map(answerOf)).toEqual([[204, null, []]]);
   });
 
   it("clears no storage on a site-data post from a session that never signed out", async () => {
-    const options = { ...fakeAuthWebOptions(), signoutClearsSiteData: true };
+    const options = { ...postingOptions(), signoutClearsSiteData: true };
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout/site-data", createSignoutActions(options).signoutSiteData);
 
     const res = await app.request("/auth/signout/site-data", { method: "POST" });
@@ -1250,7 +1274,7 @@ describe("createSignoutActions", () => {
   });
 
   it("clears the site's storage on a site-data post carrying the mark on a session that never held the key", async () => {
-    const options = { ...fakeAuthWebOptions(), signoutClearsSiteData: true };
+    const options = { ...postingOptions(), signoutClearsSiteData: true };
     const app = mounted(actionApp(), "POST", "/auth/signout/site-data", createSignoutActions(options).signoutSiteData);
 
     const res = await app.request("/auth/signout/site-data", { method: "POST", headers: { cookie: "__Host-auth-site-data-owed=MQ==" } });
@@ -1278,8 +1302,8 @@ describe("createSignoutActions", () => {
     const send = async (path: string, init: RequestInit): Promise<Response> =>
       jar.keep(await app.request(path, { ...init, headers: { ...init.headers, cookie: jar.header() } }));
     if (signOutFirst) await send("/auth/signout", formBody({}));
-    await send("/auth/signin", formBody({ email: "grace@example.com" }));
-    const verified = await send("/auth/verify", formBody({ code: "123456" }));
+    await send("/auth/signin", solvedBody("auth-signin", { email: "grace@example.com" }));
+    const verified = await send("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     const siteData = await send("/auth/signout/site-data", { method: "POST" });
     return { verified: [verified.status, verified.headers.get("location"), owedCookies(verified)], siteData: answerOf(siteData) };
   }
@@ -1298,12 +1322,12 @@ describe("createSignoutActions", () => {
   });
 });
 
-describe("authCsrfRefusal", () => {
+describe("createAuthCsrfRecovery", () => {
   const CSRF_SECRET = "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d";
   const MINTED_AT = 1_790_000_000_000;
   const MINUTE = 60_000;
   const DAY = 24 * 60 * MINUTE;
-  const AUTH = authPaths(authRoutes("/auth"));
+  const AUTH = createAuthPaths(defineAuthRoutes("/auth"));
 
   let restore: (() => void)[] = [];
   afterEach(() => {
@@ -1321,7 +1345,7 @@ describe("authCsrfRefusal", () => {
         return next();
       });
     }
-    app.use("*", csrfMintStage({ ring: () => importKeyRing([CSRF_SECRET]), subject: false, ...options }));
+    app.use("*", createCsrfMintStage({ ring: () => importKeyRing([CSRF_SECRET]), subject: false, ...options }));
     for (const path of [`${base}/signout`, `${base}/signin`]) {
       mapHandler(app, "ANY", path, (c) => {
         ran.push(`${c.method} ${path}`);
@@ -1332,7 +1356,7 @@ describe("authCsrfRefusal", () => {
   }
 
   function refusing(base = "/auth", options: Partial<CsrfPolicyOptions> = {}) {
-    return guarded(base, options, authCsrfRefusal(authPaths(authRoutes(base))));
+    return guarded(base, options, createAuthCsrfRecovery(createAuthPaths(defineAuthRoutes(base))));
   }
 
   /** A token for `path` minted at `MINTED_AT`, with the clock then moved `ageMs` past it. */
@@ -1413,7 +1437,7 @@ describe("authCsrfRefusal", () => {
   });
 
   it("redirects a sign-out POST refused for every reason a token can fail", async () => {
-    const refusal = authCsrfRefusal(AUTH);
+    const refusal = createAuthCsrfRecovery(AUTH);
     const reasons: Record<CsrfFailure, true> = {
       expired: true,
       "future-timestamp": true,
@@ -1439,7 +1463,7 @@ describe("authCsrfRefusal", () => {
   });
 
   it("declines every other refusal of a sign-out POST, leaving it to the next hook out", async () => {
-    const refusal = authCsrfRefusal(AUTH);
+    const refusal = createAuthCsrfRecovery(AUTH);
     const refusals: Refusal[] = [
       { guard: "csrf", status: 403, reason: "unbound-subject" },
       { guard: "csrf", status: 413, reason: "too-large" },
@@ -1468,7 +1492,7 @@ describe("authCsrfRefusal", () => {
     const loginToken = await agedToken("/login/signout", DAY + MINUTE);
     const atLogin = await login.app.request("/login/signout", post({ _csrf: loginToken }));
 
-    const authAnswer = await authCsrfRefusal(authPaths(authRoutes("/login")))(
+    const authAnswer = await createAuthCsrfRecovery(createAuthPaths(defineAuthRoutes("/login")))(
       createTestContext(new Request("http://localhost/auth/signout", { method: "POST" })),
       { guard: "csrf", status: 403, reason: "expired" },
     );
@@ -1553,6 +1577,7 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
           challenges.delete(slot);
           return ok(stored);
         },
+        peek: async (slot) => ok(challenges.get(slot) ?? null),
       },
       subject: () => ({ name: signedIn.email, displayName: signedIn.email }),
     });
@@ -1643,7 +1668,7 @@ describe("where a passkey enrolment's finish lands", () => {
         second: fakeSecondFactorOffering([listed("totp-app") as AuthSecondFactorService, passkey], [], codes),
       }),
     });
-    return fakeAuthWebOptions({ resolveServices: () => services, settledPath: "/app/home" });
+    return postingOptions({ resolveServices: () => services, settledPath: "/app/home" });
   }
 
   const LANDINGS = [
@@ -1967,12 +1992,97 @@ describe("createTotpEnrolActions", () => {
     const res = await app.request("/auth/enrol/totp", formBody({ code: "123456" }));
     expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 503, location: null });
   });
+
+  /** The enrol mount over an authenticator app whose begin records its caller and whose peek answers `peeked`, or which has no peek where `peeks` is false. */
+  function enrolMount(peeked: TotpAppEnrolment | null, peeks = true) {
+    const calls: string[] = [];
+    const totp: Partial<TotpAppFactorService> = {
+      ...fakeFactorService("totp-app"),
+      beginEnrolment: async (userId: string) => {
+        calls.push(`begin:${userId}`);
+        return ok({ kind: "totp-app" as const, expiresAt: 1_000 });
+      },
+      peekEnrolment: async () => ok(peeked === null ? null : { kind: "totp-app" as const, expiresAt: 1_000, options: peeked }),
+    };
+    if (!peeks) delete totp.peekEnrolment;
+    const options = optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([totp as AuthSecondFactorService], ["totp-app"]),
+      }),
+    });
+    const actions = createTotpEnrolActions(options);
+    const app = (seed: Seed) => {
+      const built = mounted(actionApp(seed), "POST", "/auth/enrol/totp/begin", actions.totpBegin);
+      return mounted(built, "POST", "/auth/enrol/totp", actions.totpEnrol);
+    };
+    return { calls, app };
+  }
+
+  it("begins the enrolment a sign-in owes and returns to its page, with no fresh step-up asked of the session", async () => {
+    const { calls, app } = enrolMount(null);
+    const res = await app({ userId: "u9" }).request("/auth/enrol/totp/begin", formBody({}));
+    expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({
+      status: 303,
+      location: "/auth/enrol/totp",
+      calls: ["begin:u9"],
+    });
+  });
+
+  it("answers 404 to a begin, beginning nothing, where the offered app cannot show what it would leave pending", async () => {
+    const { calls, app } = enrolMount(null, false);
+    const res = await app({ userId: "u9" }).request("/auth/enrol/totp/begin", formBody({}));
+    expect({ status: res.status, calls }).toEqual({ status: 404, calls: [] });
+  });
+
+  it("sends an anonymous begin to sign-in without beginning anything", async () => {
+    const { calls, app } = enrolMount(null);
+    const res = await app({}).request("/auth/enrol/totp/begin", formBody({}));
+    expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({ status: 303, location: "/auth/signin", calls: [] });
+  });
+
+  it("re-renders a refused code at 422 beside the same pending secret, beginning nothing", async () => {
+    const { calls, app } = enrolMount({ secret: "JBSWY3DP", uri: "otpauth://totp/x" });
+    const res = await app({ userId: "u9" }).request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const html = await res.text();
+    expect({
+      status: res.status,
+      secret: textOf(html, "code", 'data-ref="totp-secret"'),
+      error: textOf(html, "p", 'data-slot="field-error"'),
+      calls,
+    }).toEqual({ status: 422, secret: "JBSWY3DP", error: "That code did not match. Enter the code your app shows now.", calls: [] });
+  });
+
+  it("tells a refused code that finds nothing pending the setup expired and to remove the app's entry, never to enter a code", async () => {
+    const { calls, app } = enrolMount(null);
+    const res = await app({ userId: "u9" }).request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const html = await res.text();
+    const restart = textOf(elementOf(html, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"');
+    expect({
+      status: res.status,
+      field: tagOf(html, 'name="code"'),
+      posts: attrOf(html, 'data-slot="form"', "action"),
+      restart,
+      asksForCode: /\benter\b/i.test(restart),
+      calls,
+    }).toEqual({
+      status: 422,
+      field: "",
+      posts: "/auth/enrol/totp/begin",
+      restart: "That setup expired. Remove the entry you just added to your app, then start again below.",
+      asksForCode: false,
+      calls: [],
+    });
+  });
 });
 
 describe("createTotpManageActions", () => {
+  const HELD = { kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } };
   const totpService = {
     ...fakeFactorService("totp-app"),
-    beginEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+    beginEnrolment: async () => ok(HELD),
+    peekEnrolment: async () => ok(HELD),
   } as AuthSecondFactorService;
 
   const totpServices: Partial<AuthRequestServices> = {
@@ -2014,6 +2124,41 @@ describe("createTotpManageActions", () => {
     ]);
   });
 
+  it("re-renders a refused code beside the pending secret it was read from", async () => {
+    const options = optionsWith(totpServices);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+
+    const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
+    expect(textOf(html, "code", 'data-ref="totp-secret"')).toBe("JBSWY3DP");
+  });
+
+  it("offers to start the setup again, saying it expired and to remove the app's entry, when a refused code finds nothing pending", async () => {
+    const options = optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering(["totp-app"]),
+      }),
+    });
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+
+    const res = await app.request("/account/totp", formBody({ code: "123456" }));
+    const html = await res.text();
+    expect({
+      status: res.status,
+      secret: elementOf(html, "code", 'data-ref="totp-secret"'),
+      posts: attrOf(html, 'data-slot="form"', "action"),
+      begin: textOf(html, "button", 'data-ref="totp-begin"'),
+      restart: textOf(elementOf(html, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"'),
+    }).toEqual({
+      status: 422,
+      secret: "",
+      posts: "/account/totp/begin",
+      begin: "Set up authenticator app",
+      restart: "That setup expired. Remove the entry you just added to your app, then start again below.",
+    });
+  });
+
   it("returns to the authenticator page once every enrolment row is gone", async () => {
     const options = optionsWith(totpServices);
     const app = mounted(actionApp({ userId: "u9" }), "DELETE", "/account/totp", createTotpManageActions(options).totpRemove);
@@ -2042,15 +2187,17 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
   };
   const TO_VERIFY = "/auth/verify?next=%2Faccount%2Ftotp%2Freplace";
 
-  /** The confirm POST over a replaceable factor that answers `answer`, behind the guard `guard` describes. */
+  /** The confirm POST over a replaceable factor that answers `answer` and peeks `peeked`, behind the guard `guard` describes. */
   function replacePost(
     answer: Awaited<ReturnType<TotpReplaceableFactorService["completeReplacement"]>>,
     guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
+    peeked: TotpAppEnrolment | null = PENDING,
   ) {
     const calls: string[] = [];
     const totp = {
       ...fakeFactorService("totp-app"),
       beginReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: PENDING }),
+      peekReplacement: async () => ok(peeked === null ? null : { kind: "totp-app" as const, expiresAt: NOW, options: peeked }),
       completeReplacement: async (userId: string, presented: string) => {
         calls.push(`complete:${userId}:${presented}`);
         return answer;
@@ -2065,7 +2212,7 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
       factors: createFactorRegistry(store, { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([totp]) }),
       enrolments: store,
     });
-    const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
+    const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
       enrolmentPaths: authEnrolmentPaths(options.paths.auth),
@@ -2111,19 +2258,39 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     }).toEqual({ status: 422, secret: PENDING.secret, error: "That code did not match. Enter the code your app shows now.", sent: [] });
   });
 
-  // The reload mints another secret here, so "did not match" would send the user back to an app holding the dropped one.
-  it("tells the user to add the new secret, never that the code did not match, once the pending one was spent or lapsed", async () => {
+  it("offers to start again, telling the user to drop the added entry, once the pending secret was spent or lapsed", async () => {
     const reasons: AuthFactorReason[] = ["too-many-attempts", "expired"];
     const answers = [];
     for (const reason of reasons) {
-      const res = await replacePost(err(reason)).request(fresh);
-      answers.push({ status: res.status, error: textOf(await res.text(), "p", 'data-slot="field-error"') });
+      const res = await replacePost(err(reason), {}, null).request(fresh);
+      const html = await res.text();
+      answers.push({
+        status: res.status,
+        secret: elementOf(html, "code", 'data-ref="totp-secret"'),
+        posts: attrOf(html, 'data-slot="form"', "action"),
+        begin: textOf(html, "button", 'data-ref="totp-begin"'),
+        restart: textOf(elementOf(html, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"'),
+      });
     }
     const restarted = {
       status: 422,
-      error: "That setup expired. Remove the entry you just added to your app, then add the new secret below and enter its code.",
+      secret: "",
+      posts: "/account/totp/replace/begin",
+      begin: "Set up the new app",
+      restart: "That setup expired. Remove the entry you just added to your app, then start again below.",
     };
     expect(answers).toEqual([restarted, restarted]);
+  });
+
+  it("offers to start again, not to retype, when a malformed code reaches a replacement whose pending secret lapsed", async () => {
+    const res = await replacePost(err("unrecognised"), {}, null).request(fresh, "12345");
+    const html = await res.text();
+    expect({
+      status: res.status,
+      codeField: elementOf(html, "input", 'name="code"'),
+      posts: attrOf(html, 'data-slot="form"', "action"),
+      restart: textOf(elementOf(html, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"'),
+    }).toEqual({ status: 422, codeField: "", posts: "/account/totp/replace/begin", restart: AUTH_TOTP_SETUP_RESTARTED });
   });
 
   it("lands on the authenticator page flagged removed, sending nothing, when the row went before the commit", async () => {
@@ -2164,6 +2331,176 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     const { calls, request } = replacePost(ok(REPLACED));
     const res = await request({ userId: "u9", stepUpAt: NOW - FRESH_MS - 1 });
     expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({ status: 303, location: "/auth/verify", calls: [] });
+  });
+});
+
+describe("createTotpManageActions — beginning a setup", () => {
+  const NOW = 10_000_000;
+  const FRESH_MS = 900_000;
+  const BEGUN = { kind: "totp-app" as const, expiresAt: NOW };
+  type Begin = "totpBegin" | "totpReplaceBegin";
+  const PATHS: Readonly<Record<Begin, string>> = { totpBegin: "/account/totp/begin", totpReplaceBegin: "/account/totp/replace/begin" };
+
+  /** `begin`'s POST over a factor whose two begins answer `answers` and which lacks the members `without` names, behind the guard `guard` describes. */
+  function beginPost(
+    begin: Begin,
+    answers: { readonly enrol?: AuthFactorReason; readonly replace?: AuthFactorReason } = {},
+    guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
+    without: readonly ("peekEnrolment" | "peekReplacement")[] = [],
+  ) {
+    const calls: string[] = [];
+    const totp = {
+      ...fakeFactorService("totp-app"),
+      beginEnrolment: async (userId: string) => {
+        calls.push(`enrol:${userId}`);
+        return answers.enrol === undefined ? ok(BEGUN) : err(answers.enrol);
+      },
+      beginReplacement: async (userId: string, _at: number, caller: AuthFactorCaller) => {
+        calls.push(`replace:${userId}:${caller.keep === null ? "no-keep" : "keep"}`);
+        return answers.replace === undefined ? ok(BEGUN) : err(answers.replace);
+      },
+      peekReplacement: async () => ok(null),
+      completeReplacement: async () => err("unavailable" as const),
+    } as Partial<TotpReplaceableFactorService>;
+    for (const member of without) delete totp[member];
+    const store = fakeFactorStore(["totp-app"]);
+    const services = fakeAuthServices({
+      sessions: actionSessions,
+      users: fakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(store, {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([totp as AuthSecondFactorService]),
+      }),
+      enrolments: store,
+    });
+    const options = postingOptions({ resolveServices: () => services, now: () => NOW });
+    const freshStepUp = requireFreshStepUp({
+      factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
+      enrolmentPaths: authEnrolmentPaths(options.paths.auth),
+      stepUpPath: options.paths.auth.verify.show(),
+      settledPath: "/account",
+      now: () => NOW,
+      ...(guard.freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs: guard.freshStepUpMaxAgeMs }),
+    });
+    const request = async (seed: Seed) => {
+      const app = actionApp(seed);
+      if (guard.mounted !== false)
+        app.use(
+          "*",
+          seededRequireAuth(() => NOW),
+          freshStepUp,
+        );
+      mounted(app, "POST", PATHS[begin], createTotpManageActions(options)[begin]);
+      const res = await app.request(PATHS[begin], formBody({}));
+      return { status: res.status, location: res.headers.get("location") };
+    };
+    return { calls, request };
+  }
+
+  const fresh: Seed = { userId: "u9", stepUpAt: NOW - 1 };
+
+  it("begins an enrolment once and returns to the authenticator page, an enrolled account included", async () => {
+    const begun = beginPost("totpBegin");
+    const enrolled = beginPost("totpBegin", { enrol: "already-enrolled" });
+    expect([
+      { answer: await begun.request(fresh), calls: begun.calls },
+      { answer: await enrolled.request(fresh), calls: enrolled.calls },
+    ]).toEqual([
+      { answer: { status: 303, location: "/account/totp" }, calls: ["enrol:u9"] },
+      { answer: { status: 303, location: "/account/totp" }, calls: ["enrol:u9"] },
+    ]);
+  });
+
+  it("begins a replacement once for this session and returns to the replacement page", async () => {
+    const { calls, request } = beginPost("totpReplaceBegin");
+    expect({ answer: await request(fresh), calls }).toEqual({
+      answer: { status: 303, location: "/account/totp/replace" },
+      calls: ["replace:u9:keep"],
+    });
+  });
+
+  it("sends a replacement begun with nothing enrolled to the authenticator page", async () => {
+    expect(await beginPost("totpReplaceBegin", { replace: "not-enrolled" }).request(fresh)).toEqual({ status: 303, location: "/account/totp" });
+  });
+
+  it("answers 503 when either begin cannot reach its store", async () => {
+    const answers = [
+      await beginPost("totpBegin", { enrol: "unavailable" }).request(fresh),
+      await beginPost("totpReplaceBegin", { replace: "unavailable" }).request(fresh),
+    ];
+    expect(answers.map((answer) => answer.status)).toEqual([503, 503]);
+  });
+
+  it("answers 404 and begins nothing where the offered app cannot show what a begin would leave pending", async () => {
+    const posts = [
+      beginPost("totpBegin", {}, {}, ["peekEnrolment"]),
+      beginPost("totpReplaceBegin", {}, {}, ["peekEnrolment"]),
+      beginPost("totpReplaceBegin", {}, {}, ["peekReplacement"]),
+    ];
+    const answers = [];
+    for (const post of posts) answers.push({ status: (await post.request(fresh)).status, calls: post.calls });
+    expect(answers).toEqual([
+      { status: 404, calls: [] },
+      { status: 404, calls: [] },
+      { status: 404, calls: [] },
+    ]);
+  });
+
+  it("sends an anonymous begin to sign-in without beginning anything", async () => {
+    const answers = [];
+    const calls = [];
+    for (const begin of ["totpBegin", "totpReplaceBegin"] as const) {
+      const post = beginPost(begin, {}, { mounted: false });
+      answers.push(await post.request({}));
+      calls.push(...post.calls);
+    }
+    expect({ answers, calls }).toEqual({
+      answers: [
+        { status: 303, location: "/auth/signin" },
+        { status: 303, location: "/auth/signin" },
+      ],
+      calls: [],
+    });
+  });
+
+  it("sends a stale step-up to verify, returning to the page, wherever the guard does not refuse it first", async () => {
+    const answers = [];
+    const calls = [];
+    for (const begin of ["totpBegin", "totpReplaceBegin"] as const) {
+      for (const [guard, seed] of [
+        [{ freshStepUpMaxAgeMs: null }, { userId: "u9" }],
+        [{ mounted: false }, fresh],
+      ] as const) {
+        const post = beginPost(begin, {}, guard);
+        answers.push(await post.request(seed));
+        calls.push(...post.calls);
+      }
+    }
+    const toTotp = { status: 303, location: "/auth/verify?next=%2Faccount%2Ftotp" };
+    const toReplace = { status: 303, location: "/auth/verify?next=%2Faccount%2Ftotp%2Freplace" };
+    expect({ answers, calls }).toEqual({ answers: [toTotp, toTotp, toReplace, toReplace], calls: [] });
+  });
+
+  it("is refused by the guard itself for a step-up outside the default window, and begins inside it", async () => {
+    const answers = [];
+    const calls = [];
+    for (const begin of ["totpBegin", "totpReplaceBegin"] as const) {
+      const stale = beginPost(begin);
+      answers.push(await stale.request({ userId: "u9", stepUpAt: NOW - FRESH_MS - 1 }));
+      calls.push(...stale.calls);
+      const inside = beginPost(begin);
+      answers.push(await inside.request({ userId: "u9", stepUpAt: NOW - FRESH_MS + 1 }));
+      calls.push(...inside.calls);
+    }
+    expect({ answers, calls }).toEqual({
+      answers: [
+        { status: 303, location: "/auth/verify" },
+        { status: 303, location: "/account/totp" },
+        { status: 303, location: "/auth/verify" },
+        { status: 303, location: "/account/totp/replace" },
+      ],
+      calls: ["enrol:u9", "replace:u9:keep"],
+    });
   });
 });
 
@@ -2323,7 +2660,7 @@ describe("createRecoveryCodeActions", () => {
       }),
       enrolments: store,
     });
-    const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW, ...(returnParam === undefined ? {} : { returnParam }) });
+    const options = postingOptions({ resolveServices: () => services, now: () => NOW, ...(returnParam === undefined ? {} : { returnParam }) });
     const actions = createRecoveryCodeActions(options);
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
@@ -2654,7 +2991,7 @@ describe("createEmailChangeActions", () => {
     });
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/email-change", createEmailChangeActions(options).emailChangeSubmit);
 
-    const res = await app.request("/account/email-change", formBody({ email: "new@example.com" }));
+    const res = await app.request("/account/email-change", solvedBody("auth-email-change", { email: "new@example.com" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await res.text();
@@ -2668,7 +3005,7 @@ describe("createEmailChangeActions", () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]) });
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/email-change", createEmailChangeActions(options).emailChangeSubmit);
 
-    const res = await app.request("/account/email-change", formBody({ email: "new@example.com" }));
+    const res = await app.request("/account/email-change", solvedBody("auth-email-change", { email: "new@example.com" }));
     expect(res.status).toBe(422);
   });
 
@@ -2696,8 +3033,8 @@ describe("createEmailChangeActions", () => {
     const options = optionsWith({ users, emailChange });
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/email-change", createEmailChangeActions(options).emailChangeSubmit);
 
-    const first = await app.request("/account/email-change", formBody({ email: "new@example.com" }));
-    const second = await app.request("/account/email-change", formBody({ email: "other@example.com" }));
+    const first = await app.request("/account/email-change", solvedBody("auth-email-change", { email: "new@example.com" }));
+    const second = await app.request("/account/email-change", solvedBody("auth-email-change", { email: "other@example.com" }));
     await Promise.all(deferred);
     const html = await second.text();
 
@@ -3121,26 +3458,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
   const HOST = "app.example";
   const KEYS = { siteKey: "site-key", secretKey: "secret-key" };
 
-  let savedFetch: typeof globalThis.fetch | undefined;
-
-  afterEach(() => {
-    if (savedFetch !== undefined) globalThis.fetch = savedFetch;
-    savedFetch = undefined;
-  });
-
-  /** Answers siteverify with `answer`, or rejects as an unreachable network would; hands back every body it was sent. */
-  function siteverify(answer: Record<string, unknown> | "unreachable"): unknown[] {
-    const sent: unknown[] = [];
-    savedFetch = globalThis.fetch;
-    globalThis.fetch = (async (_url: URL | RequestInfo, init?: RequestInit) => {
-      sent.push(JSON.parse(String(init?.body)));
-      if (answer === "unreachable") throw new TypeError("fetch failed");
-      return new Response(JSON.stringify(answer));
-    }) as typeof globalThis.fetch;
-    return sent;
-  }
-
-  const solvedFor = (action: string) => ({ success: true, hostname: HOST, action });
+  const solvedFor = (action: string) => solvedTurnstile(action, HOST);
 
   function guarded(services: Partial<AuthRequestServices> = {}, turnstile: Partial<AuthTurnstileOptions> = {}): AuthWebOptions {
     const resolved = fakeAuthServices(services);
@@ -3182,7 +3500,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     }
 
     it("refuses a body with no token at 422 on the address field, blaming neither the address nor the challenge, and asks for nothing", async () => {
-      const sent = siteverify(solvedFor("auth-signin"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-signin"));
       const requested: string[] = [];
       const { app, pending } = signin(guarded({ signin: recordingSignin(requested) }));
 
@@ -3206,7 +3524,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("keeps the address's own copy for a malformed address behind a solved token", async () => {
-      siteverify(solvedFor("auth-signin"));
+      fakeAuthSiteverify(solvedFor("auth-signin"));
       const malformed = await answered(
         await signin(guarded()).app.request("/auth/signin", formBody({ email: "not-an-address", "cf-turnstile-response": "solved" })),
       );
@@ -3217,7 +3535,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("admits a solved token, dropping its field before the strict schema reads the body", async () => {
-      const sent = siteverify(solvedFor("auth-signin"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-signin"));
       const requested: string[] = [];
       const { app, pending } = signin(guarded({ signin: recordingSignin(requested) }));
 
@@ -3241,7 +3559,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
       { refusal: "a token siteverify rejected", answer: { success: false } },
     ]) {
       it(`refuses ${refusal} at 422 without asking for a code`, async () => {
-        siteverify(answer);
+        fakeAuthSiteverify(answer);
         const requested: string[] = [];
         const { app } = signin(guarded({ signin: recordingSignin(requested) }));
 
@@ -3251,7 +3569,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     }
 
     it("logs a refusal at warn with its reason, which is all that separates it from a mistyped address", async () => {
-      siteverify(solvedFor("auth-signup"));
+      fakeAuthSiteverify(solvedFor("auth-signup"));
       const { app } = signin(guarded());
       const lines: string[] = [];
       const original = console.log;
@@ -3288,8 +3606,8 @@ describe("the Turnstile guard on the anonymous forms", () => {
         );
       }
 
-      it("verifies under the bindings' secret and the request's remote address, against the request's own hostname", async () => {
-        const sent = siteverify(solvedFor("auth-signin"));
+      it("verifies under the bindings' secret against the request's own hostname, sending no remote address an untrusting chain cannot vouch for", async () => {
+        const sent = fakeAuthSiteverify(solvedFor("auth-signin"));
         const requested: string[] = [];
 
         const res = await postSignin(defaulted(requested), KEYS.secretKey, { "CF-Connecting-IP": "203.0.113.7" });
@@ -3298,34 +3616,32 @@ describe("the Turnstile guard on the anonymous forms", () => {
           status: 303,
           location: "/auth/verify",
           requested: ["ada@example.com"],
-          sent: [{ secret: "secret-key", response: "solved", remoteip: "203.0.113.7" }],
+          sent: [{ secret: "secret-key", response: "solved" }],
         });
       });
 
-      it("refuses a testing-secret token solved elsewhere with no action in a build not armed for development, without asking for a code", async () => {
-        siteverify(TESTING_ANSWER);
+      it("sends the request's remote address once the chain trusts Cloudflare headers", async () => {
+        const sent = fakeAuthSiteverify(solvedFor("auth-signin"));
+        const app = defaulted([]);
+        app.use("*", (context, next) => (cfHeadersTrustedCtx.set(context, true), next()));
+
+        await postSignin(app, KEYS.secretKey, { "CF-Connecting-IP": "203.0.113.7" });
+
+        expect(sent).toEqual([{ secret: "secret-key", response: "solved", remoteip: "203.0.113.7" }]);
+      });
+
+      it("answers 500 under a testing secret in a build not armed for development, asking neither siteverify nor for a code", async () => {
+        const sent = fakeAuthSiteverify(TESTING_ANSWER);
         const requested: string[] = [];
 
-        const res = await answered(await postSignin(defaulted(requested), TESTING_SECRET));
+        const res = await postSignin(defaulted(requested), TESTING_SECRET);
 
-        expect({ status: res.status, error: textOf(res.html, "p", 'id="field-email-error"'), requested }).toEqual({
-          status: 422,
-          error: "Verification failed. Please try again.",
-          requested: [],
-        });
+        expect({ status: res.status, sent, requested }).toEqual({ status: 500, sent: [], requested: [] });
       });
-    });
-
-    it("leaves the strict schema refusing a token field when the deployment configured no turnstile, and verifies nothing", async () => {
-      const sent = siteverify(solvedFor("auth-signin"));
-      const { app } = signin(fakeAuthWebOptions());
-
-      const res = await app.request("/auth/signin", formBody({ email: "ada@example.com", "cf-turnstile-response": "solved" }));
-      expect({ status: res.status, sent }).toEqual({ status: 422, sent: [] });
     });
 
     it("answers a sign-in over the auth form cap at 413 behind a 1 MiB parse, asking siteverify nothing and starting no sign-in", async () => {
-      const sent = siteverify(solvedFor("auth-signin"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-signin"));
       const requested: string[] = [];
       const { app, pending } = sessionApp("/auth/signin", createSigninActions(guarded({ signin: recordingSignin(requested) })).signinSubmit);
       behindRaisedPolicy(app);
@@ -3347,7 +3663,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     }
 
     it("refuses a body with no token at 422 on the address field in the non-specific copy, without starting an account", async () => {
-      siteverify(solvedFor("auth-signup"));
+      fakeAuthSiteverify(solvedFor("auth-signup"));
       const requested: string[] = [];
       const recording = fakeAuthSignupFlow({
         request: (email, at) => {
@@ -3373,7 +3689,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("admits a token solved for the sign-up form and starts the account", async () => {
-      const sent = siteverify(solvedFor("auth-signup"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-signup"));
       const requested: string[] = [];
       const recording = fakeAuthSignupFlow({
         request: (email, at) => {
@@ -3393,17 +3709,6 @@ describe("the Turnstile guard on the anonymous forms", () => {
         requested: ["ada@example.com"],
         sent: [{ secret: "secret-key", response: "solved" }],
       });
-    });
-
-    it("guards only the flows named in `flows`", async () => {
-      siteverify(solvedFor("auth-signup"));
-      const options = guarded({}, { flows: ["signup"] });
-      const signinApp = mounted(actionApp(), "POST", "/auth/signin", createSigninActions(options).signinSubmit);
-
-      expect({
-        signin: (await signinApp.request("/auth/signin", formBody({ email: "ada@example.com" }))).status,
-        signup: (await signup(options).request("/auth/signup", formBody({ email: "ada@example.com" }))).status,
-      }).toEqual({ signin: 303, signup: 422 });
     });
   });
 
@@ -3438,7 +3743,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     }
 
     it("refuses a code with no token at 422 in the non-specific copy, keeping a malformed code's own words for a malformed code", async () => {
-      siteverify(solvedFor("auth-verify"));
+      fakeAuthSiteverify(solvedFor("auth-verify"));
       const calls: string[] = [];
       const submit = (body: Record<string, string>) =>
         mounted(
@@ -3463,7 +3768,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("refuses a recovery code with no token in the non-specific copy, never a recovery code's words, without stepping up", async () => {
-      siteverify(solvedFor("auth-verify"));
+      fakeAuthSiteverify(solvedFor("auth-verify"));
       const calls: string[] = [];
       const app = mounted(
         actionApp({ userId: "u9" }),
@@ -3481,7 +3786,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("keeps a recovery code's own words for a malformed recovery code behind a solved token, without stepping up", async () => {
-      siteverify(solvedFor("auth-verify"));
+      fakeAuthSiteverify(solvedFor("auth-verify"));
       const calls: string[] = [];
       const app = mounted(
         actionApp({ userId: "u9" }),
@@ -3499,7 +3804,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("admits a token solved for the verification form and completes the sign-in", async () => {
-      const sent = siteverify(solvedFor("auth-verify"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-verify"));
       const calls: string[] = [];
       const app = mounted(
         actionApp({ pendingEmail: "grace@example.com" }),
@@ -3518,7 +3823,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("admits a token solved for the verification form and steps up a signed-in session by app code", async () => {
-      const sent = siteverify(solvedFor("auth-verify"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-verify"));
       const calls: string[] = [];
       const app = mounted(
         actionApp({ userId: "u9" }),
@@ -3551,7 +3856,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
           resentNotice: tagOf(html, 'data-ref="verify-resent"'),
         };
       };
-      siteverify(solvedFor("auth-resend"));
+      fakeAuthSiteverify(solvedFor("auth-resend"));
 
       const admitted = await resend({ "cf-turnstile-response": "solved" });
       const refused = await resend({});
@@ -3563,7 +3868,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("warns the operator when a resend body cannot be read at all, and refuses it without issuing a code", async () => {
-      const sent = siteverify(solvedFor("auth-resend"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
       const warnings: unknown[] = [];
       const app = actionApp({ pendingEmail: "grace@example.com" });
@@ -3592,7 +3897,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("answers a resend body over the auth form cap at 413, issuing no code and asking siteverify nothing", async () => {
-      const sent = siteverify(solvedFor("auth-resend"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
       const options = guarded({ signin: recordingFlow(calls) });
       const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
@@ -3612,7 +3917,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("answers a resend over the auth form cap at 413 behind a 1 MiB parse, issuing no code and asking siteverify nothing", async () => {
-      const sent = siteverify(solvedFor("auth-resend"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
       const app = behindRaisedPolicy(actionApp({ pendingEmail: "grace@example.com" }));
       mounted(app, "POST", "/auth/verify/resend", createVerifyActions(guarded({ signin: recordingFlow(calls) })).resend);
@@ -3629,7 +3934,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("answers a step-up resend over the auth form cap at 413, asking for no step-up code and asking siteverify nothing", async () => {
-      const sent = siteverify(solvedFor("auth-resend"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
       const options = guarded({ ...holdingBoth, signin: recordingFlow(calls) });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
@@ -3646,7 +3951,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("answers a refused step-up resend with a 422 re-render, asking for no step-up code", async () => {
-      siteverify(solvedFor("auth-resend"));
+      fakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
       const options = guarded({ ...holdingBoth, signin: recordingFlow(calls) });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
@@ -3669,7 +3974,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
 
     it("still sends a resend with no started sign-in back to sign-in", async () => {
-      const sent = siteverify(solvedFor("auth-resend"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-resend"));
       const app = mounted(actionApp(), "POST", "/auth/verify/resend", createVerifyActions(guarded()).resend);
 
       const res = await app.request("/auth/verify/resend", formBody({}));
@@ -3679,7 +3984,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
 
   describe("on the passkey ceremonies", () => {
     it("spends no siteverify call on a step-up begin or finish", async () => {
-      const sent = siteverify(solvedFor("auth-verify"));
+      const sent = fakeAuthSiteverify(solvedFor("auth-verify"));
       const passkey = {
         ...fakeFactorService("passkey"),
         createChallenge: async () => ok({ kind: "passkey" as const, expiresAt: 1_000, options: { challenge: "c" } }),
@@ -3703,6 +4008,183 @@ describe("the Turnstile guard on the anonymous forms", () => {
       expect({ begin: begin.status, finish: finish.status, sent }).toEqual({ begin: 200, finish: 200, sent: [] });
     });
   });
+});
+
+describe("every auth form that mails or checks a code costs a challenge solved for that form", () => {
+  interface GuardedForm {
+    readonly form: string;
+    readonly hole: string;
+    readonly action: string;
+    readonly path: string;
+    readonly fields: Record<string, string>;
+    /** The form mounted over services recording each flow call in `calls`. */
+    readonly build: (calls: string[]) => Forge;
+    readonly admitted: { readonly status: number; readonly location: string | null };
+    /** The flow call a token solved for this form reaches. */
+    readonly reached: string;
+    /** The text where the re-rendered form tells the visitor a submission was refused. */
+    readonly refusalOf: (html: string) => string;
+  }
+
+  const onEmail = (html: string) => textOf(html, "p", 'id="field-email-error"');
+
+  const request = (calls: string[]) => (email: string, at: number) => (
+    calls.push(`request:${email}`),
+    { kind: "email-otp" as const, expiresAt: at }
+  );
+
+  const FORMS: readonly GuardedForm[] = [
+    {
+      form: "sign-in",
+      hole: "mails no code to an address",
+      action: "auth-signin",
+      path: "/auth/signin",
+      fields: { email: "ada@example.com" },
+      build: (calls) =>
+        mounted(
+          actionApp(),
+          "POST",
+          "/auth/signin",
+          createSigninActions(optionsWith({ signin: fakeAuthSigninFlow({ request: request(calls) }) })).signinSubmit,
+        ),
+      admitted: { status: 303, location: "/auth/verify" },
+      reached: "request:ada@example.com",
+      refusalOf: onEmail,
+    },
+    {
+      form: "sign-up",
+      hole: "mails no code to an address",
+      action: "auth-signup",
+      path: "/auth/signup",
+      fields: { email: "ada@example.com" },
+      build: (calls) =>
+        mounted(
+          actionApp(),
+          "POST",
+          "/auth/signup",
+          createSignupActions(optionsWith({ signup: fakeAuthSignupFlow({ request: request(calls) }) })).signupSubmit,
+        ),
+      admitted: { status: 303, location: "/auth/verify" },
+      reached: "request:ada@example.com",
+      refusalOf: onEmail,
+    },
+    {
+      form: "verify",
+      hole: "spends no guess at a code",
+      action: "auth-verify",
+      path: "/auth/verify",
+      fields: { code: "123456" },
+      build: (calls) => {
+        const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognised" as const)) });
+        return mounted(
+          actionApp({ pendingEmail: "grace@example.com" }),
+          "POST",
+          "/auth/verify",
+          createVerifyActions(optionsWith({ signin })).submit,
+        );
+      },
+      admitted: { status: 422, location: null },
+      reached: "complete",
+      refusalOf: (html) => textOf(html, "p", 'id="field-code-error"'),
+    },
+    {
+      form: "resend",
+      hole: "re-issues no code for an address",
+      action: "auth-resend",
+      path: "/auth/verify/resend",
+      fields: {},
+      build: (calls) => {
+        const signin = fakeAuthSigninFlow({ request: request(calls) });
+        return mounted(
+          actionApp({ pendingEmail: "grace@example.com" }),
+          "POST",
+          "/auth/verify/resend",
+          createVerifyActions(optionsWith({ signin })).resend,
+        );
+      },
+      admitted: { status: 303, location: "/auth/verify?resent=1000" },
+      reached: "request:grace@example.com",
+      refusalOf: (html) => textOf(html, "div", 'data-slot="alert-description"'),
+    },
+    {
+      form: "email-change request",
+      hole: "mails no confirmation link",
+      action: "auth-email-change",
+      path: "/account/email-change",
+      fields: { email: "new@example.com" },
+      build: (calls) => {
+        const emailChange = fakeAuthEmailChangeFlow({
+          request: async (_userId, email) => (calls.push(`request:${email}`), ok({ expiresAt: 2_000, sentTo: email })),
+        });
+        const options = optionsWith({ users: fakeAuthUserStore([signedIn]), emailChange });
+        return mounted(actionApp({ userId: "u9" }), "POST", "/account/email-change", createEmailChangeActions(options).emailChangeSubmit);
+      },
+      admitted: { status: 200, location: null },
+      reached: "request:new@example.com",
+      refusalOf: onEmail,
+    },
+  ];
+
+  const VERIFIED = { secret: FAKE_TURNSTILE_KEYS.secretKey, response: SOLVED_TURNSTILE_FIELD["cf-turnstile-response"] };
+  const REFUSED = "Verification failed. Please try again.";
+
+  async function posted(row: GuardedForm, solvedFor: string | null, token: boolean) {
+    const sent = fakeAuthSiteverify(solvedTurnstile(solvedFor ?? row.action));
+    const calls: string[] = [];
+    const res = await row.build(calls).request(row.path, formBody({ ...row.fields, ...(token ? SOLVED_TURNSTILE_FIELD : {}) }));
+    return { status: res.status, location: res.headers.get("location"), calls, sent, html: await res.text() };
+  }
+
+  async function refused(row: GuardedForm, solvedFor: string | null, token: boolean) {
+    const { html, ...answer } = await posted(row, solvedFor, token);
+    return { ...answer, refusal: row.refusalOf(html) };
+  }
+
+  for (const [index, row] of FORMS.entries()) {
+    const foreign = [FORMS[(index + 1) % FORMS.length]?.action ?? "", APPROVAL_TURNSTILE_ACTION];
+
+    it(`${row.hole} without a challenge solved for the ${row.form} form, answering 422 in the refusal copy and asking siteverify nothing`, async () => {
+      expect(await refused(row, null, false)).toEqual({ status: 422, location: null, calls: [], sent: [], refusal: REFUSED });
+    });
+
+    for (const action of foreign) {
+      it(`${row.hole} on a token solved for ${action}, answering 422 in the refusal copy after one siteverify call`, async () => {
+        expect(await refused(row, action, true)).toEqual({ status: 422, location: null, calls: [], sent: [VERIFIED], refusal: REFUSED });
+      });
+    }
+
+    it(`reaches the ${row.form} flow once on a token solved for its own action`, async () => {
+      const { html: _, ...answer } = await posted(row, null, true);
+      expect(answer).toEqual({ ...row.admitted, calls: [row.reached], sent: [VERIFIED] });
+    });
+  }
+
+  it("re-renders a refused email-change challenge at 422 under the address field, keeping the typed address and mailing nothing", async () => {
+    const row = FORMS.find((form) => form.form === "email-change request");
+    if (row === undefined) throw new Error("no email-change row");
+    fakeAuthSiteverify(solvedTurnstile(AUTH_TURNSTILE_ACTIONS.signin));
+    const calls: string[] = [];
+    const res = await row.build(calls).request(row.path, formBody({ email: "new@example.com", ...SOLVED_TURNSTILE_FIELD }));
+    const html = await res.text();
+    expect({
+      status: res.status,
+      error: textOf(html, "p", 'id="field-email-error"'),
+      typed: attrOf(html, 'id="field-email"', "value"),
+      calls,
+    }).toEqual({ status: 422, error: "Verification failed. Please try again.", typed: "new@example.com", calls: [] });
+  });
+
+  for (const { factory, build } of [
+    { factory: "createSigninActions", build: createSigninActions },
+    { factory: "createSignupActions", build: createSignupActions },
+    { factory: "createVerifyActions", build: createVerifyActions },
+    { factory: "createEmailChangeActions", build: createEmailChangeActions },
+  ] as const) {
+    it(`${factory} throws at construction, naming itself and the option, given options cast past their missing turnstile`, () => {
+      const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+      expect(() => build(untyped as unknown as AuthWebOptions)).toThrow(`${factory}: no \`turnstile\` was passed`);
+    });
+  }
 });
 
 describe("the auth-session row each action acts on", () => {
@@ -3735,9 +4217,9 @@ describe("the auth-session row each action acts on", () => {
     action: (options: AuthWebOptions) => TestAction,
   ): Forge {
     const resolved = fakeAuthServices({ ...services, sessions });
-    const options = fakeAuthWebOptions({ resolveServices: () => resolved, now: () => CLOCK });
+    const options = postingOptions({ resolveServices: () => resolved, now: () => CLOCK });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }), now: () => CLOCK }));
     app.use("*", (context, next) => {
       csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
@@ -3808,7 +4290,7 @@ describe("the auth-session row each action acts on", () => {
       const pending = pairOf(await app.request("/seed?pending=grace%40example.com", { method: "POST" }));
 
       const res = await app.request("/auth/verify", {
-        ...formBody({ code: "123456" }),
+        ...solvedBody("auth-verify", { code: "123456" }),
         headers: { "content-type": "application/x-www-form-urlencoded", cookie: pending ?? "" },
       });
       const token = (await stored(pairOf(res))).data[AUTH_SESSION_TOKEN_KEY];
@@ -3841,7 +4323,7 @@ describe("the auth-session row each action acts on", () => {
       const agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:128.0) Gecko/20100101 Firefox/128.0";
 
       await app.request("/auth/verify", {
-        ...formBody({ code: "123456" }),
+        ...solvedBody("auth-verify", { code: "123456" }),
         headers: { "content-type": "application/x-www-form-urlencoded", cookie: pending ?? "", "user-agent": agent },
       });
 
@@ -3855,7 +4337,7 @@ describe("the auth-session row each action acts on", () => {
       const pending = pairOf(await app.request("/seed?pending=grace%40example.com", { method: "POST" }));
 
       const res = await app.request("/auth/verify", {
-        ...formBody({ code: "123456" }),
+        ...solvedBody("auth-verify", { code: "123456" }),
         headers: { "content-type": "application/x-www-form-urlencoded", cookie: pending ?? "" },
       });
 
@@ -3868,7 +4350,7 @@ describe("the auth-session row each action acts on", () => {
       const pending = pairOf(await app.request("/seed?pending=grace%40example.com", { method: "POST" }));
 
       const res = await app.request("/auth/verify", {
-        ...formBody({ code: "123456" }),
+        ...solvedBody("auth-verify", { code: "123456" }),
         headers: { "content-type": "application/x-www-form-urlencoded", cookie: pending ?? "" },
       });
       const held = await stored(pairOf(res) ?? pending);
@@ -4222,7 +4704,7 @@ describe("the auth-session row each action acts on", () => {
         via: "a verified code",
         services: stepUpServices,
         pattern: "/auth/verify",
-        init: formBody({ code: "123456" }),
+        init: () => solvedBody("auth-verify", { code: "123456" }),
         action: (options: AuthWebOptions) => createVerifyActions(options).submit,
         status: 303,
         refusal: { status: 503, body: "Service Unavailable" },
@@ -4231,7 +4713,7 @@ describe("the auth-session row each action acts on", () => {
         via: "a verified passkey assertion",
         services: passkeyServices,
         pattern: "/auth/verify/passkey/finish",
-        init: jsonBody(assertion),
+        init: () => jsonBody(assertion),
         action: (options: AuthWebOptions) => createPasskeyStepUpActions(options).finish,
         status: 200,
         refusal: { status: 503, body: JSON.stringify({ error: "The passkey service is unavailable." }) },
@@ -4245,7 +4727,8 @@ describe("the auth-session row each action acts on", () => {
         const held = pairOf(await app.request("/seed", { method: "POST" }));
         const before = (await stored(held)).data[AUTH_SESSION_TOKEN_KEY];
 
-        const res = await app.request(pattern, { ...init, headers: { ...(init.headers as Record<string, string>), cookie: held ?? "" } });
+        const body = init();
+        const res = await app.request(pattern, { ...body, headers: { ...(body.headers as Record<string, string>), cookie: held ?? "" } });
         const after = (await stored(pairOf(res))).data[AUTH_SESSION_TOKEN_KEY];
 
         expect({
@@ -4261,7 +4744,8 @@ describe("the auth-session row each action acts on", () => {
         const app = rowApp(sessions, services, "POST", pattern, action);
         const held = pairOf(await app.request("/seed", { method: "POST" }));
 
-        const res = await app.request(pattern, { ...init, headers: { ...(init.headers as Record<string, string>), cookie: held ?? "" } });
+        const body = init();
+        const res = await app.request(pattern, { ...body, headers: { ...(body.headers as Record<string, string>), cookie: held ?? "" } });
 
         expect({ answer: await answerOf(res), stepUps: [...rows.values()].map((row) => row.stepUpAt) }).toEqual({
           answer: refusal,
@@ -4276,7 +4760,7 @@ describe("the auth-session row each action acts on", () => {
         services: { ...stepUpServices, signin: fakeAuthSigninFlow({ stepUp: async () => ok({ kind, userId: "u9", verifiedAt: CLOCK }) }) },
         pattern: "/auth/verify",
         url: "/auth/verify?factor=totp-app",
-        init: formBody({ code: "123456" }),
+        init: () => solvedBody("auth-verify", { code: "123456" }),
         action: (options: AuthWebOptions) => createVerifyActions(options).submit,
         status: 303,
       })),
@@ -4285,7 +4769,7 @@ describe("the auth-session row each action acts on", () => {
         services: passkeyServices,
         pattern: "/auth/verify/passkey/finish",
         url: "/auth/verify/passkey/finish",
-        init: jsonBody(assertion),
+        init: () => jsonBody(assertion),
         action: (options: AuthWebOptions) => createPasskeyStepUpActions(options).finish,
         status: 200,
       },
@@ -4297,7 +4781,8 @@ describe("the auth-session row each action acts on", () => {
         const app = rowApp(sessions, services, "POST", pattern, action);
         const held = pairOf(await app.request("/seed", { method: "POST" }));
 
-        const res = await app.request(url, { ...init, headers: { ...(init.headers as Record<string, string>), cookie: held ?? "" } });
+        const body = init();
+        const res = await app.request(url, { ...body, headers: { ...(body.headers as Record<string, string>), cookie: held ?? "" } });
         const after = await createCookieSessionStorage().read(null);
         after.set(AUTH_SESSION_TOKEN_KEY, (await stored(pairOf(res))).data[AUTH_SESSION_TOKEN_KEY]);
         const resolved = await resolveAuthIdentity(after, sessions, CLOCK);
@@ -4364,10 +4849,10 @@ describe("the auth-session row each action acts on", () => {
       const sessions = fakeAuthSessionStore([signedIn]);
       const signin = createSigninFlow({ keys, users, state, nonces, factors, defer: () => undefined });
       const services = fakeAuthServices({ users, factors, signin, sessions });
-      const options = fakeAuthWebOptions({ resolveServices: () => services, now });
+      const options = postingOptions({ resolveServices: () => services, now });
 
       const app = new Forge();
-      app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+      app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
       app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }), now }));
       app.use("*", (context, next) => {
         csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
@@ -4418,13 +4903,9 @@ describe("the auth-session row each action acts on", () => {
     it("mails exactly one code, and presenting it lets a guarded mutation through that was refused before", async () => {
       const { send, sent } = await reproofScene();
       const before = await send("/account/email");
-      const resent = await send("/auth/verify/resend");
+      const resent = await send("/auth/verify/resend", solvedBody("auth-resend", {}));
       const mailed = sent.length;
-      const verified = await send("/auth/verify", {
-        method: "POST",
-        body: new URLSearchParams({ code: lastCode(sent) }).toString(),
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-      });
+      const verified = await send("/auth/verify", solvedBody("auth-verify", { code: lastCode(sent) }));
       const after = await send("/account/email");
 
       expect({
@@ -4447,13 +4928,8 @@ describe("the auth-session row each action acts on", () => {
     it("refuses the code in another browser of the same account, which leaves the asking browser its whole budget", async () => {
       const { send, browser, sent } = await reproofScene();
       const other = await browser();
-      const submit = (from: typeof send, code: string) =>
-        from("/auth/verify", {
-          method: "POST",
-          body: new URLSearchParams({ code }).toString(),
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-        });
-      await send("/auth/verify/resend");
+      const submit = (from: typeof send, code: string) => from("/auth/verify", solvedBody("auth-verify", { code }));
+      await send("/auth/verify/resend", solvedBody("auth-resend", {}));
       const code = lastCode(sent);
       const wrong = code === "000000" ? "111111" : "000000";
 
@@ -4481,16 +4957,12 @@ describe("the auth-session row each action acts on", () => {
     for (const { guessWindowMs, window, retryAfter } of spentWindows) {
       it(`answers the guess past a spent budget at 429 with a Retry-After of ${window}, not the minute's resend cooldown`, async () => {
         const { send, sent } = await reproofScene(guessWindowMs);
-        await send("/auth/verify/resend");
+        await send("/auth/verify/resend", solvedBody("auth-resend", {}));
         const code = lastCode(sent);
         const wrong = code === "000000" ? "111111" : "000000";
         const answers = [];
         for (const presented of [...Array.from({ length: AUTH_OTP_MAX_ATTEMPTS }, () => wrong), code]) {
-          const res = await send("/auth/verify", {
-            method: "POST",
-            body: new URLSearchParams({ code: presented }).toString(),
-            headers: { "content-type": "application/x-www-form-urlencoded" },
-          });
+          const res = await send("/auth/verify", solvedBody("auth-verify", { code: presented }));
           answers.push({ status: res.status, retryAfter: res.headers.get("retry-after") });
         }
         expect(answers).toEqual([
@@ -4505,7 +4977,7 @@ describe("the auth-session row each action acts on", () => {
       const counts: number[] = [];
       for (const wait of [0, 59_999, 1]) {
         advance(wait);
-        await send("/auth/verify/resend");
+        await send("/auth/verify/resend", solvedBody("auth-resend", {}));
         counts.push(sent.length);
       }
       expect(counts).toEqual([1, 1, 2]);
@@ -4774,7 +5246,7 @@ describe("the security notice each account-changing action sends", () => {
         notices,
       });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
-      await app.request("/auth/verify", formBody({ code: "123456" }));
+      await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       return notices.sent;
     };
     expect({
@@ -4910,7 +5382,7 @@ describe("the verify POST's onward redirect after a step-up by code", () => {
 
   const answerTo = async (options: AuthWebOptions) => {
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
-    const res = await app.request("/auth/verify", formBody({ code: "123456" }));
+    const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     return { status: res.status, location: res.headers.get("location"), body: await res.text() };
   };
 
@@ -4994,12 +5466,13 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
   function totpOffering(calls: string[], enrolled: boolean) {
     const totp = {
       ...fakeFactorService("totp-app"),
-      beginEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+      peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
       completeEnrolment: async (userId: string, code: string) => {
         calls.push(`enrol:${userId}:${code}`);
         return err("unrecognised" as const);
       },
       beginReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "KRSXG5CT", uri: "otpauth://totp/r" } }),
+      peekReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "KRSXG5CT", uri: "otpauth://totp/r" } }),
       completeReplacement: async (userId: string, code: string) => {
         calls.push(`replace:${userId}:${code}`);
         return ok(confirmedTotp);
@@ -5046,11 +5519,12 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       action: "sign-in",
       method: "POST",
       path: "/auth/signin",
-      fields: { email: "ada@example.com" },
+      fields: { email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD },
       acted: ["signin:ada@example.com"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
+        fakeAuthSiteverify(solvedTurnstile("auth-signin"));
         const signin = fakeAuthSigninFlow({ request: (email, at) => (calls.push(`signin:${email}`), { kind: "email-otp", expiresAt: at }) });
         return mounted(ahead(actionApp()), "POST", "/auth/signin", createSigninActions(optionsWith({ signin })).signinSubmit);
       },
@@ -5059,11 +5533,12 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       action: "sign-up",
       method: "POST",
       path: "/auth/signup",
-      fields: { email: "ada@example.com" },
+      fields: { email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD },
       acted: ["signup:ada@example.com"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
+        fakeAuthSiteverify(solvedTurnstile("auth-signup"));
         const signup = fakeAuthSignupFlow({ request: (email, at) => (calls.push(`signup:${email}`), { kind: "email-otp", expiresAt: at }) });
         return mounted(ahead(actionApp()), "POST", "/auth/signup", createSignupActions(optionsWith({ signup })).signupSubmit);
       },
@@ -5072,11 +5547,12 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       action: "the verify code",
       method: "POST",
       path: "/auth/verify",
-      fields: { code: "123456" },
+      fields: { code: "123456", ...SOLVED_TURNSTILE_FIELD },
       acted: ["complete"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
+        fakeAuthSiteverify(solvedTurnstile("auth-verify"));
         const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognised" as const)) });
         const app = ahead(actionApp({ pendingEmail: "grace@example.com" }));
         return mounted(app, "POST", "/auth/verify", createVerifyActions(optionsWith({ signin })).submit);
@@ -5135,7 +5611,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       read: fieldError,
       build: (calls, ahead) => {
         const services = fakeAuthServices({ sessions: actionSessions, users: fakeAuthUserStore([signedIn]), ...totpOffering(calls, true) });
-        const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
+        const options = postingOptions({ resolveServices: () => services, now: () => NOW });
         const app = freshlySteppedUp(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), options);
         return mounted(app, "POST", "/account/totp/replace", createTotpManageActions(options).totpReplaceConfirm);
       },
@@ -5162,7 +5638,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
           }),
           enrolments: store,
         });
-        const options = fakeAuthWebOptions({ resolveServices: () => services, now: () => NOW });
+        const options = postingOptions({ resolveServices: () => services, now: () => NOW });
         const app = freshlySteppedUp(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), options);
         return mounted(app, "POST", "/account/recovery-codes/confirm", createRecoveryCodeActions(options).recoveryCodesConfirm);
       },
@@ -5185,11 +5661,12 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       action: "an email change",
       method: "POST",
       path: "/account/email-change",
-      fields: { email: "new@example.com" },
+      fields: { email: "new@example.com", ...SOLVED_TURNSTILE_FIELD },
       acted: ["change:new@example.com"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
+        fakeAuthSiteverify(solvedTurnstile("auth-email-change"));
         const emailChange = fakeAuthEmailChangeFlow({
           request: async (_userId, email) => (calls.push(`change:${email}`), err("unavailable" as const)),
         });
@@ -5262,6 +5739,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
 
 describe("the auth form cap on sign-in, by transport", () => {
   function signinApp(ahead: (app: Forge) => Forge) {
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const requested: string[] = [];
     const signin = fakeAuthSigninFlow({ request: (email, at) => (requested.push(email), { kind: "email-otp", expiresAt: at }) });
     const app = mounted(ahead(actionApp()), "POST", "/auth/signin", createSigninActions(optionsWith({ signin })).signinSubmit);
@@ -5276,7 +5754,7 @@ describe("the auth form cap on sign-in, by transport", () => {
 
   const ADMITTED = { status: 303, location: "/auth/verify", requested: ["ada@example.com"] };
   const REFUSED = { status: 413, location: null, requested: [] };
-  const ada = { email: "ada@example.com" };
+  const ada = { email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD };
 
   const transports: readonly { readonly transport: string; readonly init: (bytes: number) => RequestInit }[] = [
     { transport: "a streamed body with no Content-Length", init: (bytes) => sizedForm(ada, bytes) },
@@ -5407,6 +5885,8 @@ describe("every action a signed-in account reaches answers only a request `requi
     readonly path: string;
     readonly action: (options: AuthWebOptions) => RequestHandler;
     readonly body?: RequestInit;
+    /** The Turnstile action the form's token is solved for, on a guarded form. */
+    readonly challenge?: string;
     readonly admin?: boolean;
     readonly approval?: boolean;
     readonly ceremony?: boolean;
@@ -5418,9 +5898,9 @@ describe("every action a signed-in account reaches answers only a request `requi
     const sessions = fakeAuthSessionStore([user, target]);
     const writes: string[] = [];
     const { services, notices } = recordingServices(sessions, writes);
-    const options = fakeAuthWebOptions({ resolveServices: () => services });
+    const options = postingOptions({ resolveServices: () => services });
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, user.id, stepUpAt));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, user.id, stepUpAt));
     app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
     app.use("*", (context, next) => {
       csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
@@ -5435,6 +5915,7 @@ describe("every action a signed-in account reaches answers only a request `requi
       stepUpPath: "/auth/verify",
     });
     mapHandler(app, row.method, row.pattern, { middleware: required ? [guard] : [], handler: row.action(options) });
+    if (row.challenge !== undefined) fakeAuthSiteverify(solvedTurnstile(row.challenge));
     const res = await app.request(row.path, row.body ?? { method: row.method });
     return {
       status: res.status,
@@ -5532,7 +6013,8 @@ describe("every action a signed-in account reaches answers only a request `requi
       pattern: "/account/email-change",
       path: "/account/email-change",
       action: (o) => createEmailChangeActions(o).emailChangeSubmit,
-      body: formBody({ email: "attacker@example.com" }),
+      body: formBody({ email: "attacker@example.com", ...SOLVED_TURNSTILE_FIELD }),
+      challenge: "auth-email-change",
     },
     {
       name: "pending passkey enrollment begin",

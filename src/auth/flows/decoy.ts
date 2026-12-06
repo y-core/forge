@@ -1,5 +1,5 @@
 import { base64urlEncode, randomBytes, sha256 } from "../../crypto/primitives/mod";
-import { AUTH_OTP_GUESS_WINDOW_MS } from "../config";
+import { AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_PENDING } from "../config";
 import { authStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import type { AuthDecoyStores } from "./types";
 import type { AuthIssueOutcome } from "./types";
@@ -36,6 +36,7 @@ export async function issueAuthDecoy(stores: AuthDecoyStores, at: number): Promi
     { token, attempts: 0, issuedAt: at, expiresAt: at + DECOY_TTL_MS },
     DECOY_COOLDOWN_MS,
     binding,
+    AUTH_OTP_MAX_PENDING,
   );
   // Reported rather than discarded: `auth_otp_state.user_id` references `auth_users` and
   // `DECOY_USER_ID` names no row, so where foreign keys are enforced this write does not land.

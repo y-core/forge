@@ -1,7 +1,7 @@
 export { parseWebhookSecrets, WebhookSecretSchema } from "./config";
 export { isSafeMethod, requireFormContentType } from "./content-type";
-export { checkCrossOriginProtection, crossOriginProtection, originProtection } from "./cop";
-export { cors, matchOrigin } from "./cors";
+export { checkCrossOriginProtection, createCrossOriginProtection, createOriginProtection } from "./cop";
+export { createCors, matchOrigin } from "./cors";
 export {
   applySecurityHeaders,
   assetSecurityHeaders,
@@ -11,9 +11,10 @@ export {
   mergeSecurityHeaders,
 } from "./headers";
 export { NONCE, TURNSTILE_CSP } from "./nonce";
-export { originGuard, verifyOrigin } from "./origin";
-export { rateLimit, routeKeySuffix } from "./rate-limit";
-export { requestId, requestIdCtx } from "./request-id";
+export { createOriginGuard, verifyOrigin } from "./origin";
+export { createRateLimiter, routeKeySuffix } from "./rate-limit";
+export { createRequestIdMiddleware, requestIdCtx } from "./request-id";
+export { createSharedSecretCheck } from "./shared-secret";
 export type {
   ApplySecurityHeadersOptions,
   BaseUrlConfig,

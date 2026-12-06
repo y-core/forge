@@ -17,7 +17,7 @@ import { parseFormData } from "../../form/parse-form-data";
 import { requestLog } from "../../logging/request-logger";
 import type { RateLimit } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
 import { APPROVAL_TTL_MS } from "../config";
@@ -26,20 +26,30 @@ import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { APPROVAL_TURNSTILE_ACTION, defineApproval, registerApproval } from "./approval";
 import { requireApproval } from "./guards";
 import { AUTH_SESSION_TOKEN_KEY, establishAuthSession, NO_SESSION } from "./identity";
+import { AUTH_TURNSTILE_ACTIONS } from "./options";
 import type { Approval, ApprovalOptions } from "./types";
+import { AUTH_APPROVAL_ID } from "./views/approval";
 import {
   attrOf,
   elementOf,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
+  FAKE_TURNSTILE,
   fakeApproval,
+  fakeAuthSiteverify,
   fakeLimiterContribution,
   fakeAuthSessionStore,
   fakeAuthUser,
   fakeSessionCookie,
   fakeWebRing,
+  restoreAuthSiteverify,
+  SOLVED_TURNSTILE_FIELD,
+  solvedTurnstile,
+  tagOf,
   textOf,
 } from "./web.fixture";
+
+afterEach(restoreAuthSiteverify);
 
 const ORIGIN = "https://app.example";
 
@@ -54,13 +64,13 @@ function limitedBy<App extends Forge>(app: App, counter: RateLimit): App {
 
 /** The prompt mounted for `approval` with its contribution in the chain, a deterministic CSRF minter, and `/admin/users` behind its guard. */
 function approvalApp(
-  approval: Approval = fakeApproval(),
+  approval: Approval = postingApproval(),
   warnings: unknown[] = [],
   ids: [string, string][] = [],
   { counter = ADMITTING, raisedParse = false, ...chain }: { trustCfHeaders?: boolean; counter?: RateLimit; raisedParse?: boolean } = {},
 ): Forge {
   const app = limitedBy(new Forge(), counter);
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   if (raisedParse) {
     app.use("*", async (context, next) => {
       if (context.request.method === "POST") await parseFormData(context, { maxBytes: 1024 * 1024 });
@@ -104,6 +114,17 @@ function presented(fields: Record<string, string>, cookie?: string): RequestInit
   };
 }
 
+/** `presented(fields, cookie)` carrying a token siteverify answers as solved for the prompt's action on `hostname`. */
+function solvedPresented(fields: Record<string, string>, cookie?: string, hostname?: string): RequestInit {
+  fakeAuthSiteverify(solvedTurnstile(APPROVAL_TURNSTILE_ACTION, hostname));
+  return presented({ ...fields, ...SOLVED_TURNSTILE_FIELD }, cookie);
+}
+
+/** `fakeApproval(overrides)` under ordinary Turnstile keys, which a presented code verifies against the stubbed siteverify. */
+function postingApproval(overrides: Partial<ApprovalOptions> = {}): Approval {
+  return fakeApproval({ turnstile: FAKE_TURNSTILE, ...overrides });
+}
+
 function sessionCookie(res: Response): string {
   return (
     res.headers
@@ -124,16 +145,16 @@ describe("defineApproval", () => {
   });
 
   it("asks the CSRF policy to cover its prompt at a non-default mount", () => {
-    expect(fakeApproval({ path: "/members/approve" }).contribution.csrfCovers).toEqual(["/members/approve"]);
+    expect(postingApproval({ path: "/members/approve" }).contribution.csrfCovers).toEqual(["/members/approve"]);
   });
 
   it("keeps a window it is given, and freezes what it returns", () => {
-    const approval = fakeApproval({ ttlMs: 60_000 });
+    const approval = postingApproval({ ttlMs: 60_000 });
     expect({ ttlMs: approval.ttlMs, frozen: Object.isFrozen(approval) }).toEqual({ ttlMs: 60_000, frozen: true });
   });
 
   it("refuses a window under a second, which no approval could ever be inside", () => {
-    expect(() => fakeApproval({ ttlMs: 999 })).toThrow("defineApproval: ttlMs is 999, below the 1000-millisecond floor");
+    expect(() => postingApproval({ ttlMs: 999 })).toThrow("defineApproval: ttlMs is 999, below the 1000-millisecond floor");
   });
 
   it("refuses a definition with no origin policy, since the prompt answers a POST", () => {
@@ -146,6 +167,19 @@ describe("defineApproval", () => {
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `rateLimit` was passed");
   });
 
+  it("refuses a definition with no turnstile, since the prompt answers anyone's guess at a shared code", () => {
+    const { turnstile: _, ...untyped } = fakeApproval();
+    expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `turnstile` was passed");
+  });
+
+  it("refuses a definition with no turnstile at bun check, and takes one with it", () => {
+    const { turnstile: _, ...rest } = fakeApproval();
+    // @ts-expect-error — turnstile is required
+    const missing = (): ApprovalOptions => ({ ...rest, ring: () => fakeWebRing });
+    const declared = (): ApprovalOptions => ({ ...rest, ring: () => fakeWebRing, turnstile: {} });
+    void [missing, declared];
+  });
+
   it("refuses a definition with no key ring, which the approval's digest of the code is signed under", () => {
     const { ring: _, ...untyped } = fakeApproval();
     expect(() => defineApproval(untyped as unknown as Parameters<typeof defineApproval>[0])).toThrow("defineApproval: no `ring` was passed");
@@ -154,7 +188,7 @@ describe("defineApproval", () => {
   it("resolves its key ring once across requests under one env", async () => {
     let calls = 0;
     const app = approvalApp(
-      fakeApproval({
+      postingApproval({
         ring: () => {
           calls++;
           return fakeWebRing;
@@ -162,8 +196,8 @@ describe("defineApproval", () => {
       }),
     );
     const env = { LIMITER: ADMITTING };
-    await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }), env);
-    await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }), env);
+    await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }), env);
+    await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }), env);
     expect(calls).toBe(1);
   });
 });
@@ -177,6 +211,7 @@ describe("defineApproval — a ring over the app's Bindings", () => {
     code: () => FAKE_APPROVAL_CODE,
     origin: { allowedOrigins: [ORIGIN] },
     rateLimit: { binding: "LIMITER", key: () => "visitor" },
+    turnstile: {},
   };
 
   it("refuses a binding Env does not declare at bun check, and takes one it does", () => {
@@ -211,6 +246,7 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
         code: () => FAKE_APPROVAL_CODE,
         origin: { allowedOrigins: [ORIGIN] },
         rateLimit: { binding: "LIMITER", key: () => "visitor" },
+        turnstile: {},
         // @ts-expect-error — createKeyRingResolver's wrapper takes a request, not the env a ring option is handed
         ring: createKeyRingResolver<AppEnv>((env) => importKeyRing([env.APPROVAL_SECRET])),
       });
@@ -224,8 +260,8 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
   });
 
   it("leaves a plain env resolver accepted, admitting the code under the env's ring", async () => {
-    const approval = fakeApproval({ ring: (env) => importKeyRing([String(env.APPROVAL_SECRET)]) });
-    const res = await approvalApp(approval).request("/approve", presented({ code: FAKE_APPROVAL_CODE }), {
+    const approval = postingApproval({ ring: (env) => importKeyRing([String(env.APPROVAL_SECRET)]) });
+    const res = await approvalApp(approval).request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }), {
       LIMITER: ADMITTING,
       APPROVAL_SECRET: "3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370",
     });
@@ -245,10 +281,10 @@ describe("defineApproval — a ring cast past its type to read the request conte
 
   for (const { name, resolve } of unconverted) {
     it(`answers the right code with the rewrite and stamps nothing, for a ring reading ${name}`, async () => {
-      const app = approvalApp(fakeApproval({ ring: resolve as KeyRingResolver }));
+      const app = approvalApp(postingApproval({ ring: resolve as KeyRingResolver }));
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       const env = { LIMITER: ADMITTING, APPROVAL_SECRET };
-      const answered = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }), env);
+      const answered = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }), env);
       const body = await answered.text();
       const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } }, env);
       expect({ status: answered.status, body, after: after.status }).toEqual({ status: 500, body: HANDED_ENV, after: 302 });
@@ -278,17 +314,17 @@ describe("registerApproval — mounted through the app's own csrf policy", () =>
     );
 
   it("throws at registration on an exclude entry matching the prompt, naming the path and the entry", () => {
-    expect(() => chainFor(fakeApproval(), { exclude: ["/public/*", "/approve"] })).toThrow(excluded("/approve", "/approve"));
+    expect(() => chainFor(postingApproval(), { exclude: ["/public/*", "/approve"] })).toThrow(excluded("/approve", "/approve"));
   });
 
   it("throws at registration on an exclude covering a non-default mount's prefix, naming that mount's path", () => {
-    expect(() => chainFor(fakeApproval({ path: "/members/approve" }), { exclude: ["/members/*"] })).toThrow(
+    expect(() => chainFor(postingApproval({ path: "/members/approve" }), { exclude: ["/members/*"] })).toThrow(
       excluded("/members/approve", "/members/*"),
     );
   });
 
   it("throws at registration on paths that miss the prompt", () => {
-    expect(() => chainFor(fakeApproval(), { paths: ["/admin/*"] })).toThrow(
+    expect(() => chainFor(postingApproval(), { paths: ["/admin/*"] })).toThrow(
       new Error(
         "applyMiddlewareChain: contribution 1's route `/approve` mints a CSRF token, but the csrf policy's paths `/admin/*` leave it uncovered — add a pattern that matches it.",
       ),
@@ -296,7 +332,7 @@ describe("registerApproval — mounted through the app's own csrf policy", () =>
   });
 
   it("throws at registration with no csrf policy at all", () => {
-    expect(() => chainFor(fakeApproval())).toThrow(
+    expect(() => chainFor(postingApproval())).toThrow(
       new Error(
         "applyMiddlewareChain: contribution 1's route `/approve` mints a CSRF token, but no csrf policy is set — pass applyMiddlewareChain's root csrf option.",
       ),
@@ -304,14 +340,14 @@ describe("registerApproval — mounted through the app's own csrf policy", () =>
   });
 
   it("mounts beside an exclude that leaves the prompt covered, rendering a token the prompt's own POST accepts", async () => {
-    const app = chainFor(fakeApproval(), { exclude: ["/approvals", "/approve/archive/*"] });
-    registerApproval(app, fakeApproval());
+    const app = chainFor(postingApproval(), { exclude: ["/approvals", "/approve/archive/*"] });
+    registerApproval(app, postingApproval());
     const prompt = await app.request("/approve?next=%2Fadmin%2Fusers");
     const html = await prompt.text();
     const cookie = prompt.headers.getSetCookie()[0]?.split(";")[0] ?? "";
     const accepted = await app.request(
       "/approve?next=%2Fadmin%2Fusers",
-      presented({ code: FAKE_APPROVAL_CODE, _csrf: attrOf(html, 'name="_csrf"', "value") }, cookie),
+      solvedPresented({ code: FAKE_APPROVAL_CODE, _csrf: attrOf(html, 'name="_csrf"', "value") }, cookie),
     );
 
     expect({
@@ -323,8 +359,8 @@ describe("registerApproval — mounted through the app's own csrf policy", () =>
 
 describe("registerApproval — the prompt page", () => {
   it("answers 404 on both methods while no code is configured", async () => {
-    const app = approvalApp(fakeApproval({ code: () => undefined }));
-    expect([(await app.request("/approve")).status, (await app.request("/approve", presented({ code: "" }))).status]).toEqual([404, 404]);
+    const app = approvalApp(postingApproval({ code: () => undefined }));
+    expect([(await app.request("/approve")).status, (await app.request("/approve", solvedPresented({ code: "" }))).status]).toEqual([404, 404]);
   });
 
   it("renders the prompt with a token for its own path and a form carrying the return-to back", async () => {
@@ -342,29 +378,29 @@ describe("registerApproval — the prompt page", () => {
   });
 
   it("renders the view the definition names in place of forge's own", async () => {
-    const approval = fakeApproval({ view: ({ submitPath }) => <p data-ref='custom'>{submitPath}</p> });
+    const approval = postingApproval({ view: ({ submitPath }) => <p data-ref='custom'>{submitPath}</p> });
     const html = await (await approvalApp(approval).request("/approve")).text();
     expect(elementOf(html, "p", 'data-ref="custom"')).toBe('<p data-ref="custom">/approve</p>');
   });
 
   it("refuses a cross-site POST before reading it", async () => {
     const res = await approvalApp().request("/approve", {
-      ...presented({ code: FAKE_APPROVAL_CODE }),
+      ...solvedPresented({ code: FAKE_APPROVAL_CODE }),
       headers: { origin: "https://evil.example" },
     });
     expect(res.status).toBe(403);
   });
 
   it("is held to the definition's rate limit on both methods", async () => {
-    const app = approvalApp(fakeApproval(), [], [], { counter: { limit: async () => ({ success: false }) } });
-    expect([(await app.request("/approve")).status, (await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }))).status]).toEqual([
-      429, 429,
-    ]);
+    const app = approvalApp(postingApproval(), [], [], { counter: { limit: async () => ({ success: false }) } });
+    expect([(await app.request("/approve")).status, (await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }))).status]).toEqual(
+      [429, 429],
+    );
   });
 
   describe("keyed by the client IP", () => {
     const keys: string[] = [];
-    const ipKeyed = fakeApproval({ rateLimit: { binding: "LIMITER" } });
+    const ipKeyed = postingApproval({ rateLimit: { binding: "LIMITER" } });
     const recording: RateLimit = { limit: async ({ key }) => (keys.push(key), { success: true }) };
     const fromIp = { headers: { "CF-Connecting-IP": "203.0.113.7" } };
 
@@ -393,8 +429,8 @@ describe("registerApproval — without its contribution in the chain", () => {
     it(name, async () => {
       const app = new Forge();
       app.setOnError((error) => new Response(error.message, { status: 500 }));
-      register(app, fakeApproval());
-      const answers = [await app.request("/approve"), await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }))];
+      register(app, postingApproval());
+      const answers = [await app.request("/approve"), await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }))];
       const unguarded = {
         status: 500,
         body: "auth/web approval: the prompt ran without its origin check and rate limit — pass `approval.contribution` to `applyMiddlewareChain`'s `contributions`.",
@@ -406,7 +442,7 @@ describe("registerApproval — without its contribution in the chain", () => {
 
 describe("registerApproval — without session middleware", () => {
   it("fails a presented code with the shared no-session message, rather than recording an approval nowhere", async () => {
-    const approval = fakeApproval();
+    const approval = postingApproval();
     const app = limitedBy(new Forge(nullLogger), ADMITTING);
     app.setOnError((error) => new Response(error.message, { status: 500 }));
     applyMiddlewareChain(app, {
@@ -416,7 +452,7 @@ describe("registerApproval — without session middleware", () => {
     });
     registerApproval(app, approval);
 
-    const res = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }));
+    const res = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: NO_SESSION });
   });
 });
@@ -425,7 +461,7 @@ describe("registerApproval — under a chain group whose CSRF verification cover
   const EVIL = "https://evil.example";
 
   function coveredApp(events: string[], allowed: boolean): Forge {
-    const approval = fakeApproval();
+    const approval = postingApproval();
     const chainGroup: MiddlewareGuardGroup = {
       paths: ["*"],
       origin: { allowedOrigins: [ORIGIN, EVIL] },
@@ -486,7 +522,7 @@ describe("registerApproval — presenting the code", () => {
     const sent = await app.request("/admin/users");
     expect(sent.headers.get("location")).toBe("/approve?next=%2Fadmin%2Fusers");
 
-    const accepted = await app.request("/approve?next=%2Fadmin%2Fusers", presented({ code: FAKE_APPROVAL_CODE }));
+    const accepted = await app.request("/approve?next=%2Fadmin%2Fusers", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     expect({ status: accepted.status, location: accepted.headers.get("location") }).toEqual({ status: 303, location: "/admin/users" });
 
     const admitted = await app.request("/admin/users", { headers: { cookie: sessionCookie(accepted) } });
@@ -495,8 +531,8 @@ describe("registerApproval — presenting the code", () => {
 
   it("ends an approval when the code changes, sending the next request back to the prompt", async () => {
     let code = "code-A";
-    const app = approvalApp(fakeApproval({ code: () => code }));
-    const cookie = sessionCookie(await app.request("/approve?next=%2Fadmin%2Fusers", presented({ code: "code-A" })));
+    const app = approvalApp(postingApproval({ code: () => code }));
+    const cookie = sessionCookie(await app.request("/approve?next=%2Fadmin%2Fusers", solvedPresented({ code: "code-A" })));
     const underA = await (await app.request("/admin/users", { headers: { cookie } })).text();
 
     code = "code-B";
@@ -508,16 +544,16 @@ describe("registerApproval — presenting the code", () => {
   });
 
   it("keeps a digest of the code on the session, never the code itself", async () => {
-    const pair = sessionCookie(await approvalApp().request("/approve", presented({ code: FAKE_APPROVAL_CODE })));
+    const pair = sessionCookie(await approvalApp().request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE })));
     const stored = JSON.stringify(JSON.parse((await fakeSessionCookie.parse(pair)) ?? "null"));
     expect({ approved: stored.includes('"approval.at"'), leaked: stored.includes(FAKE_APPROVAL_CODE) }).toEqual({ approved: true, leaked: false });
   });
 
   it("rotates the session id on a correct code and keeps it on a wrong one", async () => {
     const ids: [string, string][] = [];
-    const app = approvalApp(fakeApproval(), [], ids);
-    await app.request("/approve", presented({ code: "wrong" }));
-    await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }));
+    const app = approvalApp(postingApproval(), [], ids);
+    await app.request("/approve", solvedPresented({ code: "wrong" }));
+    await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     expect(ids.map(([before, after]) => before === after)).toEqual([true, false]);
   });
 
@@ -534,7 +570,7 @@ describe("registerApproval — presenting the code", () => {
       revokeOthers: (...args) => (calls.push("revokeOthers"), rows.revokeOthers(...args)),
     };
     const ids: [string, string][] = [];
-    const app = approvalApp(fakeApproval(), [], ids);
+    const app = approvalApp(postingApproval(), [], ids);
     mapHandler(app, "GET", "/seed", async (context) => {
       const now = Date.now();
       await establishAuthSession(sessionCtx.get(context), sessions, "u1", now, now, { kind: "email-otp" });
@@ -547,7 +583,7 @@ describe("registerApproval — presenting the code", () => {
     const rowsBefore = [...rows.rows.keys()];
     calls.length = 0;
     ids.length = 0;
-    const accepted = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }, seeded));
+    const accepted = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }, seeded));
 
     expect({
       token: await tokenOf(sessionCookie(accepted)),
@@ -560,15 +596,15 @@ describe("registerApproval — presenting the code", () => {
 
   it("goes to `/` when the return-to is absent or points off-site", async () => {
     const app = approvalApp();
-    const bare = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE }));
-    const offsite = await app.request("/approve?next=%2F%2Fevil.example", presented({ code: FAKE_APPROVAL_CODE }));
+    const bare = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }));
+    const offsite = await app.request("/approve?next=%2F%2Fevil.example", solvedPresented({ code: FAKE_APPROVAL_CODE }));
     expect([bare.headers.get("location"), offsite.headers.get("location")]).toEqual(["/", "/"]);
   });
 
   it("refuses a wrong code at 422 naming the code field, stamps nothing, and logs why at warn", async () => {
     const warnings: unknown[] = [];
-    const app = approvalApp(fakeApproval(), warnings);
-    const refused = await app.request("/approve", presented({ code: "wrong" }));
+    const app = approvalApp(postingApproval(), warnings);
+    const refused = await app.request("/approve", solvedPresented({ code: "wrong" }));
     const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(refused) } });
 
     expect({ ...(await refusal(refused)), after: after.status, warnings }).toEqual({
@@ -580,14 +616,14 @@ describe("registerApproval — presenting the code", () => {
   });
 
   it("refuses an empty code the same way, so an empty field is never compared as a guess", async () => {
-    expect(await refusal(await approvalApp().request("/approve", presented({ code: "" })))).toEqual(
-      await refusal(await approvalApp().request("/approve", presented({ code: "wrong" }))),
+    expect(await refusal(await approvalApp().request("/approve", solvedPresented({ code: "" })))).toEqual(
+      await refusal(await approvalApp().request("/approve", solvedPresented({ code: "wrong" }))),
     );
   });
 
   it("answers a body over the auth form cap at 413 in the too-large copy, and stamps nothing", async () => {
     const app = approvalApp();
-    const refused = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE, padding: "x".repeat(AUTH_FORM_MAX_BYTES) }));
+    const refused = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE, padding: "x".repeat(AUTH_FORM_MAX_BYTES) }));
     const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(refused) } });
 
     expect({ ...(await refusal(refused)), after: after.status }).toEqual({
@@ -598,15 +634,46 @@ describe("registerApproval — presenting the code", () => {
   });
 });
 
+describe("registerApproval — presenting the code over htmx", () => {
+  /** `init` sent as htmx sends the prompt's form. */
+  const hx = (init: RequestInit): RequestInit => ({
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), "HX-Request": "true", "HX-Request-Type": "partial" },
+  });
+
+  it("re-renders a refused prompt as a fragment rooted at its swap target, at 422", async () => {
+    const res = await approvalApp().request("/approve?next=%2Fadmin%2Fusers", hx(solvedPresented({ code: "wrong" })));
+    const html = await res.text();
+    expect({
+      status: res.status,
+      root: html.startsWith(tagOf(html, 'data-slot="card"')),
+      id: attrOf(html, 'data-slot="card"', "id"),
+      error: textOf(html, "p", 'id="field-code-error"'),
+    }).toEqual({ status: 422, root: true, id: AUTH_APPROVAL_ID, error: "Approval failed. Please try again." });
+  });
+
+  it("answers an admitted code with a 204 carrying HX-Redirect to the return-to, which then admits it", async () => {
+    const app = approvalApp();
+    const accepted = await app.request("/approve?next=%2Fadmin%2Fusers", hx(solvedPresented({ code: FAKE_APPROVAL_CODE })));
+    const admitted = await app.request("/admin/users", { headers: { cookie: sessionCookie(accepted) } });
+    expect({
+      status: accepted.status,
+      redirect: accepted.headers.get("hx-redirect"),
+      location: accepted.headers.get("location"),
+      admitted: await admitted.text(),
+    }).toEqual({ status: 204, redirect: "/admin/users", location: null, admitted: "users" });
+  });
+});
+
 describe("registerApproval — the form cap behind a 1 MiB parse", () => {
   /** The right code, padded to exactly `bytes` in the CSRF field the approval drops before it validates. */
   function presentedOfBytes(bytes: number): RequestInit {
-    const prefix = `${new URLSearchParams({ code: FAKE_APPROVAL_CODE }).toString()}&_csrf=`;
-    return { ...presented({}), body: `${prefix}${"x".repeat(bytes - prefix.length)}` };
+    const prefix = `${new URLSearchParams({ code: FAKE_APPROVAL_CODE, ...SOLVED_TURNSTILE_FIELD }).toString()}&_csrf=`;
+    return { ...solvedPresented({}), body: `${prefix}${"x".repeat(bytes - prefix.length)}` };
   }
 
   async function presentedAt(bytes: number) {
-    const app = approvalApp(fakeApproval(), [], [], { raisedParse: true });
+    const app = approvalApp(postingApproval(), [], [], { raisedParse: true });
     const answered = await app.request("/approve", presentedOfBytes(bytes));
     const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } });
     return { status: answered.status, after: after.status };
@@ -624,30 +691,18 @@ describe("registerApproval — behind a Turnstile challenge", () => {
   const KEYS = { siteKey: "site-key", secretKey: "secret-key" };
   const turnstile = { keys: () => KEYS, verify: () => ({ expectedHostname: "app.example" }) };
 
-  let savedFetch: typeof globalThis.fetch | undefined;
-
-  afterEach(() => {
-    if (savedFetch !== undefined) globalThis.fetch = savedFetch;
-    savedFetch = undefined;
-  });
-
-  function siteverify(answer: Record<string, unknown>): void {
-    savedFetch = globalThis.fetch;
-    globalThis.fetch = (async () => new Response(JSON.stringify(answer))) as unknown as typeof globalThis.fetch;
-  }
-
   it("renders the widget bound to the approval's own action", async () => {
     const html = await (await approvalApp(fakeApproval({ turnstile })).request("/approve")).text();
     expect(attrOf(html, 'data-sitekey="site-key"', "data-action")).toBe(APPROVAL_TURNSTILE_ACTION);
   });
 
   it("refuses a failed challenge with the 422 a wrong code gets, naming neither cause, even when the code is right", async () => {
-    siteverify({ success: false, "error-codes": ["invalid-input-response"] });
+    fakeAuthSiteverify({ success: false, "error-codes": ["invalid-input-response"] });
     const failed = await approvalApp(fakeApproval({ turnstile })).request(
       "/approve",
       presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
     );
-    const wrong = await approvalApp().request("/approve", presented({ code: "wrong" }));
+    const wrong = await approvalApp().request("/approve", solvedPresented({ code: "wrong" }));
     const answer = await refusal(failed);
     expect({ answer, wrong: await refusal(wrong) }).toEqual({
       answer: { status: 422, error: "Approval failed. Please try again." },
@@ -668,7 +723,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
       { outcome: "refuses a challenge solved for another hostname", hostname: "elsewhere.example", status: 422 },
     ]) {
       it(outcome, async () => {
-        siteverify({ success: true, hostname, action: APPROVAL_TURNSTILE_ACTION });
+        fakeAuthSiteverify({ success: true, hostname, action: APPROVAL_TURNSTILE_ACTION });
         const res = await approvalApp(fakeApproval({ turnstile: {} })).request(
           `${ORIGIN}/approve`,
           presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
@@ -679,12 +734,29 @@ describe("registerApproval — behind a Turnstile challenge", () => {
     }
   });
 
-  it("admits the right code once the challenge is solved for the approval's action", async () => {
-    siteverify({ success: true, hostname: "app.example", action: APPROVAL_TURNSTILE_ACTION });
+  for (const { refused, fields, verified } of [
+    { refused: "a body with no token", fields: {}, verified: [] },
+    { refused: "a token solved for the sign-in form", fields: SOLVED_TURNSTILE_FIELD, verified: [{ secret: "secret-key", response: "solved" }] },
+  ]) {
+    it(`refuses the right code in ${refused} at 422, stamping nothing`, async () => {
+      const sent = fakeAuthSiteverify(solvedTurnstile(AUTH_TURNSTILE_ACTIONS.signin, "app.example"));
+      const app = approvalApp(fakeApproval({ turnstile }));
+      const answered = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE, ...fields }));
+      const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } });
+      expect({ answer: await refusal(answered), after: after.status, sent }).toEqual({
+        answer: { status: 422, error: "Approval failed. Please try again." },
+        after: 302,
+        sent: verified,
+      });
+    });
+  }
+
+  it("admits the right code once the challenge is solved for the approval's action, verifying its token once", async () => {
+    const sent = fakeAuthSiteverify({ success: true, hostname: "app.example", action: APPROVAL_TURNSTILE_ACTION });
     const res = await approvalApp(fakeApproval({ turnstile })).request(
       "/approve",
       presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
     );
-    expect(res.status).toBe(303);
+    expect({ status: res.status, sent }).toEqual({ status: 303, sent: [{ secret: "secret-key", response: "t" }] });
   });
 });

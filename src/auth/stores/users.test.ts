@@ -12,6 +12,7 @@ import { eventParams, securityEventText } from "./events.fixture";
 import { createUserStore } from "./users";
 
 const USER_ID = uuidv7();
+const HELD = { emailKey: "aurora@example.test", requestedAt: 5_000 };
 
 type FakeDb = ReturnType<typeof fakeD1>;
 
@@ -38,6 +39,7 @@ function userRow(overrides: Record<string, unknown> = {}): Record<string, unknow
     deactivated_at: null,
     created_at: 1_000,
     updated_at: 2_000,
+    email_change_requested_at: null,
     ...overrides,
   };
 }
@@ -58,6 +60,7 @@ describe("createUserStore — reads", () => {
         deactivatedAt: null,
         createdAt: 1_000,
         updatedAt: 2_000,
+        emailChangeRequestedAt: null,
       } satisfies AuthUser,
     });
   });
@@ -100,6 +103,7 @@ describe("createUserStore — writes", () => {
       deactivatedAt: null,
       createdAt: 9_000,
       updatedAt: 9_000,
+      emailChangeRequestedAt: null,
     });
   });
 
@@ -107,11 +111,20 @@ describe("createUserStore — writes", () => {
   // can fail on its own and leave the account holding an address it cannot prove.
   it("stamps the new address verified in the statement that moves it", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000)).toEqual({ ok: true, data: true });
+    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
+      ok: true,
+      data: true,
+    });
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe(
-      "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ?",
+      "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
     );
     expect(db.calls[0]?.params.slice(0, 4)).toEqual(["new@example.test", "new@example.test", 9_000, 9_000]);
+  });
+
+  it("moves the row only while it holds the address key and request stamp the link was minted against", async () => {
+    const [client, db] = writerOf(() => 1);
+    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
+    expect(db.calls[0]?.params.slice(4)).toEqual([uuidToBytes(USER_ID), "aurora@example.test", 5_000]);
   });
 
   it("records `email-changed` directly after the move and deletes every session the user holds, in the batch that moves the address", async () => {
@@ -122,13 +135,13 @@ describe("createUserStore — writes", () => {
       batches.push(statements.map((statement) => (statement as unknown as { sql: string }).sql.replace(/\s+/g, " ").trim()));
       return batch(statements);
     };
-    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000);
+    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
     expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params }).toEqual({
       batches: [
         [
-          "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ?",
+          "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
           securityEventText({ guard: "changes() > 0" }),
-          "DELETE FROM auth_sessions WHERE user_id = ?",
+          "DELETE FROM auth_sessions WHERE user_id = ? AND changes() > 0",
         ],
       ],
       event: ["event-id", uuidToBytes(USER_ID), "email-changed", null, null, 9_000],
@@ -138,13 +151,16 @@ describe("createUserStore — writes", () => {
 
   it("holds no address on the event it records, old or new", async () => {
     const [client, db] = writerOf(() => 1);
-    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000);
+    await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
     expect(db.calls[1]?.params.some((param) => typeof param === "string" && param.includes("@"))).toBe(false);
   });
 
   it("answers false when the move matched no row, whatever the session delete reported", async () => {
     const [client] = writerOf((sql) => (sql.startsWith("DELETE") ? 3 : 0));
-    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000)).toEqual({ ok: true, data: false });
+    expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
+      ok: true,
+      data: false,
+    });
   });
 
   it("classifies the moving statement's unique-index refusal as a `conflict` naming the index", async () => {
@@ -154,7 +170,7 @@ describe("createUserStore — writes", () => {
           ? new Error("D1_ERROR: UNIQUE constraint failed: auth_users.email_key: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)")
           : null,
     });
-    const moved = await createUserStore(client).changeEmail(USER_ID, "taken@example.test", "taken@example.test", 9_000);
+    const moved = await createUserStore(client).changeEmail(USER_ID, "taken@example.test", "taken@example.test", 9_000, HELD);
     expect(!moved.ok && [moved.error.code, moved.error.constraint]).toEqual(["conflict", "auth_users.email_key"]);
   });
 
@@ -220,6 +236,7 @@ describe("createUserStore — the WebAuthn handle", () => {
         deactivatedAt: null,
         createdAt: 1_000,
         updatedAt: 2_000,
+        emailChangeRequestedAt: null,
       } satisfies AuthUser,
     });
   });

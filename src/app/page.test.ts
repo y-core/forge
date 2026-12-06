@@ -1,14 +1,16 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 
 import { requireFreshStepUp } from "../auth/web/guards";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { CSRF_FIELD_DEFAULT } from "../form/constants";
-import { createCsrfToken, csrfMintStage } from "../form/csrf";
+import { createCsrfToken, createCsrfMintStage } from "../form/csrf";
 import { escapeHtml } from "../html/escape";
 import { requestLog } from "../logging/request-logger";
+import { isPartial } from "../render/htmx/htmx-headers";
+import { isHxRequest } from "../render/htmx/hx-request";
 import { ok } from "../result/result";
 import { get, post, put, Route } from "../router/mod";
-import { rateLimit } from "../security/rate-limit";
+import { createRateLimiter } from "../security/rate-limit";
 import type { RateLimit } from "../security/types";
 import { mockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
@@ -50,7 +52,7 @@ function submit(app: Requestable, body: string, path = "/test"): Promise<Respons
   return app.request(path, { method: "POST", headers: FORM_HEADERS, body });
 }
 
-const TURNSTILE_OPTIONS = { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) };
+const TURNSTILE_OPTIONS = { secretKey: () => "test-secret", action: "test" };
 
 const NameSchema = v.strictObject({ name: v.pipe(v.string(), v.minLength(1, "Name required.")) });
 
@@ -171,14 +173,40 @@ describe("definePage", () => {
     });
   }
 
-  it("adds no Vary to a page that states no cache", async () => {
+  it("adds no Vary to an uncached page that reads no htmx header", async () => {
     const app = makeApp(definePage(PAGE_ROUTE, { view: () => new Response("ok") }));
 
     const res = await app.request("/test");
     expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({ cacheControl: null, vary: null });
   });
 
-  it("adds no Vary to a response that states its own cache-control, since it owns its caching", async () => {
+  it("varies an uncached page whose view asks isPartial, for the fragment and the page", async () => {
+    const app = makeApp(definePage(PAGE_ROUTE, { view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
+
+    const fragment = await app.request("/test", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    const page = await app.request("/test");
+    const answer = async (res: Response) => ({
+      body: await res.text(),
+      cacheControl: res.headers.get("cache-control"),
+      vary: res.headers.get("vary"),
+    });
+    expect([await answer(fragment), await answer(page)]).toEqual([
+      { body: "frag", cacheControl: null, vary: "hx-request, hx-request-type" },
+      { body: "page", cacheControl: null, vary: "hx-request, hx-request-type" },
+    ]);
+  });
+
+  it("names each htmx header once on a cached page whose view asks isPartial", async () => {
+    const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 300 }, view: (c) => new Response(isPartial(c) ? "frag" : "page") }));
+
+    const res = await app.request("/test", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
+      cacheControl: "private, max-age=300",
+      vary: "hx-request, hx-request-type",
+    });
+  });
+
+  it("adds no blanket htmx Vary to a response that states its own cache-control", async () => {
     const app = makeApp(
       definePage(PAGE_ROUTE, {
         cache: { maxAge: 300 },
@@ -192,6 +220,24 @@ describe("definePage", () => {
       status: 403,
       cacheControl: "no-store",
       vary: null,
+    });
+  });
+
+  it("varies a response that states its own cache-control on the htmx header its loader read", async () => {
+    const app = makeApp(
+      definePage(PAGE_ROUTE, {
+        cache: { maxAge: 300 },
+        loader: (c) => new Response(isHxRequest(c) ? "refused fragment" : "refused", { status: 403, headers: { "cache-control": "no-store" } }),
+        view: () => new Response("ok"),
+      }),
+    );
+
+    const res = await app.request("/test", { headers: { "HX-Request": "true" } });
+    expect({ status: res.status, body: await res.text(), cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
+      status: 403,
+      body: "refused fragment",
+      cacheControl: "no-store",
+      vary: "hx-request",
     });
   });
 
@@ -817,7 +863,7 @@ describe("definePage — the CSRF field the guard consumed", () => {
   it("drops the token field on the page path, so a v.strictObject that never declares it passes", async () => {
     const ring = await importKeyRing([SECRET]);
     const app = new Forge();
-    app.use("/guarded", csrfMintStage({ ring: () => ring, subject: false }));
+    app.use("/guarded", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "POST", "/guarded", keysPage());
     const token = await createCsrfToken(ring, "/guarded");
 
@@ -836,16 +882,110 @@ describe("definePage — the CSRF field the guard consumed", () => {
   });
 });
 
+describe("definePage — a Turnstile token is held to the page's own action", () => {
+  let savedFetch: typeof globalThis.fetch | undefined;
+
+  afterEach(() => {
+    if (savedFetch) {
+      globalThis.fetch = savedFetch;
+      savedFetch = undefined;
+    }
+  });
+
+  function siteverifyAnswers(answer: Record<string, unknown>): void {
+    savedFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer))) as unknown as typeof globalThis.fetch;
+  }
+
+  function contactPage(calls: string[], rejections: BotRejection[]) {
+    const app = new Forge();
+    mapHandler(
+      app,
+      "POST",
+      "/test",
+      definePage(PAGE_ROUTE, {
+        schema: NameSchema,
+        turnstile: { secretKey: () => "test-secret", action: "contact" },
+        onBotDetected: (received) => {
+          rejections.push(received);
+          return new Response("bot refused", { status: 403 });
+        },
+        action: (_c, _config, data) => {
+          calls.push("action");
+          return data.name;
+        },
+        view: (_c, _config, state) => new Response(`saved ${String(state.actionData)}`),
+      }),
+    );
+    return app;
+  }
+
+  it("admits a token solved on the page's own widget", async () => {
+    siteverifyAnswers({ success: true, hostname: "localhost", action: "contact" });
+    const calls: string[] = [];
+    const rejections: BotRejection[] = [];
+
+    const res = await submit(contactPage(calls, rejections), "name=Jane&cf-turnstile-response=solved");
+
+    expect({ status: res.status, body: await res.text(), calls, rejections }).toEqual({
+      status: 200,
+      body: "saved Jane",
+      calls: ["action"],
+      rejections: [],
+    });
+  });
+
+  it("refuses a token solved on another form's widget as action-mismatch, before the action runs", async () => {
+    siteverifyAnswers({ success: true, hostname: "localhost", action: "newsletter" });
+    const calls: string[] = [];
+    const rejections: BotRejection[] = [];
+
+    const res = await submit(contactPage(calls, rejections), "name=Jane&cf-turnstile-response=solved");
+
+    expect({ status: res.status, body: await res.text(), calls, rejections }).toEqual({
+      status: 403,
+      body: "bot refused",
+      calls: [],
+      rejections: [{ guard: "turnstile", reason: "action-mismatch" }],
+    });
+  });
+
+  it("refuses to build a guarded page that states no action, naming the route", () => {
+    expect(() =>
+      definePage(PAGE_ROUTE, {
+        schema: NameSchema,
+        // @ts-expect-error -- `action` is required whenever `turnstile` is set
+        turnstile: { secretKey: () => "test-secret" },
+        view: () => new Response("unreachable"),
+      }),
+    ).toThrow(
+      'definePage(/test): `turnstile.action` must be 1 to 32 letters, digits, "-" or "_" — the value the form\'s widget renders as data-action; none was given.',
+    );
+  });
+
+  it("refuses to build a guarded page whose action Turnstile would not accept, naming the route", () => {
+    expect(() =>
+      definePage(PAGE_ROUTE, { schema: NameSchema, turnstile: { action: "contact.v2" }, view: () => new Response("unreachable") }),
+    ).toThrow(
+      'definePage(/test): `turnstile.action` must be 1 to 32 letters, digits, "-" or "_" — the value the form\'s widget renders as data-action; got "contact.v2".',
+    );
+  });
+
+  it("builds a guarded page whose action is a single character", () => {
+    expect(() => definePage(PAGE_ROUTE, { schema: NameSchema, turnstile: { action: "c" }, view: () => new Response("ok") })).not.toThrow();
+  });
+});
+
 describe("definePage — a safe method behind the mutation guards", () => {
   const SECRET = "9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf";
 
-  it("answers OPTIONS with a valid CSRF token 405 behind originProtection and requireFreshStepUp, and never runs the action", async () => {
+  it("answers OPTIONS with a valid CSRF token 405 behind createOriginProtection and requireFreshStepUp, and never runs the action", async () => {
     const ring = await importKeyRing([SECRET]);
     const action = mock(() => "mutated");
     const app = new Forge();
     app.use(
       "/guarded",
-      csrfMintStage({ ring: () => ring, subject: false }),
+      createCsrfMintStage({ ring: () => ring, subject: false }),
       ...buildGuardChain({ paths: ["/guarded"], origin: { allowedOrigins: ["http://localhost"] } }),
     );
     mapHandler(app, "ANY", "/guarded", {
@@ -1417,11 +1557,11 @@ describe("definePage — route rate limits", () => {
     expect({ status: res.status, body: await res.text(), spent }).toEqual({ status: 200, body: "rendered", spent: [] });
   });
 
-  it("limits a GET page through rateLimit in the route's own middleware", async () => {
+  it("limits a GET page through createRateLimiter in the route's own middleware", async () => {
     const spent: string[] = [];
     const app = new Forge<LimitedEnv>();
     mapHandler(app, "GET", "/test", {
-      middleware: [rateLimit<LimitedEnv>({ binding: "LIMITER", key: () => "reader" })],
+      middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER", key: () => "reader" })],
       handler: definePage(PAGE_ROUTE, { view: () => new Response("rendered") }),
     });
     const env: LimitedEnv = { LIMITER: admittingOnce(spent) };

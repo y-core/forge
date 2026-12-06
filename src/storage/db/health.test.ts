@@ -10,9 +10,9 @@ import { mapHandler } from "../../testing/route";
 import {
   checkSchemaHealth,
   createSchemaHealthMemo,
-  schemaHealthCheck,
+  createSchemaHealthCheck,
   schemaHealthCheckFrom,
-  schemaHealthMonitor,
+  createSchemaHealthMonitor,
   schemaHealthMonitorFrom,
 } from "./health";
 import { INVENTORY_SELECT, RECORDED_FINGERPRINT_SELECT } from "./schema";
@@ -120,9 +120,9 @@ describe("checkSchemaHealth()", () => {
   });
 });
 
-describe("schemaHealthCheck()", () => {
+describe("createSchemaHealthCheck()", () => {
   const context = (DB?: D1DatabaseLike) => ({ env: { DB } }) as unknown as AppContext<Env>;
-  const check = schemaHealthCheck<Env>((c) => c.env.DB);
+  const check = createSchemaHealthCheck<Env>((c) => c.env.DB);
 
   it("passes on match, unrecorded and unavailable", async () => {
     expect(await check(context(db([{ fingerprint: USERS_FINGERPRINT }])))).toBe(true);
@@ -140,7 +140,7 @@ describe("schemaHealthCheck()", () => {
 
   it("reads the schema once per env reference, so an unauthenticated health route costs two statements and not two per request", async () => {
     const database = db([{ fingerprint: USERS_FINGERPRINT }]);
-    const cached = schemaHealthCheck<Env>((c) => c.env.DB);
+    const cached = createSchemaHealthCheck<Env>((c) => c.env.DB);
     const env = { env: { DB: database } } as unknown as AppContext<Env>;
 
     expect([await cached(env), await cached(env), await cached(env)]).toEqual([true, true, true]);
@@ -159,7 +159,7 @@ describe("schemaHealthCheck()", () => {
       if (sql === INVENTORY_SELECT) return [USERS_ROW];
       throw new Error(`unexpected statement: ${sql}`);
     });
-    const recovering = schemaHealthCheck<Env>((c) => c.env.DB);
+    const recovering = createSchemaHealthCheck<Env>((c) => c.env.DB);
     const env = { env: { DB: database } } as unknown as AppContext<Env>;
 
     expect(await recovering(env)).toBe(false);
@@ -190,7 +190,7 @@ describe("schemaHealthCheck()", () => {
         },
       },
     );
-    const retried = schemaHealthCheck<Env>((c) => c.env.DB);
+    const retried = createSchemaHealthCheck<Env>((c) => c.env.DB);
     const env = { env: { DB: database } } as unknown as AppContext<Env>;
 
     await expect(retried(env)).rejects.toThrow("D1_ERROR: database is locked");
@@ -199,7 +199,7 @@ describe("schemaHealthCheck()", () => {
   });
 
   it("keeps the newer check cached when an older one settles on a mismatch, so no third check starts", async () => {
-    const interleaved = schemaHealthCheck<Env>((c) => c.env.DB);
+    const interleaved = createSchemaHealthCheck<Env>((c) => c.env.DB);
     const older = heldOpen(db([{ fingerprint: EMPTY_FINGERPRINT }]));
     const newer = heldOpen(db([{ fingerprint: USERS_FINGERPRINT }]));
     const newerEnv = context(newer.db);
@@ -219,7 +219,7 @@ describe("schemaHealthCheck()", () => {
   });
 
   it("keeps the newer check cached when an older one rejects, so no third check starts", async () => {
-    const interleaved = schemaHealthCheck<Env>((c) => c.env.DB);
+    const interleaved = createSchemaHealthCheck<Env>((c) => c.env.DB);
     const older = heldOpen(locked());
     const newer = heldOpen(db([{ fingerprint: USERS_FINGERPRINT }]));
     const newerEnv = context(newer.db);
@@ -397,10 +397,10 @@ describe("schemaHealthCheckFrom() and schemaHealthMonitorFrom() over one memo", 
   });
 });
 
-describe("schemaHealthMonitor()", () => {
+describe("createSchemaHealthMonitor()", () => {
   function app(logger: ReturnType<typeof createLogger>) {
     const forge = new Forge<Env>();
-    forge.use("*", schemaHealthMonitor<Env>({ binding: (c) => c.env.DB, logger }));
+    forge.use("*", createSchemaHealthMonitor<Env>({ binding: (c) => c.env.DB, logger }));
     mapHandler(forge, "GET", "/", () => new Response("ok"));
     return forge;
   }

@@ -107,7 +107,7 @@ export interface DeriveAllowedOriginsOptions {
 /** Result of the Fetch-Metadata cross-origin check (`checkCrossOriginProtection`). @public */
 export type CrossOriginResult = GuardResult<"missing-fetch-metadata" | "cross-site" | "same-site">;
 
-/** Why `originProtection` refused a request — a server diagnostic, never echoed to the sender. @public */
+/** Why `createOriginProtection` refused a request — a server diagnostic, never echoed to the sender. @public */
 export type OriginRefusal = Extract<Refusal, { guard: "origin" }>["reason"];
 
 /** Options for the Origin/Referer allowlist middleware, with per-request origin resolution. @public */
@@ -162,7 +162,7 @@ export interface CorsOptions<Bindings = Record<string, unknown>> {
   maxAge?: number;
 }
 
-/** Bare variable record set by `requestId`. @public */
+/** Bare variable record set by `createRequestIdMiddleware`. @public */
 export type RequestIdContext = { requestId: string };
 
 /** Secrets, limits and clock that `createWebhookSigning` fixes for every `sign` and `verify`. @public */

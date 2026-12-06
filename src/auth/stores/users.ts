@@ -40,6 +40,7 @@ export function createUserStore(db: D1Client): UserStore {
         deactivated_at: null,
         created_at: at,
         updated_at: at,
+        email_change_requested_at: null,
       };
       const outcome = await db.execute(
         sql`INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at)
@@ -69,16 +70,16 @@ export function createUserStore(db: D1Client): UserStore {
       return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("users.markEmailVerified", outcome.error));
     },
 
-    async changeEmail(id, email, emailKey, at) {
+    async changeEmail(id, email, emailKey, at, held) {
       const key = uuidKey(id);
       if (!key) return ok(false);
-      // Answering the mailed link *is* proof of control over the new address, so the statement that
-      // moves the row verifies it too — a second write could fail and leave the account unverified.
+      // Answering the mailed link *is* proof of control over the new address, so the statement that moves the row verifies it too.
+      // The compare is the row's own key and stamp: a newer request or a finished move changes one, so an older link writes nothing.
       const outcome = await db.batch([
         sql`UPDATE auth_users SET email = ${email}, email_key = ${emailKey}, email_verified_at = ${at}, updated_at = ${at}
-            WHERE id = ${key}`,
+            WHERE id = ${key} AND email_key = ${held.emailKey} AND email_change_requested_at = ${held.requestedAt}`,
         authSecurityEventStatement({ userKey: key, type: "email-changed", factorKind: null, keep: null, adminKey: null, at }, sql`changes() > 0`),
-        authSessionRevocation(key, null),
+        authSessionRevocation(key, null, sql`changes() > 0`),
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("users.changeEmail", outcome.error));
     },

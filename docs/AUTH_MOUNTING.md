@@ -8,7 +8,7 @@ audience: consumer
 
 > Owns what a consumer does to stand forge's identity capability up: the route builders and the order they go up in, the guard table every group is
 > cut from, the seams forge deliberately ships no implementation for, what a store of your own shall keep, what mounting costs, how to place a
-> single auth view inside a page you own, the standing obligation to rotate the key ring, and the Turnstile challenge on the anonymous forms.
+> single auth view inside a page you own, the standing obligation to rotate the key ring, and the Turnstile challenge on the auth forms.
 >
 > Owns the mount, not the flows. What each flow does once mounted is [`AUTH_FLOWS.md`][af], which also owns the limits this release carries.
 >
@@ -32,18 +32,18 @@ audience: consumer
   the navbar items, and the pre-release caveat
 - §6 Embedding an auth view in your own page: why the failure is a `Response`, the `guarded` claim, the shared CSRF policy, and the heading
 - §7 Rotating the key ring: the per-key seal bound, what crossing it costs, the cadence, the cost of an early drop, and a suite change
-- §8 Turnstile on the anonymous forms: which forms it covers, why it is an `AuthWebOptions` field, who names the actions, what a refusal answers,
+- §8 Turnstile on the auth forms: which forms it covers, why it is a required `AuthWebOptions` field, who names the actions, what a refusal answers,
   and why the forms submit over htmx
 
 ---
 
 ## 1. The mount, in order
 
-Every builder is optional: omit a capability by not calling its builder. `authRoutes` carries sign-in, sign-up, verification and the enrollment a
-sign-in owes; `accountRoutes` carries the signed-in self-service pages, adding a passkey among them; `adminRoutes` carries user management and the
-elevation bootstrap.
-`authPaths` turns a built map into href builders, so no path literal is written twice — every loader, action and view reads its targets off that
-map.
+Every builder is optional: omit a capability by not calling its builder. `defineAuthRoutes` carries sign-in, sign-up, verification and the
+enrollment a sign-in owes; `defineAccountRoutes` carries the signed-in self-service pages, adding a passkey among them; `defineAdminRoutes` carries
+user management and the elevation bootstrap.
+`createAuthPaths` turns a built map into href builders, so no path literal is written twice — every loader, action and view reads its targets off
+that map.
 
 **The mount is [`src/auth/web/mount.test.ts`](../src/auth/web/mount.test.ts), and this page holds no copy of it.** It is the whole mount with every
 name defined, and it is a test: it compiles against the real signatures and drives signup → code → enrollment → step-up → a guarded page, once per
@@ -77,8 +77,8 @@ whatever the app passes.
 factor registry is the same: the test's `factorRegistryFor` builds a `createFactorRegistry` over this request's factor store.
 
 **On a deployment offering no passkey factor, both `settledPath`s can land on a 404.** `AuthWebOptions.settledPath` defaults to
-`accountRoutes`' `passkeys` page when it is omitted, and the guards' `enrolment.settledPath`, which has no default, is that same page as the mount
-test sets it. That page answers **404**
+`defineAccountRoutes`' `passkeys` page when it is omitted, and the guards' `enrolment.settledPath`, which has no default, is that same page as the
+mount test sets it. That page answers **404**
 wherever the factor registry offers no passkey factor, so on such a deployment a completed sign-in, and a settled visitor bounced off an enrollment
 page, both land on a 404. Name a path the deployment serves, usually the account root, in both places, since each is read independently.
 
@@ -117,20 +117,20 @@ visitor data across sign-out passes `signOut: { keepVisitorData: true }`, which 
 bound to the old session id fails in another open tab, because the id changes. Sign-in rotates it the same way, so an id planted before sign-in
 names nothing after it.
 
-**The guards and the services share one session store.** `authRequestServices` builds the auth session store once per request and holds it on
+**The guards and the services share one session store.** `createAuthRequestServices` builds the auth session store once per request and holds it on
 the context. The guards take that resolver as `services` and resolve the session through its store rather than building a second, and a guard
 given none throws when it is built ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h).
 
-<!-- rule:forge-session-anonymous-on-worker --> `sessionMiddleware(storage, cookie)` takes both eagerly, and
+<!-- rule:forge-session-anonymous-on-worker --> `createSessionMiddleware(storage, cookie)` takes both eagerly, and
 `createKVSessionStorage` needs a KV binding that exists only per request; `createAnonymousSession` resolves both from `env` and
-caches the middleware on `env` identity. Reach for `sessionMiddleware` only where you already hold a `SessionStorage`.
+caches the middleware on `env` identity. Reach for `createSessionMiddleware` only where you already hold a `SessionStorage`.
 
 **Building the storage yourself per request is not that case.** A middleware that constructs a `createKVSessionStorage` and a `createSignedCookie`
-off `c.env` on every request and then calls `sessionMiddleware` is `createAnonymousSession` written out by hand, minus the per-env caching — and
-`cookieName`, `prefix` and `ttlSeconds` are all options, so the switch can keep byte-identical keying. Switch deliberately rather than blind: the
-cookie name is part of the keying, and a `__Host-` prefix additionally constrains `Secure`, `Path=/` and the absence of `Domain`. If any part of the
-keying differs, every live session is re-keyed silently: every signed-in visitor is anonymous on the next request, with no error anywhere. Change
-it where you can verify a live session survives, not as a tidy-up.
+off `c.env` on every request and then calls `createSessionMiddleware` is `createAnonymousSession` written out by hand, minus the per-env caching —
+and `cookieName`, `prefix` and `ttlSeconds` are all options, so the switch can keep byte-identical keying. Switch deliberately rather than blind:
+the cookie name is part of the keying, and a `__Host-` prefix additionally constrains `Secure`, `Path=/` and the absence of `Domain`. If any part of
+the keying differs, every live session is re-keyed silently: every signed-in visitor is anonymous on the next request, with no error anywhere.
+Change it where you can verify a live session survives, not as a tidy-up.
 
 `origin` and `rateLimit` on a group are **policy data the chain expands into middleware** ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e): spreading
 `group.guards` alone mounts neither, and on a guard-less group mounts nothing at all.
@@ -159,12 +159,18 @@ that would never run — everything above happens at bootstrap.
 
 **The groups, their guards and their media are read in `src/auth/web/routes.ts`, and nowhere else.** `AUTH_ROUTE_GROUPS` there is the
 authoritative table: one entry per middleware group, each with the guards it carries and the medium it answers in. A group's `path` is a key path
-into the maps `authRoutes`, `accountRoutes` and `adminRoutes` build — `["auth", "verify", "ceremony"]` is the `verify.ceremony` branch of
-`authRoutes` — so the routes a group answers are the ones its builder declares under that key. This section rules on why the groups are shaped as
-they are.
+into the maps `defineAuthRoutes`, `defineAccountRoutes` and `defineAdminRoutes` build — `["auth", "verify", "ceremony"]` is the `verify.ceremony`
+branch of `defineAuthRoutes` — so the routes a group answers are the ones its builder declares under that key. This section rules on why the groups
+are shaped as they are.
 
 **A nested group exists only where its guards or its medium differ from its parent's** — that is what turns "these routes answer JSON" and "these
 are deliberately not admin-gated" into structure rather than a comment.
+
+**Every map holding a route needs a group of its own, and every admin one `require-admin`.** A group's stack covers only its own map's direct
+leaves (§4), so a route a consumer adds straight into the `admin` map, or under a nested map no group names, would mount with no guard at all.
+`createAuthGuards` therefore throws at registration on the first route under `auth`, `account` or `admin` whose map no group in the table names,
+and on the first `admin` route whose group lists no `require-admin`, naming the route and the fix ([`FORGE_ERRORS.md`][fe-5f] §5f). An `admin` group
+non-administrators are meant to reach says so with `admitsNonAdmins: true`; `admin.elevate` is exempt by name, gated by `require-approval` below.
 
 **The medium is not documentation — the guards refuse in it.** `createAuthGuards` hands each group's `medium` to the guards it wires, so an expired
 session posting to `auth.enrol.ceremony` gets `401 {"error": "Not signed in."}` rather than an HTML redirect the controller would parse as a
@@ -219,13 +225,13 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | A D1 binding and the applied auth schema | Every auth store — the durable ones, the signed-in sessions, and the ephemeral ceremony pair, challenges and one-shot nonces. The package publishes `src/auth/schema.sql` and no SQL that runs: the app names that file by path in its own `forge db` host config, composes it into a migration of its own with `forge db migrate compose`, then applies it with `forge db migrate`. How that database is migrated, backed up and seeded is [`DATABASE_MANAGEMENT.md`][dm]. |
 | A scheduled call to `purgeAuthEphemera` | SQLite keeps an expired row until something deletes it. Every read holds a row against the clock, so a dead one is already inert — a deployment that never purges is slower, not wrong, for those rows. Nothing else deletes an account that never verified its address or a security event past its retention. One run deletes a bounded amount, names any table an app key's constraint blocked, and answers whether it reached every lapsed row, so how often to schedule it is the app's call; [`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions" reads the report. |
 | The `AUTH_KEY` root | A hex key in each of the Worker secrets `AUTH_KEY_A` and `AUTH_KEY_B`, each held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule, and the var `AUTH_KEY_ACTIVE` naming the one that signs. Rotating it is an ongoing obligation, not a one-off (§7). |
-| An `Approval` passed to `createAuthGuards` as `approval`, its `contribution` passed to `applyMiddlewareChain` and its prompt mapped with `registerApproval`, if this deployment claims its first admin through the page | The claim grants the administrator role, so it fails closed: with no approval passed, both routes under `adminRoutes`' `elevate` send an anonymous visitor to sign-in and answer a signed-in one with **404** rather than offering an open endpoint — as they do when the approval's `code` reads `undefined` or `""`. `code` is a function of the request's context and is read on each request, because a Worker has no secret until a request carries bindings. |
+| An `Approval` passed to `createAuthGuards` as `approval`, its `contribution` passed to `applyMiddlewareChain` and its prompt mapped with `registerApproval`, if this deployment claims its first admin through the page | The claim grants the administrator role, so it fails closed: with no approval passed, both routes under `defineAdminRoutes`' `elevate` send an anonymous visitor to sign-in and answer a signed-in one with **404** rather than offering an open endpoint — as they do when the approval's `code` reads `undefined` or `""`. `code` is a function of the request's context and is read on each request, because a Worker has no secret until a request carries bindings. |
 | `EmailOtpOptions.address` | The address a code is sent to. It is a `UserStore` read, so build the factor per request alongside the stores. |
 | `PasskeyFactorOptions.subject` | How the account is shown in the authenticator's own picker. Also a `UserStore` read, and also per request. |
 | Session middleware — `createAnonymousSession` from [`@y-core/forge/session`][session-readme] | An action with no session throws by design rather than writing an identity nothing can read back. Back it with **`storage: "cookie"`**: the session carries only the row token and visitor state, so an anonymous request writes nothing server-side, and deleting the row ends a sign-in under either storage (§1). |
 | A `csrf` policy on `applyMiddlewareChain`, taking [`@y-core/forge/form`][form-readme]'s `CsrfPolicyOptions` | `mintCsrf` has no minter without it, so every rendered form carries no token. Pass it as `csrf` on the chain, never in `globals`. |
 | `import "@y-core/forge/auth/client"` before `resume()` | Nothing registers the passkey scope otherwise, and every ceremony button renders correctly and does nothing. |
-| With `AuthWebOptions.turnstile` set: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `NONCE` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
+| For `AuthWebOptions.turnstile`, which every mount sets: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `NONCE` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
 | `@import "@y-core/forge/auth/sources.css";` in your stylesheet | `forge.css` does not scan the auth views, so their utility classes are not generated in your build. The file carries the `@source` lines for `src/auth/`; [`src/auth/README.md`][auth-readme] has the detail. |
 | A `ForgeIcon<AuthIconName>` covering every name in that union | The views draw from **your** sprite, not a bundled one. Build it with `createIcon`, documented at [`src/ui/README.md`][ui-readme] section “Bind the icon sprite once”. Lucide covers the whole union, but names one glyph differently: its file is `triangle-alert.svg`, so map it to `alert` when you assemble the sprite. |
 
@@ -245,7 +251,7 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `AuthSessionStore.create` | Insert the row with an id of its own, `last_seen_at` set to the sign-in, and an expiry from the store's lifetime, and record `signed-in`, deleting the replaced row first, in one batch |
 | `AuthSessionStore.rotate` | Move the row onto the new token with one in-place `UPDATE`, so every other column carries over, and record `stepped-up` only where that `UPDATE` moved a row |
 | `AuthSessionStore.revoke` / `revokeOthers` | Delete the user's rows except the one `origin.keep` names, and record `sessions-revoked` in the batch. With `keep: null`, drop the `token_hash != ?` term rather than binding `NULL` into it, which matches no row and so deletes nothing |
-| `UserStore.changeEmail` | Move the address, mark it verified, record `email-changed` and delete every session the user holds, the current one included, in one batch |
+| `UserStore.changeEmail` | Move the address, mark it verified, record `email-changed` and delete every session the user holds, the current one included, in one batch — only while the row still holds `held`'s address key and request stamp. Otherwise answer `false`, recording nothing and deleting no session |
 | `UserStore.claimEmailChange` | Stamp the request unless one was stamped inside `cooldownMs`, deciding in the one statement |
 | `FactorStore.listConfirmedKinds` | Select the kind alone, of confirmed rows only. A signed-in request under `requireAuth` reads it, and a sealed secret shall not ride along |
 | `FactorStore.confirm` | Confirm only a row not yet confirmed, answering `false` otherwise. For any kind but `passkey`, record `factor-added` and delete the user's other sessions in the same batch |
@@ -264,9 +270,9 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `AdminUserStore.resetFactors` | Delete the user's factors, credentials, recovery codes and sessions, revoke their unrevoked bearer tokens and record `factors-reset`, in one batch. Keep the user's security events |
 | `AdminUserStore.remove` | Delete the user and every row of theirs in the auth tables, sessions and security events among them, in one transaction, and answer `referenced` — not an error — when a foreign-key, `NOT NULL` or `CHECK` constraint refuses the user row's delete, leaving every child in place. The shipped adapter deletes the user row alone and the schema's `ON DELETE CASCADE` removes the rest |
 | `IdentityLinkStore.unlink` | Carry the owner in the `WHERE`, so a link id belonging to somebody else unlinks nothing |
-| `OtpStateStore.discard` | Retire **that named code** and no other, so an undelivered issue returns its cooldown without wiping a racing issue that did send — keeping the row, whose guess window shall outlive the code |
-| `OtpStateStore.issue` / `countAttempt` | Decide in one conditional statement. A read then a write hands every parallel request a free extra guess |
-| `OtpStateStore.issue` / `countAttempt` / `read` | `issue` moves the code to the binding it is given and never resets the spent guesses; `countAttempt` and `read` match the binding, so another browser's guess updates no row and spends nothing |
+| `OtpStateStore.discard` | Delete **that named code** and no other, and give the account's cooldown back only when that code was its last issue, so an undelivered issue neither wipes nor frees a racing one that did send. Leave the account's guess window as it is |
+| `OtpStateStore.issue` / `countAttempt` | Decide in one batch whose every check is the condition of the write it guards. A read then a write hands every parallel request a free extra guess or a second mail |
+| `OtpStateStore.issue` / `countAttempt` / `read` | Key each code by the account and `binding`. `issue` replaces only that binding's code, refuses inside `cooldownMs` of the account's last issue under any binding, and refuses a new binding while `maxPending` others hold live codes. The guess budget is the account's and no issue resets it; `countAttempt` and `read` match the binding, so another browser's guess spends nothing |
 | `AccessTokenStore.recordUse` | Decide the throttle in the one conditional statement: stamp `last_used_at` only where none landed after `at - intervalMs`, and report whether it did |
 | `AccessTokenStore.findByHash` | Answer `null` for a token whose owner is deactivated, so a deactivated account's tokens stop verifying without being revoked |
 
@@ -281,8 +287,8 @@ Every method keeps these rules:
 - **Every write reports whether it changed a row** — `false`, or an `AdminUserOutcome` naming which guard refused — so a write against an id that
   is not there is never mistaken for one that landed.
 
-`ChallengeStore` and `NonceStore` are shapes rather than tables, and both are load-bearing: `ChallengeStore.take` is **read-and-delete**, and
-`NonceStore.markConsumed` reports `true` **only the first time**.
+`ChallengeStore` and `NonceStore` are shapes rather than tables, and both are load-bearing: `ChallengeStore.take` is **read-and-delete**,
+`ChallengeStore.peek` reads the same live row and leaves it in place, and `NonceStore.markConsumed` reports `true` **only the first time**.
 
 ---
 
@@ -328,8 +334,8 @@ last:
 
 | Bound | Default | Set with |
 | --- | --- | --- |
-| Absolute lifetime, from sign-in | 7 days, `AUTH_SESSION_MAX_MS` | `sessionOptions.absoluteLifetimeMs` on `authRequestServices` |
-| Idle bound, from the last request | 24 h, `AUTH_SESSION_IDLE_MS` | `sessionOptions.idleTimeoutMs` on `authRequestServices`; `null` for none |
+| Absolute lifetime, from sign-in | 7 days, `AUTH_SESSION_MAX_MS` | `sessionOptions.absoluteLifetimeMs` on `createAuthRequestServices` |
+| Idle bound, from the last request | 24 h, `AUTH_SESSION_IDLE_MS` | `sessionOptions.idleTimeoutMs` on `createAuthRequestServices`; `null` for none |
 | How long a step-up satisfies a second-factor demand | 24 h, `AUTH_STEP_UP_MAX_MS` | `stepUpMaxAgeMs` on the guards; `null` lasts the session |
 | How recent a step-up a state-changing request needs | 15 min, `AUTH_FRESH_STEP_UP_MS` | `freshStepUpMaxAgeMs` (§2) |
 | The session cookie, from its last write | 365 days | `maxAge` on `createAnonymousSession`; at least `AUTH_SESSION_MAX_MS / 1000` (§1) |
@@ -340,7 +346,7 @@ meet. AAL2 asks for re-authentication at least every 24 hours and after an hour 
 factor and wants AAL2's bounds sets both of the first two rows above: an absolute lifetime of 24 hours at most, and an idle bound of an
 hour at most.
 
-**Set the bounds once, on `authRequestServices`, and hand its resolver to the guards as `services`.** The one store it builds per request
+**Set the bounds once, on `createAuthRequestServices`, and hand its resolver to the guards as `services`.** The one store it builds per request
 sets a new session's expiry, lists the sessions page and decides whether a request is still signed in. A second store, configured apart,
 would give a session its lifetime from one and its idle bound from the other. The resolver is in [`src/auth/README.md`][auth-readme] section
 “Getting started”.
@@ -353,9 +359,9 @@ costs at most one write per interval. An anonymous request reads and writes noth
 statements one signed-in request issues" holds the order: inside the interval, the session read then the confirmed-kinds read; past it, the
 session read, the `last_seen_at` touch, then the confirmed-kinds read.
 
-**A Sessions item in your navbar.** `accountRoutes` carries a `sessions` page, where a user sees their live sessions and signs one out, or every
-other one; what it shows and guards is [`AUTH_FLOWS.md`][af-7] §7. `authNav` links no account page, so add a Sessions item to your own `Navbar`
-definition, as you do for passkeys, the authenticator app and recovery codes. The factors page links it too.
+**A Sessions item in your navbar.** `defineAccountRoutes` carries a `sessions` page, where a user sees their live sessions and signs one out, or
+every other one; what it shows and guards is [`AUTH_FLOWS.md`][af-7] §7. `authNav` links no account page, so add a Sessions item to your own
+`Navbar` definition, as you do for passkeys, the authenticator app and recovery codes. The factors page links it too.
 
 **A stylesheet rebuild.** The `sources.css` import in §3 changes what Tailwind scans, so your CSS build depends on the installed package's contents
 as well as on your lockfile.
@@ -398,7 +404,7 @@ whole check. That is why it is a claim a reviewer can check, and why a lie about
 lie about your own route.
 
 **Your route needs the same CSRF configuration the path the form posts to is verified with.** The token a rendered auth form carries is minted for
-the action path — `authRoutes`' `signinSubmit` for the sign-in view — and CSRF binds a token to its subject as well as its path. So a route
+the action path — `defineAuthRoutes`' `signinSubmit` for the sign-in view — and CSRF binds a token to its subject as well as its path. So a route
 embedding an auth view shall sit inside the chain `csrf` policy's `paths` and outside its `exclude`: a route the policy does not cover has no
 minter, and `mintCsrf` throws before anything renders. The policy covers every path unless its `paths` narrow it, and widening them is the whole
 fix.
@@ -417,7 +423,8 @@ page of your own”.
 
 **Every seal draws a fresh random 96-bit nonce, and that bounds how much one key may do.** NIST SP 800-38D, section 8.3, holds a key used with
 random nonces to under 2^32 invocations, past which the chance of drawing a nonce twice stops being negligible. The budget is spent per
-`(kid, purpose)` subkey rather than per secret: `identity`, `verify` and `totpWrap` each have their own, so a busy purpose consumes nobody else's.
+`(kid, purpose)` subkey rather than per secret: the token purposes `identity` and `verify` and the internal `totpWrap` each have their own, so a
+busy purpose consumes nobody else's.
 
 **Crossing it is not a degradation, it is a collapse.** A nonce drawn twice under one key discloses the XOR of the two plaintexts, and — the worse
 half — leaks the GCM authentication subkey. That subkey is what makes a tag unforgeable, so losing it forfeits forgery resistance for **every**
@@ -492,20 +499,25 @@ declared slot is never deleted, and no pipeline deletes one unattended.
 
 ---
 
-## 8. Turnstile on the anonymous forms
+## 8. Turnstile on the auth forms
 
-**`AuthWebOptions.turnstile` puts a Cloudflare Turnstile challenge on the forms an anonymous visitor posts, and leaving it out puts one on none.**
-With the option omitted, no form renders a widget and no action verifies a token. How to set it is [`src/auth/README.md`][auth-readme] section
-“Challenging bots on the sign-in and sign-up forms”; what the page around the forms shall supply is §3.
+**`AuthWebOptions.turnstile` is required, and it puts a Cloudflare Turnstile challenge on every auth form that mails a code or a link, or spends
+a guess at one.** A mount without it fails to type-check, and the action factories throw at registration naming the option. How to set it is
+[`src/auth/README.md`][auth-readme] section “Challenging bots on the sign-in and sign-up forms”; what the page around the forms shall supply is §3.
 
-**It covers sign-in, sign-up, and the verify page's code form and resend form — the members of `AuthTurnstileFlow`.** `flows` narrows the
-challenge to the forms it names, and an omitted `flows` covers every member. The union in `src/auth/web/types.ts` is the list. Exempt, and not
-nameable in `flows`:
+**It covers sign-in, sign-up, the verify page's code form and resend form, and the email-change request — the keys of `AUTH_TURNSTILE_ACTIONS`
+in `src/auth/web/options.ts`.** Anyone who knows an address could otherwise re-issue its code, killing the one the owner is waiting on, or spend
+its guesses and lock email sign-in for the attempt window. A solved challenge per try is the cost that closes it. A per-address or per-IP limit is
+no substitute: Cloudflare's rate-limit binding counts per location and approximately, and an IP is shared or cheap to rotate. No option narrows
+the list. Exempt:
 
 - **Sign-out**, which issues no credential and sends no mail.
 - **Every passkey JSON ceremony**, because WebAuthn's own user-presence check already proves a person at an authenticator.
-- **Every page behind `require-auth`**, because only a signed-in session reaches one. `account.emailChangeSubmit`, which sends mail to an address
-  the visitor types, sits behind `require-enrolment` and `require-fresh-step-up` as well (§2).
+- **Every other page behind `require-auth`**, because only a signed-in session reaches one. The mail such a page sends is a notice carrying no
+  code, to an address an account already holds, never to one the visitor types.
+
+**The approval prompt is held to the same rule.** `ApprovalOptions.turnstile` is required, `defineApproval` throws without it, and the prompt binds
+an action of its own, so a token solved on an auth form cannot pass it.
 
 **The option is a field of `AuthWebOptions` because that one object reaches both halves of a guarded form.** The loader renders the widget with the
 site key and the action verifies the token with the secret, and both read the same options, so they cannot disagree about which forms are guarded.
@@ -522,26 +534,27 @@ binds one action per flow, and the token is read from `TURNSTILE_FIELD_DEFAULT`.
 [`INPUT_VALIDATION.md`][iv-1d] §1d states for every guard.
 
 **Forge reads the keys and pins the token too, so `turnstile: {}` is a complete configuration.** The keys come from `readTurnstileKey`, each read
-only where it is used, the hostname from the request and the remote address from `CF-Connecting-IP` — the defaults [`INPUT_VALIDATION.md`][iv-4a]
-§4a states for every Turnstile check, including when a testing secret is accepted. `keys` and `verify` are overrides for a deployment that differs,
-and neither carries a relaxation. The approval prompt reads its `turnstile` the same way.
+only where it is used, the hostname from the request and, under the chain's `trustCfHeaders: true`, the remote address from `CF-Connecting-IP`
+— the defaults [`INPUT_VALIDATION.md`][iv-4a] §4a states for every Turnstile check, including when a testing secret is accepted. `keys` and
+`verify` are overrides for a deployment that differs, and neither carries a relaxation. The approval prompt reads its own `turnstile` the same way.
 
-**A refused token is the flow's ordinary failure, and it never reaches the flow.** Sign-in, sign-up and the code form answer `422` naming the
-schema's first declared field, the shape every guard refusal takes; the residual oracle that leaves is [`INPUT_VALIDATION.md`][iv-4b] §4b's. The
-copy is "Verification failed. Please try again." rather than that field's own, because a visitor whose challenge fails has typed nothing wrong, and
-telling them to fix the field sends them to correct what is already correct. So the words tell a refused challenge from a malformed field, which
-that shape alone is built not to do; the status and the named field still match. A resend refused by the challenge answers `422` with the verify
-page re-rendered under the same copy, a resend whose body cannot be read answers it under the submission copy, and neither issues a code. Only
-the outcomes that depend on the account share the `resent` redirect, because a challenge's result depends on the client and tells nothing about the
-address. The check runs before the flow is called, so a refusal spends no verification attempt and starts no cooldown. The reason is logged at
-`warn` and is sent nowhere else.
+**A refused token is the flow's ordinary failure, and it never reaches the flow.** Sign-in, sign-up, the code form and the email-change request
+answer `422` naming the schema's first declared field, the shape every guard refusal takes; the residual oracle that leaves is
+[`INPUT_VALIDATION.md`][iv-4b] §4b's. The copy is "Verification failed. Please try again." rather than that field's own, because a visitor whose
+challenge fails has typed nothing wrong, and telling them to fix the field sends them to correct what is already correct. So the words tell a
+refused challenge from a malformed field, which that shape alone is built not to do; the status and the named field still match.
 
-**The covered forms always submit over htmx, whether or not `turnstile` is set.** The widget runs with `challenge="submit"`, which holds the press
-at an htmx request and needs an htmx form to hold it on ([`UI_CLIENT_RUNTIME.md`][ucr-2h] §2h); making the submission depend on the option would
-give each form two ways to post. Each form keeps its native `action`, so it still posts without JavaScript. A success answers `204` with
-`HX-Redirect`, so htmx navigates rather than swapping the next page into the form. A refusal answers the re-rendered view as a fragment, which
-replaces the card: each form targets its view's root, whose id is `AUTH_SIGNIN_ID`, `AUTH_SIGNUP_ID` or `AUTH_VERIFY_ID`, and a `422` of HTML
-swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
+A resend refused by the challenge answers `422` with the verify page re-rendered under the same copy, a resend whose body cannot be read answers
+it under the submission copy, and neither issues a code. Only the outcomes that depend on the account share the `resent` redirect, because a
+challenge's result depends on the client and tells nothing about the address. The check runs before the flow is called, so a refusal spends no
+verification attempt, starts no cooldown and mails nothing. The reason is logged at `warn` and is sent nowhere else.
+
+**The covered forms submit over htmx.** The widget runs with `challenge="submit"`, which holds the press at an htmx request and needs an htmx form
+to hold it on ([`UI_CLIENT_RUNTIME.md`][ucr-2h] §2h). Each form keeps its native `action`, so it still posts without JavaScript. A success answers
+`204` with `HX-Redirect`, so htmx navigates rather than swapping the next page into the form. An email-change request that went out answers its
+page re-rendered, which swaps in the same way. A refusal answers the re-rendered view as a fragment, which replaces the card: each form targets its
+view's root, whose id is `AUTH_SIGNIN_ID`, `AUTH_SIGNUP_ID`, `AUTH_VERIFY_ID`, `AUTH_EMAIL_CHANGE_ID` or `AUTH_APPROVAL_ID`, and a `422` of
+HTML swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 
 [af]: ./AUTH_FLOWS.md
 [af-3a]: ./AUTH_FLOWS.md#3a-enrollment-covers-every-owed-factor
@@ -561,6 +574,7 @@ swaps by [`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a.
 [dm]: ./DATABASE_MANAGEMENT.md
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5e]: ./FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
+[fe-5f]: ./FORGE_ERRORS.md#5f-configuration-knobs--asserted-where-they-are-accepted
 [form-readme]: ../src/form/README.md
 [iv-1d]: ./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract
 [iv-4a]: ./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha

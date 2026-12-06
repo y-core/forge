@@ -27,8 +27,8 @@ interface AuthEphemera {
   readonly events: Record<string, unknown>[];
   /** What the last write reported, which is what a `changes() > 0` guard reads. */
   changes: number;
-  /** What a deactivation or reactivation wrote over a seeded account, keyed by the hex of its id bytes. */
-  readonly accounts: Map<string, Pick<FakeAuthUser, "deactivatedAt" | "updatedAt">>;
+  /** What a deactivation, reactivation or address move wrote over a seeded account, keyed by the hex of its id bytes. */
+  readonly accounts: Map<string, Partial<Pick<FakeAuthUser, "deactivatedAt" | "updatedAt" | "email" | "emailKey" | "emailVerifiedAt">>>;
   /** The accounts a deletion removed, keyed by the hex of their id bytes. */
   readonly removed: Set<string>;
   /** When each account last claimed the email-change cooldown, keyed by the hex of its id bytes. */
@@ -110,7 +110,7 @@ function inKeyRange(user: FakeAuthUser, from: unknown, to: unknown): boolean {
   return typeof from === "string" && compareBinary(key, from) >= 0 && (to === null || (typeof to === "string" && compareBinary(key, to) < 0));
 }
 
-function userRow(user: FakeAuthUser): Record<string, unknown> {
+function userRow(user: FakeAuthUser, emailChanges: ReadonlyMap<string, number>): Record<string, unknown> {
   return {
     id: uuidToBytes(user.id),
     email: user.email,
@@ -122,6 +122,7 @@ function userRow(user: FakeAuthUser): Record<string, unknown> {
     deactivated_at: user.deactivatedAt ?? null,
     created_at: user.createdAt ?? EPOCH,
     updated_at: user.updatedAt ?? EPOCH,
+    email_change_requested_at: emailChanges.get(hex(uuidToBytes(user.id))) ?? null,
   };
 }
 
@@ -148,11 +149,12 @@ function respond(
   sql: string,
   params: readonly unknown[],
 ): Record<string, unknown>[] | null {
+  const accountRow = (user: FakeAuthUser): Record<string, unknown> => userRow(user, ephemera.emailChanges);
   const owner = (): FakeAuthUser | undefined => users.find((user) => sameBytes(params[0], uuidToBytes(user.id)));
 
   if (sql === "SELECT * FROM auth_users WHERE id = ?") {
     const found = owner();
-    return found ? [userRow(found)] : [];
+    return found ? [accountRow(found)] : [];
   }
   if (sql === "SELECT id FROM auth_users WHERE id = ?") {
     const found = owner();
@@ -182,20 +184,20 @@ function respond(
   }
   if (sql === "SELECT * FROM auth_users WHERE email_key = ?") {
     const found = users.find((user) => (user.emailKey ?? user.email.toLowerCase()) === params[0]);
-    return found ? [userRow(found)] : [];
+    return found ? [accountRow(found)] : [];
   }
   if (sql === "SELECT * FROM auth_users WHERE webauthn_id = ?") {
     const found = users.find((user) => sameBytes(params[0], user.webauthnId));
-    return found ? [userRow(found)] : [];
+    return found ? [accountRow(found)] : [];
   }
   if (sql === "SELECT * FROM auth_users ORDER BY id DESC LIMIT ?") {
-    return newestFirst(users).slice(0, Number(params[0])).map(userRow);
+    return newestFirst(users).slice(0, Number(params[0])).map(accountRow);
   }
   if (sql === "SELECT * FROM auth_users WHERE id < ? ORDER BY id DESC LIMIT ?") {
     return newestFirst(users)
       .filter((user) => pastCursor(user, params[0]))
       .slice(0, Number(params[1]))
-      .map(userRow);
+      .map(accountRow);
   }
   const search = /^SELECT \* FROM auth_users WHERE email_key >= \?( AND email_key < \?)?( AND id < \?)? ORDER BY id DESC LIMIT \?$/.exec(sql);
   if (search) {
@@ -203,7 +205,7 @@ function respond(
     return newestFirst(users.filter((user) => inKeyRange(user, from, to)))
       .filter((user) => !search[2] || pastCursor(user, cursor))
       .slice(0, Number(params.at(-1)))
-      .map(userRow);
+      .map(accountRow);
   }
   if (sql === "SELECT COUNT(*) AS total FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL") {
     return [{ total: users.filter((user) => user.isAdmin === true && (user.deactivatedAt ?? null) === null).length }];
@@ -330,6 +332,10 @@ function respond(
     ephemera.challenges.delete(key);
     return [{ value: held.value }];
   }
+  if (sql === "SELECT value FROM auth_challenges WHERE key = ? AND expires_at > ?") {
+    const held = ephemera.challenges.get(String(params[0]));
+    return held === undefined || held.expiresAt <= Number(params[1]) ? [] : [{ value: held.value }];
+  }
   return null;
 }
 
@@ -352,8 +358,20 @@ function removableOwner(users: readonly FakeAuthUser[], key: string | null): boo
   return found.isAdmin !== true || (found.deactivatedAt ?? null) !== null || activeAdmins > 1;
 }
 
-/** The rows one `auth_users` deactivation, reactivation, deletion or email-change claim reports written, or `null` when this fake models no such statement. */
+/** The rows one `auth_users` deactivation, reactivation, deletion, email-change claim or address move reports written, or `null` when this fake models no such statement. */
 function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
+  if (
+    sql ===
+    "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?"
+  ) {
+    const key = keyOf(params[4]);
+    const found = users.find((user) => hex(uuidToBytes(user.id)) === key);
+    if (key === null || !found || (found.emailKey ?? found.email.toLowerCase()) !== params[5] || ephemera.emailChanges.get(key) !== params[6])
+      return 0;
+    const [email, emailKey, emailVerifiedAt, updatedAt] = [String(params[0]), String(params[1]), Number(params[2]), Number(params[3])];
+    ephemera.accounts.set(key, { ...ephemera.accounts.get(key), email, emailKey, emailVerifiedAt, updatedAt });
+    return 1;
+  }
   if (
     sql ===
     "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)"
@@ -371,13 +389,13 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     const key = keyOf(params[2]);
     const active = users.some((user) => hex(uuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) === null);
     if (key === null || !active || !removableOwner(users, key)) return 0;
-    ephemera.accounts.set(key, { deactivatedAt: Number(params[0]), updatedAt: Number(params[1]) });
+    ephemera.accounts.set(key, { ...ephemera.accounts.get(key), deactivatedAt: Number(params[0]), updatedAt: Number(params[1]) });
     return 1;
   }
   if (sql === "UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL") {
     const key = keyOf(params[1]);
     if (key === null || !users.some((user) => hex(uuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) !== null)) return 0;
-    ephemera.accounts.set(key, { deactivatedAt: null, updatedAt: Number(params[0]) });
+    ephemera.accounts.set(key, { ...ephemera.accounts.get(key), deactivatedAt: null, updatedAt: Number(params[0]) });
     return 1;
   }
   if (

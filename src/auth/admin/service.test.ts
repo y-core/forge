@@ -22,6 +22,7 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
     deactivatedAt: null,
     createdAt: 1,
     updatedAt: 1,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }

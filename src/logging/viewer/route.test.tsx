@@ -203,6 +203,20 @@ describe("loadLogViewer — HTMX filter submit (no cursor)", () => {
     expect(shellAsked).toBe(false);
   });
 
+  it("varies the partial and the page on HX-Request and HX-Request-Type", async () => {
+    const app = makeApp();
+    const answers = await Promise.all(
+      [{ "HX-Request": "true", "HX-Request-Type": "partial" }, {}].map(async (headers) => {
+        const res = await app.request("/logs", { headers });
+        return { body: await res.text(), vary: res.headers.get("vary") };
+      }),
+    );
+    expect(answers).toEqual([
+      { body: EMPTY_TBODY_HTML, vary: "hx-request, hx-request-type" },
+      { body: PAGE_HTML, vary: "hx-request, hx-request-type" },
+    ]);
+  });
+
   it("does not treat HX-Request: false as an HTMX request", async () => {
     const res = await makeApp().request("/logs", { headers: { "HX-Request": "false" } });
     expect(await res.text()).toBe(PAGE_HTML);

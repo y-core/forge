@@ -50,13 +50,26 @@ export async function screenTurnstile<Bindings>(
   return verification;
 }
 
-/** Builds the read → guard → validate sequence both mutation builders run before their own terminal step. @internal */
+/** The pattern Turnstile holds a widget's `data-action` to. */
+const TURNSTILE_ACTION_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+
+/** Throws naming `owner` unless `action` is a value Turnstile accepts as a widget's `data-action`. */
+function assertTurnstileAction(action: unknown, owner: string): void {
+  if (typeof action === "string" && TURNSTILE_ACTION_PATTERN.test(action)) return;
+  const stated = action === undefined ? "none was given" : `got ${JSON.stringify(action)}`;
+  throw new Error(
+    `${owner}: \`turnstile.action\` must be 1 to 32 letters, digits, "-" or "_" — the value the form's widget renders as data-action; ${stated}.`,
+  );
+}
+
+/** Builds the read → guard → validate sequence both mutation builders run before their own terminal step; `owner` names the route in a build error. @internal */
 export function createSubmissionPipeline<
   S extends v.GenericSchema,
   Bindings = Record<string, unknown>,
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   ConfigData = unknown,
->(def: SubmissionPipelineDefinition<S, Bindings, Params, ConfigData>): SubmissionPipeline<S, Bindings, Params, ConfigData> {
+>(def: SubmissionPipelineDefinition<S, Bindings, Params, ConfigData>, owner: string): SubmissionPipeline<S, Bindings, Params, ConfigData> {
+  if (def.turnstile !== undefined) assertTurnstileAction(def.turnstile.action, owner);
   const rateLimitChecks = def.rateLimit === undefined ? [] : [def.rateLimit].flat().map((options) => rateLimitCheck(options));
   const parseOptions: ParseFormDataOptions = def.maxBytes !== undefined ? { maxBytes: def.maxBytes } : {};
   const turnstileField = def.turnstile ? (def.turnstile.tokenField ?? TURNSTILE_FIELD_DEFAULT) : undefined;
@@ -88,9 +101,13 @@ export function createSubmissionPipeline<
     }
 
     if (def.turnstile !== undefined && turnstileField !== undefined) {
-      const { secretKey: secretKeyOverride } = def.turnstile;
+      const { action, expectedHostname, secretKey: secretKeyOverride } = def.turnstile;
       const secretKey = await readTurnstileKey(c, "secretKey", secretKeyOverride && (() => secretKeyOverride(c, config)));
-      const verify = turnstileVerifyOptions(c, def.turnstile.verify?.(c, config));
+      const verify = turnstileVerifyOptions(c, {
+        ...def.turnstile.verify?.(c, config),
+        expectedHostname: expectedHostname === undefined ? c.url.hostname : expectedHostname(c, config),
+        expectedAction: action,
+      });
       const verification = await screenTurnstile(c, formData, secretKey, { ...verify, tokenField: turnstileField });
       if (!verification.ok) {
         return err(

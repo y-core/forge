@@ -4,7 +4,7 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import { FORM_MAX_BYTES_DEFAULT as homeMaxBytes } from "../form/config";
 import { CSRF_FIELD_DEFAULT as homeField, CSRF_HEADER_DEFAULT as homeHeader } from "../form/constants";
 import { verifyCsrfToken } from "../form/csrf";
-import { TURNSTILE_TEST_KEYS as homeTurnstileKeys } from "../form/turnstile-keys";
+import { TURNSTILE_TEST_KEYS as homeTurnstileKeys } from "../form/turnstile-keys.dev";
 import { mintTestCsrfToken as homeMint } from "./csrf";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT, FORM_MAX_BYTES_DEFAULT, mintTestCsrfToken, TURNSTILE_TEST_KEYS } from "./form";
 import { TURNSTILE_TEST_KEYS as barrelTurnstileKeys } from "./mod";

@@ -15,7 +15,7 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-session-anonymous-on-worker": "Warden mounts no session middleware.",
   "forge-rawhtml-escaped": "Warden renders no HTML through `rawHtml`.",
   "forge-htmx-trusted-selectors": "Warden emits no htmx attribute.",
-  "forge-htmx-evaluated-literal": "Warden renders no JSX.",
+  "forge-htmx-evaluated-literal": "Warden renders no JSX and writes no htmx markup.",
   "forge-jsx-no-hx-on-type": "The pattern reads forge's JSX attribute types, which warden does not declare.",
   "forge-htmx-default-selector-safe": "The pattern reads forge's htmx pattern helpers, which warden does not ship.",
   "forge-htmx-partial-by-request-type": "Warden answers no htmx request.",

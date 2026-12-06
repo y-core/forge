@@ -17,7 +17,7 @@ import { base32Decode, hotpCode, totpCounter } from "../../src/crypto/primitives
 import { createD1Client } from "../../src/storage/db/client";
 import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
-import { insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
+import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const AT = 2_000_000;
 const ARRANGED_AT = AT - 1_000;
@@ -264,9 +264,12 @@ const cases: EventCase[] = [
   },
   {
     title: "users.changeEmail records email-changed naming no session and revokes every session",
-    prepare: async () => (scene) => {
-      const email = `${uuidv7()}@example.com`;
-      return stores.users.changeEmail(scene.owner, email, email, AT);
+    prepare: async (owner) => {
+      const held = await claimedEmailChange(db, owner, ARRANGED_AT);
+      return (scene) => {
+        const email = `${uuidv7()}@example.com`;
+        return stores.users.changeEmail(scene.owner, email, email, AT, held);
+      };
     },
     outcome: { ok: true, data: true },
     event: { type: "email-changed", factorKind: null, session: null, admin: null },
@@ -447,12 +450,13 @@ test.describe("a mid-batch failure", () => {
   test("in a statement after the event rolls the event back with the mutation it records", async () => {
     const owner = await verifiedAccount();
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: uuidv7(), ...SESSION });
+    const held = await claimedEmailChange(db, owner, ARRANGED_AT);
     const before = await stores.users.findById(owner);
     await db.binding
       .prepare("CREATE TRIGGER auth_sessions_refuse_delete BEFORE DELETE ON auth_sessions BEGIN SELECT RAISE(ABORT, 'refused by the test'); END")
       .run();
     const email = `${uuidv7()}@example.com`;
-    expect((await stores.users.changeEmail(owner, email, email, AT)).ok).toBe(false);
+    expect((await stores.users.changeEmail(owner, email, email, AT, held)).ok).toBe(false);
     expect(await stores.users.findById(owner)).toEqual(before);
     expect(await securityEvents(db, owner)).toEqual([]);
     expect(await sessionCount(db, owner)).toBe(1);

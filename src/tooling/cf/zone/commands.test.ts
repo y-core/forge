@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { accountRoutes, adminRoutes } from "../../../auth/web/routes";
+import { defineAccountRoutes, defineAdminRoutes } from "../../../auth/web/routes";
 import { routePaths } from "../../../router/filter";
 import { resolveSiteConfig } from "../../../site/config";
 import type { SiteConfig } from "../../../site/types";
@@ -71,7 +71,7 @@ describe("planZoneRules", () => {
   });
 
   it("plans the auth route maps with no literal param", () => {
-    const paths = [...routePaths(accountRoutes("/account")), ...routePaths(adminRoutes("/admin"))];
+    const paths = [...routePaths(defineAccountRoutes("/account")), ...routePaths(defineAdminRoutes("/admin"))];
     const [firewall] = plan({ ...base, zone: { ...base.zone, allow: { action: "block", paths } } });
     const expression = firewall?.desired[0]?.expression ?? "";
     for (const clause of expression.split(" or ")) {

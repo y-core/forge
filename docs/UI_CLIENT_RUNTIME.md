@@ -538,7 +538,7 @@ is described by its namespace's README ([`NAMESPACES.md`][n-3a] §3a).
 [b-1a]: ../warden/canon/libs/BOUNDARIES.md#1a-what-may-be-imported-where
 [b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
-[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-deliberately-unsanitized
+[h-7a]: ./HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [interaction]: ../src/ui/design/reference/09-interaction.md
 [iv-4a]: ./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [n-3a]: ./NAMESPACES.md#3a-a-namespace-is-described-by-its-own-readme

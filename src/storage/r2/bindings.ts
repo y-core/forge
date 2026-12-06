@@ -2,7 +2,7 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { bindingSchema, validateBindings } from "../../context/env-validation";
 import type { AppContext } from "../../context/types";
-import { r2Backend } from "./r2-backend";
+import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
 import type { ObjectStore, R2BindingOptions, R2Bucket, R2BucketLike } from "./types";
 
@@ -22,5 +22,5 @@ export function resolveObjectStore<Bindings = Record<string, unknown>, B extends
     throw new Error("R2 bucket binding not available");
   }
   if (typeof bucket.get !== "function" || typeof bucket.put !== "function") throw new Error("R2 bucket binding has the wrong shape");
-  return createObjectStore(r2Backend(bucket), opts.store);
+  return createObjectStore(createR2Backend(bucket), opts.store);
 }

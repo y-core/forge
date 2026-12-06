@@ -63,11 +63,11 @@ try {
 
 const LIMITED_WORKER = `
 import { createApp } from "@y-core/forge/app";
-import { rateLimit } from "@y-core/forge/security";
+import { createRateLimiter } from "@y-core/forge/security";
 import { mapHandler } from "@y-core/forge/testing";
 
 const app = createApp({
-  middleware: (forge) => forge.use("*", rateLimit({ binding: "LIMITER" })),
+  middleware: (forge) => forge.use("*", createRateLimiter({ binding: "LIMITER" })),
   routes: (forge) => mapHandler(forge, "ANY", "/", () => new Response("ok")),
 });
 

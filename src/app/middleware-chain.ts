@@ -3,14 +3,15 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 import { contextVar } from "../context/accessor";
 import { bindingSetSchema, validateBindings } from "../context/env-validation";
 import { refuseHookCtx } from "../context/refusal";
-import type { BindingSpec, RefuseHook } from "../context/types";
-import { assertCsrfMaxAge, assertCsrfRing, csrfMintStage, csrfVerifyStage } from "../form/csrf";
-import { requestLogger } from "../logging/request-logger";
-import { originProtection } from "../security/cop";
+import type { AppContext, BindingSpec, RefuseHook } from "../context/types";
+import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfVerifyStage } from "../form/csrf";
+import { isWebSocketUpgrade } from "../http/upgrade";
+import { createRequestLogger } from "../logging/request-logger";
+import { createOriginProtection } from "../security/cop";
 import { createSecurityHeaders } from "../security/headers";
-import { rateLimit, rateLimitsCtx } from "../security/rate-limit";
+import { createRateLimiter, rateLimitsCtx } from "../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../security/refusal";
-import { cfHeadersTrustedCtx, requestId } from "../security/request-id";
+import { cfHeadersTrustedCtx, createRequestIdMiddleware } from "../security/request-id";
 import { sessionCtx } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import type { Forge } from "./forge-app";
@@ -87,7 +88,7 @@ function guardPreStages<Bindings extends object>(group: MiddlewareGuardGroup<Bin
   return [
     ...publishHook,
     ...(group.shape ?? []),
-    ...(group.origin ? [originProtection<Bindings>(withGroupHook(group.origin, group.onRefuse))] : []),
+    ...(group.origin ? [createOriginProtection<Bindings>(withGroupHook(group.origin, group.onRefuse))] : []),
     ...groupRateLimits(group).map((limit) => groupRateLimit(group.paths, withGroupHook(limit, group.onRefuse))),
   ];
 }
@@ -116,7 +117,7 @@ function csrfPolicyMint<Bindings>({ paths = ["*"], exclude, unboundPaths, subjec
   paths: readonly string[];
   stages: Middleware[];
 } {
-  const minted = csrfMintStage({ ...options, subject: subject === "session" ? sessionSubject : subject }, unboundTargets(unboundPaths));
+  const minted = createCsrfMintStage({ ...options, subject: subject === "session" ? sessionSubject : subject }, unboundTargets(unboundPaths));
   return { paths, stages: excluding(exclude)([minted]) };
 }
 
@@ -124,7 +125,7 @@ function csrfPolicyMint<Bindings>({ paths = ["*"], exclude, unboundPaths, subjec
 const assertSessionSet: Middleware = (context, next) => {
   if (sessionCtx.getOptional(context) === undefined) {
     throw new Error(
-      "applyMiddlewareChain: the `session` slot's middleware set no session on sessionCtx — pass the SessionMiddleware createAnonymousSession or sessionMiddleware returns.",
+      "applyMiddlewareChain: the `session` slot's middleware set no session on sessionCtx — pass the SessionMiddleware createAnonymousSession or createSessionMiddleware returns.",
     );
   }
   return next();
@@ -225,7 +226,7 @@ function assertCsrfCovers<Bindings>(
 /** Builds a group's rate limit, naming the group when its options are refused. */
 function groupRateLimit<Bindings extends object>(paths: readonly string[], options: GroupRateLimit<Bindings>): Middleware {
   try {
-    return rateLimit<Bindings>(options);
+    return createRateLimiter<Bindings>(options);
   } catch (error) {
     throw new Error(`guard group \`${paths.join(", ")}\`: ${(error as Error).message}`, { cause: error });
   }
@@ -286,6 +287,15 @@ export function buildGuardChain<Bindings extends object = Record<string, unknown
   return excluding(group.exclude)([...guardPreStages(group), ...guardPostStages(group)]);
 }
 
+/** The stage refusing a WebSocket upgrade whose origin is neither the request's own nor one `upgradeOrigin` adds, or `null` where `upgradeOrigin` is `false`. */
+function upgradeOriginStage<Bindings extends object>(upgradeOrigin: MiddlewareChainOptions<Bindings>["upgradeOrigin"]): Middleware | null {
+  if (upgradeOrigin === false) return null;
+  const extra = (c: AppContext<Bindings>): string[] =>
+    upgradeOrigin === undefined ? [] : typeof upgradeOrigin === "function" ? upgradeOrigin(c) : upgradeOrigin;
+  const guard = createOriginProtection<Bindings>({ allowedOrigins: (c) => [c.url.origin, ...extra(c)] });
+  return (context, next) => (isWebSocketUpgrade(context.request) ? guard(context, next) : next());
+}
+
 /** Registers the canonical forge middleware chain on `app`, encoding its load-bearing order once. @public */
 export function applyMiddlewareChain<Bindings extends object = Record<string, unknown>>(
   app: Forge<Bindings>,
@@ -327,6 +337,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   assertLimitsKeyable(guards, trustCfHeaders);
 
   const globalStages = globals.flatMap(globalStage);
+  const upgradeStage = upgradeOriginStage(options.upgradeOrigin);
   const stages = guards.map((group) => {
     const skipExcluded = excluding(group.exclude);
     const guarded = guardPostStages(group);
@@ -343,11 +354,12 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
     });
   }
   if (options.before?.length) app.use("*", ...options.before);
-  if (options.requestId !== false) app.use("*", requestId({ trustCfHeaders }));
+  if (options.requestId !== false) app.use("*", createRequestIdMiddleware({ trustCfHeaders }));
   app.use("*", createSecurityHeaders(options.securityHeaders));
-  if (options.logging) app.use("*", requestLogger<Bindings>(options.logging));
+  if (options.logging) app.use("*", createRequestLogger<Bindings>(options.logging));
   if (options.bindings) app.use("*", validateBindings(options.bindings));
   if (specs.length > 0) app.use("*", validateBindings(bindingSetSchema(specs)));
+  if (upgradeStage) app.use("*", upgradeStage);
   if (session) app.use("*", session, assertSessionSet);
   if (mint) app.use(mint.paths, ...mint.stages);
   if (globalStages.length) app.use("*", ...globalStages);

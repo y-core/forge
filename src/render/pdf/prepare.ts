@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { checkArtwork } from "./artwork";
 import { conformanceViolations } from "./conformance";
-import { DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAULT_WIDOWS, LINK_SCHEMES } from "./limits";
+import { ATTACHMENT_RELATIONSHIPS, DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAULT_WIDOWS, LINK_SCHEMES } from "./limits";
 import { resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { PDF_INK_NAMES } from "./palette";
@@ -74,6 +74,10 @@ export function attachmentFaults(attachments: readonly PdfAttachment[]): readonl
       faults.push(`${named} names a file another attachment already names — give each a unique name`);
     }
     if (attachment.mime.trim() === "") faults.push(`${named} has no MIME type — set mime, such as application/xml`);
+    if (!ATTACHMENT_RELATIONSHIPS.has(attachment.relationship)) {
+      const allowed = [...ATTACHMENT_RELATIONSHIPS].join(", ");
+      faults.push(`${named} has relationship \`${String(attachment.relationship)}\` — set it to one of ${allowed}`);
+    }
     if (!(attachment.modified instanceof Date) || Number.isNaN(attachment.modified.getTime())) {
       faults.push(`${named} has no valid modification date — set modified to the date the file was last changed`);
     }

@@ -3,7 +3,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { HMAC_DOMAIN, importKeyRing, importKeyRingUnder } from "../../crypto/keyring/ring";
 import { resolveKeyRingKey } from "../../crypto/keyring/subkey";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlEncode } from "../../crypto/primitives/base64";
+import { base64urlDecodeOrNull, base64urlEncode } from "../../crypto/primitives/base64";
 import { hmacSign } from "../../crypto/primitives/hmac";
 import { createSignedObjectUrl, MAX_SIGNED_URL_LIFETIME, verifySignedObjectUrl } from "./signing";
 
@@ -20,8 +20,8 @@ function purposeKey(ring: KeyRing, purpose: string): Promise<CryptoKey> {
   return key;
 }
 
-function signingPayloadOf(kid: string, objectKey: string, exp: number): string {
-  return `${kid.length}:${kid}|${objectKey.length}:${objectKey}|${exp}`;
+function signingPayloadOf(kid: string, objectKey: string, exp: number, context = "path:/"): string {
+  return `${kid.length}:${kid}|${objectKey.length}:${objectKey}|${exp}|${context.length}:${context}`;
 }
 
 function withParam(url: string, name: string, value: string): string {
@@ -54,7 +54,7 @@ describe("createSignedObjectUrl / verifySignedObjectUrl", () => {
     expect(new URL(url).searchParams.get("kid")).toBe(firstOnly.activeKeyId);
   });
 
-  it("signs the kid, object key, and expiry in a length-prefixed layout", async () => {
+  it("signs the kid, object key, expiry and path in a length-prefixed layout", async () => {
     const ring = await ringOf(SECRET_A);
     const now = spyOn(Date, "now").mockReturnValue(1_790_000_000_000);
     try {
@@ -71,7 +71,7 @@ describe("createSignedObjectUrl / verifySignedObjectUrl", () => {
   });
 
   it("signs and verifies a pinned URL byte for byte", async () => {
-    const pinned = "https://x.com/?key=photos%2Fsunset.jpg&exp=1790003600&kid=VPQBGq8C&sig=94JpjBP6iFuK_1kFsti6SN2qvCG0tEF5Hc-N7xQPjIc";
+    const pinned = "https://x.com/?key=photos%2Fsunset.jpg&exp=1790003600&kid=VPQBGq8C&sig=ht4ya0za8Ml5kcTnWnDfl-79wZOV6Lg8j7VBsuLaaTg";
     const ring = await ringOf(SECRET_A);
     const now = spyOn(Date, "now").mockReturnValue(1_790_000_000_000);
     try {
@@ -92,6 +92,33 @@ describe("createSignedObjectUrl / verifySignedObjectUrl", () => {
     const ring = await ringOf(SECRET_A);
     const url = await createSignedObjectUrl(ring, "https://x.com/", "obj.png");
     expect(await verifySignedObjectUrl(ring, withParam(url, "sig", "tampered"))).toEqual({ ok: false, error: "invalid-signature" });
+  });
+
+  it("refuses every re-spelling of a valid sig and still verifies the canonical one", async () => {
+    const ring = await ringOf(SECRET_A);
+    // Mint until the sig carries a `-` or `_`, so the standard-alphabet re-spelling differs from it.
+    let url = "";
+    let sig = "";
+    for (let i = 0; !/[-_]/.test(sig); i++) {
+      url = await createSignedObjectUrl(ring, "https://x.com/", `file-${i}.txt`);
+      sig = new URL(url).searchParams.get("sig")!;
+    }
+    const last = sig.at(-1)!;
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const respellings = {
+      "a flipped trailing bit": sig.slice(0, -1) + alphabet[alphabet.indexOf(last) ^ 1],
+      "= padding": `${sig}=`,
+      "the standard alphabet": sig.replace(/-/g, "+").replace(/_/g, "/"),
+      "trailing whitespace": `${sig} `,
+    };
+    expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: true, data: new URL(url).searchParams.get("key")! });
+    for (const [shape, respelled] of Object.entries(respellings)) {
+      expect({ shape, lenient: base64urlDecodeOrNull(respelled) }).toEqual({ shape, lenient: base64urlDecodeOrNull(sig) });
+      expect({ shape, verdict: await verifySignedObjectUrl(ring, withParam(url, "sig", respelled)) }).toEqual({
+        shape,
+        verdict: { ok: false, error: "invalid-signature" },
+      });
+    }
   });
 
   it("returns invalid-signature for a tampered key param", async () => {
@@ -268,5 +295,111 @@ describe("signed URL subkey separation", () => {
     const root = await crypto.subtle.importKey("raw", ring.keys[ring.activeKeyId]!, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const rootSig = base64urlEncode(await hmacSign(root, signingPayloadOf(ring.activeKeyId, "file.txt", Number(parsed.searchParams.get("exp")))));
     expect(parsed.searchParams.get("sig")).not.toBe(rootSig);
+  });
+});
+
+describe("signed URL context binding", () => {
+  function onPath(url: string, pathname: string): string {
+    const parsed = new URL(url);
+    parsed.pathname = pathname;
+    return parsed.toString();
+  }
+
+  it("verifies a link on the path it was minted for", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt");
+    expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: true, data: "file.txt" });
+  });
+
+  const otherPaths = ["/invoices", "/avatars/", "/Avatars", "/avatars/extra", "/"];
+  for (const pathname of otherPaths) {
+    it(`refuses a link minted for /avatars when presented on ${pathname} under the same ring`, async () => {
+      const ring = await ringOf(SECRET_A);
+      const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt");
+      expect(await verifySignedObjectUrl(ring, onPath(url, pathname))).toEqual({ ok: false, error: "invalid-signature" });
+    });
+  }
+
+  it("binds the path alone, so the same path on another origin verifies", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://worker.example.com/avatars", "file.txt");
+    const elsewhere = new URL(url);
+    elsewhere.host = "cdn.example.com";
+    expect(await verifySignedObjectUrl(ring, elsewhere.toString())).toEqual({ ok: true, data: "file.txt" });
+  });
+
+  it("verifies a scoped link under the same scope on any path", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "media" });
+    expect(await verifySignedObjectUrl(ring, url, { scope: "media" })).toEqual({ ok: true, data: "file.txt" });
+    expect(await verifySignedObjectUrl(ring, onPath(url, "/invoices"), { scope: "media" })).toEqual({ ok: true, data: "file.txt" });
+  });
+
+  it("refuses a link minted under one scope when verified under another", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "media" });
+    expect(await verifySignedObjectUrl(ring, url, { scope: "billing" })).toEqual({ ok: false, error: "invalid-signature" });
+  });
+
+  it("refuses a scoped link verified with no scope, on the very path it was minted on", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "media" });
+    expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: false, error: "invalid-signature" });
+  });
+
+  // A scope spelled like the path, or like a tagged path, shall still name a different context than the path itself.
+  for (const scope of ["/avatars", "path:/avatars"]) {
+    it(`refuses a path-bound link verified under the scope ${JSON.stringify(scope)}`, async () => {
+      const ring = await ringOf(SECRET_A);
+      const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt");
+      expect(await verifySignedObjectUrl(ring, url, { scope })).toEqual({ ok: false, error: "invalid-signature" });
+    });
+
+    it(`refuses a link scoped ${JSON.stringify(scope)} verified by its path`, async () => {
+      const ring = await ringOf(SECRET_A);
+      const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope });
+      expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: false, error: "invalid-signature" });
+    });
+  }
+
+  it("still refuses a tampered key or a pushed expiry on a scoped link", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "media" });
+    const exp = Number(new URL(url).searchParams.get("exp"));
+    expect({
+      key: await verifySignedObjectUrl(ring, withParam(url, "key", "other.txt"), { scope: "media" }),
+      exp: await verifySignedObjectUrl(ring, withParam(url, "exp", String(exp + 60)), { scope: "media" }),
+    }).toEqual({ key: { ok: false, error: "invalid-signature" }, exp: { ok: false, error: "invalid-signature" } });
+  });
+
+  it("still answers expired for a scoped link past its expiry", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "media", expiresInSeconds: 60 });
+    const exp = Number(new URL(url).searchParams.get("exp"));
+    const now = spyOn(Date, "now").mockReturnValue((exp + 1) * 1000);
+    try {
+      expect(await verifySignedObjectUrl(ring, url, { scope: "media" })).toEqual({ ok: false, error: "expired" });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("refuses to sign under an empty scope", async () => {
+    const ring = await ringOf(SECRET_A);
+    const signing = createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt", { scope: "" });
+    await expect(signing).rejects.toBeInstanceOf(RangeError);
+    await expect(signing).rejects.toThrow(
+      new RangeError("createSignedObjectUrl: scope must not be empty — omit it to bind the link to the URL's path"),
+    );
+  });
+
+  it("refuses to verify under an empty scope, even a link that would verify by its path", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/avatars", "file.txt");
+    const verifying = verifySignedObjectUrl(ring, url, { scope: "" });
+    await expect(verifying).rejects.toBeInstanceOf(RangeError);
+    await expect(verifying).rejects.toThrow(
+      new RangeError("verifySignedObjectUrl: scope must not be empty — omit it to bind the link to the URL's path"),
+    );
   });
 });

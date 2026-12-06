@@ -125,19 +125,19 @@ The kinds, what makes a write idempotent, and the retry policy are [`STORAGE_BIN
 
 ## Reading your own writes from a replica
 
-With read replication on, a read can land on a replica that has not yet seen the request's own write. Mount `d1Sessions` and every query the
+With read replication on, a read can land on a replica that has not yet seen the request's own write. Mount `createD1Sessions` and every query the
 request makes goes through one session, and the response hands the client a bookmark that keeps its next request no further behind:
 
 ```ts
-import { d1Sessions } from "@y-core/forge/storage/db";
+import { createD1Sessions } from "@y-core/forge/storage/db";
 
-app.use("*", d1Sessions<Bindings>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
+app.use("*", createD1Sessions<Bindings>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
 ```
 
 A write starts on the primary; a read starts from the bookmark the client sent, or from any replica when it sent none. **Without a `bookmark`
-carrier, every session starts on the primary**, so mounting `d1Sessions` alone never reads a replica. The cookie carries the bookmark across a form
-post and its redirect. `bookmark: { header: "x-d1-bookmark" }` is for a client that echoes the header, such as a `fetch` from your own script: a
-browser following a redirect sends no custom header, so a POST → 303 → GET journey needs the cookie. Without read replication on the database,
+carrier, every session starts on the primary**, so mounting `createD1Sessions` alone never reads a replica. The cookie carries the bookmark across a
+form post and its redirect. `bookmark: { header: "x-d1-bookmark" }` is for a client that echoes the header, such as a `fetch` from your own script:
+a browser following a redirect sends no custom header, so a POST → 303 → GET journey needs the cookie. Without read replication on the database,
 every query reaches the primary anyway and the middleware changes nothing; when it pays off is [`STORAGE_BINDINGS.md`][sb-1g] §1g's.
 
 ---
@@ -284,12 +284,12 @@ when JavaScript has to reproduce an `ORDER BY` it did not run.
 Declare the database once. `defineD1Binding` hands back each piece for the seam that mounts it: the binding check, the schema-health monitor, the
 health checks and a client.
 
-The binding check and the monitor mount as [Getting started](#getting-started) shows; the health checks spread into a `healthCheck`:
+The binding check and the monitor mount as [Getting started](#getting-started) shows; the health checks spread into a `createHealthCheck`:
 
 ```ts
-import { healthCheck } from "@y-core/forge/app";
+import { createHealthCheck } from "@y-core/forge/app";
 
-const health = healthCheck<Bindings>({ ...db.health }); // checks `DB` and `DB:schema`; map it to a route like any handler
+const health = createHealthCheck<Bindings>({ ...db.health }, { access: monitorAccess }); // checks `DB` and `DB:schema` behind `access`
 ```
 
 The boot check refuses every request while `DB` is missing or is not a D1 binding. The monitor logs one `d1.schema.health` record per isolate, and

@@ -260,6 +260,7 @@ async function storesOn(db: D1Database) {
     "auth_recovery_codes",
     "auth_factors",
     "auth_sessions",
+    "auth_otp_budget",
     "auth_users",
   ]) {
     await db.prepare(`DELETE FROM ${table}`).run();
@@ -346,7 +347,7 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
   const factor = must(await factors.enrol({ userId: erin, kind: "totp-app", secret: new Uint8Array([9]) }, AT), "enrol factor");
   const link = must(await links.link({ userId: erin, provider: "github", subject: "erin" }, AT), "link erin");
   must(
-    await otp.issue(erin, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + 600_000 }, 60_000, new Uint8Array(32)),
+    await otp.issue(erin, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + 600_000 }, 60_000, new Uint8Array(32), 5),
     "issue erin's code",
   );
   must(
@@ -392,6 +393,7 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
       auth_credentials: await countOf(db, "auth_credentials"),
       auth_factors: await countOf(db, "auth_factors"),
       auth_identity_links: await countOf(db, "auth_identity_links"),
+      auth_otp_budget: await countOf(db, "auth_otp_budget"),
       auth_otp_state: await countOf(db, "auth_otp_state"),
       auth_recovery_codes: await countOf(db, "auth_recovery_codes"),
       auth_users: await countOf(db, "auth_users"),

@@ -173,7 +173,7 @@ test("matches no row for an empty json_each list, without a syntax error", async
   expect(read.ok ? read.data : read.error.message).toEqual([]);
 });
 
-test("resumes a session from the bookmark the engine returned, read back through d1Sessions' parsing", async () => {
+test("resumes a session from the bookmark the engine returned, read back through createD1Sessions' parsing", async () => {
   await db.reset();
   const first = db.binding.withSession?.("first-primary");
   if (first === undefined) throw new Error("local D1 has no withSession");

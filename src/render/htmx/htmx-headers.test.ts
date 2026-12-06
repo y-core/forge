@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Forge } from "../../app/forge-app";
 import { mapHandler } from "../../testing/route";
 import { hxCurrentUrl, hxSource, hxTarget, isBoosted, isPartial, readHxRequest } from "./htmx-headers";
+import { isHxRequest } from "./hx-request";
 
 describe("readHxRequest", () => {
   it("populates every field from request headers", async () => {
@@ -96,6 +97,44 @@ describe("isPartial", () => {
       expect(data.partial).toBe(expected);
     });
   }
+});
+
+describe("isPartial Vary", () => {
+  const cases: Array<{ name: string; headers: Record<string, string>; body: string }> = [
+    { name: "a fragment request", headers: { "HX-Request": "true", "HX-Request-Type": "partial" }, body: "fragment" },
+    { name: "a plain page request", headers: {}, body: "page" },
+    { name: "a history restore", headers: { "HX-Request": "true", "HX-Request-Type": "full" }, body: "page" },
+  ];
+
+  for (const { name, headers, body } of cases) {
+    it(`varies ${name} on HX-Request and HX-Request-Type`, async () => {
+      const app = new Forge();
+      mapHandler(app, "GET", "/", (c) => new Response(isPartial(c) ? "fragment" : "page"));
+      const res = await app.request("/", { headers });
+      expect({ body: await res.text(), vary: res.headers.get("vary") }).toEqual({ body, vary: "hx-request, hx-request-type" });
+    });
+  }
+
+  it("names each htmx header once however often the predicates are asked", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => new Response(String([isPartial(c), isPartial(c), isHxRequest(c)])));
+    const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect(res.headers.get("vary")).toBe("hx-request, hx-request-type");
+  });
+
+  it("readHxRequest varies on HX-Request only, though it reads every htmx header", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => Response.json(readHxRequest(c)));
+    const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect(res.headers.get("vary")).toBe("hx-request");
+  });
+
+  it("the convenience readers add no Vary", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => Response.json([isBoosted(c), hxSource(c), hxTarget(c), hxCurrentUrl(c)]));
+    const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Boosted": "true" } });
+    expect(res.headers.get("vary")).toBeNull();
+  });
 });
 
 describe("convenience readers", () => {

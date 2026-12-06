@@ -8,8 +8,14 @@ export interface ServeOptions {
   contentDisposition?: "inline" | "attachment";
 }
 
+/** Options for verifySignedObjectUrl: the context a link is bound to. @public */
+export interface SignedUrlVerifyOptions {
+  /** Binds the link to this name rather than to the URL's path; mint and verify shall pass the same one. */
+  scope?: string;
+}
+
 /** Options for createSignedObjectUrl. @public */
-export interface SignedUrlOptions {
+export interface SignedUrlOptions extends SignedUrlVerifyOptions {
   expiresInSeconds?: number;
 }
 
@@ -19,9 +25,11 @@ export type SignedUrlFailure = "expired" | "invalid-signature" | "invalid-format
 /** A verified signed URL's object key, or the reason it was refused. @public */
 export type SignedUrlVerdict = Result<string, SignedUrlFailure>;
 
-/** Options for the `signedObjectLink` middleware. @public */
+/** Options for the `createSignedObjectGuard` middleware. @public */
 export interface SignedObjectLinkOptions<Bindings = Record<string, unknown>> {
   ring: KeyRingResolver<Bindings>;
+  /** The scope the route's links were minted under; omitted, each link is bound to its request path. */
+  scope?: string;
   /** Answers a refused link; defaults to a bare 403 "Forbidden". */
   onRefuse?: (c: AppContext<Bindings>, reason: SignedUrlFailure) => Response | Promise<Response>;
 }

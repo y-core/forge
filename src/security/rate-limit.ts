@@ -16,17 +16,17 @@ export const rateLimitsCtx = contextVar<RateLimitTable>("rateLimits");
 function defaultKey(c: AppContext<object>): string {
   if (cfHeadersTrustedCtx.getOptional(c) !== true) {
     throw new Error(
-      "rateLimit: refusing to key by CF-Connecting-IP, since no chain declared trust in Cloudflare headers. " +
+      "createRateLimiter: refusing to key by CF-Connecting-IP, since no chain declared trust in Cloudflare headers. " +
         "Set `trustCfHeaders: true` on `applyMiddlewareChain` when running behind Cloudflare, or pass a `key` option for non-Cloudflare deployments.",
     );
   }
   const ip = c.request.headers.get("CF-Connecting-IP");
-  if (!ip) throw new Error("rateLimit: CF-Connecting-IP header is absent and no custom key function was provided.");
+  if (!ip) throw new Error("createRateLimiter: CF-Connecting-IP header is absent and no custom key function was provided.");
   return ip;
 }
 
 /** Middleware enforcing a Cloudflare rate-limit binding, refusing 429 past the limit and 503 when the binding is absent unless a development build admits its absence. @public */
-export function rateLimit<Bindings = Record<string, unknown>>(options: RateLimitOptions<Bindings>): Middleware {
+export function createRateLimiter<Bindings = Record<string, unknown>>(options: RateLimitOptions<Bindings>): Middleware {
   return limitRequests(options, admitsAbsentLimiter);
 }
 
@@ -35,12 +35,12 @@ export function routeKeySuffix<Bindings>(c: AppContext<Bindings>): string {
   return matchedRoutePattern.getOptional(c) ?? "<unmatched>";
 }
 
-/** `rateLimit` as a route's guard-step check rather than a middleware. @internal */
+/** `createRateLimiter` as a route's guard-step check rather than a middleware. @internal */
 export function rateLimitCheck<Bindings = Record<string, unknown>>(options: RateLimitOptions<Bindings>): RateLimitCheck {
   return createLimitCheck(options, admitsAbsentLimiter);
 }
 
-/** `rateLimit` with the absent-binding relaxation passed in. @internal */
+/** `createRateLimiter` with the absent-binding relaxation passed in. @internal */
 export function limitRequests<Bindings = Record<string, unknown>>(
   options: RateLimitOptions<Bindings>,
   admitsAbsent: RelaxAbsentLimiter,
@@ -54,13 +54,15 @@ function createLimitCheck<Bindings>(options: RateLimitOptions<Bindings>, admitsA
   const counted = options.methods === undefined ? null : new Set(options.methods.map((method) => method.toUpperCase()));
   if (counted?.has("HEAD")) {
     throw new Error(
-      "rateLimit: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
+      "createRateLimiter: `methods` cannot list HEAD, since a HEAD request reaches the chain as GET. List `GET`, which already counts HEAD requests.",
     );
   }
   const trustedIpKey = defaultKey as (c: AppContext<Bindings>) => string;
   const { keySuffix } = options;
   if (keySuffix && options.key) {
-    throw new Error("rateLimit: `key` and `keySuffix` are exclusive. Pass `keySuffix` to extend the client-IP key, or `key` to replace it.");
+    throw new Error(
+      "createRateLimiter: `key` and `keySuffix` are exclusive. Pass `keySuffix` to extend the client-IP key, or `key` to replace it.",
+    );
   }
   const key: (c: AppContext<Bindings>) => string = options.key ?? (keySuffix ? (c) => `${trustedIpKey(c)}:${keySuffix(c)}` : trustedIpKey);
   const refuse = createRefusalAnswer<Bindings>(options.onRefuse);
@@ -69,7 +71,7 @@ function createLimitCheck<Bindings>(options: RateLimitOptions<Bindings>, admitsA
     const table = rateLimitsCtx.getOptional(context);
     if (table !== undefined && !Object.hasOwn(table, name)) {
       throw new Error(
-        `rateLimit: the binding "${name}" is not in the chain's \`rateLimits\` — declare it in wrangler.jsonc's \`ratelimits\` and regenerate RATELIMITS, or correct the name.`,
+        `createRateLimiter: the binding "${name}" is not in the chain's \`rateLimits\` — declare it in wrangler.jsonc's \`ratelimits\` and regenerate RATELIMITS, or correct the name.`,
       );
     }
     if (counted !== null && !counted.has(context.method)) return undefined;

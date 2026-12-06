@@ -11,7 +11,14 @@ import * as v from "valibot";
 var FORM_MAX_BYTES_DEFAULT = 100 * 1024;
 var TurnstileConfigSchema = v.object({ secretKey: v.string(), siteKey: v.string() });
 
-// src/form/turnstile-keys.ts
+// src/form/turnstile-testing-secrets.ts
+var TURNSTILE_TESTING_SECRETS = Object.freeze({
+  pass: "1x0000000000000000000000000000000AA",
+  fail: "2x0000000000000000000000000000000AA",
+  spent: "3x0000000000000000000000000000000AA"
+});
+
+// src/form/turnstile-keys.dev.ts
 var TURNSTILE_TEST_KEYS = Object.freeze({
   site: Object.freeze({
     pass: "1x00000000000000000000AA",
@@ -19,11 +26,7 @@ var TURNSTILE_TEST_KEYS = Object.freeze({
     invisible: "1x00000000000000000000BB",
     interactive: "3x00000000000000000000FF"
   }),
-  secret: Object.freeze({
-    pass: "1x0000000000000000000000000000000AA",
-    fail: "2x0000000000000000000000000000000AA",
-    spent: "3x0000000000000000000000000000000AA"
-  }),
+  secret: TURNSTILE_TESTING_SECRETS,
   token: "XXXX.DUMMY.TOKEN.XXXX"
 });
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } fro
 
 import { createApp } from "../app/app";
 import { applyMiddlewareChain } from "../app/middleware-chain";
-import { consoleChannel } from "../logging/channels";
+import { createConsoleChannel } from "../logging/channels";
 import { LOG_REDACTED } from "../logging/log-clone";
 import { createLogger } from "../logging/logger";
 import type { LogChannel } from "../logging/types";
@@ -76,7 +76,7 @@ describe("an app's composition root taking its log channels", () => {
     setSystemTime();
   });
 
-  function buildApp(logChannels: () => LogChannel[] = () => [consoleChannel()]) {
+  function buildApp(logChannels: () => LogChannel[] = () => [createConsoleChannel()]) {
     return createApp({
       middleware: (app) => applyMiddlewareChain(app, { logging: { channels: logChannels }, securityHeaders: {} }),
       routes: (app) => mapHandler(app, "GET", "/orders", () => new Response("orders")),

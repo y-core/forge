@@ -5,11 +5,11 @@ import { RequestContext } from "../context/types";
 import type { KVNamespace } from "../storage/kv/types";
 import { collectExecutionContext, mockExecutionContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
-import { consoleChannel, withLevels } from "./channels";
-import { kvLogChannel } from "./kv-channel";
+import { createConsoleChannel, withLevels } from "./channels";
+import { createKvLogChannel } from "./kv-channel";
 import { createLogger } from "./logger";
 import { defineLogRedaction } from "./redact";
-import { loggerFor, requestLog, requestLogger } from "./request-logger";
+import { loggerFor, requestLog, createRequestLogger } from "./request-logger";
 import type { LogChannel, LogRecord, RequestLoggerOptions } from "./types";
 
 function makeCapture(): { records: LogRecord[]; channel: LogChannel } {
@@ -45,7 +45,7 @@ function makeAsyncCapture(delaysMs: number[] = [1, 30]): { records: LogRecord[];
 
 function makeApp(channel: LogChannel, extraBindings?: Record<string, unknown>) {
   const app = new Forge();
-  app.use("*", requestLogger(extraBindings ? { channels: () => [channel], bindings: () => extraBindings } : { channels: () => [channel] }));
+  app.use("*", createRequestLogger(extraBindings ? { channels: () => [channel], bindings: () => extraBindings } : { channels: () => [channel] }));
   mapHandler(app, "GET", "/test", (c) => {
     const log = requestLog.get(c);
     log.info("handler ran");
@@ -54,7 +54,7 @@ function makeApp(channel: LogChannel, extraBindings?: Record<string, unknown>) {
   return app;
 }
 
-describe("requestLogger", () => {
+describe("createRequestLogger", () => {
   it("sets logger on the context", async () => {
     const { channel } = makeCapture();
     const app = makeApp(channel);
@@ -96,7 +96,7 @@ describe("requestLogger", () => {
   it("uses the custom prefix when provided", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ prefix: "worker", channels: () => [channel] }));
+    app.use("*", createRequestLogger({ prefix: "worker", channels: () => [channel] }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("msg");
       return new Response("ok");
@@ -112,7 +112,7 @@ describe("requestLogger", () => {
 
     const { channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("msg");
       return new Response("ok");
@@ -137,7 +137,7 @@ describe("requestLogger", () => {
     };
 
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [asyncChannel] }));
+    app.use("*", createRequestLogger({ channels: () => [asyncChannel] }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("trigger");
       return new Response("ok");
@@ -150,10 +150,10 @@ describe("requestLogger", () => {
   });
 });
 
-describe("requestLogger — per-request summary record", () => {
+describe("createRequestLogger — per-request summary record", () => {
   function makeStatusApp(channel: LogChannel, status: number) {
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     mapHandler(app, "GET", "/thing", () => new Response("body", { status }));
     return app;
   }
@@ -218,7 +218,7 @@ describe("requestLogger — per-request summary record", () => {
   it("a throwing handler yields the boundary's serialized-error record and an error-level 500 summary", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("handler exploded");
     });
@@ -245,7 +245,7 @@ describe("requestLogger — per-request summary record", () => {
   it("the boundary's error record inherits the request bindings, keeping the 500 correlated", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], bindings: () => ({ requestId: "req-boom-1" }) }));
+    app.use("*", createRequestLogger({ channels: () => [channel], bindings: () => ({ requestId: "req-boom-1" }) }));
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("handler exploded");
     });
@@ -258,7 +258,7 @@ describe("requestLogger — per-request summary record", () => {
   it("a throw escaping next() emits this middleware's error record, then rethrows for the boundary", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     app.use("*", () => {
       throw new Error("middleware exploded");
     });
@@ -279,7 +279,7 @@ describe("requestLogger — per-request summary record", () => {
   it("emits no record when the throw is a client abort", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("handler exploded");
     });
@@ -291,10 +291,10 @@ describe("requestLogger — per-request summary record", () => {
   });
 });
 
-describe("requestLogger — flush windows under an asynchronous channel", () => {
+describe("createRequestLogger — flush windows under an asynchronous channel", () => {
   function makeGuardThrowApp(channel: LogChannel) {
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], bindings: () => ({ requestId: "req-async-1" }) }));
+    app.use("*", createRequestLogger({ channels: () => [channel], bindings: () => ({ requestId: "req-async-1" }) }));
     app.use("*", () => {
       throw new Error("middleware exploded");
     });
@@ -302,7 +302,7 @@ describe("requestLogger — flush windows under an asynchronous channel", () => 
     return app;
   }
 
-  it("a guard throw persists both records, not just the one inside requestLogger's window", async () => {
+  it("a guard throw persists both records, not just the one inside createRequestLogger's window", async () => {
     const { records, channel } = makeAsyncCapture();
 
     const res = await makeGuardThrowApp(channel).request("/boom");
@@ -322,7 +322,7 @@ describe("requestLogger — flush windows under an asynchronous channel", () => 
   it("the handler-throw path still persists both records", async () => {
     const { records, channel } = makeAsyncCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("handler exploded");
     });
@@ -334,7 +334,7 @@ describe("requestLogger — flush windows under an asynchronous channel", () => 
   });
 });
 
-describe("requestLogger — a failing channel never changes the request outcome", () => {
+describe("createRequestLogger — a failing channel never changes the request outcome", () => {
   const failingChannel: LogChannel = { write: () => Promise.reject(new Error("channel down")) };
 
   let reports: string[] = [];
@@ -352,7 +352,7 @@ describe("requestLogger — a failing channel never changes the request outcome"
 
   function makeFailingChannelApp() {
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [failingChannel] }));
+    app.use("*", createRequestLogger({ channels: () => [failingChannel] }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("handler ran");
       return new Response("ok");
@@ -383,7 +383,7 @@ describe("requestLogger — a failing channel never changes the request outcome"
   it("a throw escaping next() reaches the boundary unmasked by the flush failure", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel, failingChannel] }));
+    app.use("*", createRequestLogger({ channels: () => [channel, failingChannel] }));
     app.use("*", () => {
       throw new Error("middleware exploded");
     });
@@ -397,7 +397,7 @@ describe("requestLogger — a failing channel never changes the request outcome"
   });
 });
 
-describe("requestLogger — persisted error detail", () => {
+describe("createRequestLogger — persisted error detail", () => {
   it("the 500 error record keeps its stack live but not in KV under the persistStack default", async () => {
     const persisted: string[] = [];
     const kv = {
@@ -410,7 +410,7 @@ describe("requestLogger — persisted error detail", () => {
 
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel, kvLogChannel(kv, { purgeProbability: 0 })] }));
+    app.use("*", createRequestLogger({ channels: () => [channel, createKvLogChannel(kv, { purgeProbability: 0 })] }));
     mapHandler(app, "GET", "/boom", () => {
       throw new Error("handler exploded");
     });
@@ -427,11 +427,11 @@ describe("requestLogger — persisted error detail", () => {
   });
 });
 
-describe("requestLogger — minLevel", () => {
+describe("createRequestLogger — minLevel", () => {
   it("a static minLevel drops records below it, including the info summary", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], minLevel: "warn" }));
+    app.use("*", createRequestLogger({ channels: () => [channel], minLevel: "warn" }));
     mapHandler(app, "GET", "/test", (c) => {
       const log = requestLog.get(c);
       log.info("dropped");
@@ -448,7 +448,7 @@ describe("requestLogger — minLevel", () => {
   it("a minLevel resolver is called per request and applies its result", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], minLevel: (c) => (c.request.headers.get("x-quiet") ? "error" : undefined) }));
+    app.use("*", createRequestLogger({ channels: () => [channel], minLevel: (c) => (c.request.headers.get("x-quiet") ? "error" : undefined) }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("handler ran");
       return new Response("ok");
@@ -462,12 +462,12 @@ describe("requestLogger — minLevel", () => {
   });
 });
 
-describe("requestLogger — per-channel level allowlists", () => {
+describe("createRequestLogger — per-channel level allowlists", () => {
   it("a channels factory wrapping in withLevels([]) suppresses every record, response and flush intact", async () => {
     const { records, channel } = makeCapture();
     const { executionCtx: mockCtx, pending: flushed, drain } = collectExecutionContext();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [withLevels(channel, [])] }));
+    app.use("*", createRequestLogger({ channels: () => [withLevels(channel, [])] }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("handler ran");
       return new Response("ok");
@@ -484,7 +484,7 @@ describe("requestLogger — per-channel level allowlists", () => {
   it("a withLevels(['warn','error']) channel drops a 200 summary and keeps 404 and 500 — the e2e posture", async () => {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [withLevels(channel, ["warn", "error"])] }));
+    app.use("*", createRequestLogger({ channels: () => [withLevels(channel, ["warn", "error"])] }));
     mapHandler(app, "GET", "/ok", () => new Response("ok"));
     mapHandler(app, "GET", "/missing", () => new Response("nope", { status: 404 }));
     mapHandler(app, "GET", "/boom", () => new Response("bang", { status: 500 }));
@@ -502,7 +502,7 @@ describe("requestLogger — per-channel level allowlists", () => {
   });
 });
 
-describe("requestLogger — onChannelError", () => {
+describe("createRequestLogger — onChannelError", () => {
   let capturedErrors: string[] = [];
   let originalError: typeof console.error;
 
@@ -522,7 +522,7 @@ describe("requestLogger — onChannelError", () => {
 
   function makeFailingApp(error: unknown, onChannelError?: (e: unknown) => void) {
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [failingChannel(error)], ...(onChannelError !== undefined ? { onChannelError } : {}) }));
+    app.use("*", createRequestLogger({ channels: () => [failingChannel(error)], ...(onChannelError !== undefined ? { onChannelError } : {}) }));
     mapHandler(app, "GET", "/test", (c) => {
       requestLog.get(c).info("handler ran");
       return new Response("ok");
@@ -578,7 +578,7 @@ describe("requestLogger — onChannelError", () => {
   });
 });
 
-describe("requestLogger — the real consoleChannel on a cyclic data payload, redaction opted out", () => {
+describe("createRequestLogger — the real createConsoleChannel on a cyclic data payload, redaction opted out", () => {
   let capturedLogs: string[] = [];
   let capturedErrors: string[] = [];
   let originalLog: typeof console.log;
@@ -619,7 +619,7 @@ describe("requestLogger — the real consoleChannel on a cyclic data payload, re
     const app = new Forge();
     // Only the opt-out still reaches the throw: the default clone marks the back-reference
     // `"[circular]"` before any channel sees it, so `JSON.stringify` has nothing to choke on.
-    app.use("*", requestLogger({ channels: () => [consoleChannel()], redact: "allow-unredacted-logs" }));
+    app.use("*", createRequestLogger({ channels: () => [createConsoleChannel()], redact: "allow-unredacted-logs" }));
     mapHandler(app, "GET", "/cyclic", (c) => {
       requestLog.get(c).info("x", { cyclic });
       return new Response("ok");
@@ -659,11 +659,11 @@ describe("requestLogger — the real consoleChannel on a cyclic data payload, re
   });
 });
 
-describe("requestLogger — redaction threading", () => {
+describe("createRequestLogger — redaction threading", () => {
   function appLogging(data: Record<string, unknown>, redact?: RequestLoggerOptions["redact"]) {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], ...(redact !== undefined ? { redact } : {}) }));
+    app.use("*", createRequestLogger({ channels: () => [channel], ...(redact !== undefined ? { redact } : {}) }));
     mapHandler(app, "GET", "/t", (c) => {
       requestLog.get(c).info("handled", data);
       return new Response("ok");
@@ -698,11 +698,11 @@ describe("requestLogger — redaction threading", () => {
   });
 });
 
-describe("requestLogger — routePattern", () => {
+describe("createRequestLogger — routePattern", () => {
   function patternApp(options: Partial<RequestLoggerOptions> = {}) {
     const { records, channel } = makeCapture();
     const app = new Forge();
-    app.use("*", requestLogger({ channels: () => [channel], ...options }));
+    app.use("*", createRequestLogger({ channels: () => [channel], ...options }));
     return { records, app };
   }
 

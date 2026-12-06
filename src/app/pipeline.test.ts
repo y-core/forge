@@ -23,7 +23,7 @@ import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
 import { applyMiddlewareChain } from "./middleware-chain";
 import { firstDeclaredField, screenTurnstile } from "./pipeline";
-import type { ActionTurnstileOptions } from "./types";
+import type { ActionTurnstileOptions, BotRejection } from "./types";
 
 const { defineAction } = createHandlerFactory();
 const ACTION_ROUTE = post("/test");
@@ -79,7 +79,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
     let verified = false;
     fakeSiteverify(async () => {
       verified = true;
-      return new Response(JSON.stringify({ success: true, hostname: "localhost" }));
+      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
 
     const app = makeApp(
@@ -89,7 +89,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
           secretKey: () => {
             throw new Error("secret binding missing");
           },
-          verify: () => ({ expectedHostname: "localhost" }),
+          action: "test",
         },
         handle: () => new Response("success"),
       }),
@@ -110,7 +110,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
           secretKey: () => {
             throw new Error("secret binding missing");
           },
-          verify: () => ({ expectedHostname: "localhost" }),
+          action: "test",
         },
         onError: (error) => {
           captured = error;
@@ -130,7 +130,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
     const app = makeApp(
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => Promise.reject(new Error("secret lookup rejected")), verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => Promise.reject(new Error("secret lookup rejected")), action: "test" },
         handle: () => new Response("success"),
       }),
     );
@@ -146,6 +146,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
         turnstile: {
+          action: "test",
           secretKey: () => "test-secret",
           verify: () => {
             throw new Error("hostname resolver exploded");
@@ -174,7 +175,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
           secretKey: () => {
             throw new Error("secret binding missing");
           },
-          verify: () => ({ expectedHostname: "localhost" }),
+          action: "test",
         },
         handle: () => new Response("success"),
       }),
@@ -193,7 +194,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
     const app = makeApp(
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
       }),
       capture,
@@ -210,7 +211,7 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
     const app = makeApp(
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
       }),
       capture,
@@ -223,12 +224,12 @@ describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   });
 
   it("still reaches handle through resolvers that do not throw", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost" })));
+    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
 
     const app = makeApp(
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: (data) => new Response(data.name),
       }),
     );
@@ -295,7 +296,7 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
     const app = makeApp(
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
         onBotDetected: () => Promise.reject(new Error("ban list unavailable")),
       }),
@@ -370,7 +371,7 @@ describe("screenTurnstile", () => {
   });
 
   it("admits a token siteverify accepts and logs nothing about it", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost" })));
+    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
     const capture = captureLogs();
     const c = createTestContext(new Request("http://test/submit", { method: "POST" }), { logger: capture.logger });
 
@@ -386,7 +387,7 @@ describe("screenTurnstile", () => {
     const sent: unknown[] = [];
     fakeSiteverify(async (init) => {
       sent.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ success: true, hostname: "localhost" }));
+      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
     const c = createTestContext(new Request("http://test/submit", { method: "POST" }));
     const form = tokenForm({ "cf-turnstile-response": "default-field-token", "bot-check": "named-field-token" });
@@ -400,7 +401,7 @@ describe("screenTurnstile", () => {
     const reasons: unknown[] = [];
     fakeSiteverify(async (init) => {
       reasons.push(init?.signal?.aborted === true ? init.signal.reason : "live");
-      return new Response(JSON.stringify({ success: true, hostname: "localhost" }));
+      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
     const request = new AbortController();
     request.abort("request-gone");
@@ -418,7 +419,7 @@ describe("screenTurnstile", () => {
     const reasons: unknown[] = [];
     fakeSiteverify(async (init) => {
       reasons.push(init?.signal?.aborted === true ? init.signal.reason : "live");
-      return new Response(JSON.stringify({ success: true, hostname: "localhost" }));
+      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
     const request = new AbortController();
     request.abort("request-gone");
@@ -460,6 +461,7 @@ describe("firstDeclaredField", () => {
 
 describe("createSubmissionPipeline — Turnstile defaults", () => {
   const KEYS_ENV = { TURNSTILE_SITE_KEY: "site-key-public", TURNSTILE_SECRET_KEY: "secret-key-private" };
+  const CLIENT_IP = { "CF-Connecting-IP": "203.0.113.7" };
 
   /** Answers siteverify with `answer`; hands back every body it was sent. */
   function siteverify(answer: Record<string, unknown>): unknown[] {
@@ -471,58 +473,118 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
     return sent;
   }
 
-  function guardedApp(turnstile: ActionTurnstileOptions, errors: Error[] = []) {
-    return makeApp(
+  /** A guarded route on a chain that trusts Cloudflare headers only when `trustCfHeaders` is set; refusals and throws are recorded. */
+  function guardedApp(turnstile: ActionTurnstileOptions, seen: { errors?: Error[]; rejections?: BotRejection[] } = {}, trustCfHeaders = false) {
+    const app = new Forge();
+    if (trustCfHeaders) applyMiddlewareChain(app, { securityHeaders: {}, trustCfHeaders: true });
+    mapHandler(
+      app,
+      "POST",
+      "/test",
       defineAction(ACTION_ROUTE, {
         schema: NameSchema,
         turnstile,
+        onBotDetected: (rejection) => {
+          seen.rejections?.push(rejection);
+          return new Response("refused", { status: 422 });
+        },
         onError: (error) => {
-          errors.push(error);
+          seen.errors?.push(error);
           return new Response("custom 500", { status: 500 });
         },
         handle: (data) => new Response(data.name),
       }),
     );
+    return app;
   }
 
   function postAt(app: Forge, url: string, env: Record<string, unknown>, headers: Record<string, string> = {}): Promise<Response> {
     return app.request(url, { method: "POST", headers: { ...FORM_HEADERS, ...headers }, body: `name=Jane&${TURNSTILE_FIELD_DEFAULT}=solved` }, env);
   }
 
-  it("verifies under the bindings' secret and the request's remote address, admitting a token solved for the request's hostname", async () => {
-    const sent = siteverify({ success: true, hostname: "app.example" });
+  it("verifies under the bindings' secret, admitting a token solved on the request's hostname for the route's action", async () => {
+    const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
 
-    const res = await postAt(guardedApp({}), "https://app.example/test", KEYS_ENV, { "CF-Connecting-IP": "203.0.113.7" });
+    const res = await postAt(guardedApp({ action: "contact" }), "https://app.example/test", KEYS_ENV);
 
     expect({ status: res.status, body: await res.text(), sent }).toEqual({
       status: 200,
       body: "Jane",
-      sent: [{ secret: "secret-key-private", response: "solved", remoteip: "203.0.113.7" }],
+      sent: [{ secret: "secret-key-private", response: "solved" }],
     });
   });
 
-  it("verifies with only the secret bound, so an action never reads the site key", async () => {
-    const sent = siteverify({ success: true, hostname: "app.example" });
+  it("refuses a token solved on another form's widget as action-mismatch", async () => {
+    siteverify({ success: true, hostname: "app.example", action: "newsletter" });
+    const rejections: BotRejection[] = [];
 
-    const res = await postAt(guardedApp({}), "https://app.example/test", { TURNSTILE_SECRET_KEY: "secret-key-private" });
+    const res = await postAt(guardedApp({ action: "contact" }, { rejections }), "https://app.example/test", KEYS_ENV);
+
+    expect({ status: res.status, rejections }).toEqual({ status: 422, rejections: [{ guard: "turnstile", reason: "action-mismatch" }] });
+  });
+
+  it("refuses a token whose answer carries no action at all", async () => {
+    siteverify({ success: true, hostname: "app.example" });
+    const rejections: BotRejection[] = [];
+
+    await postAt(guardedApp({ action: "contact" }, { rejections }), "https://app.example/test", KEYS_ENV);
+
+    expect(rejections).toEqual([{ guard: "turnstile", reason: "action-mismatch" }]);
+  });
+
+  it("verifies with only the secret bound, so an action never reads the site key", async () => {
+    const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
+
+    const res = await postAt(guardedApp({ action: "contact" }), "https://app.example/test", { TURNSTILE_SECRET_KEY: "secret-key-private" });
 
     expect({ status: res.status, sent }).toEqual({ status: 200, sent: [{ secret: "secret-key-private", response: "solved" }] });
   });
 
-  it("sends no remote address when the request carries no CF-Connecting-IP", async () => {
-    const sent = siteverify({ success: true, hostname: "app.example" });
+  it("sends no remote address from CF-Connecting-IP when no chain trusts Cloudflare headers", async () => {
+    const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
 
-    await postAt(guardedApp({}), "https://app.example/test", KEYS_ENV);
+    const res = await postAt(guardedApp({ action: "contact" }), "https://app.example/test", KEYS_ENV, CLIENT_IP);
+
+    expect({ status: res.status, sent }).toEqual({ status: 200, sent: [{ secret: "secret-key-private", response: "solved" }] });
+  });
+
+  it("sends CF-Connecting-IP as the remote address once the chain trusts Cloudflare headers", async () => {
+    const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
+
+    const res = await postAt(guardedApp({ action: "contact" }, {}, true), "https://app.example/test", KEYS_ENV, CLIENT_IP);
+
+    expect({ status: res.status, sent }).toEqual({
+      status: 200,
+      sent: [{ secret: "secret-key-private", response: "solved", remoteip: "203.0.113.7" }],
+    });
+  });
+
+  it("sends no remote address under a trusting chain when the request carries no CF-Connecting-IP", async () => {
+    const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
+
+    await postAt(guardedApp({ action: "contact" }, {}, true), "https://app.example/test", KEYS_ENV);
 
     expect(sent).toEqual([{ secret: "secret-key-private", response: "solved" }]);
   });
 
   it("refuses a token solved for a hostname other than the request's", async () => {
-    siteverify({ success: true, hostname: "elsewhere.example" });
+    siteverify({ success: true, hostname: "elsewhere.example", action: "contact" });
+    const rejections: BotRejection[] = [];
 
-    const res = await postAt(guardedApp({}), "https://app.example/test", KEYS_ENV);
+    await postAt(guardedApp({ action: "contact" }, { rejections }), "https://app.example/test", KEYS_ENV);
 
-    expect(res.status).toBe(422);
+    expect(rejections).toEqual([{ guard: "turnstile", reason: "hostname-mismatch" }]);
+  });
+
+  it("holds a token to the hostname a supplied expectedHostname names, not the request's", async () => {
+    const turnstile: ActionTurnstileOptions = { action: "contact", expectedHostname: () => "apex.example" };
+    const rejections: BotRejection[] = [];
+    siteverify({ success: true, hostname: "apex.example", action: "contact" });
+    const admitted = await postAt(guardedApp(turnstile), "https://www.app.example/test", KEYS_ENV);
+    siteverify({ success: true, hostname: "www.app.example", action: "contact" });
+    await postAt(guardedApp(turnstile, { rejections }), "https://www.app.example/test", KEYS_ENV);
+
+    expect({ admitted: admitted.status, rejections }).toEqual({ admitted: 200, rejections: [{ guard: "turnstile", reason: "hostname-mismatch" }] });
   });
 
   for (const { name, env, message } of [
@@ -530,25 +592,67 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
     { name: "a blank secret key", env: { ...KEYS_ENV, TURNSTILE_SECRET_KEY: "" }, message: "Invalid environment: TURNSTILE_SECRET_KEY: missing" },
   ]) {
     it(`answers 500 naming the key for ${name}, without spending a siteverify call`, async () => {
-      const sent = siteverify({ success: true, hostname: "app.example" });
+      const sent = siteverify({ success: true, hostname: "app.example", action: "contact" });
       const errors: Error[] = [];
 
-      const res = await postAt(guardedApp({}, errors), "https://app.example/test", env);
+      const res = await postAt(guardedApp({ action: "contact" }, { errors }), "https://app.example/test", env);
 
       expect({ status: res.status, messages: errors.map((error) => error.message), sent }).toEqual({ status: 500, messages: [message], sent: [] });
     });
   }
 
-  it("lets a consumer's secret and constraints win over the defaults", async () => {
-    const sent = siteverify({ success: true, hostname: "apex.example", action: "contact" });
+  it("lets a consumer's secret win over the bindings and merges its constraints over the defaults", async () => {
+    const sent = siteverify({ success: true, hostname: "www.app.example", action: "contact", cdata: "other" });
+    const rejections: BotRejection[] = [];
 
-    const res = await postAt(
-      guardedApp({ secretKey: () => "override-secret", verify: () => ({ expectedHostname: "apex.example", expectedAction: "contact" }) }),
+    await postAt(
+      guardedApp({ action: "contact", secretKey: () => "override-secret", verify: () => ({ expectedCData: "contact-form" }) }, { rejections }),
       "https://www.app.example/test",
       {},
     );
 
-    expect({ status: res.status, sent }).toEqual({ status: 200, sent: [{ secret: "override-secret", response: "solved" }] });
+    expect({ rejections, sent }).toEqual({
+      rejections: [{ guard: "turnstile", reason: "cdata-mismatch" }],
+      sent: [{ secret: "override-secret", response: "solved" }],
+    });
+  });
+
+  it("holds a token to the route's action and hostname even when verify names others", async () => {
+    siteverify({ success: true, hostname: "app.example", action: "contact" });
+    const turnstile: ActionTurnstileOptions = {
+      action: "contact",
+      // @ts-expect-error -- verify cannot loosen the action or hostname a token is held to
+      verify: () => ({ expectedAction: "newsletter", expectedHostname: "elsewhere.example" }),
+    };
+
+    const res = await postAt(guardedApp(turnstile), "https://app.example/test", KEYS_ENV);
+
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "Jane" });
+  });
+
+  it("refuses to build a guarded route that states no action, naming the route", () => {
+    expect(() =>
+      defineAction(ACTION_ROUTE, {
+        schema: NameSchema,
+        // @ts-expect-error -- `action` is required whenever `turnstile` is set
+        turnstile: { secretKey: () => "test-secret" },
+        handle: () => new Response("unreachable"),
+      }),
+    ).toThrow('defineAction(/test): `turnstile.action` must be 1 to 32 letters, digits, "-" or "_"');
+  });
+
+  for (const action of ["", "a".repeat(33), "contact form", "/test", "contact.v2"]) {
+    it(`refuses to build a guarded route whose action is ${JSON.stringify(action)}`, () => {
+      expect(() => defineAction(ACTION_ROUTE, { schema: NameSchema, turnstile: { action }, handle: () => new Response("unreachable") })).toThrow(
+        `defineAction(/test): \`turnstile.action\` must be 1 to 32 letters, digits, "-" or "_" — the value the form's widget renders as data-action; got ${JSON.stringify(action)}.`,
+      );
+    });
+  }
+
+  it("builds a guarded route whose action spans the whole alphabet Turnstile admits", () => {
+    expect(() =>
+      defineAction(ACTION_ROUTE, { schema: NameSchema, turnstile: { action: `Az09_-${"x".repeat(26)}` }, handle: () => new Response("ok") }),
+    ).not.toThrow();
   });
 });
 
@@ -584,7 +688,7 @@ describe("createSubmissionPipeline — the rate-limit stage's place in the seque
       handler: defineAction(ACTION_ROUTE, {
         schema: NameSchema,
         rateLimit: { binding: "SUBMISSIONS", key: (c) => userIdVar.get(c) },
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: (data) => {
           events.push("handle");
           return new Response(`saved ${data.name}`);
@@ -609,7 +713,7 @@ describe("createSubmissionPipeline — the rate-limit stage's place in the seque
   function siteverifyAnswering(events: string[], success: boolean): void {
     fakeSiteverify(async () => {
       events.push("siteverify");
-      return new Response(JSON.stringify(success ? { success: true, hostname: "localhost" } : { success: false }));
+      return new Response(JSON.stringify(success ? { success: true, hostname: "localhost", action: "test" } : { success: false }));
     });
   }
 

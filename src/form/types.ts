@@ -72,7 +72,7 @@ export type CsrfResult = GuardResult<CsrfFailure>;
 /** Why the CSRF policy refused a mutation: a token failure, or a `subject` resolver that returned nothing to bind to. @public */
 export type CsrfRefusal = Extract<Refusal, { guard: "csrf"; status: 403 }>["reason"];
 
-/** Options for the app's CSRF policy, as `MiddlewareCsrfPolicy` and `csrfMintStage` take them. @public */
+/** Options for the app's CSRF policy, as `MiddlewareCsrfPolicy` and `createCsrfMintStage` take them. @public */
 export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
   ring: KeyRingResolver<Bindings>;
   tokenField?: string;
@@ -85,5 +85,5 @@ export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
   maxAgeMs?: number;
 }
 
-/** Whether `secretKey` may verify a Turnstile token against siteverify's fixed testing answer. @internal */
+/** Whether `secretKey` may verify a Turnstile token against siteverify's fixed testing answer; the strict answer throws on a testing secret. @internal */
 export type RelaxTestingSecret = (secretKey: string) => boolean;

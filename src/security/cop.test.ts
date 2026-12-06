@@ -10,13 +10,13 @@ import type { Refusal } from "../context/types";
 import { requestLog } from "../logging/request-logger";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
-import { checkCrossOriginProtection, crossOriginProtection, crossOriginVerdict, originProtection } from "./cop";
+import { checkCrossOriginProtection, createCrossOriginProtection, crossOriginVerdict, createOriginProtection } from "./cop";
 import * as securityBarrel from "./mod";
 import type { OriginProtectionOptions, OriginRefusal } from "./types";
 
 function makeApp() {
   return createApp({
-    middleware: (app) => app.use("*", crossOriginProtection()),
+    middleware: (app) => app.use("*", createCrossOriginProtection()),
     routes: (app) => mapHandler(app, "ANY", "/test", () => new Response("ok")),
   });
 }
@@ -26,7 +26,7 @@ const UPGRADE = { Upgrade: "websocket", Connection: "Upgrade" };
 
 function makeOriginApp(opts: OriginProtectionOptions = { allowedOrigins: [ALLOWED] }) {
   const app = new Forge();
-  app.use("*", originProtection(opts));
+  app.use("*", createOriginProtection(opts));
   mapHandler(app, "ANY", "/test", () => new Response("ok"));
   return app;
 }
@@ -38,7 +38,7 @@ function loggedOriginApp(opts: OriginProtectionOptions) {
     requestLog.set(context, capture.logger);
     return next();
   });
-  app.use("*", originProtection(opts));
+  app.use("*", createOriginProtection(opts));
   mapHandler(app, "ANY", "/test", () => new Response("ok"));
   return {
     app,
@@ -129,7 +129,7 @@ describe("crossOriginVerdict under a relaxation admitting missing Fetch Metadata
   });
 });
 
-describe("crossOriginProtection middleware", () => {
+describe("createCrossOriginProtection middleware", () => {
   it("allows GET from cross-site (safe method)", async () => {
     const app = makeApp();
     const res = await app.request("/test", { method: "GET", headers: { "Sec-Fetch-Site": "cross-site" } });
@@ -158,19 +158,19 @@ describe("crossOriginProtection middleware", () => {
 
   it("returns 403 for DELETE with no Sec-Fetch-Site under a bare router", async () => {
     const routes = createRoutes({ r: new Route("ANY", "/test") });
-    const router = createRouter({ middleware: [crossOriginProtection()] });
+    const router = createRouter({ middleware: [createCrossOriginProtection()] });
     router.map(routes.r, () => new Response("ok"));
     const res = await router.fetch(new Request("https://example.com/test", { method: "DELETE" }));
     expect(res.status).toBe(403);
   });
 
   it("takes no options, so only a development build relaxes it", () => {
-    // @ts-expect-error — `crossOriginProtection` takes no `dev` option
-    crossOriginProtection({ dev: true });
+    // @ts-expect-error — `createCrossOriginProtection` takes no `dev` option
+    createCrossOriginProtection({ dev: true });
   });
 });
 
-describe("originProtection middleware", () => {
+describe("createOriginProtection middleware", () => {
   it("returns 403 for POST with Sec-Fetch-Site: cross-site (regardless of Origin)", async () => {
     const app = makeOriginApp();
     const res = await app.request("/test", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site", Origin: ALLOWED } });
@@ -385,7 +385,7 @@ describe("originProtection middleware", () => {
       refuseHookCtx.set(context, (_c, refusal) => (seen.push(refusal), new Response("chain", { status: 418 })));
       return next();
     });
-    app.use("*", originProtection({ allowedOrigins: [ALLOWED] }));
+    app.use("*", createOriginProtection({ allowedOrigins: [ALLOWED] }));
     mapHandler(app, "ANY", "/test", () => new Response("ok"));
 
     const res = await app.request("/test", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } });
@@ -402,7 +402,7 @@ describe("originProtection middleware", () => {
       refuseHookCtx.set(context, () => new Response("chain", { status: 418 }));
       return next();
     });
-    app.use("*", originProtection({ allowedOrigins: [ALLOWED], onRefuse: () => new Response("own", { status: 409 }) }));
+    app.use("*", createOriginProtection({ allowedOrigins: [ALLOWED], onRefuse: () => new Response("own", { status: 409 }) }));
     mapHandler(app, "ANY", "/test", () => new Response("ok"));
 
     const res = await app.request("/test", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } });
@@ -410,7 +410,7 @@ describe("originProtection middleware", () => {
   });
 });
 
-describe("crossOriginProtection on a WebSocket upgrade", () => {
+describe("createCrossOriginProtection on a WebSocket upgrade", () => {
   it("returns 403 for a cross-site upgrade and passes a same-origin one", async () => {
     const app = makeApp();
     const crossSite = await app.request("/test", { method: "GET", headers: { ...UPGRADE, "Sec-Fetch-Site": "cross-site" } });
@@ -420,7 +420,7 @@ describe("crossOriginProtection on a WebSocket upgrade", () => {
   });
 });
 
-describe("originProtection and `FORGE_DEV_ORIGINS`", () => {
+describe("createOriginProtection and `FORGE_DEV_ORIGINS`", () => {
   it("refuses an origin the binding names, in a build not armed for development", async () => {
     const TUNNEL = "https://tunnel.example";
     const res = await makeOriginApp().request("/test", { method: "POST", headers: { Origin: TUNNEL } }, { FORGE_DEV_ORIGINS: TUNNEL });
@@ -449,7 +449,7 @@ const STILL_REFUSED_UNDER_ALLOW: { name: string; reason: OriginRefusal; init: Re
   },
 ];
 
-describe('originProtection with missing: "allow"', () => {
+describe('createOriginProtection with missing: "allow"', () => {
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     it(`admits a ${method} carrying no Origin, Referer or Sec-Fetch-Site without calling onRefuse`, async () => {
       const { app, seen } = hookedOriginApp(ADMITS_SIGNALLESS);
@@ -477,7 +477,7 @@ describe('originProtection with missing: "allow"', () => {
   }
 });
 
-describe("originProtection refuses a signal-less mutation unless missing is allow", () => {
+describe("createOriginProtection refuses a signal-less mutation unless missing is allow", () => {
   const REFUSING: { name: string; opts: OriginProtectionOptions }[] = [
     { name: "by default", opts: { allowedOrigins: [ALLOWED] } },
     { name: 'under missing: "refuse"', opts: { allowedOrigins: [ALLOWED], missing: "refuse" } },

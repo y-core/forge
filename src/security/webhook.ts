@@ -136,6 +136,8 @@ async function readVerifiedWebhook(
   const stamp = request.headers.get("webhook-timestamp");
   const signature = request.headers.get("webhook-signature");
   if (!id || !stamp || !signature) return err("missing-header");
+  // Refused as `sign` refuses it: a `.` in the id makes `id.timestamp.body` split two ways.
+  if (id.includes(".")) return err("invalid-signature");
 
   const timestamp = parseWebhookTimestamp(stamp);
   if (timestamp === null) return err("invalid-timestamp");

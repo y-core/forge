@@ -10,7 +10,7 @@ import type { AuthSessionStore } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
 import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
-import { insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
+import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const SIGNED_IN_AT = 1_000;
 const LIFETIME_MS = 600_000;
@@ -232,8 +232,25 @@ test("changeEmail deletes every session of that user and leaves another user's",
   await signedIn(owner);
   await signedIn(other);
   const email = `${uuidv7()}@example.com`;
-  expect(await createUserStore(createD1Client(db.binding)).changeEmail(owner, email, email, SIGNED_IN_AT + 1)).toEqual({ ok: true, data: true });
+  const held = await claimedEmailChange(db, owner, SIGNED_IN_AT);
+  expect(await createUserStore(createD1Client(db.binding)).changeEmail(owner, email, email, SIGNED_IN_AT + 1, held)).toEqual({
+    ok: true,
+    data: true,
+  });
   expect([await sessionCount(db, owner), await sessionCount(db, other)]).toEqual([0, 1]);
+});
+
+test("changeEmail against a request stamp the row no longer holds writes nothing and keeps every session", async () => {
+  const owner = await account();
+  await signedIn(owner);
+  const users = createUserStore(createD1Client(db.binding));
+  const held = await claimedEmailChange(db, owner, SIGNED_IN_AT);
+  expect(await users.claimEmailChange(owner, SIGNED_IN_AT + 60_000, 60_000)).toEqual({ ok: true, data: true });
+  const email = `${uuidv7()}@example.com`;
+  expect(await users.changeEmail(owner, email, email, SIGNED_IN_AT + 60_001, held)).toEqual({ ok: true, data: false });
+  const found = await users.findById(owner);
+  const changed = (await securityEvents(db, owner)).filter((event) => event.type === "email-changed");
+  expect([found.ok && found.data?.emailKey, await sessionCount(db, owner), changed]).toEqual([held.emailKey, 1, []]);
 });
 
 test("setDeactivated(true) deletes the user's sessions and leaves another user's", async () => {

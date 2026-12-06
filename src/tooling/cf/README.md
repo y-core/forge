@@ -224,7 +224,10 @@ exact command. It reads secret names only and never a value, so its token needs 
    forge cf secret set TURNSTILE_SECRET_KEY --env staging
    ```
 
-   It reads the value as the local `forge cf secret set` does, checks it the same way, and writes it to that Worker alone, never to disk. Under
+   It reads the value as the local `forge cf secret set` does, checks it the same way, and writes it to that Worker alone, never to disk. It
+   also refuses one of Cloudflare's Turnstile testing secrets, under any name, for every Worker but `env.dev`'s: a deployed Worker runs the strict
+   build, where `verifyTurnstile` throws on a testing secret, so every guarded form would answer `500`
+   ([`INPUT_VALIDATION.md`][iv-4a] §4a). Locally and on `env.dev`'s Worker, which `forge cf dev` serves, it sets one. Under
    `IS_SANDBOX=1` it refuses any deployed Worker. If the Worker does not exist yet, it first drafts one that answers every request with a `404`,
    with its `workers.dev` route and preview URLs off.
 3. Run `forge cf sync --env staging --commit`. It generates each missing slot in memory and writes it straight to Cloudflare, deletes a stale
@@ -694,9 +697,9 @@ rejects, or none it accepts ([Checking the Workers Builds deploy commands](#chec
 
 In an armed build, and in no other:
 
-- a route behind `rateLimit` runs without its limiter binding, and logs a warning instead of answering `503`;
-- `crossOriginProtection()` accepts a request carrying no Fetch Metadata headers;
-- `originProtection` and `originGuard` admit the origins `FORGE_DEV_ORIGINS` lists, set in `dev.vars` in `.forge/settings.json`
+- a route behind `createRateLimiter` runs without its limiter binding, and logs a warning instead of answering `503`;
+- `createCrossOriginProtection()` accepts a request carrying no Fetch Metadata headers;
+- `createOriginProtection` and `createOriginGuard` admit the origins `FORGE_DEV_ORIGINS` lists, set in `dev.vars` in `.forge/settings.json`
   ([`src/security/README.md`][security-origins]);
 - Turnstile accepts Cloudflare's published testing secrets ([`src/auth/README.md`][auth-turnstile]);
 - the 500 page shows the thrown message, escaped.
@@ -947,6 +950,7 @@ on another environment keeps the slot it had.
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-readme]: ../gate/README.md
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration
+[iv-4a]: ../../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [keyring-rotate]: ../../crypto/keyring/README.md#rotating-the-roots-keys
 [n-3c]: ../../../docs/NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt
 [n-5i]: ../../../docs/NAMESPACES.md#5i-dev-only-relaxations-live-in-relax

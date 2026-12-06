@@ -1,5 +1,5 @@
 import { signWithKeyRing, verifyWithKeyRing } from "../crypto/keyring/sign";
-import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/mod";
+import { base64DecodeCanonicalOrNull, base64Encode } from "../crypto/primitives/mod";
 import {
   COOKIE_ATTRIBUTES_DEFAULT,
   decodePayload,
@@ -92,7 +92,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
     const dot = wire.lastIndexOf(".");
     if (dot === -1) return null;
     const signed = wire.slice(0, dot);
-    const signature = base64DecodeOrNull(wire.slice(dot + 1));
+    const signature = base64DecodeCanonicalOrNull(wire.slice(dot + 1));
     if (signature === null) return null;
     const kidDot = signed.lastIndexOf(".");
     if (kidDot === -1) return null;

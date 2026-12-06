@@ -346,6 +346,7 @@ Where each §5a row is covered at integration level, through `app.request()` wit
 | Body size under / over, both `Content-Length` and streaming | `src/form/parse-form-data.test.ts`, `src/app/action.test.ts` |
 | Content-Type valid / invalid → 415 | `src/security/content-type.test.ts` |
 | Log-viewer access allow / deny → 403 | `src/logging/viewer/route.test.tsx` |
+| Health deep-route access allow / deny → 403 | `src/app/health.test.ts`, `src/security/shared-secret.test.ts` |
 | Auth middleware valid / expired session | `src/auth/web/guards.test.ts` (anonymous redirect, deactivated user, store unavailable, admin and step-up refusals), `src/auth/web/identity.test.ts` (absolute lifetime and expiry boundary, deactivated owner, unknown or malformed token, sign-out and revoke-others deleting rows) |
 
 **`isHxRequest` has no row.** It is a routing hint, not a security boundary, so there is no guard middleware to test — see [`HTMX.md`][h-7] §7.

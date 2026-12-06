@@ -1,6 +1,7 @@
 import { requiredGroup } from "../config/config";
 import type { AppContext } from "../context/types";
 import type { TurnstileVerifyOptions } from "../form/types";
+import { cfHeadersTrustedCtx } from "../security/request-id";
 import { parseEnv } from "../validation/parse-env";
 import { v } from "../validation/validation";
 
@@ -26,11 +27,11 @@ export async function readTurnstileKey<Bindings>(
   return override === undefined ? parseEnv(TURNSTILE_KEY_SCHEMAS[key], c.env) : await override();
 }
 
-/** The request's own hostname and its `CF-Connecting-IP`, with `override` merged over them. @internal */
+/** The request's own hostname and, once the chain trusts Cloudflare headers, its `CF-Connecting-IP`, with `override` merged over them. @internal */
 export function turnstileVerifyOptions<Bindings>(
   c: AppContext<Bindings>,
   override: Partial<Omit<TurnstileVerifyOptions, "tokenField">> = {},
 ): Omit<TurnstileVerifyOptions, "tokenField"> {
-  const remoteIp = c.request.headers.get("CF-Connecting-IP");
+  const remoteIp = cfHeadersTrustedCtx.getOptional(c) === true ? c.request.headers.get("CF-Connecting-IP") : null;
   return { expectedHostname: c.url.hostname, ...(remoteIp === null ? {} : { remoteIp }), ...override };
 }

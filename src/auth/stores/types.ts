@@ -85,6 +85,7 @@ export interface UserRow {
   deactivated_at: number | null;
   created_at: number;
   updated_at: number;
+  email_change_requested_at: number | null;
 }
 
 /** @internal */

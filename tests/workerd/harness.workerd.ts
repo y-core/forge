@@ -16,10 +16,16 @@ const ARMED = {
   absentLimiter: true,
   missingFetchMetadata: true,
   extraOrigins: ["https://preview.example", "http://localhost:8787"],
-  testingSecret: true,
+  testingSecrets: [true, true, true],
   disclosed: "refused",
 };
-const STRICT = { absentLimiter: false, missingFetchMetadata: false, extraOrigins: [], testingSecret: false, disclosed: null };
+const STRICT = {
+  absentLimiter: false,
+  missingFetchMetadata: false,
+  extraOrigins: [],
+  testingSecrets: ["thrown", "thrown", "thrown"],
+  disclosed: null,
+};
 
 /** The pids of the `workerd` processes this test process spawned and has not yet reaped. */
 function ownWorkerd(): string[] {

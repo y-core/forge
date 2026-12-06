@@ -8,6 +8,7 @@ import {
   AUTH_OTP_DIGITS,
   AUTH_OTP_GUESS_WINDOW_MS,
   AUTH_OTP_MAX_ATTEMPTS,
+  AUTH_OTP_MAX_PENDING,
   AUTH_OTP_TTL_MS,
 } from "../config";
 import { summarizeAuthFailure } from "../errors";
@@ -107,7 +108,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     const token = await encodeAuthToken(options.keys, "verify", `${userId}${PAYLOAD_SEPARATOR}${code}`, ttlMs, { now: at });
     const expiresAt = at + ttlMs;
 
-    const claimed = await options.state.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt }, cooldownMs, binding);
+    const claimed = await options.state.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt }, cooldownMs, binding, AUTH_OTP_MAX_PENDING);
     if (!claimed.ok) return unavailable("auth.email-otp.issue.failed", claimed.error);
     if (!claimed.data) return err("too-soon");
 

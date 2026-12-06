@@ -5,8 +5,9 @@ import { describe, expect, it } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
 
-import { pageShell, shellCtx } from "../../app/shell";
+import { createPageShell, shellCtx } from "../../app/shell";
 import type { PageShell } from "../../app/types";
+import { mergePendingHeaders } from "../../context/pending-headers";
 import type { FC } from "../../render/jsx/types";
 import { renderAuthDocument, renderAuthPage } from "./render";
 import type { AuthViews } from "./types";
@@ -100,6 +101,22 @@ describe("renderAuthPage caching", () => {
     ).toBe("no-store");
   });
 
+  it("varies the fragment and the document on HX-Request and HX-Request-Type", async () => {
+    const answers = await Promise.all(
+      [context({ "HX-Request": "true", "HX-Request-Type": "partial" }, appShell), context({}, appShell)].map(async (c) => {
+        const res = await signin(c);
+        return { body: await res.text(), vary: mergePendingHeaders(c, res)?.get("vary") };
+      }),
+    );
+    expect(answers).toEqual([
+      { body: '<p data-view="forge">Ada &amp; Co &lt;ada@example.com&gt;</p>', vary: "HX-Request, HX-Request-Type" },
+      {
+        body: '<!DOCTYPE html><html lang="en"><body><p data-view="forge">Ada &amp; Co &lt;ada@example.com&gt;</p></body></html>',
+        vary: "HX-Request, HX-Request-Type",
+      },
+    ]);
+  });
+
   it("keeps a caller's own cache-control, since the default is a default and not an override", async () => {
     const res = await signin(context({}, appShell), { headers: { "Cache-Control": "private, max-age=30" } });
     expect(res.headers.get("cache-control")).toBe("private, max-age=30");
@@ -123,8 +140,8 @@ describe("renderAuthPage without a registered shell", () => {
     );
   });
 
-  it("links every stylesheet and loads every script the registered `pageShell` was given", async () => {
-    const shell = pageShell({ stylesheet: ["/assets/app.css", "/assets/auth.css"], script: "/assets/auth.js", lang: "cy" });
+  it("links every stylesheet and loads every script the registered `createPageShell` was given", async () => {
+    const shell = createPageShell({ stylesheet: ["/assets/app.css", "/assets/auth.css"], script: "/assets/auth.js", lang: "cy" });
     const res = await renderAuthPage(context({}, shell), {
       name: "accountPasskeys",
       view: ForgeSignin as never,

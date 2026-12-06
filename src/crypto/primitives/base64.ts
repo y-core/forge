@@ -24,6 +24,13 @@ export function base64DecodeOrNull(str: string): Uint8Array<ArrayBuffer> | null 
   }
 }
 
+/** Decodes unpadded standard-alphabet base64 only in its one canonical spelling, answering `null` for padding, whitespace or non-zero trailing bits. @internal */
+export function base64DecodeCanonicalOrNull(str: string): Uint8Array<ArrayBuffer> | null {
+  const bytes = base64DecodeOrNull(str);
+  if (bytes === null) return null;
+  return base64Encode(bytes).replace(/=+$/, "") === str ? bytes : null;
+}
+
 /** base64url-encodes raw bytes without padding. @internal */
 export function base64urlEncode(data: Uint8Array | ArrayBuffer): string {
   return base64Encode(data).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
@@ -43,4 +50,11 @@ export function base64urlDecodeOrNull(str: string): Uint8Array<ArrayBuffer> | nu
   } catch {
     return null;
   }
+}
+
+/** Decodes unpadded base64url only in its one canonical spelling, answering `null` for padding, `+`/`/`, whitespace or non-zero trailing bits. @internal */
+export function base64urlDecodeCanonicalOrNull(str: string): Uint8Array<ArrayBuffer> | null {
+  const bytes = base64urlDecodeOrNull(str);
+  if (bytes === null) return null;
+  return base64urlEncode(bytes) === str ? bytes : null;
 }

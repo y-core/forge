@@ -83,11 +83,17 @@ export type LogRedactionOff = "allow-unredacted-logs";
 /** What a walk does with one key: keep the value, replace it with the mask, or drop the key. @internal */
 export type LogKeyVerdict = "keep" | "mask" | "remove";
 
+/** @internal */
+export interface LogKeyMatcher {
+  readonly substring: RegExp | null;
+  readonly segments: ReadonlySet<string>;
+}
+
 /** Input to `defineLogRedaction`. @public */
 export interface LogRedactionOptions {
   /** Defaults to `"mask"`; `"remove"` deletes the key, losing the signal that a field was suppressed. */
   mode?: LogRedactMode;
-  /** Extra key stems, matched as a normalized substring exactly as the built-in set is. */
+  /** Extra key stems, matched exactly as the built-in set is. */
   also?: readonly string[];
   /** Stems the built-in set would match and this application keeps; wins over both the built-in set and `also`. */
   allow?: readonly string[];
@@ -97,9 +103,9 @@ export interface LogRedactionOptions {
 export interface LogRedactionPolicy {
   mode: LogRedactMode;
   /** @internal */
-  readonly deny: RegExp;
+  readonly deny: LogKeyMatcher;
   /** @internal */
-  readonly allow: RegExp | null;
+  readonly allow: LogKeyMatcher | null;
 }
 
 /** Options for `createLogger`. @public */
@@ -124,10 +130,10 @@ export interface Logger {
   child(bindings: Record<string, unknown>): Logger;
 }
 
-/** Bare variable record set by `requestLogger`. @public */
+/** Bare variable record set by `createRequestLogger`. @public */
 export type LoggerContext = { logger: Logger };
 
-/** Options for the `requestLogger` middleware. @public */
+/** Options for the `createRequestLogger` middleware. @public */
 export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
   prefix?: string;
   channels: (c: AppContext<Bindings>) => LogChannel[];

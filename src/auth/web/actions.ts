@@ -56,7 +56,9 @@ import {
   authReturnQuery,
   authServices,
   authSettledPath,
+  authTotpApp,
   authTurnstileCheck,
+  requireAuthTurnstile,
 } from "./options";
 import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, authEnrolTarget, authEnrolmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
@@ -113,9 +115,6 @@ const TOO_LARGE_REFUSAL = "That form was too large to read. Please try again.";
 const RECOVERY_CODE_REFUSAL = "That is not one of the new codes. Enter one exactly as it is shown.";
 
 const TOTP_ENROL_REFUSAL = "That code did not match. Enter the code your app shows now.";
-
-// The pending secret is gone and the page now shows another, so another code from the app cannot match.
-const TOTP_REPLACE_RESTARTED = "That setup expired. Remove the entry you just added to your app, then add the new secret below and enter its code.";
 
 const UNRECOGNISED_NOTICE: Readonly<Record<AuthFactorKind, string>> = {
   "email-otp": "That did not match. Ask for a new code and try again.",
@@ -290,6 +289,7 @@ async function signedInTarget<Bindings>(
 
 /** The POST that starts a sign-in, challenging the deployment's primary factor. @public */
 export function createSigninActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly signinSubmit: RequestHandler } {
+  requireAuthTurnstile("createSigninActions", options);
   return {
     signinSubmit: async (context) => {
       const c = getAppContext<Bindings>(context);
@@ -311,6 +311,7 @@ export function createSigninActions<Bindings>(options: AuthWebOptions<Bindings>)
 
 /** The POST that starts an account, which answers a known address and a new one alike. @public */
 export function createSignupActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly signupSubmit: RequestHandler } {
+  requireAuthTurnstile("createSignupActions", options);
   return {
     signupSubmit: async (context) => {
       const c = getAppContext<Bindings>(context);
@@ -335,7 +336,6 @@ interface ResendRefusal {
 
 async function resendRefusal<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<ResendRefusal | null> {
   const check = await authTurnstileCheck(c, options, "resend");
-  if (check === undefined) return null;
   let form: ReadonlyFormData;
   try {
     form = await parseFormData(c, { maxBytes: AUTH_FORM_MAX_BYTES });
@@ -354,6 +354,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
   readonly submit: RequestHandler;
   readonly resend: RequestHandler;
 } {
+  requireAuthTurnstile("createVerifyActions", options);
   return {
     submit: async (context) => {
       const c = getAppContext<Bindings>(context);
@@ -496,7 +497,7 @@ export function createSignoutActions<Bindings>(options: AuthWebOptions<Bindings>
 }
 
 /** The refusal hook that sends a CSRF-refused sign-out to its confirm page and declines every other refusal, so the next hook out answers it. @public */
-export function authCsrfRefusal<Bindings = Record<string, unknown>>(paths: AuthEntryPaths): RefuseHook<Bindings> {
+export function createAuthCsrfRecovery<Bindings = Record<string, unknown>>(paths: AuthEntryPaths): RefuseHook<Bindings> {
   return signoutCsrfRecovery<Bindings>(paths.signout(), paths.signoutConfirm());
 }
 
@@ -690,9 +691,32 @@ async function confirmTotp<Bindings>(
   return ok(identity);
 }
 
-/** The POST that confirms the authenticator-app enrolment a sign-in still owes. @public */
-export function createTotpEnrolActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly totpEnrol: RequestHandler } {
+async function beginTotpEnrolment<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  identity: AuthIdentity,
+  page: string,
+): Promise<Response> {
+  const offered = authTotpApp(await authServices(c, options));
+  if (!offered.ok) return offered.error;
+  const begun = await offered.data.beginEnrolment(identity.userId, authNow(options));
+  if (!begun.ok && begun.error !== "already-enrolled") return unavailable();
+  return createAuthRedirect(c, page);
+}
+
+/** The POSTs that begin and confirm the authenticator-app enrolment a sign-in still owes. @public */
+export function createTotpEnrolActions<Bindings>(options: AuthWebOptions<Bindings>): {
+  readonly totpBegin: RequestHandler;
+  readonly totpEnrol: RequestHandler;
+} {
   return {
+    totpBegin: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const identity = resolveAdmittedViewer(c);
+      if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      return beginTotpEnrolment(c, options, identity, options.paths.auth.enrol.totp());
+    },
+
     totpEnrol: async (context) => {
       const c = getAppContext<Bindings>(context);
       const confirmed = await confirmTotp(c, options, loadEnrolTotp);
@@ -704,15 +728,25 @@ export function createTotpEnrolActions<Bindings>(options: AuthWebOptions<Binding
   };
 }
 
-/** The confirmation, removal and in-place replacement of an authenticator-app enrolment from the account pages. @public */
+/** The begin, confirmation, removal and in-place replacement of an authenticator-app enrolment from the account pages. @public */
 export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindings>): {
+  readonly totpBegin: RequestHandler;
   readonly totpEnrol: RequestHandler;
   readonly totpRemove: RequestHandler;
+  readonly totpReplaceBegin: RequestHandler;
   readonly totpReplaceConfirm: RequestHandler;
 } {
   const kind = TOTP_KIND;
 
   return {
+    totpBegin: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const identity = resolveAdmittedViewer(c);
+      if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const page = options.paths.account.totp();
+      return authStaleStepUpDetour(c, options, identity, page) ?? beginTotpEnrolment(c, options, identity, page);
+    },
+
     totpEnrol: async (context) => {
       const c = getAppContext<Bindings>(context);
       const confirmed = await confirmTotp(c, options, loadTotpEnrol);
@@ -744,6 +778,22 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       return createAuthRedirect(c, options.paths.account.totp());
     },
 
+    totpReplaceBegin: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const { account } = options.paths;
+      const identity = resolveAdmittedViewer(c);
+      if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, identity, account.totpReplace());
+      if (detour !== null) return detour;
+      const replaceable = authReplaceableTotp(await authServices(c, options));
+      if (!replaceable.ok) return replaceable.error;
+
+      const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
+      const begun = await replaceable.data.beginReplacement(identity.userId, authNow(options), caller);
+      if (begun.ok) return createAuthRedirect(c, account.totpReplace());
+      return begun.error === "not-enrolled" ? createAuthRedirect(c, account.totp()) : unavailable();
+    },
+
     totpReplaceConfirm: async (context) => {
       const c = getAppContext<Bindings>(context);
       const { account } = options.paths;
@@ -763,9 +813,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       if (!replaced.ok) {
         if (replaced.error === "unavailable") return unavailable();
         if (replaced.error === "not-enrolled") return createAuthRedirect(c, account.totp({}, { searchParams: { [AUTH_TOTP_REMOVED_PARAM]: "1" } }));
-        // The reload resumes a pending secret a wrong code put back, and mints the next one where it was spent or lapsed.
-        const restarted = replaced.error === "too-many-attempts" || replaced.error === "expired";
-        return loadTotpReplace(c, options, { fieldError: restarted ? TOTP_REPLACE_RESTARTED : TOTP_ENROL_REFUSAL, status: 422 });
+        return loadTotpReplace(c, options, { fieldError: TOTP_ENROL_REFUSAL, status: 422 });
       }
       services.notices.send(identity.email, { type: "factor-replaced", factorKind: kind, at });
       return createAuthRedirect(c, account.totp());
@@ -868,6 +916,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
 
 /** The POST that asks for an address change, which is answered by a link rather than by a page. @public */
 export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly emailChangeSubmit: RequestHandler } {
+  requireAuthTurnstile("createEmailChangeActions", options);
   return {
     emailChangeSubmit: async (context) => {
       const c = getAppContext<Bindings>(context);
@@ -875,7 +924,7 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
-      const parsed = await readAuthSubmission(c, authEmailChangeSchema());
+      const parsed = await readAuthSubmission(c, authEmailChangeSchema(), await authTurnstileCheck(c, options, "emailChange"));
       if (!parsed.ok)
         return loadEmailChange(c, options, { email: parsed.error.values.email, fieldError: parsed.error.message, status: parsed.error.status });
 

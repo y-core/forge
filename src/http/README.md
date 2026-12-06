@@ -148,8 +148,8 @@ throws on a lone surrogate, because UTF-8 cannot represent it and it would not s
 header is larger than a browser stores, because the browser would discard it.
 
 **`COOKIE_ATTRIBUTES_DEFAULT` is the shape every framework-set cookie takes**, and the constant holds its attributes. The signed
-cookie, the flash cookie and the `d1Sessions` bookmark cookie all use it. An unsigned cookie takes its `Path` and `SameSite` and leaves `HttpOnly`
-and `Secure` off, so a theme stays readable from script. A `__Host-` or `__Secure-` name is `Secure` regardless. A `__Host-` name with a
+cookie, the flash cookie and the `createD1Sessions` bookmark cookie all use it. An unsigned cookie takes its `Path` and `SameSite` and leaves
+`HttpOnly` and `Secure` off, so a theme stays readable from script. A `__Host-` or `__Secure-` name is `Secure` regardless. A `__Host-` name with a
 `domain`, or with a `path` other than `/`, throws ([`SECURITY_HARDENING.md`][sh-9a] §9a).
 
 ---

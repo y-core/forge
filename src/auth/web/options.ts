@@ -8,7 +8,7 @@ import { safeRedirectPath } from "../../http/redirect-path";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { createAdminUserService } from "../admin/service";
-import type { AuthFactorService, EnrollableFactorService, TotpReplaceableFactorService } from "../factors/types";
+import type { AuthFactorService, EnrollableFactorService, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
 import type { AuthFactorKind, PasskeyMode } from "../types";
 import type { AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
@@ -69,8 +69,26 @@ export function authEnrollable(services: AuthRequestSurface, kind: AuthFactorKin
   return ok(service);
 }
 
+function peeksEnrolment(service: AuthFactorService): service is TotpAppFactorService {
+  return (
+    service.kind === "totp-app" && service.enrolment === "explicit" && "peekEnrolment" in service && typeof service.peekEnrolment === "function"
+  );
+}
+
+/** The offered authenticator-app factor that can show a pending secret, or the 404 a deployment without one answers. @internal */
+export function authTotpApp(services: AuthRequestSurface): Result<TotpAppFactorService, Response> {
+  const service = services.factors.find("totp-app");
+  return service !== undefined && peeksEnrolment(service) ? ok(service) : err(notFound());
+}
+
 function replacesSecret(service: AuthFactorService): service is TotpReplaceableFactorService {
-  return service.kind === "totp-app" && "beginReplacement" in service && typeof service.beginReplacement === "function";
+  return (
+    peeksEnrolment(service) &&
+    "beginReplacement" in service &&
+    typeof service.beginReplacement === "function" &&
+    "peekReplacement" in service &&
+    typeof service.peekReplacement === "function"
+  );
 }
 
 /** The offered authenticator-app factor where it can replace a confirmed secret in place, or the 404 a deployment without one answers. @internal */
@@ -105,12 +123,17 @@ export const AUTH_TURNSTILE_ACTIONS: Readonly<Record<AuthTurnstileFlow, string>>
   signup: "auth-signup",
   verify: "auth-verify",
   resend: "auth-resend",
+  emailChange: "auth-email-change",
 };
 
-function authTurnstileCovers<Bindings>(options: AuthWebOptions<Bindings>, flow: AuthTurnstileFlow): AuthTurnstileOptions<Bindings> | undefined {
-  const { turnstile } = options;
-  if (turnstile === undefined) return undefined;
-  return turnstile.flows === undefined || turnstile.flows.includes(flow) ? turnstile : undefined;
+/** `options.turnstile`, throwing a message naming `caller` when a caller cast past the type left it out. @internal */
+export function requireAuthTurnstile<Bindings>(caller: string, options: AuthWebOptions<Bindings>): AuthTurnstileOptions<Bindings> {
+  if (options.turnstile === undefined) {
+    throw new Error(
+      `${caller}: no \`turnstile\` was passed — each form that mails or checks a code is open to anyone who knows an address, so pass \`turnstile: {}\` and each try costs a solved challenge.`,
+    );
+  }
+  return options.turnstile;
 }
 
 /** The widget a form guarded by `turnstile` renders under `action`. @internal */
@@ -138,22 +161,20 @@ export async function turnstileCheckFor<Bindings>(
   };
 }
 
-/** The widget `flow`'s form renders, or `undefined` when the deployment guards no such form. @internal */
+/** The widget `flow`'s form renders. @internal */
 export async function authTurnstileWidget<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   flow: AuthTurnstileFlow,
-): Promise<AuthTurnstileWidget | undefined> {
-  const turnstile = authTurnstileCovers(options, flow);
-  return turnstile === undefined ? undefined : turnstileWidgetFor(c, turnstile, AUTH_TURNSTILE_ACTIONS[flow]);
+): Promise<AuthTurnstileWidget> {
+  return turnstileWidgetFor(c, requireAuthTurnstile("auth/web", options), AUTH_TURNSTILE_ACTIONS[flow]);
 }
 
-/** The check `flow`'s submission must pass, or `undefined` when the deployment guards no such form. @internal */
+/** The check `flow`'s submission must pass. @internal */
 export async function authTurnstileCheck<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   flow: AuthTurnstileFlow,
-): Promise<AuthTurnstileCheck | undefined> {
-  const turnstile = authTurnstileCovers(options, flow);
-  return turnstile === undefined ? undefined : turnstileCheckFor(c, turnstile, AUTH_TURNSTILE_ACTIONS[flow]);
+): Promise<AuthTurnstileCheck> {
+  return turnstileCheckFor(c, requireAuthTurnstile("auth/web", options), AUTH_TURNSTILE_ACTIONS[flow]);
 }

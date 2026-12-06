@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import { defineSecrets, resolveSecret } from "../../../config/secrets";
 import { importKeyRing } from "../../../crypto/keyring/ring";
 import { openAtRest, sealAtRest } from "../../../crypto/keyring/seal";
+import { TURNSTILE_TESTING_SECRETS } from "../../../form/turnstile-testing-secrets";
 import { v } from "../../../validation/validation";
 import { execute } from "../../cli/execute";
 import type { CliIO } from "../../cli/types";
@@ -383,6 +384,67 @@ const listed = (...names: string[]) =>
   Response.json({ success: true, errors: [], messages: [], result: names.map((name) => ({ name, type: "secret_text" })) });
 const UNIGNORED_REFUSAL =
   "Error: nothing was written: .forge/secrets/generated.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore; .forge/secrets/provided.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore";
+
+describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => {
+  const refusal = (scriptName: string) =>
+    `Error: API_KEY is one of Cloudflare's Turnstile testing secrets, refused for ${scriptName}: a deployed Worker runs the strict build, where verifyTurnstile throws on a testing secret, so every form it guards would answer 500. Set the widget's real secret key from the Turnstile dashboard; nothing was written`;
+
+  for (const [outcome, secret] of Object.entries(TURNSTILE_TESTING_SECRETS)) {
+    it(`refuses the ${outcome} testing secret for an environment's deployed Worker, sending nothing and naming no value`, async () => {
+      const { fetch, sent } = cloudflare();
+      const { exits, err } = await runSet(freshApp(), ["API_KEY", "--env", "staging"], { fetch, env: EDIT_ENV, input: piped(`${secret}\n`) });
+      expect([exits, err, sent]).toEqual([[1], [refusal("app-staging")], []]);
+    });
+  }
+
+  it("refuses one for the top-level Worker under --remote", async () => {
+    const { fetch, sent } = cloudflare();
+    const { exits, err } = await runSet(freshApp(), ["API_KEY", "--remote"], {
+      fetch,
+      env: EDIT_ENV,
+      input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
+    });
+    expect([exits, err, sent]).toEqual([[1], [refusal("app")], []]);
+  });
+
+  it("sets one in .forge/secrets/provided.json, which only `forge cf dev`'s armed build reads", async () => {
+    const app = freshApp();
+    const { exits, out } = await runSet(app, ["API_KEY"], { input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`) });
+    expect([exits, out, JSON.parse(readFileSync(join(app, ".forge", "secrets", "provided.json"), "utf-8"))]).toEqual([
+      [],
+      ["set API_KEY in .forge/secrets/provided.json"],
+      { API_KEY: TURNSTILE_TESTING_SECRETS.pass },
+    ]);
+  });
+
+  it("sets a value that only resembles a testing secret on an environment's deployed Worker", async () => {
+    const { fetch, sent } = cloudflare();
+    const { exits, out } = await runSet(freshApp(), ["API_KEY", "--env", "staging"], {
+      fetch,
+      env: EDIT_ENV,
+      input: piped("1x0000000000000000000000000000000AB\n"),
+    });
+    expect([exits, out, sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+      [],
+      ["set API_KEY on app-staging"],
+      [`PATCH ${SCRIPTS}/app-staging/secrets-bulk`],
+    ]);
+  });
+
+  it("sets one on the `dev` environment's Worker, which `forge cf dev` serves and nothing deploys", async () => {
+    const { fetch, sent } = cloudflare();
+    const { exits, out } = await runSet(freshApp(), ["API_KEY", "--env", "dev"], {
+      fetch,
+      env: EDIT_ENV,
+      input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
+    });
+    expect([exits, out, sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+      [],
+      ["set API_KEY on app-dev"],
+      [`PATCH ${SCRIPTS}/app-dev/secrets-bulk`],
+    ]);
+  });
+});
 
 describe("forge cf secret set — a file git could commit", () => {
   it("refuses in a work tree that does not ignore `.forge/`, before reading stdin, writing nothing", async () => {

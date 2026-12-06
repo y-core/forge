@@ -1,6 +1,7 @@
 import { base64urlEncode, sha256, timingSafeEqualBytes } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { cborDecodeFirst } from "./cbor";
 import { decodeCosePublicKey } from "./cose";
 import type { CosePublicKey } from "./types";
 import type { AuthData, AuthDataExpectation, AuthDataFlags, AuthDataReason } from "./types";
@@ -12,6 +13,7 @@ const HEADER_BYTES = SIGN_COUNT_OFFSET + 4;
 const AAGUID_BYTES = 16;
 /** WebAuthn L3 §7.1 caps a credential id here; a zero-length one is still a valid lookup key, so both ends are refused. */
 const CREDENTIAL_ID_MAX_BYTES = 1023;
+const EXTENSION_DATA_FLAG = 0x80;
 
 function readFlags(byte: number): AuthDataFlags {
   return {
@@ -23,14 +25,28 @@ function readFlags(byte: number): AuthDataFlags {
   };
 }
 
+/** Whether `bytes` ends at `offset`, or, with extensions flagged, after exactly one extensions map there. */
+function endsCleanly(bytes: Uint8Array<ArrayBuffer>, offset: number, hasExtensions: boolean): boolean {
+  // Undeclared bytes are refused so that no second parser can read another structure from the same input.
+  if (!hasExtensions) return offset === bytes.byteLength;
+  try {
+    const { value, bytesRead } = cborDecodeFirst(bytes.slice(offset));
+    return value instanceof Map && offset + bytesRead === bytes.byteLength;
+  } catch {
+    return false;
+  }
+}
+
 /** Parses authenticator data without judging it. @internal */
 export function parseAuthData(bytes: Uint8Array<ArrayBuffer>): Result<AuthData, AuthDataReason> {
   if (bytes.byteLength < HEADER_BYTES) return err("malformed");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // oxlint-disable-next-line typescript/no-non-null-assertion -- the length check above puts this index in range
-  const flags = readFlags(bytes[FLAGS_OFFSET]!);
+  const flagsByte = bytes[FLAGS_OFFSET]!;
+  const flags = readFlags(flagsByte);
+  const hasExtensions = (flagsByte & EXTENSION_DATA_FLAG) !== 0;
   const base = { rpIdHash: bytes.slice(0, RP_ID_HASH_BYTES), flags, signCount: view.getUint32(SIGN_COUNT_OFFSET, false) };
-  if (!flags.attestedCredentialData) return ok(base);
+  if (!flags.attestedCredentialData) return endsCleanly(bytes, HEADER_BYTES, hasExtensions) ? ok(base) : err("malformed");
 
   if (bytes.byteLength < HEADER_BYTES + AAGUID_BYTES + 2) return err("malformed");
   const idLength = view.getUint16(HEADER_BYTES + AAGUID_BYTES, false);
@@ -47,6 +63,7 @@ export function parseAuthData(bytes: Uint8Array<ArrayBuffer>): Result<AuthData, 
   } catch {
     return err("unsupported-key");
   }
+  if (!endsCleanly(bytes, keyStart + decoded.bytesRead, hasExtensions)) return err("malformed");
 
   return ok({
     ...base,

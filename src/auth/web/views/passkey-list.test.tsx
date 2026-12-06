@@ -7,15 +7,15 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AuthCredential } from "../../types";
-import { authPaths } from "../paths";
-import { accountRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAccountRoutes } from "../routes";
 import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
 import { AUTH_PASSKEY_LIST_ID, PasskeyListView } from "./passkey-list";
 import type { PasskeyListViewProps, PasskeyRow } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ACCOUNT = authPaths(accountRoutes("/account"));
+const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
 
 const CREATED_AT = 1735689600000;
 const USED_AT = 1738368000000;
@@ -193,7 +193,7 @@ describe("PasskeyListView paths", () => {
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
-    const html = await passkeys({ paths: authPaths(accountRoutes("/settings")) });
+    const html = await passkeys({ paths: createAuthPaths(defineAccountRoutes("/settings")) });
     expect(attrOf(html, 'data-ref="credential-rename"', "href")).toBe("/settings/passkeys/c1/edit");
     expect(attrOf(html, 'data-slot="form"', "hx-delete")).toBe("/settings/passkeys/c1");
   });

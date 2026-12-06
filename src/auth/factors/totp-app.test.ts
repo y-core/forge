@@ -56,6 +56,7 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       pending.delete(key);
       return Promise.resolve(ok(taken));
     },
+    peek: (key) => Promise.resolve(ok(pending.get(key) ?? null)),
   };
 
   const store: FactorStore = {
@@ -1007,5 +1008,123 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
       resealed: spy.advances.at(-1)?.resealed,
       fresh: (await build(spy).verifyChallenge(USER_ID, await hotpCode(next, CURRENT + 1), NEXT, caller)).ok,
     }).toEqual({ old: { ok: false, error: "consumed" }, resealed: true, fresh: true });
+  });
+});
+
+describe("createTotpAppFactor — showing a pending enrolment without changing it", () => {
+  const REUSE_MS = 15 * 60_000;
+
+  /** Everything `spy` was asked to write, so a peek can be shown to have written none of it. */
+  const writesOf = (spy: StoreSpy) => ({ removals: spy.removals, origins: spy.origins, advances: spy.advances, spent: spy.spent.size });
+  const NO_WRITES = { removals: [], origins: [], advances: [], spent: 0 };
+
+  it("answers nothing for an account with no row, and writes nothing", async () => {
+    const spy = fakeFactors();
+    expect({ peeked: await build(spy).peekEnrolment(USER_ID, AT), rows: spy.rows, writes: writesOf(spy) }).toEqual({
+      peeked: { ok: true, data: null },
+      rows: [],
+      writes: NO_WRITES,
+    });
+  });
+
+  it("answers the secret and link the enrolment began with, and writes nothing", async () => {
+    const spy = fakeFactors();
+    const begun = await build(spy).beginEnrolment(USER_ID, AT);
+    const before = structuredClone(spy.rows);
+    const peeked = await build(spy).peekEnrolment(USER_ID, AT + 1);
+    expect({ same: peeked.ok && begun.ok && peeked.data?.options, rows: spy.rows, writes: writesOf(spy) }).toEqual({
+      same: begun.ok ? begun.data.options : false,
+      rows: before,
+      writes: NO_WRITES,
+    });
+  });
+
+  it("answers the secret up to the end of its reuse window and nothing from then on, leaving the row as it was", async () => {
+    const spy = fakeFactors();
+    const secret = await enrolled(spy);
+    const before = structuredClone(spy.rows);
+    const inside = await build(spy).peekEnrolment(USER_ID, AT + REUSE_MS - 1);
+    const past = await build(spy).peekEnrolment(USER_ID, AT + REUSE_MS);
+    expect({
+      inside: inside.ok && inside.data !== null && base32Decode((inside.data.options as { secret: string }).secret),
+      past,
+      rows: spy.rows,
+      writes: writesOf(spy),
+    }).toEqual({ inside: secret, past: { ok: true, data: null }, rows: before, writes: NO_WRITES });
+  });
+
+  it("refuses a confirmed enrolment as already enrolled, and an unreadable store as unavailable", async () => {
+    const spy = fakeFactors();
+    await confirmed(spy);
+    const down = fakeFactors();
+    down.store = { ...down.store, find: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find"))) };
+    expect([await build(spy).peekEnrolment(USER_ID, AT), await build(down).peekEnrolment(USER_ID, AT)]).toEqual([
+      { ok: false, error: "already-enrolled" },
+      { ok: false, error: "unavailable" },
+    ]);
+  });
+});
+
+describe("createTotpAppFactor — showing a pending replacement without spending it", () => {
+  const ACTING = new Uint8Array(32).fill(5);
+  const caller = fakeFactorCaller("browser-a", ACTING);
+
+  async function replacing(spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> {
+    const begun = await build(spy).beginReplacement(USER_ID, AT, caller);
+    if (!begun.ok) throw new Error(`replacement refused: ${begun.error}`);
+    return base32Decode((begun.data.options as { secret: string }).secret);
+  }
+
+  const secretOf = (peeked: Awaited<ReturnType<ReturnType<typeof build>["peekReplacement"]>>) =>
+    peeked.ok && peeked.data !== null ? bytesToHex(base32Decode((peeked.data.options as { secret: string }).secret)) : peeked;
+
+  it("refuses a session with no token, answers not-enrolled with no confirmed app, and nothing with nothing pending", async () => {
+    const none = fakeFactors();
+    const settled = fakeFactors();
+    await confirmed(settled);
+    expect([
+      await build(settled).peekReplacement(USER_ID, AT, fakeFactorCaller("browser-a", null)),
+      await build(none).peekReplacement(USER_ID, AT, caller),
+      await build(settled).peekReplacement(USER_ID, AT, caller),
+    ]).toEqual([
+      { ok: false, error: "unavailable" },
+      { ok: false, error: "not-enrolled" },
+      { ok: true, data: null },
+    ]);
+  });
+
+  it("answers the pending secret as often as asked, leaving the entry exactly as it was held", async () => {
+    const spy = fakeFactors();
+    await confirmed(spy);
+    const next = await replacing(spy);
+    const held = structuredClone([...spy.pending]);
+    const peeks = [await build(spy).peekReplacement(USER_ID, AT, caller), await build(spy).peekReplacement(USER_ID, AT + 1, caller)];
+    expect({ peeks: peeks.map(secretOf), pending: [...spy.pending] }).toEqual({ peeks: [bytesToHex(next), bytesToHex(next)], pending: held });
+  });
+
+  it("answers nothing for an entry held for another user under this session's key, or one past its lifetime", async () => {
+    const spy = fakeFactors();
+    await confirmed(spy);
+    await replacing(spy);
+    const lapsed = await build(spy).peekReplacement(USER_ID, AT + 15 * 60_000, caller);
+    const [key, record] = [...spy.pending][0] ?? ["", { challenge: "", sessionId: "" }];
+    spy.pending.set(key, { ...record, userId: uuidv7() });
+    const foreign = await build(spy).peekReplacement(USER_ID, AT, caller);
+    expect([lapsed, foreign]).toEqual([
+      { ok: true, data: null },
+      { ok: true, data: null },
+    ]);
+  });
+
+  it("answers the same secret after a wrong code, and nothing once `maxAttempts` wrong codes spent it", async () => {
+    const spy = fakeFactors();
+    await confirmed(spy);
+    const next = await replacing(spy);
+    const wrong = await wrongCode(next);
+    await build(spy, 2).completeReplacement(USER_ID, wrong, AT, caller);
+    const afterOne = await build(spy, 2).peekReplacement(USER_ID, AT, caller);
+    await build(spy, 2).completeReplacement(USER_ID, wrong, AT, caller);
+    const afterTwo = await build(spy, 2).peekReplacement(USER_ID, AT, caller);
+    expect([secretOf(afterOne), afterTwo]).toEqual([bytesToHex(next), { ok: true, data: null }]);
   });
 });

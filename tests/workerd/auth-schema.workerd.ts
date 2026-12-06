@@ -155,6 +155,7 @@ test.describe("the shipped store adapters against real D1", () => {
         auth_credentials: 0,
         auth_factors: 0,
         auth_identity_links: 0,
+        auth_otp_budget: 0,
         auth_otp_state: 0,
         auth_recovery_codes: 0,
         auth_users: 1,
@@ -388,6 +389,7 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
     "auth_credentials",
     "auth_factors",
     "auth_identity_links",
+    "auth_otp_budget",
     "auth_otp_state",
     "auth_recovery_codes",
     "auth_security_events",
@@ -424,7 +426,10 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
       d1.binding
         .prepare("INSERT INTO auth_identity_links (id, user_id, provider, subject, created_at, updated_at) VALUES (?, ?, 'github', ?, 1, 1)")
         .bind(id(), owner, uuidv7()),
-      d1.binding.prepare("INSERT INTO auth_otp_state (user_id, token, issued_at, expires_at) VALUES (?, 'otp', 1, 2)").bind(owner),
+      d1.binding
+        .prepare("INSERT INTO auth_otp_state (user_id, binding, token, issued_at, expires_at) VALUES (?, ?, 'otp', 1, 2)")
+        .bind(owner, new Uint8Array(32)),
+      d1.binding.prepare("INSERT INTO auth_otp_budget (user_id, last_issued_at) VALUES (?, 1)").bind(owner),
       d1.binding.prepare("INSERT INTO auth_recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, 1)").bind(id(), owner, tokenHash()),
       d1.binding.prepare("INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, 'signed-in', 1)").bind(id(), owner),
       d1.binding

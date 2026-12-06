@@ -38,9 +38,9 @@ import type { AdminUserOutcome } from "../types";
 import type { CredentialStore } from "../types";
 import type { FactorStore } from "../types";
 import type { AUTH_VIEW_GUARDS } from "./resolve";
-import type { accountRoutes } from "./routes";
-import type { adminRoutes } from "./routes";
-import type { authRoutes } from "./routes";
+import type { defineAccountRoutes } from "./routes";
+import type { defineAdminRoutes } from "./routes";
+import type { defineAuthRoutes } from "./routes";
 import type { AdminElevateViewProps } from "./views/types";
 import type { AdminUserEditViewProps } from "./views/types";
 import type { AdminUsersViewProps } from "./views/types";
@@ -67,13 +67,13 @@ export type AuthGuardResolver<Bindings, T> = (c: AppContext<Bindings>) => T | Pr
 export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   /** This request's services, whose one session store the guard resolves the session through, so a demotion or deactivation lands on the next request rather than the next sign-in. */
   readonly services: AuthRequestServicesResolver<Bindings>;
-  /** Where an anonymous request is sent — read off `authPaths`, never written as a literal. */
+  /** Where an anonymous request is sent — read off `createAuthPaths`, never written as a literal. */
   readonly signinPath: string;
   // Required, not optional: a session that owes a second factor is a session that has not finished
   // signing in, and an option that could be left out is a deployment that silently admits one.
   /** Built per request, as the user store is; `requireAuth` asks it whether this identity still owes a factor. */
   readonly factors: AuthGuardResolver<Bindings, Pick<AuthFactorRegistry, "resolve">>;
-  /** Where a session owing a step-up is sent to clear it — read off `authPaths`. */
+  /** Where a session owing a step-up is sent to clear it — read off `createAuthPaths`. */
   readonly stepUpPath: string;
   /** How long a completed step-up satisfies a later demand, in milliseconds. Defaults to `AUTH_STEP_UP_MAX_MS`; `null` and it lasts the session. */
   readonly stepUpMaxAgeMs?: number | null;
@@ -98,9 +98,9 @@ export interface AuthEnrolmentGuardOptions<Bindings = Record<string, unknown>> {
   readonly factors: AuthGuardResolver<Bindings, Pick<AuthFactorRegistry, "resolve">>;
   /** Where a user who still owes an enrolment is sent — spell it `authEnrolmentPaths(paths.auth)`. */
   readonly enrolmentPaths: AuthEnrolmentPaths;
-  /** Where a user who owes a step-up is sent — read off `authPaths`. */
+  /** Where a user who owes a step-up is sent — read off `createAuthPaths`. */
   readonly stepUpPath: string;
-  /** Where a user with nothing outstanding is sent off an enrolment page — read off `authPaths`. */
+  /** Where a user with nothing outstanding is sent off an enrolment page — read off `createAuthPaths`. */
   readonly settledPath: string;
   /** How long a completed step-up satisfies a later demand, in milliseconds. Defaults to `AUTH_STEP_UP_MAX_MS`; `null` and it lasts the session. */
   readonly stepUpMaxAgeMs?: number | null;
@@ -164,8 +164,7 @@ export interface ApprovalOptions<Bindings = Record<string, unknown>> {
   readonly rateLimit: NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>;
   /** The ring a session's approval is signed with, so it holds a digest of the code rather than the code and ends when the code changes. */
   readonly ring: KeyRingResolver<Bindings>;
-  /** A challenge on the prompt, read as the auth forms read theirs; omit it and the prompt renders and verifies none. */
-  readonly turnstile?: Pick<AuthTurnstileOptions<Bindings>, "keys" | "verify"> | undefined;
+  readonly turnstile: AuthTurnstileOptions<Bindings>;
   /** Markup for the prompt in place of `ApprovalView`, receiving exactly the props it does. */
   readonly view?: FC<ApprovalViewProps> | undefined;
 }
@@ -246,13 +245,13 @@ export interface AuthTotpAppOffer<Bindings = Record<string, unknown>> {
   readonly requirement: AuthSecondFactorRequirement;
 }
 
-/** The second factors `authRequestServices` builds, listed and owed in the order written; any one brings recovery codes with it. @public */
+/** The second factors `createAuthRequestServices` builds, listed and owed in the order written; any one brings recovery codes with it. @public */
 export interface AuthSecondFactorOffers<Bindings = Record<string, unknown>> {
   readonly passkey?: AuthPasskeyOffer<Bindings> | undefined;
   readonly "totp-app"?: AuthTotpAppOffer<Bindings> | undefined;
 }
 
-/** What `authRequestServices` needs beyond the stores it builds itself. @public */
+/** What `createAuthRequestServices` needs beyond the stores it builds itself. @public */
 export interface AuthRequestServicesOptions<Bindings = Record<string, unknown>> {
   readonly auth: AuthOptions<Bindings>;
   /** The one client every store this request is built over. */
@@ -307,25 +306,22 @@ export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   readonly signoutClearsSiteData?: boolean | undefined;
   /** Sign-out destroys the session; `keepVisitorData` drops only the auth keys and rotates the id instead. */
   readonly signOut?: { readonly keepVisitorData?: true | undefined } | undefined;
-  /** A challenge on the anonymous forms; omit it and no form renders or verifies one. */
-  readonly turnstile?: AuthTurnstileOptions<Bindings> | undefined;
+  readonly turnstile: AuthTurnstileOptions<Bindings>;
 }
 
-/** An anonymous auth form a Turnstile widget can guard; `resend` is the verify page's ask for another code. @public */
-export type AuthTurnstileFlow = "signin" | "signup" | "verify" | "resend";
+/** An auth form a Turnstile widget guards; `resend` is the verify page's ask for another code. @internal */
+export type AuthTurnstileFlow = "signin" | "signup" | "verify" | "resend" | "emailChange";
 
-/** Where the auth forms read their Turnstile keys and token constraints, and which forms carry a widget. @public */
+/** Where the auth forms and the approval prompt read their Turnstile keys and token constraints. @public */
 export interface AuthTurnstileOptions<Bindings = Record<string, unknown>> {
   /** Replaces the keys `readTurnstileKey` reads per request. */
   readonly keys?:
     | ((c: AppContext<Bindings>) => v.InferOutput<typeof TurnstileConfigSchema> | Promise<v.InferOutput<typeof TurnstileConfigSchema>>)
     | undefined;
-  /** Constraints merged over the defaults — the request's hostname and its `CF-Connecting-IP`; forge binds the action per form itself. */
+  /** Constraints merged over the defaults — the request's hostname and, once the chain trusts Cloudflare headers, its `CF-Connecting-IP`; forge binds the action per form itself. */
   readonly verify?:
     | ((c: AppContext<Bindings>) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction" | "expectedCData">>)
     | undefined;
-  /** The forms guarded. Defaults to every one. */
-  readonly flows?: readonly AuthTurnstileFlow[] | undefined;
 }
 
 /** The secret and constraints one guarded submission is verified against. @internal */
@@ -360,14 +356,14 @@ export type AuthPathMap<routes extends RouteMap> = {
       : never;
 };
 
-/** The href readers `authRoutes` produces, named so a loader can take them as one prop. @public */
-export type AuthEntryPaths<base extends string = string> = AuthPathMap<ReturnType<typeof authRoutes<base>>>;
+/** The href readers `defineAuthRoutes` produces, named so a loader can take them as one prop. @public */
+export type AuthEntryPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAuthRoutes<base>>>;
 
-/** The href readers `accountRoutes` produces, named so a view can take them as one prop. @public */
-export type AuthAccountPaths<base extends string = string> = AuthPathMap<ReturnType<typeof accountRoutes<base>>>;
+/** The href readers `defineAccountRoutes` produces, named so a view can take them as one prop. @public */
+export type AuthAccountPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAccountRoutes<base>>>;
 
-/** The href readers `adminRoutes` produces, named so a view can take them as one prop. @public */
-export type AuthAdminPaths<base extends string = string> = AuthPathMap<ReturnType<typeof adminRoutes<base>>>;
+/** The href readers `defineAdminRoutes` produces, named so a view can take them as one prop. @public */
+export type AuthAdminPaths<base extends string = string> = AuthPathMap<ReturnType<typeof defineAdminRoutes<base>>>;
 
 /** The props each page name's view receives — what a `views` override is held to. @public */
 export interface AuthViewProps {
@@ -473,12 +469,14 @@ export type AuthGuardName =
 
 /** One middleware group of a built auth route map. @public */
 export interface AuthRouteGroup {
-  /** Key path of the group, opening with the builder name — `["auth"]` is `authRoutes`' own level. */
+  /** Key path of the group, opening with the builder name — `["auth"]` is `defineAuthRoutes`' own level. */
   readonly path: readonly string[];
   readonly guards: readonly AuthGuardName[];
   readonly medium: AuthMedium;
   /** Set on a group whose routes exist to clear an owed step-up, which `require-auth` would otherwise lock a session out of. */
   readonly clearsStepUp?: boolean;
+  /** Set on an `admin` group whose routes non-administrators are meant to reach, which `createAuthGuards` otherwise refuses for lacking `require-admin`. */
+  readonly admitsNonAdmins?: boolean;
 }
 
 /** One mandatory/optional assignment the factor matrix crosses an offering with. @internal */
@@ -515,7 +513,7 @@ export type AuthNavContext = RequestContext<any, any>;
 
 /** Options for `authNav`. @public */
 export interface AuthNavOptions {
-  /** Where the sign-out form posts, from `authPaths(...).auth.signout()`; on a request no CSRF policy covers, the link to the confirm page at the same path. */
+  /** Where the sign-out form posts, from `createAuthPaths(...).auth.signout()`; on a request no CSRF policy covers, the link to the confirm page at the same path. */
   readonly signoutPath: string;
   /** Names the slot, for a `NavDefinition` that spells the sign-out slot differently. */
   readonly slot?: string | undefined;

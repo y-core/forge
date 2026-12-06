@@ -6,15 +6,15 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { authPaths } from "../paths";
-import { accountRoutes } from "../routes";
+import { createAuthPaths } from "../paths";
+import { defineAccountRoutes } from "../routes";
 import { attrOf, attrsOf, elementOf, tagOf, textOf } from "../web.fixture";
 import { AUTH_TOTP_ID, TotpEnrolView } from "./totp-enrol";
 import type { TotpEnrolViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
-const ACCOUNT = authPaths(accountRoutes("/account"));
+const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
 
 const SECRET = "JBSWY3DPEHPK3PXP";
 
@@ -209,7 +209,7 @@ describe("TotpEnrolView and a mandatory app", () => {
 
 describe("TotpEnrolView paths", () => {
   it("follows the mount point, so no path in the markup is a literal", async () => {
-    const settings = authPaths(accountRoutes("/settings"));
+    const settings = createAuthPaths(defineAccountRoutes("/settings"));
     expect(attrOf(await totp({ enrolPath: settings.totpEnrol() }), 'data-slot="form"', "action")).toBe("/settings/totp");
     expect(attrOf(await totp({ state: ENROLLED, removePath: settings.totpRemove() }), 'data-slot="form"', "hx-delete")).toBe("/settings/totp");
   });
@@ -222,5 +222,59 @@ describe("TotpEnrolView paths", () => {
   it("heads the two states differently, so a visitor can tell which one they are on", async () => {
     expect(elementOf(await totp(), "h1", 'class="text-xl"')).toBe('<h1 class="text-xl">Add an authenticator app</h1>');
     expect(elementOf(await totp({ state: ENROLLED }), "h1", 'class="text-xl"')).toBe('<h1 class="text-xl">Your authenticator app</h1>');
+  });
+});
+
+describe("TotpEnrolView before a setup has begun", () => {
+  const UNSTARTED = { status: "unstarted", mode: "enrol", beginPath: ACCOUNT.totpBegin() } as const;
+  const REPLACE = { status: "unstarted", mode: "replace", beginPath: ACCOUNT.totpReplaceBegin() } as const;
+
+  it("offers one button that posts to the begin path with its token, and no secret, link, notice or code field", async () => {
+    const html = await totp({ state: UNSTARTED });
+    expect({
+      heading: textOf(html, "h1", 'class="text-xl"'),
+      says: textOf(html, "span", 'data-ref="totp-unstarted"'),
+      button: textOf(html, "button", 'data-ref="totp-begin"'),
+      posts: attrOf(html, 'data-slot="form"', "action"),
+      token: attrOf(html, 'data-slot="form-csrf"', "value"),
+      absent: [
+        elementOf(html, "code", 'data-ref="totp-secret"'),
+        elementOf(html, "code", 'data-ref="totp-uri"'),
+        elementOf(html, "span", 'data-ref="totp-once"'),
+        tagOf(html, 'name="code"'),
+      ],
+    }).toEqual({
+      heading: "Add an authenticator app",
+      says: "Setting it up shows a secret to store in your app, then asks for a code from it.",
+      button: "Set up authenticator app",
+      posts: "/account/totp/begin",
+      token: "csrf-1",
+      absent: ["", "", "", ""],
+    });
+  });
+
+  it("names the replacement, and that the current app keeps working, while a replacement has not begun", async () => {
+    const html = await totp({ state: REPLACE });
+    expect({
+      heading: textOf(html, "h1", 'class="text-xl"'),
+      keeps: textOf(html, "span", 'data-ref="totp-replacing"'),
+      button: textOf(html, "button", 'data-ref="totp-begin"'),
+      posts: attrOf(html, 'data-slot="form"', "action"),
+    }).toEqual({
+      heading: "Replace your authenticator app",
+      keeps: "Your current app keeps working until you confirm a code from the new one.",
+      button: "Set up the new app",
+      posts: "/account/totp/replace/begin",
+    });
+  });
+
+  it("states a page error and a setup to restart each in its own alert, and neither until there is one", async () => {
+    const both = await totp({ state: UNSTARTED, error: "Your app was removed.", fieldError: "That setup expired." });
+    const neither = await totp({ state: UNSTARTED });
+    expect({
+      error: textOf(elementOf(both, "div", 'data-ref="totp-error"'), "div", 'data-slot="alert-description"'),
+      restart: textOf(elementOf(both, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"'),
+      quiet: [elementOf(neither, "div", 'data-ref="totp-error"'), elementOf(neither, "div", 'data-ref="totp-restart"')],
+    }).toEqual({ error: "Your app was removed.", restart: "That setup expired.", quiet: ["", ""] });
   });
 });

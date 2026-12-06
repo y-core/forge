@@ -9,13 +9,13 @@ index 676286ed..470e86e2 100644
 +### Flagging slow requests
 +
 +`slowRequestLog({ thresholdMs })` writes one `request.slow` record at `warn` through the request logger when a request takes `thresholdMs`
-+milliseconds or longer. It carries `method`, `url` and `duration` in milliseconds. Register it after `requestLogger`; with no request logger set it
++milliseconds or longer. It carries `method`, `url` and `duration` in milliseconds. Register it after `createRequestLogger`; with no request logger set it
 +writes nothing.
 +
 +```ts
-+import { consoleChannel, requestLogger, slowRequestLog } from "@y-core/forge/logging";
++import { createConsoleChannel, createRequestLogger, slowRequestLog } from "@y-core/forge/logging";
 +
-+app.use("*", requestLogger<AppEnv>({ channels: () => [consoleChannel()] }));
++app.use("*", createRequestLogger<AppEnv>({ channels: () => [createConsoleChannel()] }));
 +app.use("*", slowRequestLog({ thresholdMs: 1_000 }));
 +```
 +
@@ -30,7 +30,7 @@ index dd0f755e..1e8983dd 100644
 --- a/src/logging/mod.ts
 +++ b/src/logging/mod.ts
 @@ -6,6 +6,7 @@ export { DEFAULT_LOG_REDACTION, defineLogRedaction } from "./redact";
- export { requestLog, requestLogger } from "./request-logger";
+ export { requestLog, createRequestLogger } from "./request-logger";
  export type { SerializedError } from "./types";
  export { serializeError } from "./serialize-error";
 +export { slowRequestLog } from "./slow-request-log";
@@ -54,7 +54,7 @@ index 00000000..0863ca9e
 +
 +import { Forge } from "../app/forge-app";
 +import { mapHandler } from "../testing/route";
-+import { requestLogger } from "./request-logger";
++import { createRequestLogger } from "./request-logger";
 +import { slowRequestLog } from "./slow-request-log";
 +import type { LogChannel, LogRecord } from "./types";
 +
@@ -62,7 +62,7 @@ index 00000000..0863ca9e
 +  const records: LogRecord[] = [];
 +  const channel: LogChannel = { write: (record) => void records.push(record) };
 +  const app = new Forge();
-+  if (withLogger) app.use("*", requestLogger({ channels: () => [channel] }));
++  if (withLogger) app.use("*", createRequestLogger({ channels: () => [channel] }));
 +  app.use("*", slowRequestLog({ thresholdMs }));
 +  mapHandler(app, "GET", "/search", () => new Response("ok"));
 +  return { app, records };

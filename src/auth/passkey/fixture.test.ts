@@ -56,6 +56,25 @@ describe("fakeAuthenticatorData", () => {
     expect(base64urlEncode(bytes.subarray(0, 32))).toBe(base64urlEncode(await sha256(RP_ID)));
     expect([...bytes.subarray(32)]).toEqual([PASSKEY_FLAG.up, 255, 255, 255, 255]);
   });
+
+  it("writes the extensions map last, after the header or the attested key, and leaves the flags as given", async () => {
+    const extensions = new Map([["credProtect", 2]]);
+    const headerOnly = await fakeAuthenticatorData({ rpId: RP_ID, flags: PASSKEY_FLAG.up, extensions });
+    expect(headerOnly[32]).toBe(PASSKEY_FLAG.up);
+    expect(cborDecodeFirst(headerOnly.slice(37))).toEqual({ value: extensions, bytesRead: headerOnly.byteLength - 37 });
+
+    const key = await createPasskeyKeyPair(-7);
+    const attested = await fakeAuthenticatorData({
+      rpId: RP_ID,
+      flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at | PASSKEY_FLAG.ed,
+      credentialId: CREDENTIAL_ID,
+      cosePublicKey: key.cosePublicKey,
+      extensions,
+    });
+    const keyEnd = 37 + 16 + 2 + CREDENTIAL_ID.byteLength + key.cosePublicKey.byteLength;
+    expect(base64urlEncode(attested.slice(keyEnd - key.cosePublicKey.byteLength, keyEnd))).toBe(base64urlEncode(key.cosePublicKey));
+    expect(cborDecodeFirst(attested.slice(keyEnd))).toEqual({ value: extensions, bytesRead: attested.byteLength - keyEnd });
+  });
 });
 
 describe("fakePasskeyRegistration and fakePasskeyAssertion", () => {

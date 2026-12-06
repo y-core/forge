@@ -199,13 +199,71 @@ function bindingSchema(name, methods, label, options = {}) {
   return v.object({ [name]: bindingEntry({ name, methods, label, optional: options.optional }) });
 }
 
+// src/logging/log-key.ts
+var SEGMENT_BOUNDARY = /[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u;
+function normalizeLogKey(key) {
+  return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
+}
+var ACRONYM_BEFORE_LOWER = /(?<!\p{Lu})\p{Lu}{2,}(?=\p{Ll})/gu;
+function logKeySegments(key) {
+  const segments = new Set(
+    key.split(SEGMENT_BOUNDARY).filter((segment) => segment !== "").map((segment) => segment.toLowerCase())
+  );
+  for (const [run] of key.matchAll(ACRONYM_BEFORE_LOWER)) segments.add(run.toLowerCase());
+  return [...segments];
+}
+
 // src/logging/log-value.ts
+var URL_KEY_SEGMENTS = /* @__PURE__ */ new Set(["url", "href", "location", "referer", "referrer"]);
+var RELATIVE_BASE = "http://log.invalid";
+var RELATIVE_BASE_HOST = "log.invalid";
+function isUrlKey(key) {
+  return logKeySegments(key).some(
+    (segment) => URL_KEY_SEGMENTS.has(segment) || segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1))
+  );
+}
 function logSafeUrl(url) {
-  return `${url.origin}${url.pathname}`;
+  return `${url.origin === "null" ? url.protocol : url.origin}${url.pathname}`;
+}
+function hasDroppableParts(url) {
+  return url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "";
+}
+function narrowRelative(value) {
+  if (!URL.canParse(value, RELATIVE_BASE)) return value;
+  const url = new URL(value, RELATIVE_BASE);
+  if (!hasDroppableParts(url)) return value;
+  return url.host === RELATIVE_BASE_HOST ? url.pathname : `//${url.host}${url.pathname}`;
+}
+function isRelativeReference(value) {
+  for (const char of value) if (char > " ") return char === "/" || char === "\\";
+  return false;
+}
+function narrowUrlString(value) {
+  if (isRelativeReference(value)) return narrowRelative(value);
+  if (!URL.canParse(value)) return value;
+  const url = new URL(value);
+  return hasDroppableParts(url) ? logSafeUrl(url) : value;
+}
+function logSafeUrlString(key, value) {
+  return isUrlKey(key) ? narrowUrlString(value) : value;
+}
+function narrowUrlItems(items) {
+  return items.map((item) => {
+    if (typeof item === "string") return narrowUrlString(item);
+    if (item instanceof URL) return logSafeUrl(item);
+    return Array.isArray(item) ? narrowUrlItems(item) : item;
+  });
+}
+function resolveToJson(item, index) {
+  const toJson = item instanceof URL ? void 0 : item?.toJSON;
+  const resolved = typeof toJson === "function" ? toJson.call(item, String(index)) : item;
+  return Array.isArray(resolved) ? resolved.map(resolveToJson) : resolved;
 }
 function urlNarrowing(key, value) {
   const held = this?.[key];
-  return held instanceof URL ? logSafeUrl(held) : value;
+  if (held instanceof URL) return logSafeUrl(held);
+  if (Array.isArray(value) && isUrlKey(key)) return narrowUrlItems(value.map(resolveToJson));
+  return typeof value === "string" ? logSafeUrlString(key, value) : value;
 }
 
 // src/logging/types.ts
@@ -215,7 +273,7 @@ function levelAtLeast(level, min) {
 }
 
 // src/logging/channels.ts
-function consoleChannel() {
+function createConsoleChannel() {
   return {
     write(record) {
       const { data, ...rest } = record;
@@ -246,12 +304,17 @@ function cloneLogValue(value, decide) {
         Object.entries(input).flatMap(([key, val]) => {
           const verdict2 = decide(key);
           if (verdict2 === "remove") return [];
-          return [[key, verdict2 === "mask" ? LOG_REDACTED : walk(val)]];
+          return [[key, verdict2 === "mask" ? LOG_REDACTED : field(key, val)]];
         })
       );
     } finally {
       openPath.delete(input);
     }
+  }
+  function field(key, input) {
+    const walked = walk(input);
+    if (Array.isArray(walked) && isUrlKey(key)) return narrowUrlItems(walked);
+    return typeof walked === "string" ? logSafeUrlString(key, walked) : walked;
   }
   return walk(value);
 }
@@ -278,6 +341,7 @@ var BUILT_IN_STEMS = [
   "privatekey",
   "credential",
   "signature",
+  "hmac",
   "otp",
   "body",
   "payload",
@@ -285,31 +349,62 @@ var BUILT_IN_STEMS = [
   "authorization",
   "bearer",
   "cookie",
-  "session"
+  "session",
+  "sessid",
+  "csrf",
+  "recoverycode",
+  "assertion",
+  "clientdatajson",
+  "sid",
+  "jwt",
+  "ip",
+  "pin",
+  "mac",
+  "sig",
+  "auth",
+  "ipv"
 ];
 var ESCAPE = /[.*+?^${}()|[\]\\]/g;
-function normalizeLogKey(key) {
-  return key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
+var WORD = /^[\p{L}\p{N}]+$/u;
+var SEGMENT_STEMS = /* @__PURE__ */ new Set(["auth", "key"]);
+var SUBSTRING_STEMS = /* @__PURE__ */ new Set(["otp"]);
+function bySegment(raw, normalized) {
+  if (!WORD.test(normalized) || SUBSTRING_STEMS.has(normalized)) return false;
+  const segments = logKeySegments(raw);
+  if (segments.length !== 1 || segments[0] !== normalized) return false;
+  return normalized.length <= 3 || SEGMENT_STEMS.has(normalized);
 }
 function usableStems(stems) {
-  return stems.map((stem) => normalizeLogKey(stem)).filter((stem) => stem !== "");
+  return stems.map((raw) => ({ raw, normalized: normalizeLogKey(raw) })).filter(({ normalized }) => normalized !== "").map(({ raw, normalized }) => ({ normalized, bySegment: bySegment(raw, normalized) }));
 }
 function alternation(stems) {
+  if (stems.length === 0) return null;
   return new RegExp(stems.map((stem) => stem.replace(ESCAPE, "\\$&")).join("|"));
+}
+function matcher(stems) {
+  return {
+    substring: alternation(stems.filter((stem) => !stem.bySegment).map((stem) => stem.normalized)),
+    segments: new Set(stems.filter((stem) => stem.bySegment).map((stem) => stem.normalized))
+  };
+}
+function matches(keyMatcher, normalized, segments) {
+  if (keyMatcher.substring?.test(normalized) === true) return true;
+  return segments.some((segment) => keyMatcher.segments.has(segment) || segment.endsWith("s") && keyMatcher.segments.has(segment.slice(0, -1)));
 }
 function defineLogRedaction(options) {
   const allow = usableStems(options?.allow ?? []);
   return {
     mode: options?.mode ?? "mask",
-    deny: alternation([...BUILT_IN_STEMS, ...usableStems(options?.also ?? [])]),
-    allow: allow.length > 0 ? alternation(allow) : null
+    deny: matcher(usableStems([...BUILT_IN_STEMS, ...options?.also ?? []])),
+    allow: allow.length > 0 ? matcher(allow) : null
   };
 }
 var DEFAULT_LOG_REDACTION = defineLogRedaction();
 function verdict(key, policy) {
   const normalized = normalizeLogKey(key);
-  if (policy.allow?.test(normalized) === true) return "keep";
-  return policy.deny.test(normalized) ? policy.mode : "keep";
+  const segments = logKeySegments(key);
+  if (policy.allow !== null && matches(policy.allow, normalized, segments)) return "keep";
+  return matches(policy.deny, normalized, segments) ? policy.mode : "keep";
 }
 function applyLogRedaction(data, policy) {
   return cloneLogValue(data, (key) => verdict(key, policy));
@@ -343,7 +438,7 @@ function reportChannelError(error) {
 }
 function createLogger(prefix, options) {
   const core = {
-    channels: options?.channels ?? [consoleChannel()],
+    channels: options?.channels ?? [createConsoleChannel()],
     pending: [],
     onChannelError: options?.onChannelError ?? reportChannelError,
     redact: options?.redact === REDACTION_OFF ? null : options?.redact ?? DEFAULT_LOG_REDACTION
@@ -790,7 +885,7 @@ function watched(session) {
     refused: () => failed && !answered
   };
 }
-function d1Sessions(options) {
+function createD1Sessions(options) {
   return async (context, next) => {
     const c = getAppContext(context);
     const db = options.binding(c);
@@ -947,10 +1042,10 @@ function schemaHealthCheckFrom(binding, memo, now) {
     return (await memo.read(db, c.env, now(), false)).state !== "mismatch";
   };
 }
-function schemaHealthCheck(binding, options = {}) {
+function createSchemaHealthCheck(binding, options = {}) {
   return schemaHealthCheckFrom(binding, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS), options.now ?? Date.now);
 }
-function schemaHealthMonitor(options) {
+function createSchemaHealthMonitor(options) {
   return schemaHealthMonitorFrom(options, createSchemaHealthMemo(options.recheckMs ?? SCHEMA_RECHECK_MS));
 }
 function schemaHealthMonitorFrom(options, memo) {
@@ -1050,16 +1145,16 @@ export {
   classifyD1Error,
   compareCodePoints,
   createD1Client,
+  createD1Sessions,
   createRowLoader,
+  createSchemaHealthCheck,
+  createSchemaHealthMonitor,
   createUuidv7,
   createUuidv7Bytes,
-  d1Sessions,
   defineD1Binding,
   isSqlFragment,
   requireRowsWritten,
   resolveD1Client,
-  schemaHealthCheck,
-  schemaHealthMonitor,
   sql,
   uuidFromBytes,
   uuidToBytes,

@@ -137,7 +137,7 @@ describe("createLogger", () => {
     await expect(log.flush()).resolves.toBeUndefined();
   });
 
-  it("uses consoleChannel by default when no channels provided", () => {
+  it("uses createConsoleChannel by default when no channels provided", () => {
     const log = createLogger("default-ch");
     log.info("check default");
     expect(captured).toHaveLength(1);
@@ -569,7 +569,7 @@ describe("createLogger — a throwing onChannelError", () => {
 });
 
 describe("createLogger — the default channel-error reporter", () => {
-  it("writes one structured console.error line in the consoleChannel record shape", async () => {
+  it("writes one structured console.error line in the createConsoleChannel record shape", async () => {
     const boom = new Error("kv down");
     const log = createLogger("svc", { channels: [failingChannel(boom)] });
 
@@ -652,7 +652,7 @@ describe("createLogger — child() inherits the error surface", () => {
   });
 });
 
-// Throws *synchronously*, as `consoleChannel` does on cyclic `data` — no promise to observe.
+// Throws *synchronously*, as `createConsoleChannel` does on cyclic `data` — no promise to observe.
 function throwingChannel(error: unknown): LogChannel {
   return {
     write: () => {
@@ -855,8 +855,29 @@ describe("createLogger — redaction is logger-wide and on by default", () => {
   });
 });
 
-// Every case here reaches `dispatch` through caller-supplied code that throws, which before the
-// redaction pass could only throw inside a channel write — where the fan-out's guard caught it.
+describe("createLogger — a URL string under a URL key on a third-party channel", () => {
+  const data = { url: "https://h.example/cb?token=abc" };
+
+  function capture(): { records: LogRecord[]; channel: LogChannel } {
+    const records: LogRecord[] = [];
+    return { records, channel: { write: (r) => void records.push(r) } };
+  }
+
+  it("arrives narrowed while redaction is on", () => {
+    const { records, channel } = capture();
+    createLogger("t", { channels: [channel] }).info("x", data);
+    expect(records[0]!.data).toStrictEqual({ url: "https://h.example/cb" });
+  });
+
+  it("arrives as logged under allow-unredacted-logs, as STRUCTURED_LOGGING.md §2h states", () => {
+    const { records, channel } = capture();
+    createLogger("t", { channels: [channel], redact: "allow-unredacted-logs" }).info("x", data);
+    expect(records[0]!.data).toStrictEqual({ url: "https://h.example/cb?token=abc" });
+  });
+});
+
+// Every case here throws in caller-supplied code during the redaction pass, outside any channel
+// write, so the fan-out's per-channel guard does not catch it.
 describe("createLogger — a record whose data cannot be redacted", () => {
   function capture(): { records: LogRecord[]; channel: LogChannel } {
     const records: LogRecord[] = [];

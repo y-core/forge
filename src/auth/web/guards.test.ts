@@ -16,14 +16,14 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import { bytesToHex } from "../../crypto/primitives/mod";
 import { requestLog } from "../../logging/request-logger";
 import { ok } from "../../result/result";
-import { originProtection } from "../../security/cop";
+import { createOriginProtection } from "../../security/cop";
 import { routeKeySuffix } from "../../security/rate-limit";
 import { createRefusalAnswer } from "../../security/refusal";
 import { requestIdCtx } from "../../security/request-id";
 import type { RateLimit, RateLimitOptions } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
 import { createSignedCookie } from "../../session/cookie";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { fakeAuthD1 } from "../../testing/auth-fakes";
 import { createTestContext, nullLogger } from "../../testing/context";
@@ -67,9 +67,9 @@ import {
   markAuthStepUp,
   NO_SESSION,
 } from "./identity";
-import { authEnrolmentPaths, authPaths } from "./paths";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
-import { authRequestServices } from "./services";
+import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { defineAccountRoutes, defineAdminRoutes, AUTH_ROUTE_GROUPS, defineAuthRoutes } from "./routes";
+import { createAuthRequestServices } from "./services";
 import type { AuthGuardChainOptions, AuthIdentity, AuthRequestServicesResolver } from "./types";
 import {
   approvedSession,
@@ -85,10 +85,12 @@ import {
   fakeWebRing,
 } from "./web.fixture";
 
-const authMap = authRoutes("/auth");
-const accountMap = accountRoutes("/account");
-const adminMap = adminRoutes("/admin");
-const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+const authMap = defineAuthRoutes("/auth");
+const accountMap = defineAccountRoutes("/account");
+const adminMap = defineAdminRoutes("/admin");
+/** An account map with no nested map, so a table naming `account` alone covers every route it holds. */
+const flatAccountMap = route("/account", { passkeys: get("/passkeys") });
+const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
@@ -101,6 +103,7 @@ function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
     deactivatedAt: null,
     createdAt: 1,
     updatedAt: 1,
+    emailChangeRequestedAt: null,
     ...overrides,
   };
 }
@@ -168,7 +171,7 @@ interface SessionSeed {
 /** A `Forge` app with session middleware, a seeded session, `guards`, and one handler per guarded path. */
 function guardedApp(guards: readonly Parameters<Forge["use"]>[1][], seed: SessionSeed = {}): Forge {
   const app = new Forge();
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     const session = sessionCtx.get(context);
     if (seed.userId !== undefined) {
@@ -228,6 +231,20 @@ describe("requireAuth", () => {
     const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
     const res = await app.request("/account/passkeys", { method: "DELETE", headers: { "HX-Request": "true" } });
     expect({ ...locationOf(res), redirect: res.headers.get("hx-redirect") }).toEqual({ status: 204, location: null, redirect: "/auth/signin" });
+  });
+
+  it("varies the HX-Redirect answer and the plain redirect to sign-in on HX-Request", async () => {
+    const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
+    const answers = await Promise.all(
+      [{ "HX-Request": "true" }, {}].map(async (headers) => {
+        const res = await app.request("/account/passkeys", { headers });
+        return { status: res.status, vary: res.headers.get("vary") };
+      }),
+    );
+    expect(answers).toEqual([
+      { status: 204, vary: "hx-request" },
+      { status: 302, vary: "hx-request" },
+    ]);
   });
 
   it("records the page an htmx GET was sent from as the return-to, not the fragment endpoint it asked", async () => {
@@ -479,7 +496,7 @@ async function statementsOfSignedInRequest(
   const signedInAt = 1_000_000;
   let issuedBefore = 0;
   const app = new Forge();
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     if (request.signedIn !== false) {
       await establishAuthSession(sessionCtx.get(context), sessions, userId, signedInAt, signedInAt, { kind: "email-otp", steppedUp: true });
@@ -1633,6 +1650,7 @@ describe("createAuthGuards", () => {
     const { guards: groups } = createAuthGuards({
       ...chain,
       approval: fakeApproval(),
+      routes: { account: flatAccountMap },
       groups: [{ path: ["account"], guards: ["require-approval"], medium: "html" }],
     });
     expect(groups.map((group) => group.guards?.length)).toEqual([1]);
@@ -1641,7 +1659,7 @@ describe("createAuthGuards", () => {
   /** An app running every stack `options` wires, over a session signed in as `u1` unless anonymous, and approved when asked. */
   function elevateApp(options: Partial<AuthGuardChainOptions>, seed: { readonly approved?: boolean; readonly anonymous?: boolean } = {}): Forge {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     app.use("*", async (context, next) => {
       if (seed.anonymous !== true)
         await establishAuthSession(sessionCtx.get(context), guardSeeder, "u1", Date.now(), Date.now(), { kind: "email-otp" });
@@ -1673,7 +1691,7 @@ describe("createAuthGuards", () => {
   it("ends an approval with the sign-out it was granted under: the pre-sign-out cookie, replayed, is sent to sign-in by `require-auth`", async () => {
     const sessions = fakeAuthSessionStore([fakeAuthUser()]);
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     for (const group of createAuthGuards({ ...chain, auth: guardOptions(sessions), approval: fakeApproval() }).guards) {
       app.use([...group.paths], ...(group.guards ?? []));
     }
@@ -1704,7 +1722,7 @@ describe("createAuthGuards", () => {
   /** An app running every stack `options` wires, over a fresh session signed in as `u1`, with the admin user list behind it. */
   function adminListApp(options: Partial<AuthGuardChainOptions>): Forge {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     app.use("*", async (context, next) => {
       const session = sessionCtx.get(context);
       const now = Date.now();
@@ -1758,7 +1776,7 @@ describe("createAuthGuards", () => {
     function tableApp(stepUpAt: number | null) {
       const reached: string[] = [];
       const app = new Forge(nullLogger);
-      app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+      app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
       app.use("*", async (context, next) => {
         const session = sessionCtx.get(context);
         const signedInAt = Date.now() - 7_200_000;
@@ -1817,7 +1835,13 @@ describe("createAuthGuards", () => {
   });
 
   it("wires a group of `resolve-auth` alone, which needs no `require-auth` before it", () => {
-    expect(() => createAuthGuards({ ...chain, groups: [{ path: ["account"], guards: ["resolve-auth"], medium: "html" }] })).not.toThrow();
+    expect(() =>
+      createAuthGuards({
+        ...chain,
+        routes: { account: flatAccountMap },
+        groups: [{ path: ["account"], guards: ["resolve-auth"], medium: "html" }],
+      }),
+    ).not.toThrow();
   });
 
   // The option this replaces could only be checked for presence, which a middleware other than the
@@ -1843,7 +1867,18 @@ describe("createAuthGuards", () => {
   it("registers a nested group's own leaves only, so a shared guard never runs twice", () => {
     const { guards: groups } = createAuthGuards(chain);
     const enrol = groups.find((group) => group.paths.includes("/auth/enrol/passkey"));
-    expect(enrol?.paths).toEqual(["/auth/enrol/passkey", "/auth/enrol/totp"]);
+    expect(enrol?.paths).toEqual(["/auth/enrol/passkey", "/auth/enrol/totp", "/auth/enrol/totp/begin"]);
+  });
+
+  it("puts both account begin routes in the account group, behind its fresh step-up", () => {
+    const { guards: groups } = createAuthGuards(chain);
+    const account = groups.find((group) => group.paths.includes("/account/totp/begin"));
+    expect({
+      replaceBeginHere: account?.paths.includes("/account/totp/replace/begin"),
+      sameAsPasskeys: account === groups.find((group) => group.paths.includes("/account/passkeys")),
+      guards: account?.guards?.length,
+      fresh: AUTH_ROUTE_GROUPS.find((group) => group.path.join(".") === "account")?.guards.includes("require-fresh-step-up"),
+    }).toEqual({ replaceBeginHere: true, sameAsPasskeys: true, guards: 3, fresh: true });
   });
 
   // The admin map specifically: `admin.users` carries every guard standing between a session and an
@@ -1863,7 +1898,7 @@ describe("createAuthGuards", () => {
   it("still skips a group that declares no guard and has no map, which is not a wiring error", () => {
     const { guards: groups } = createAuthGuards({
       ...chain,
-      routes: { account: accountMap },
+      routes: { account: flatAccountMap },
       groups: [
         { path: ["admin"], guards: [], medium: "html" },
         { path: ["account"], guards: ["require-auth"], medium: "html" },
@@ -1880,6 +1915,77 @@ describe("createAuthGuards", () => {
     ).toThrow("createAuthGuards: group `admin` declares 1 guards but its `routes` map holds no route of its own");
   });
 
+  describe("every route under `auth`, `account` and `admin` falls in a group, and every admin route in an admin-gated one", () => {
+    const withReports = { ...adminMap, ...route("/admin", { reports: get("/reports") }) };
+
+    it("throws on an own leaf in the shipped `admin` group, which lists no `require-admin`, naming the route", () => {
+      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports } })).toThrow(
+        "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
+      );
+    });
+
+    for (const [builder, base] of [
+      ["auth", authMap],
+      ["account", accountMap],
+      ["admin", adminMap],
+    ] as const) {
+      it(`throws on a nested map under \`${builder}\` that no group names, naming the route and the group to add`, () => {
+        const routes = { ...chain.routes, [builder]: { ...base, ...route(`/${builder}`, { extra: { list: get("/extra") } }) } };
+        expect(() => createAuthGuards({ ...chain, routes })).toThrow(
+          `createAuthGuards: the route \`${builder}.extra.list\` (\`/${builder}/extra\`) sits in \`${builder}.extra\`, which no group in the table names, so it would mount with no guard at all — add a group with \`path: ["${builder}","extra"]\` to \`groups\`, or move the route into a grouped map.`,
+        );
+      });
+    }
+
+    it("registers the same admin leaf in a group that sets `admitsNonAdmins`", () => {
+      const groups = AUTH_ROUTE_GROUPS.map((group) =>
+        group.path.join(".") === "admin" ? { ...group, guards: ["require-auth" as const], admitsNonAdmins: true } : group,
+      );
+      const { guards } = createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports }, groups });
+      expect(guards.find((group) => group.paths.includes("/admin/reports"))?.guards).toHaveLength(1);
+    });
+
+    it("throws on the same admin leaf in a group setting `admitsNonAdmins: false`, which records no intent to admit", () => {
+      const groups = AUTH_ROUTE_GROUPS.map((group) => (group.path.join(".") === "admin" ? { ...group, admitsNonAdmins: false } : group));
+      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin: withReports }, groups })).toThrow(
+        "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
+      );
+    });
+
+    it("names the first own leaf of an admin map holding two", () => {
+      const admin = { ...adminMap, ...route("/admin", { reports: get("/reports"), audit: get("/audit") }) };
+      expect(() => createAuthGuards({ ...chain, routes: { ...chain.routes, admin } })).toThrow(
+        "createAuthGuards: the admin route `admin.reports` (`/admin/reports`) falls in group `admin`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `admin` if non-administrators are meant to.",
+      );
+    });
+
+    for (const [builder, base] of [
+      ["auth", authMap],
+      ["account", accountMap],
+    ] as const) {
+      it(`registers an own leaf under \`${builder}\` in its shipped group, which needs no \`require-admin\``, () => {
+        const routes = { ...chain.routes, [builder]: { ...base, ...route(`/${builder}`, { reports: get("/reports") }) } };
+        const { guards } = createAuthGuards({ ...chain, routes });
+        expect(guards.filter((group) => group.paths.includes(`/${builder}/reports`))).toHaveLength(1);
+      });
+    }
+
+    it("registers an `admin` map holding only nested maps under a table naming no `admin` group", () => {
+      const groups = AUTH_ROUTE_GROUPS.filter((group) => group.path.join(".") !== "admin");
+      expect(() => createAuthGuards({ ...chain, groups })).not.toThrow();
+    });
+
+    it("registers `admin.elevate`, which `require-approval` gates in place of `require-admin`", () => {
+      const elevate = AUTH_ROUTE_GROUPS.filter((group) => group.path.join(".") === "admin.elevate");
+      const { guards } = createAuthGuards({ ...chain, routes: { admin: { elevate: adminMap.elevate } }, groups: elevate });
+      expect(guards.flatMap((group) => group.paths)).toEqual(["/admin/elevate"]);
+    });
+
+    it("registers the shipped table over the shipped maps", () => {
+      expect(() => createAuthGuards(chain)).not.toThrow();
+    });
+  });
+
   it("throws when a mutating group is wired with no origin policy, rather than accepting a cross-site POST", () => {
     expect(() => createAuthGuards(chainWithoutOrigin)).toThrow(
       "createAuthGuards: group `auth` answers a state-changing method but no `origin` policy was passed",
@@ -1888,7 +1994,7 @@ describe("createAuthGuards", () => {
 
   it("hands each group its own medium down, so the JSON ceremony refuses in JSON while an HTML group still redirects", async () => {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     for (const group of createAuthGuards(chain).guards) app.use([...group.paths], ...(group.guards ?? []));
     mapHandler(app, "POST", "/auth/enrol/passkey/register/finish", () => new Response("finished"));
     mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
@@ -2217,9 +2323,9 @@ describe("createAuthGuards", () => {
 
   it("checks a mutating request's origin while leaving the safe method on the same path reachable", async () => {
     const app = new Forge();
-    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     for (const group of createAuthGuards(chain).guards) {
-      if (group.origin) app.use([...group.paths], originProtection(group.origin));
+      if (group.origin) app.use([...group.paths], createOriginProtection(group.origin));
       if (group.guards) app.use([...group.paths], ...group.guards);
     }
     mapHandler(app, "POST", "/auth/signin", () => new Response("signed in"));
@@ -2236,7 +2342,11 @@ describe("createAuthGuards", () => {
     expect(await page.text()).toBe("sign-in page");
   });
   it("stamps one URL per leaf of every route map under a non-default mount, nested and unguarded groups included, on every group it emits", () => {
-    const members = { auth: authRoutes("/members"), account: accountRoutes("/members/account"), admin: adminRoutes("/members/admin") };
+    const members = {
+      auth: defineAuthRoutes("/members"),
+      account: defineAccountRoutes("/members/account"),
+      admin: defineAdminRoutes("/members/admin"),
+    };
     const auth = [
       "/signin",
       "/signup",
@@ -2247,9 +2357,18 @@ describe("createAuthGuards", () => {
       "/verify/passkey/begin",
       "/verify/passkey/finish",
     ];
-    const enrol = ["/enrol/passkey", "/enrol/totp", "/enrol/passkey/register/begin", "/enrol/passkey/register/finish"];
+    const enrol = ["/enrol/passkey", "/enrol/totp", "/enrol/totp/begin", "/enrol/passkey/register/begin", "/enrol/passkey/register/finish"];
     const account = ["/passkeys", "/passkeys/new", "/passkeys/register/begin", "/passkeys/register/finish", "/passkeys/id", "/passkeys/id/edit"];
-    const accountRest = ["/totp", "/totp/replace", "/factors", "/recovery-codes", "/recovery-codes/confirm", "/email-change"];
+    const accountRest = [
+      "/totp",
+      "/totp/begin",
+      "/totp/replace",
+      "/totp/replace/begin",
+      "/factors",
+      "/recovery-codes",
+      "/recovery-codes/confirm",
+      "/email-change",
+    ];
     const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others"];
     const admin = ["/users", "/users/id", "/users/id/edit", "/users/id/factors", "/users/id/factors/reset", "/elevate"];
 
@@ -2265,9 +2384,12 @@ describe("createAuthGuards", () => {
   });
 
   describe("the URLs its groups ask the csrf policy to cover, judged when applyMiddlewareChain registers it", () => {
-    const ownGroup = [{ path: ["auth"], guards: ["resolve-auth" as const], medium: "html" as const }];
+    const ownGroup = [
+      { path: ["auth"], guards: ["resolve-auth" as const], medium: "html" as const },
+      { path: ["account"], guards: [], medium: "html" as const },
+    ];
 
-    /** Registers the guards for an `/auth/signin` group beside an ungrouped map of `leaves` under `basePath`, under a csrf policy skipping `exclude`. */
+    /** Registers the guards for an `/auth/signin` group beside a guard-less map of `leaves` under `basePath`, under a csrf policy skipping `exclude`. */
     function register(basePath: string, leaves: Record<string, ReturnType<typeof get>>, exclude: readonly string[]): void {
       const routes = { auth: route("/auth", { signin: get("/signin") }), account: route(basePath, leaves) };
       applyMiddlewareChain(new Forge(), {
@@ -2381,7 +2503,7 @@ describe("createAuthGuards", () => {
     }
 
     function servicesLasting(absoluteLifetimeMs?: number): AuthRequestServicesResolver {
-      return authRequestServices({
+      return createAuthRequestServices({
         auth: { ring: () => importAuthKeyRing(["d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65"]) },
         db: () => createD1Client(fakeAuthD1([]) as never),
         notifier: () => ({ send: () => Promise.resolve(ok()) }),
@@ -2416,7 +2538,7 @@ describe("createAuthGuards", () => {
       expect(() =>
         applyMiddlewareChain(app, {
           securityHeaders: {},
-          session: sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie),
+          session: createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie),
           contributions: [createAuthGuards(chain)],
         }),
       ).toThrow(
@@ -2435,7 +2557,7 @@ describe("createAuthGuards", () => {
       expect(() =>
         applyMiddlewareChain(app, {
           securityHeaders: {},
-          session: sessionMiddleware(
+          session: createSessionMiddleware(
             createCookieSessionStorage(),
             createSignedCookie("__session", { path: "/", ring: fakeWebRing, expires: yearOut }),
           ),
@@ -2462,7 +2584,7 @@ describe("createAuthGuards", () => {
       expect(() => register(createAuthGuards(chain))).not.toThrow();
     });
 
-    it("states the 7-day absolute lifetime of the real `authRequestServices` resolver when no sessionOptions are configured", () => {
+    it("states the 7-day absolute lifetime of the real `createAuthRequestServices` resolver when no sessionOptions are configured", () => {
       expect(createAuthGuards({ ...chain, auth: { ...chain.auth, services: servicesLasting() } }).sessionMaxAgeAtLeastMs).toBe(7 * DAY_MS);
     });
 
@@ -2483,7 +2605,7 @@ describe("createAuthGuards", () => {
 
 describe("the identity guards — the services resolver they hold at construction", () => {
   const unwired = (guard: string) =>
-    `${guard}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`authRequestServices\` resolver the pages use.`;
+    `${guard}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`createAuthRequestServices\` resolver the pages use.`;
   const origin = { allowedOrigins: ["https://app.example.com"] };
   const { services: _omitted, ...withoutServices } = guardOptions(fakeSessions([fakeAuthUser()]));
 
@@ -2528,7 +2650,7 @@ describe("the identity guards — the services resolver they hold at constructio
     expect(() => resolveAuth(options)).not.toThrow();
     expect(() =>
       createAuthGuards({
-        routes: { auth: authMap, account: accountMap, admin: adminMap },
+        routes: { account: flatAccountMap },
         auth: options,
         enrolment: { factors: satisfied, ...enrolment },
         origin,
@@ -2721,7 +2843,7 @@ describe("requireBearer", () => {
 describe("createAuthGuards — the HTML groups' refusal hook", () => {
   const EXPIRED: Refusal = { guard: "csrf", status: 403, reason: "expired" };
 
-  function chainAt(auth: typeof authMap | ReturnType<typeof authRoutes<"/login">>, onRefuse?: RefuseHook) {
+  function chainAt(auth: typeof authMap | ReturnType<typeof defineAuthRoutes<"/login">>, onRefuse?: RefuseHook) {
     return createAuthGuards({
       routes: { auth, account: accountMap, admin: adminMap },
       auth: guardOptions(fakeSessions([fakeAuthUser()])),
@@ -2930,7 +3052,7 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
 
   it("recovers the sign-out at the path the app mounted auth under, and not at the default one", async () => {
     const { seen, hook } = recordingHook();
-    const auth = hookOf(chainAt(authRoutes("/login"), hook), "/login/signout");
+    const auth = hookOf(chainAt(defineAuthRoutes("/login"), hook), "/login/signout");
     expect({
       mounted: await ask(auth, "POST", "/login/signout", EXPIRED),
       defaultPath: await ask(auth, "POST", "/auth/signout", EXPIRED),

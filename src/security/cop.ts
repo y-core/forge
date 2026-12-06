@@ -39,7 +39,7 @@ export function checkCrossOriginProtection(request: Request): CrossOriginResult 
 }
 
 /** Middleware that rejects cross-site mutation requests via Fetch Metadata with a 403. @public */
-export function crossOriginProtection(): Middleware {
+export function createCrossOriginProtection(): Middleware {
   return async (context, next) => {
     const result = checkCrossOriginProtection(context.request);
     if (!result.ok) {
@@ -50,7 +50,7 @@ export function crossOriginProtection(): Middleware {
 }
 
 /** Combined cross-origin guard for mutating routes: Fetch Metadata and an Origin/Referer allowlist. @public */
-export function originProtection<Bindings = Record<string, unknown>>(options: OriginProtectionOptions<Bindings>): Middleware {
+export function createOriginProtection<Bindings = Record<string, unknown>>(options: OriginProtectionOptions<Bindings>): Middleware {
   const refuse = createRefusalAnswer<Bindings>(options.onRefuse);
   const admitsSignalless = options.missing === "allow";
   return async (context, next) => {

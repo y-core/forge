@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { Forge } from "../../app/forge-app";
 import type { AppContext } from "../../context/types";
 import { createLogger } from "../../logging/logger";
-import { requestLogger } from "../../logging/request-logger";
+import { createRequestLogger } from "../../logging/request-logger";
 import type { LogLevel, LogRecord } from "../../logging/types";
 import { fakeD1 } from "../../testing/fakes";
 import { captureLogs } from "../../testing/logs";
@@ -141,7 +141,7 @@ describe("resolveD1Client — with no client logger, under a request logger", ()
   async function recorded(minLevel: LogLevel, perRequest: (c: AppContext<{ DB: D1Database }>) => Promise<void>): Promise<string[]> {
     const capture = captureLogs();
     const app = new Forge<{ DB: D1Database }>();
-    app.use("*", requestLogger({ channels: () => [capture.channel], minLevel }));
+    app.use("*", createRequestLogger({ channels: () => [capture.channel], minLevel }));
     mapHandler(app, "GET", "/", async (c) => {
       await perRequest(c as AppContext<{ DB: D1Database }>);
       return new Response("ok");

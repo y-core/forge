@@ -1,17 +1,24 @@
 // Every production site that consults a `#relax` module, reached through its barrel and used, so nothing is tree-shaken away.
 import { createApp, createErrorPage } from "../../../src/app/mod";
 import { verifyTurnstile } from "../../../src/form/mod";
-import { crossOriginProtection, deriveAllowedOrigins, originGuard, originProtection, parseUrl, rateLimit } from "../../../src/security/mod";
+import {
+  createCrossOriginProtection,
+  deriveAllowedOrigins,
+  createOriginGuard,
+  createOriginProtection,
+  parseUrl,
+  createRateLimiter,
+} from "../../../src/security/mod";
 
 const app = createApp({
   onError: createErrorPage(),
   middleware: (forge) => {
     forge.use(
       "*",
-      crossOriginProtection(),
-      originProtection({ allowedOrigins: ["https://example.com"] }),
-      originGuard(["https://example.com"]),
-      rateLimit({ binding: "LIMITER" }),
+      createCrossOriginProtection(),
+      createOriginProtection({ allowedOrigins: ["https://example.com"] }),
+      createOriginGuard(["https://example.com"]),
+      createRateLimiter({ binding: "LIMITER" }),
     );
   },
 });

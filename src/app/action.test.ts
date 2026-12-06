@@ -7,9 +7,9 @@ import type { Refusal, RefuseHook } from "../context/types";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing } from "../crypto/keyring/types";
 import { CSRF_FIELD_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../form/constants";
-import { createCsrfToken, csrfMintStage } from "../form/csrf";
+import { createCsrfToken, createCsrfMintStage } from "../form/csrf";
 import { parseFormData } from "../form/parse-form-data";
-import { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys";
+import { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 import { requestLog } from "../logging/request-logger";
 import { post } from "../router/mod";
 import type { RateLimit, RateLimitOptions } from "../security/types";
@@ -636,7 +636,7 @@ describe("defineAction behind a CSRF policy — body size cap", () => {
   it("accepts a body over the default cap when the route and its guard both raise maxBytes", async () => {
     const ring = await importKeyRing([CSRF_HEX_KEY]);
     const app = new Forge();
-    app.use("/upload", csrfMintStage({ ring: () => ring, subject: false, maxBytes: RAISED }));
+    app.use("/upload", createCsrfMintStage({ ring: () => ring, subject: false, maxBytes: RAISED }));
     mapHandler(app, "POST", "/upload", echoAction(RAISED));
 
     const res = await app.request("/upload", { method: "POST", headers: FORM_HEADERS, body: await guardedBody("/upload", ring, 200_000) });
@@ -647,7 +647,7 @@ describe("defineAction behind a CSRF policy — body size cap", () => {
   it("answers 413 rather than a misleading 403 when the body exceeds the guard's cap", async () => {
     const ring = await importKeyRing([CSRF_HEX_KEY]);
     const app = new Forge();
-    app.use("/upload", csrfMintStage({ ring: () => ring, subject: false }));
+    app.use("/upload", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "POST", "/upload", echoAction());
 
     const res = await app.request("/upload", { method: "POST", headers: FORM_HEADERS, body: await guardedBody("/upload", ring, 200_000) });
@@ -658,7 +658,7 @@ describe("defineAction behind a CSRF policy — body size cap", () => {
   it("keeps a genuine token failure on 403 when the body is within the cap", async () => {
     const ring = await importKeyRing([CSRF_HEX_KEY]);
     const app = new Forge();
-    app.use("/upload", csrfMintStage({ ring: () => ring, subject: false }));
+    app.use("/upload", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "POST", "/upload", echoAction());
 
     const res = await app.request("/upload", { method: "POST", headers: FORM_HEADERS, body: "name=Jane" });
@@ -669,7 +669,7 @@ describe("defineAction behind a CSRF policy — body size cap", () => {
   it("keeps two routes with different caps independent within the same isolate", async () => {
     const ring = await importKeyRing([CSRF_HEX_KEY]);
     const app = new Forge();
-    app.use("*", csrfMintStage({ ring: () => ring, subject: false, maxBytes: RAISED }));
+    app.use("*", createCsrfMintStage({ ring: () => ring, subject: false, maxBytes: RAISED }));
     mapHandler(app, "POST", "/big", echoAction(RAISED));
     mapHandler(app, "POST", "/small", echoAction());
 
@@ -711,11 +711,7 @@ describe("defineAction — bot guards", () => {
     return makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: {
-          secretKey: () => "test-secret",
-          ...(tokenField !== undefined ? { tokenField } : {}),
-          verify: () => ({ expectedHostname: "localhost" }),
-        },
+        turnstile: { secretKey: () => "test-secret", ...(tokenField !== undefined ? { tokenField } : {}), action: "test" },
         handle: (data) => new Response(Object.keys(data).join(",")),
       }),
       capture,
@@ -729,7 +725,7 @@ describe("defineAction — bot guards", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         onBotDetected: (received) => {
           rejection = received;
           return new Response("banned", { status: 403 });
@@ -745,13 +741,13 @@ describe("defineAction — bot guards", () => {
   });
 
   it("does not reach onBotDetected when Turnstile passes", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost" })));
+    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
 
     let called = false;
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         onBotDetected: () => {
           called = true;
           return new Response("banned", { status: 403 });
@@ -766,7 +762,7 @@ describe("defineAction — bot guards", () => {
   });
 
   it("accepts a cf-turnstile-response body against a v.strictObject that never declares the token field", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost" })));
+    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
 
     const res = await submit(turnstileApp(), `name=Jane&${TURNSTILE_FIELD_DEFAULT}=solved-token`);
     expect(res.status).toBe(200);
@@ -774,7 +770,7 @@ describe("defineAction — bot guards", () => {
   });
 
   it("strips a renamed Turnstile token field without the route declaring it twice", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost" })));
+    fakeSiteverify(async () => new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" })));
 
     const res = await submit(turnstileApp("my-token"), "name=Jane&my-token=solved-token");
     expect(res.status).toBe(200);
@@ -785,7 +781,7 @@ describe("defineAction — bot guards", () => {
     let sent: string | undefined;
     fakeSiteverify(async (init) => {
       sent = init?.body as string;
-      return new Response(JSON.stringify({ success: true, hostname: "localhost" }));
+      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "test" }));
     });
 
     await submit(turnstileApp("my-token"), "name=Jane&my-token=solved-token");
@@ -805,7 +801,7 @@ describe("defineAction — bot guards", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         onBotDetected: (received) => {
           rejection = received;
           return new Response("no token", { status: 403 });
@@ -828,7 +824,7 @@ describe("defineAction — bot guards", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         onBotDetected: (received) => {
           rejection = received;
           return new Response("unavailable", { status: 503 });
@@ -877,7 +873,7 @@ describe("defineAction — bot guards", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost", timeoutMs: 1 }) },
+        turnstile: { secretKey: () => "test-secret", action: "test", verify: () => ({ timeoutMs: 1 }) },
         onBotDetected: (received) => {
           rejection = received;
           return new Response("timed out", { status: 504 });
@@ -898,7 +894,7 @@ describe("defineAction — bot guards", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         onBotDetected: (received) => {
           rejection = received;
           return new Response("replayed", { status: 403 });
@@ -931,7 +927,7 @@ describe("defineAction — injected field derivation", () => {
   async function guardedApp(tokenField?: string) {
     const ring = await importKeyRing([SECRET]);
     const app = new Forge();
-    app.use("/guarded", csrfMintStage({ ring: () => ring, subject: false, ...(tokenField !== undefined ? { tokenField } : {}) }));
+    app.use("/guarded", createCsrfMintStage({ ring: () => ring, subject: false, ...(tokenField !== undefined ? { tokenField } : {}) }));
     mapHandler(app, "POST", "/guarded", keysAction());
     return { app, token: await createCsrfToken(ring, "/guarded") };
   }
@@ -955,7 +951,7 @@ describe("defineAction — injected field derivation", () => {
   it("strips only the name the guard actually consumed, so a stray default field is still refused", async () => {
     const ring = await importKeyRing([SECRET]);
     const app = new Forge();
-    app.use("/guarded", csrfMintStage({ ring: () => ring, subject: false, tokenField: "xsrf" }));
+    app.use("/guarded", createCsrfMintStage({ ring: () => ring, subject: false, tokenField: "xsrf" }));
     mapHandler(app, "POST", "/guarded", issueTypesAction());
     const token = await createCsrfToken(ring, "/guarded");
 
@@ -1127,7 +1123,7 @@ describe("defineAction — the one refusal", () => {
     const guarded = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
       }),
     );
@@ -1147,7 +1143,7 @@ describe("defineAction — the one refusal", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: UnionSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
       }),
     );
@@ -1168,7 +1164,7 @@ describe("defineAction — the one refusal", () => {
     const app = makeApp(
       defineAction(TEST_ROUTE, {
         schema: NameSchema,
-        turnstile: { secretKey: () => "test-secret", verify: () => ({ expectedHostname: "localhost" }) },
+        turnstile: { secretKey: () => "test-secret", action: "test" },
         handle: () => new Response("success"),
       }),
     );
@@ -1299,11 +1295,7 @@ describe("defineAction — Turnstile under a testing secret", () => {
           app,
           "POST",
           "/test",
-          defineAction(TEST_ROUTE, {
-            schema: NameSchema,
-            turnstile: { verify: () => ({ expectedAction: "contact" }) },
-            handle: (data) => new Response(data.name),
-          }),
+          defineAction(TEST_ROUTE, { schema: NameSchema, turnstile: { action: "contact" }, handle: (data) => new Response(data.name) }),
         ),
     });
   }
@@ -1316,12 +1308,16 @@ describe("defineAction — Turnstile under a testing secret", () => {
     );
   }
 
-  it("refuses a testing-secret token solved for another hostname with no action, in a build not armed for development", async () => {
-    fakeSiteverify(async () => new Response(JSON.stringify(TESTING_ANSWER)));
+  it("answers 500 under a testing secret in a build not armed for development, without asking siteverify", async () => {
+    let asked = false;
+    fakeSiteverify(async () => {
+      asked = true;
+      return new Response(JSON.stringify(TESTING_ANSWER));
+    });
 
     const res = await postWith(guardedApp(), TESTING_SECRET);
 
-    expect(res.status).toBe(422);
+    expect({ status: res.status, asked }).toEqual({ status: 500, asked: false });
   });
 });
 

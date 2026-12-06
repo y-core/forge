@@ -51,8 +51,8 @@ function varyOnHtmx(headers: Headers): void {
 function applyResponseHeaders(res: Response, cacheHeader: string | undefined, extra: Record<string, string> | undefined): Response {
   if (!cacheHeader && !extra) return res;
   const headers = new Headers(res.headers);
-  // A response that states its own caching keeps it, and owns its Vary too: `def.cache` is the
-  // page's default, not an override, so the htmx Vary rides only with that default.
+  // A response that states its own caching keeps it: `def.cache` is the page's default, not an
+  // override, so this blanket htmx Vary rides only with that default.
   if (cacheHeader && !headers.has("cache-control")) {
     headers.set("cache-control", cacheHeader);
     varyOnHtmx(headers);
@@ -93,7 +93,9 @@ export function definePage<
   }
 
   const pipeline =
-    def.schema === undefined ? undefined : createSubmissionPipeline<S, Bindings, RouteParams<R>, ConfigData>({ ...def, schema: def.schema });
+    def.schema === undefined
+      ? undefined
+      : createSubmissionPipeline<S, Bindings, RouteParams<R>, ConfigData>({ ...def, schema: def.schema }, `definePage(${route.pattern.source})`);
   const cacheHeader = buildCacheHeader(def.cache);
   const allow = pageAllowHeader(route.method);
   const queryConfig: v.Config<v.InferIssue<Q>> = { abortEarly: true };

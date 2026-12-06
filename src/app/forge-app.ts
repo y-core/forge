@@ -12,7 +12,7 @@ import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { ConfigKey, EnvKey, ExecutionContextKey, getAppContext } from "../context/types";
 import { csrfVerifyStage } from "../form/csrf";
-import { CacheControl } from "../http/headers";
+import { CacheControl, Vary } from "../http/headers";
 import { rebuildResponse } from "../http/rebuild";
 import { createLogger } from "../logging/logger";
 import { requestLog } from "../logging/request-logger";
@@ -38,6 +38,13 @@ function privatizeCookieResponse(res: Response): Response {
   const headers = new Headers(res.headers);
   headers.set("cache-control", cacheControl.toString());
   return rebuildResponse(res, headers);
+}
+
+function foldMergedVary(response: Response, headers: Headers): void {
+  const merged = headers.get("vary");
+  if (merged === null || merged === response.headers.get("vary")) return;
+  const vary = new Vary(merged);
+  headers.set("vary", vary.has("*") ? "*" : vary.toString());
 }
 
 // forge governs every matcher to hold a consumer's routing to a Workers-shaped budget.
@@ -226,7 +233,9 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     const applyHeaders: Middleware = async (context, next) => {
       const res = await next();
       const headers = mergePendingHeaders(context, res);
-      return privatizeCookieResponse(headers === null ? res : rebuildResponse(res, headers));
+      if (headers === null) return privatizeCookieResponse(res);
+      foldMergedVary(res, headers);
+      return privatizeCookieResponse(rebuildResponse(res, headers));
     };
 
     // fetch-router's own pick: the most specific match can be another method's route, and `fetch` has already made HEAD a GET.
@@ -236,7 +245,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       try {
         matches = routeMatcher.matchAll(context.url);
       } catch (err) {
-        // Left unset for dispatch's own uncached `matchAll` to re-throw inside `requestLogger`, which records the failure.
+        // Left unset for dispatch's own uncached `matchAll` to re-throw inside `createRequestLogger`, which records the failure.
         if (err instanceof MatcherResourceError) return next();
         throw err;
       }
@@ -362,7 +371,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
     log.error("Unhandled error", { thrown: serializeError(err) });
     const res = await this._renderError(err, context, log);
-    // Nothing else covers the core: `requestLogger`'s `finally` has already run on the guard-throw path,
+    // Nothing else covers the core: `createRequestLogger`'s `finally` has already run on the guard-throw path,
     // and the fallback logger has no middleware to flush it at all.
     const flush = log.flush();
     try {
@@ -393,7 +402,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
         log.error("onError override threw", { thrown: serializeError(overrideErr), original: serializeError(err) });
       }
     }
-    // Only ever echoed, never generated here: an id exists only where `requestId` middleware ran.
+    // Only ever echoed, never generated here: an id exists only where `createRequestIdMiddleware` ran.
     const reference = requestIdCtx.getOptional(context);
     return new Response(fallbackErrorDocument(err, reference, disclosedErrorMessage), {
       status: 500,

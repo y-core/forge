@@ -38,3 +38,26 @@ describe("isHxRequest predicate", () => {
     expect(captured).toBe(false);
   });
 });
+
+describe("isHxRequest Vary", () => {
+  it("varies the response on HX-Request for an htmx request and a plain one alike", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/test", (c) => new Response(isHxRequest(c) ? "fragment" : "page"));
+    const htmx = await app.request("/test", { headers: { "HX-Request": "true" } });
+    const plain = await app.request("/test");
+    expect([
+      { body: await htmx.text(), vary: htmx.headers.get("vary") },
+      { body: await plain.text(), vary: plain.headers.get("vary") },
+    ]).toEqual([
+      { body: "fragment", vary: "hx-request" },
+      { body: "page", vary: "hx-request" },
+    ]);
+  });
+
+  it("adds no Vary when the handler never asks", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/test", () => new Response("page"));
+    const res = await app.request("/test", { headers: { "HX-Request": "true" } });
+    expect(res.headers.get("vary")).toBeNull();
+  });
+});

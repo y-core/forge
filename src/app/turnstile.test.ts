@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { cfHeadersTrustedCtx } from "../security/request-id";
 import { createTestContext } from "../testing/context";
 import { readTurnstileKey, turnstileVerifyOptions } from "./turnstile";
 
@@ -54,8 +55,15 @@ describe("turnstileVerifyOptions", () => {
     expect(turnstileVerifyOptions(c)).toEqual({ expectedHostname: "www.app.example" });
   });
 
-  it("forwards CF-Connecting-IP as the remote address", () => {
+  it("sends no CF-Connecting-IP as the remote address when no chain trusts Cloudflare headers", () => {
     const c = createTestContext(new Request("https://app.example/contact", { headers: { "CF-Connecting-IP": "203.0.113.7" } }));
+
+    expect(turnstileVerifyOptions(c)).toEqual({ expectedHostname: "app.example" });
+  });
+
+  it("forwards CF-Connecting-IP as the remote address once the chain trusts Cloudflare headers", () => {
+    const c = createTestContext(new Request("https://app.example/contact", { headers: { "CF-Connecting-IP": "203.0.113.7" } }));
+    cfHeadersTrustedCtx.set(c, true);
 
     expect(turnstileVerifyOptions(c)).toEqual({ expectedHostname: "app.example", remoteIp: "203.0.113.7" });
   });

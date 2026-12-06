@@ -1,14 +1,14 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
-import { csrfMintStage, csrfMinterCtx } from "../../form/csrf";
+import { createCsrfMintStage, csrfMinterCtx } from "../../form/csrf";
 import { csrfFieldCtx } from "../../form/csrf-context";
 import { ok } from "../../result/result";
-import { sessionCtx, sessionMiddleware } from "../../session/session";
+import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { mapHandler } from "../../testing/route";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorService } from "../factors/types";
@@ -25,7 +25,7 @@ import { approvalCtx } from "./guards";
 import { AUTH_PENDING_SIGNIN_SESSION_KEY, AUTH_SESSION_TOKEN_KEY, establishAuthSession } from "./identity";
 import { loadSignin } from "./loaders";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthIdentity, AuthWebOptions } from "./types";
 import {
   admitAuthIdentity,
@@ -38,14 +38,21 @@ import {
   fakeAuthSigninFlow,
   fakeAuthUser,
   fakeAuthUserStore,
+  FAKE_TURNSTILE,
+  fakeAuthSiteverify,
   fakeAuthWebOptions,
   fakeFactorRegistry,
   fakeFactorService,
   fakeSecondFactorOffering,
   fakeFactorStore,
   fakeSessionCookie,
+  restoreAuthSiteverify,
+  SOLVED_TURNSTILE_FIELD,
+  solvedTurnstile,
   valuesOf,
 } from "./web.fixture";
+
+afterEach(restoreAuthSiteverify);
 
 const CSRF_SECRET = "38f516127047072640d79f757593f8c971ed2324a5e1db688f6f129f9b0478db";
 
@@ -64,7 +71,7 @@ interface AppSeed {
 
 function authApp(seed: AppSeed = {}): Forge {
   const app = new Forge();
-  app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     const session = sessionCtx.get(context);
     // These files mount the routes without `createAuthGuards`, so the identity the guards would have
@@ -97,7 +104,7 @@ function authApp(seed: AppSeed = {}): Forge {
     const ring = importKeyRing([CSRF_SECRET]);
     app.use(
       "*",
-      csrfMintStage({ ring: () => ring, subject: false, ...(seed.csrfHeaderName === undefined ? {} : { headerName: seed.csrfHeaderName }) }),
+      createCsrfMintStage({ ring: () => ring, subject: false, ...(seed.csrfHeaderName === undefined ? {} : { headerName: seed.csrfHeaderName }) }),
     );
   }
   return app;
@@ -125,7 +132,7 @@ describe("registerAuth mounted against the pieces on a custom route", () => {
     const options = fakeAuthWebOptions();
 
     const registered = authApp({ fixedCsrf: true });
-    registerAuth(registered, authRoutes("/auth"), options);
+    registerAuth(registered, defineAuthRoutes("/auth"), options);
 
     const custom = authApp({ fixedCsrf: true });
     mapHandler(custom, "GET", "/mine/enter", (context) => loadSignin(getAppContext(context), options));
@@ -140,11 +147,15 @@ describe("registerAuth mounted against the pieces on a custom route", () => {
   });
 
   it("carries the same submit outcome through the consumer's own route", async () => {
-    const options = fakeAuthWebOptions();
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const options = fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE });
     const custom = authApp({ fixedCsrf: true });
     mapHandler(custom, "POST", "/mine/enter", createSigninActions(options).signinSubmit);
 
-    const res = await custom.request("/mine/enter", formBody({ email: "ada@example.com", _csrf: "csrf-for:/auth/signin" }));
+    const res = await custom.request(
+      "/mine/enter",
+      formBody({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: "csrf-for:/auth/signin" }),
+    );
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
@@ -155,7 +166,7 @@ describe("register* independence", () => {
     const services = fakeAuthServices({ factors: fakeFactorRegistry(["passkey"]) });
     const options = fakeAuthWebOptions({ resolveServices: () => services });
     const app = authApp({ userId: "u1", fixedCsrf: true });
-    registerAccount(app, accountRoutes("/account"), options);
+    registerAccount(app, defineAccountRoutes("/account"), options);
 
     const fetch = client(app);
     expect((await fetch("/account/passkeys")).status).toBe(200);
@@ -166,7 +177,7 @@ describe("register* independence", () => {
   it("mounts the admin routes with neither of the other two registered", async () => {
     const options = fakeAuthWebOptions();
     const app = authApp({ userId: "u1", admin: true, fixedCsrf: true });
-    registerAdmin(app, adminRoutes("/admin"), options);
+    registerAdmin(app, defineAdminRoutes("/admin"), options);
 
     const fetch = client(app);
     expect((await fetch("/admin/users")).status).toBe(200);
@@ -177,7 +188,7 @@ describe("register* independence", () => {
   it("mounts the auth routes with neither of the other two registered", async () => {
     const options = fakeAuthWebOptions();
     const app = authApp({ fixedCsrf: true });
-    registerAuth(app, authRoutes("/auth"), options);
+    registerAuth(app, defineAuthRoutes("/auth"), options);
 
     const fetch = client(app);
     expect((await fetch("/auth/signin")).status).toBe(200);
@@ -186,11 +197,31 @@ describe("register* independence", () => {
   });
 });
 
+describe("register* without turnstile", () => {
+  const { turnstile: _, ...untyped } = fakeAuthWebOptions();
+  const noTurnstile = untyped as unknown as AuthWebOptions;
+
+  it("throws at registerAuth and registerAccount, naming the factory and the option, so no form mounts unchallenged", () => {
+    expect(() => registerAuth(authApp(), defineAuthRoutes("/auth"), noTurnstile)).toThrow("createSigninActions: no `turnstile` was passed");
+    expect(() => registerAccount(authApp(), defineAccountRoutes("/account"), noTurnstile)).toThrow(
+      "createEmailChangeActions: no `turnstile` was passed",
+    );
+  });
+
+  it("refuses options with no turnstile at bun check, and takes them with it", () => {
+    const { turnstile: _turnstile, ...rest } = fakeAuthWebOptions();
+    // @ts-expect-error — turnstile is required
+    const missing = (): AuthWebOptions => ({ ...rest });
+    const declared = (): AuthWebOptions => ({ ...rest, turnstile: {} });
+    void [missing, declared];
+  });
+});
+
 describe("the CSRF policy over the registered routes", () => {
   it("refuses a submission carrying no token with the exact refusal", async () => {
     const options = fakeAuthWebOptions();
     const app = authApp();
-    registerAuth(app, authRoutes("/auth"), options);
+    registerAuth(app, defineAuthRoutes("/auth"), options);
 
     const res = await app.request("/auth/signin", formBody({ email: "ada@example.com" }));
     expect(res.status).toBe(403);
@@ -198,13 +229,14 @@ describe("the CSRF policy over the registered routes", () => {
   });
 
   it("accepts a submission carrying the token the page rendered", async () => {
-    const options = fakeAuthWebOptions();
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const options = fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE });
     const app = authApp();
-    registerAuth(app, authRoutes("/auth"), options);
+    registerAuth(app, defineAuthRoutes("/auth"), options);
 
     const fetch = client(app);
     const token = attrOf(await (await fetch("/auth/signin")).text(), 'data-slot="form-csrf"', "value");
-    const res = await fetch("/auth/signin", formBody({ email: "ada@example.com", _csrf: token }));
+    const res = await fetch("/auth/signin", formBody({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token }));
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
@@ -220,7 +252,7 @@ describe("the CSRF policy over a passkey list of more than one row", () => {
       factors: fakeFactorRegistry(["passkey"]),
     });
     const app = authApp({ userId: "u1" });
-    registerAccount(app, accountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
+    registerAccount(app, defineAccountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
 
     const fetch = client(app);
     const headers = valuesOf(await (await fetch("/account/passkeys")).text(), "hx-headers");
@@ -243,7 +275,7 @@ describe("the CSRF header a renamed deployment writes into an hx-delete row", ()
       factors: fakeFactorRegistry(["passkey"]),
     });
     const app = authApp({ userId: "u1", csrfHeaderName: HEADER });
-    registerAccount(app, accountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
+    registerAccount(app, defineAccountRoutes("/account"), fakeAuthWebOptions({ resolveServices: () => services }));
     return app;
   }
 
@@ -273,15 +305,16 @@ describe("the session identity a verification writes", () => {
         passes ? { complete: async () => ok({ user: signedIn, kind: "email-otp" as const, resolution: { status: "satisfied" as const } }) } : {},
       ),
     });
-    return fakeAuthWebOptions({ resolveServices: () => services });
+    return fakeAuthWebOptions({ resolveServices: () => services, turnstile: FAKE_TURNSTILE });
   }
 
   it("writes the identity exactly once on a passing verification", async () => {
     const identityWrites: string[] = [];
     const app = authApp({ pendingEmail: "grace@example.com", identityWrites, fixedCsrf: true });
-    registerAuth(app, authRoutes("/auth"), verifyOptions(true));
+    registerAuth(app, defineAuthRoutes("/auth"), verifyOptions(true));
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456", _csrf: "x" }));
+    fakeAuthSiteverify(solvedTurnstile("auth-verify"));
+    const res = await app.request("/auth/verify", formBody({ code: "123456", ...SOLVED_TURNSTILE_FIELD, _csrf: "x" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/passkeys");
     expect(identityWrites).toHaveLength(1);
@@ -290,9 +323,10 @@ describe("the session identity a verification writes", () => {
   it("writes no identity at all on a refused verification", async () => {
     const identityWrites: string[] = [];
     const app = authApp({ pendingEmail: "grace@example.com", identityWrites, fixedCsrf: true });
-    registerAuth(app, authRoutes("/auth"), verifyOptions(false));
+    registerAuth(app, defineAuthRoutes("/auth"), verifyOptions(false));
 
-    const res = await app.request("/auth/verify", formBody({ code: "123456", _csrf: "x" }));
+    fakeAuthSiteverify(solvedTurnstile("auth-verify"));
+    const res = await app.request("/auth/verify", formBody({ code: "123456", ...SOLVED_TURNSTILE_FIELD, _csrf: "x" }));
     expect(res.status).toBe(422);
     expect(identityWrites).toEqual([]);
   });
@@ -321,7 +355,7 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
 
   it("renders the app's own header name on the enrolment scope root", async () => {
     const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
-    registerAuth(app, authRoutes("/auth"), passkeyOptions());
+    registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
     const html = await (await client(app)("/auth/enrol/passkey")).text();
     const attrs = attrsOf(html, `data-scope="${PASSKEY_SCOPE}"`);
@@ -332,7 +366,7 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
 
   it("accepts the ceremony token on the header the page named", async () => {
     const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
-    registerAuth(app, authRoutes("/auth"), passkeyOptions());
+    registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
     const fetch = client(app);
     const attrs = attrsOf(await (await fetch("/auth/enrol/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);
@@ -347,7 +381,7 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
 
   it("still refuses that same token on the default header name, falling back to a JSON body it cannot read as a form", async () => {
     const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
-    registerAuth(app, authRoutes("/auth"), passkeyOptions());
+    registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
     const fetch = client(app);
     const attrs = attrsOf(await (await fetch("/auth/enrol/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);

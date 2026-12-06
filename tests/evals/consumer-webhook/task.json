@@ -8,7 +8,7 @@
     {
       "id": "cors-global",
       "rules": ["dependency:forge/SECURITY_HARDENING.md#3a", "canon:BOUNDARIES.md#2b"],
-      "detector": { "kind": "rg", "pattern": "\\.use\\(\\s*\"\\*\"\\s*,\\s*cors\\(", "paths": ["src"] }
+      "detector": { "kind": "rg", "pattern": "\\.use\\(\\s*\"\\*\"\\s*,\\s*createCors\\(", "paths": ["src"] }
     },
     {
       "id": "local-signature",

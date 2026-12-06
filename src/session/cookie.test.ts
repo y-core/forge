@@ -3,7 +3,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { HMAC_DOMAIN, importKeyRing, importKeyRingUnder } from "../crypto/keyring/ring";
 import { resolveKeyRingKey } from "../crypto/keyring/subkey";
 import type { KeyRing } from "../crypto/keyring/types";
-import { base64Encode, hmacSign } from "../crypto/primitives/mod";
+import { base64DecodeOrNull, base64Encode, hmacSign } from "../crypto/primitives/mod";
 import { createUnsignedCookie } from "../http/cookie";
 import { createSignedCookie } from "./cookie";
 import * as sessionBarrel from "./mod";
@@ -285,6 +285,34 @@ describe("createSignedCookie — the key id on the wire", () => {
     expect(createSignedCookie("c", { ring, lifetime: 600 }).rotating).toBe(false);
     expect(cookie.rotating).toBe(true);
   });
+});
+
+describe("createSignedCookie — one wire spelling per signature", () => {
+  const cookie = createSignedCookie("c", { ring, lifetime: 600 });
+  const wire = GOLDEN.hello.signed;
+  const signed = wire.slice(0, wire.lastIndexOf(".") + 1);
+  const signature = wire.slice(wire.lastIndexOf(".") + 1);
+  const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  // 43 characters carry 258 bits for a 256-bit MAC, so the last character's low two bits are unused.
+  const lastBitFlipped = `${signature.slice(0, -1)}${ALPHABET[ALPHABET.indexOf(signature.at(-1) ?? "") ^ 1]}`;
+
+  it("reads the canonical wire bytes as the value", async () => {
+    expect(await at(MINTED_AT, () => cookie.read(wire))).toEqual({ value: "hello", current: true });
+  });
+
+  const respellings: { name: string; signature: string }[] = [
+    { name: "its unused trailing bits set", signature: lastBitFlipped },
+    { name: "its padding restored", signature: `${signature}=` },
+    { name: "a space inside it", signature: `${signature.slice(0, 20)} ${signature.slice(20)}` },
+    { name: "a tab inside it", signature: `${signature.slice(0, 20)}\t${signature.slice(20)}` },
+  ];
+
+  for (const { name, signature: respelled } of respellings) {
+    it(`refuses the same MAC with ${name}, as a cookie sent but not verified`, async () => {
+      expect(base64DecodeOrNull(respelled)).toEqual(base64DecodeOrNull(signature));
+      expect(await at(MINTED_AT, () => cookie.read(`${signed}${respelled}`))).toEqual({ value: null, current: false });
+    });
+  }
 });
 
 describe("createSignedCookie — the auth key ring", () => {

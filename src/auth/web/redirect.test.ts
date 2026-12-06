@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { mergePendingHeaders } from "../../context/pending-headers";
 import { RequestContext } from "../../context/types";
 import { AUTH_REDIRECT_STATUS, createAuthRedirect } from "./redirect";
 
@@ -45,5 +46,17 @@ describe("createAuthRedirect", () => {
 
   it("treats an HX-Request header other than `true` as a plain request", () => {
     expect(createAuthRedirect(contextOf({ "HX-Request": "false" }), "/admin/users").status).toBe(303);
+  });
+
+  it("varies the HX-Redirect answer and the plain redirect on HX-Request", () => {
+    const answers = [contextOf({ "HX-Request": "true" }), contextOf()].map((c) => {
+      const res = createAuthRedirect(c, "/admin/users");
+      return { status: res.status, vary: mergePendingHeaders(c, res)?.get("vary") };
+    });
+
+    expect(answers).toEqual([
+      { status: 204, vary: "HX-Request" },
+      { status: 303, vary: "HX-Request" },
+    ]);
   });
 });

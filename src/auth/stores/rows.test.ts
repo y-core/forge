@@ -89,7 +89,7 @@ describe("every write reports whether a row changed", () => {
     const links = createIdentityLinkStore(client);
     return [
       users.markEmailVerified(USER_ID, 1),
-      users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1),
+      users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }),
       users.claimEmailChange(USER_ID, 1, 60_000),
       factors.confirm(OTHER_ID, USER_ID, 1, ORIGIN),
       factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME),
@@ -130,7 +130,7 @@ describe("an id that is not a canonical UUID", () => {
       ["users.findById", users.findById(id), none],
       ["users.setWebAuthnIdIfAbsent", users.setWebAuthnIdIfAbsent(id, new Uint8Array([1]), 1), none],
       ["users.markEmailVerified", users.markEmailVerified(id, 1), unchanged],
-      ["users.changeEmail", users.changeEmail(id, "c@d.test", "c@d.test", 1), unchanged],
+      ["users.changeEmail", users.changeEmail(id, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }), unchanged],
       ["users.claimEmailChange", users.claimEmailChange(id, 1, 60_000), unchanged],
       ["adminUsers.findById", admins.findById(id), none],
       ["adminUsers.list", admins.list({ after: id }), empty],
@@ -164,7 +164,7 @@ describe("an id that is not a canonical UUID", () => {
       ["identityLinks.listByUser", links.listByUser(id), empty],
       ["identityLinks.unlink", links.unlink(id, USER_ID), unchanged],
       ["identityLinks.unlink — owner", links.unlink(OTHER_ID, id), unchanged],
-      ["otpState.issue", otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32)), unchanged],
+      ["otpState.issue", otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5), unchanged],
       ["otpState.countAttempt", otp.countAttempt(id, 3, 1, 900_000, new Uint8Array(32)), none],
       ["otpState.read", otp.read(id, 1, new Uint8Array(32)), none],
       ["otpState.discard", otp.discard(id, "c2VhbGVk"), { ok: true, data: undefined }],
@@ -376,7 +376,7 @@ describe("schema drift", () => {
     await users.create({ email: "a@b.test", emailKey: "a@b.test" }, 1);
     await users.setWebAuthnIdIfAbsent(USER_ID, new Uint8Array([1, 2]), 1);
     await users.markEmailVerified(USER_ID, 1);
-    await users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1);
+    await users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 });
     await users.claimEmailChange(USER_ID, 1, 60_000);
     await admins.findById(USER_ID);
     await admins.list();
@@ -411,7 +411,7 @@ describe("schema drift", () => {
     await links.listByUser(USER_ID);
     await links.link({ userId: USER_ID, provider: "github", subject: "42" }, 1);
     await links.unlink(OTHER_ID, USER_ID);
-    await otp.issue(USER_ID, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32));
+    await otp.issue(USER_ID, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5);
     await otp.countAttempt(USER_ID, 3, 1, 900_000, new Uint8Array(32));
     await otp.read(USER_ID, 1, new Uint8Array(32));
     await otp.discard(USER_ID, "c2VhbGVk");
@@ -468,6 +468,7 @@ describe("schema drift", () => {
       "auth_factors",
       "auth_identity_links",
       "auth_nonces",
+      "auth_otp_budget",
       "auth_otp_state",
       "auth_recovery_codes",
       "auth_security_events",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { cloneLogValue, LOG_REDACTED } from "./log-clone";
+import { urlNarrowing } from "./log-value";
 import type { LogKeyVerdict } from "./types";
 
 const KEEP = (): LogKeyVerdict => "keep";
@@ -22,6 +23,58 @@ describe("cloneLogValue — JSON-stable shapes", () => {
     expect(cloneLogValue({ to: new URL("https://app.example.com/reset?token=SECRET#f") }, KEEP)).toStrictEqual({
       to: "https://app.example.com/reset",
     });
+  });
+
+  it("narrows a URL string under a URL key and leaves one under `to` as written", () => {
+    expect(cloneLogValue({ url: "https://a.example/x?k=SECRET", to: "https://a.example/x?k=keep" }, KEEP)).toStrictEqual({
+      url: "https://a.example/x",
+      to: "https://a.example/x?k=keep",
+    });
+  });
+
+  it("narrows the URL string a value's toJSON returns under a URL key", () => {
+    const href = { toJSON: () => "https://a.example/x?k=SECRET" };
+    expect(cloneLogValue({ href }, KEEP)).toStrictEqual({ href: "https://a.example/x" });
+  });
+
+  it("logs URL strings and URLs as the console replacer does", () => {
+    const fixture = {
+      url: "https://a.example/one?k=SECRET",
+      nested: { referer: "https://b.example/two#f" },
+      to: new URL("https://c.example/three?k=SECRET"),
+      location: "/login?next=1",
+      redirectUrl: "//cdn.example:8443/x?t=1",
+      hrefs: ["https://d.example/four?k=SECRET", "/a/b#f", new URL("https://e.example/five#f"), 7, ["//f.example/six?t=1"]],
+    };
+    const expected = {
+      url: "https://a.example/one",
+      nested: { referer: "https://b.example/two" },
+      to: "https://c.example/three",
+      location: "/login",
+      redirectUrl: "//cdn.example:8443/x",
+      hrefs: ["https://d.example/four", "/a/b", "https://e.example/five", 7, ["//f.example/six"]],
+    };
+    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+  });
+
+  it("narrows a URL two arrays deep and leaves an object in a URL array to its own keys, as the console replacer does", () => {
+    const fixture = { urls: [[new URL("https://a.example/x?k=SECRET")], { note: "https://b.example/y?k=keep", url: "/a?b=1" }] };
+    const expected = { urls: [["https://a.example/x"], { note: "https://b.example/y?k=keep", url: "/a" }] };
+    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+  });
+
+  it("narrows the URL string an array item's toJSON returns under a URL key, as the console replacer does", () => {
+    const fixture = { hrefs: [{ toJSON: () => "https://a.example/x?k=SECRET" }, [{ toJSON: () => "/a?t=1" }]] };
+    const expected = { hrefs: ["https://a.example/x", ["/a"]] };
+    expect(cloneLogValue(fixture, KEEP)).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+  });
+
+  it("narrows the URL array a value's toJSON returns under a URL key", () => {
+    const urls = { toJSON: () => ["https://a.example/x?k=SECRET", "/a?b=1"] };
+    expect(cloneLogValue({ urls }, KEEP)).toStrictEqual({ urls: ["https://a.example/x", "/a"] });
   });
 
   it("tags a Map and a Set with their payload", () => {
@@ -57,6 +110,14 @@ describe("cloneLogValue — JSON-stable shapes", () => {
 describe("cloneLogValue — the per-key verdict", () => {
   it("replaces a masked key's value with the fixed literal", () => {
     expect(cloneLogValue({ a: "live", b: "kept" }, verdicts({ a: "mask" }))).toStrictEqual({ a: LOG_REDACTED, b: "kept" });
+  });
+
+  it("masks a URL key's string rather than narrowing it", () => {
+    expect(cloneLogValue({ url: "https://a.example/x?k=SECRET" }, verdicts({ url: "mask" }))).toStrictEqual({ url: LOG_REDACTED });
+  });
+
+  it("masks a URL array rather than narrowing it", () => {
+    expect(cloneLogValue({ urls: ["https://a.example/x?k=SECRET"] }, verdicts({ urls: "mask" }))).toStrictEqual({ urls: LOG_REDACTED });
   });
 
   it("drops a removed key entirely rather than leaving it undefined", () => {

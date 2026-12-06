@@ -3,7 +3,7 @@ import type { LogChannel, LogLevel, LogRecord } from "./types";
 import { levelAtLeast } from "./types";
 
 /** Emits structured JSON to console: `{ level, prefix, message, timestamp, ...data }`. */
-export function consoleChannel(): LogChannel {
+export function createConsoleChannel(): LogChannel {
   return {
     write(record: LogRecord): void {
       const { data, ...rest } = record;

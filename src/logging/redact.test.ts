@@ -1,28 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { LOG_REDACTED } from "./log-clone";
-import { applyLogRedaction, DEFAULT_LOG_REDACTION, defineLogRedaction, normalizeLogKey } from "./redact";
+import { applyLogRedaction, DEFAULT_LOG_REDACTION, defineLogRedaction } from "./redact";
 import { serializeError } from "./serialize-error";
 
 function masked(data: Record<string, unknown>): Record<string, unknown> {
   return applyLogRedaction(data, DEFAULT_LOG_REDACTION);
 }
-
-describe("normalizeLogKey", () => {
-  const cases: [string, string][] = [
-    ["email", "email"],
-    ["userEmail", "useremail"],
-    ["user_email", "useremail"],
-    ["USER-EMAIL", "useremail"],
-    ["Set-Cookie", "setcookie"],
-  ];
-
-  for (const [input, expected] of cases) {
-    it(`reduces ${input} to ${expected}`, () => {
-      expect(normalizeLogKey(input)).toBe(expected);
-    });
-  }
-});
 
 describe("DEFAULT_LOG_REDACTION — one case per BOUNDARIES.md §4a field class", () => {
   const cases: [string, string][] = [
@@ -45,7 +29,7 @@ describe("DEFAULT_LOG_REDACTION — one case per BOUNDARIES.md §4a field class"
   }
 });
 
-describe("DEFAULT_LOG_REDACTION — substring matching over a normalized key", () => {
+describe("DEFAULT_LOG_REDACTION — a long stem matches by substring over a normalized key", () => {
   const spellings = ["email", "emailAddress", "user_email", "USER-EMAIL", "userEmail", "EmailAddress"];
 
   for (const key of spellings) {
@@ -76,7 +60,7 @@ describe("DEFAULT_LOG_REDACTION — the stems deliberately absent from the set",
     expect(masked({ mailer: "ses", mailbox: "inbox" })).toStrictEqual({ mailer: "ses", mailbox: "inbox" });
   });
 
-  it("keeps `pinnedAt`, which a `pin` stem would have taken", () => {
+  it("keeps `pinnedAt`, because the short `pin` stem matches only a whole key segment", () => {
     expect(masked({ pinnedAt: "2026-05-31" })).toStrictEqual({ pinnedAt: "2026-05-31" });
   });
 
@@ -86,6 +70,191 @@ describe("DEFAULT_LOG_REDACTION — the stems deliberately absent from the set",
 
   it("keeps a KV `key`, which only the compound key stems match", () => {
     expect(masked({ key: "session||1" })).toStrictEqual({ key: "session||1" });
+  });
+
+  it("keeps `cacheKey`, `routeKey`, `idempotencyKey` and `objectKey`, which a bare `key` stem would have taken with it", () => {
+    const data = { key: "k", cacheKey: "c", routeKey: "r", idempotencyKey: "i", objectKey: "o" };
+    expect(masked(data)).toStrictEqual(data);
+  });
+
+  it('masks `key`, `cacheKey`, `routeKey`, `idempotencyKey` and `objectKey` once an application opts in with `also: ["key"]`', () => {
+    const data = { key: "k", cacheKey: "c", routeKey: "r", idempotencyKey: "i", objectKey: "o" };
+    expect(applyLogRedaction(data, defineLogRedaction({ also: ["key"] }))).toStrictEqual({
+      key: LOG_REDACTED,
+      cacheKey: LOG_REDACTED,
+      routeKey: LOG_REDACTED,
+      idempotencyKey: LOG_REDACTED,
+      objectKey: LOG_REDACTED,
+    });
+  });
+});
+
+describe("DEFAULT_LOG_REDACTION — D-3: the secret-bearing keys a caller may log", () => {
+  const sensitive = [
+    "_csrf",
+    "csrf",
+    "recoveryCodes",
+    "sid",
+    "jwt",
+    "assertion",
+    "clientDataJSON",
+    "ip",
+    "pin",
+    "mac",
+    "sig",
+    "auth",
+    "otpCode",
+    "x-api-key",
+    "set-cookie",
+    "secretKey",
+    "recoveryCode",
+    "recovery_code",
+    "PHPSESSID",
+    "phpsessid",
+    "sessid",
+    "hmac",
+    "hmacSha256",
+    "x-hmac-signature",
+  ];
+
+  for (const key of sensitive) {
+    it(`masks \`${key}\``, () => {
+      expect(masked({ [key]: "live" })).toStrictEqual({ [key]: LOG_REDACTED });
+    });
+  }
+
+  it("keeps `code`, under which applications log error codes", () => {
+    expect(masked({ code: "E_RATE_LIMITED" })).toStrictEqual({ code: "E_RATE_LIMITED" });
+  });
+
+  it("keeps the public WebAuthn and JOSE values `kid`, `challenge` and `nonce`", () => {
+    expect(masked({ kid: "k1", challenge: "c1", nonce: "n1" })).toStrictEqual({ kid: "k1", challenge: "c1", nonce: "n1" });
+  });
+
+  it("keeps `monkey`, `design`, `authorName` and `pinnedAt`, which hold a short stem inside a longer word", () => {
+    const data = { monkey: "m", design: "d", authorName: "a", pinnedAt: "2026-05-31" };
+    expect(masked(data)).toStrictEqual({ monkey: "m", design: "d", authorName: "a", pinnedAt: "2026-05-31" });
+  });
+
+  it("logs a URL string under each URL-named key without its query, and leaves one under `to` as written", () => {
+    const leaky = "https://x.example/cb?token=abc";
+    const data = { url: leaky, href: leaky, location: leaky, referer: leaky, referrer: leaky, redirectUrl: leaky, to: leaky };
+    expect(masked(data)).toStrictEqual({
+      url: "https://x.example/cb",
+      href: "https://x.example/cb",
+      location: "https://x.example/cb",
+      referer: "https://x.example/cb",
+      referrer: "https://x.example/cb",
+      redirectUrl: "https://x.example/cb",
+      to: "https://x.example/cb?token=abc",
+    });
+  });
+});
+
+describe("DEFAULT_LOG_REDACTION — a short stem matches a whole key segment", () => {
+  const ipSpellings = ["ip", "clientIp", "client_ip", "cf-connecting-ip", "IPAddress", "userIP", "client.ip"];
+
+  for (const key of ipSpellings) {
+    it(`masks \`${key}\` under \`ip\``, () => {
+      expect(masked({ [key]: "203.0.113.7" })).toStrictEqual({ [key]: LOG_REDACTED });
+    });
+  }
+
+  it("keeps `zip`, which holds `ip` only as a substring", () => {
+    expect(masked({ zip: "10115" })).toStrictEqual({ zip: "10115" });
+  });
+
+  it("masks `mycsrf`, because the long `csrf` stem still matches by substring", () => {
+    expect(masked({ mycsrf: "live" })).toStrictEqual({ mycsrf: LOG_REDACTED });
+  });
+
+  it("keeps `otp` on substring matching, so a passcode under any compound key is masked, `footprint` included", () => {
+    const keys = ["otpcode", "smsotp", "phoneotp", "userotp", "otpvalue", "otpCode", "otp_code", "totp", "hotp", "otpauthUri", "footprint"];
+    expect(masked(Object.fromEntries(keys.map((key) => [key, "v"])))).toStrictEqual(Object.fromEntries(keys.map((key) => [key, LOG_REDACTED])));
+  });
+  it("masks a short stem held as a whole plural or versioned acronym, and keeps the words it sits inside", () => {
+    const masks = ["PINs", "JWTs", "SIDs", "clientIPs", "IPv4Address", "clientIPv6", "ipv4", "ipv6"];
+    const keeps = ["monkey", "design", "zip", "pinnedAt", "authorName"];
+    expect(masked(Object.fromEntries([...masks, ...keeps].map((key) => [key, "v"])))).toStrictEqual(
+      Object.fromEntries([...masks.map((key) => [key, LOG_REDACTED]), ...keeps.map((key) => [key, "v"])]),
+    );
+  });
+
+  it('masks `SSNs`, `userSSNs`, `ssns` and `user_ssns` under `also: ["ssn"]`, a plural segment matching its stem', () => {
+    const policy = defineLogRedaction({ also: ["ssn"] });
+    expect(applyLogRedaction({ SSNs: "v", userSSNs: "v", ssns: "v", user_ssns: "v" }, policy)).toStrictEqual({
+      SSNs: LOG_REDACTED,
+      userSSNs: LOG_REDACTED,
+      ssns: LOG_REDACTED,
+      user_ssns: LOG_REDACTED,
+    });
+  });
+
+  it("masks lowercase plurals of the built-in short stems", () => {
+    expect(masked({ pins: "v", ips: "v", sids: "v", jwts: "v" })).toStrictEqual({
+      pins: LOG_REDACTED,
+      ips: LOG_REDACTED,
+      sids: LOG_REDACTED,
+      jwts: LOG_REDACTED,
+    });
+  });
+
+  it("masks `x-auth-token` and `x-auth` through the `auth` segment", () => {
+    expect(masked({ "x-auth-token": "live", "x-auth": "live" })).toStrictEqual({ "x-auth-token": LOG_REDACTED, "x-auth": LOG_REDACTED });
+  });
+});
+
+describe("defineLogRedaction — a short `also` or `allow` stem follows the segment rule", () => {
+  it('masks `keyId` and keeps `monkey` under `also: ["key"]`', () => {
+    const policy = defineLogRedaction({ also: ["key"] });
+    expect(applyLogRedaction({ keyId: "k1", monkey: "m" }, policy)).toStrictEqual({ keyId: LOG_REDACTED, monkey: "m" });
+  });
+
+  it('masks `ssn`, `userSsn` and `user_ssn` and keeps `classname` under `also: ["ssn"]`', () => {
+    const policy = defineLogRedaction({ also: ["ssn"] });
+    expect(applyLogRedaction({ ssn: "s", userSsn: "s", user_ssn: "s", classname: "c" }, policy)).toStrictEqual({
+      ssn: LOG_REDACTED,
+      userSsn: LOG_REDACTED,
+      user_ssn: LOG_REDACTED,
+      classname: "c",
+    });
+  });
+
+  it("masks the key spelled exactly as a short stem that spans several segments, through the substring pass", () => {
+    const policy = defineLogRedaction({ also: ["x-id", "dOB", "e_id"] });
+    const keys = ["x-id", "xId", "xid", "dOB", "d_ob", "e_id", "e-id"];
+    expect(applyLogRedaction(Object.fromEntries(keys.map((key) => [key, "v"])), policy)).toStrictEqual(
+      Object.fromEntries(keys.map((key) => [key, LOG_REDACTED])),
+    );
+  });
+
+  it("masks the key spelled as a short stem that repeats one segment (`a-a`, `x_x`)", () => {
+    const policy = defineLogRedaction({ also: ["a-a", "x_x"] });
+    expect(applyLogRedaction({ "a-a": "v", x_x: "v" }, policy)).toStrictEqual({ "a-a": LOG_REDACTED, x_x: LOG_REDACTED });
+  });
+
+  it('keeps `x-id` under `allow: ["x-id"]`, classified on its raw spelling as `also` is', () => {
+    const policy = defineLogRedaction({ allow: ["x-id"], also: ["x-id"] });
+    expect(applyLogRedaction({ "x-id": "v", xId: "v" }, policy)).toStrictEqual({ "x-id": "v", xId: "v" });
+  });
+
+  it('keeps `clientIp` and `ip` under `allow: ["ip"]` and still masks `email`', () => {
+    const policy = defineLogRedaction({ allow: ["ip"] });
+    expect(applyLogRedaction({ clientIp: "203.0.113.7", ip: "203.0.113.8", email: "a@b.test" }, policy)).toStrictEqual({
+      clientIp: "203.0.113.7",
+      ip: "203.0.113.8",
+      email: LOG_REDACTED,
+    });
+  });
+
+  it('keeps `sig` and still masks `signature` under `allow: ["sig"]`', () => {
+    const policy = defineLogRedaction({ allow: ["sig"] });
+    expect(applyLogRedaction({ sig: "s", signature: "s" }, policy)).toStrictEqual({ sig: "s", signature: LOG_REDACTED });
+  });
+
+  it("matches a stem holding punctuation by substring, so `tenant.ref` masks itself and not `tenantxref`", () => {
+    const policy = defineLogRedaction({ also: ["tenant.ref"] });
+    expect(applyLogRedaction({ "tenant.ref": "t", tenantxref: "t" }, policy)).toStrictEqual({ "tenant.ref": LOG_REDACTED, tenantxref: "t" });
   });
 });
 

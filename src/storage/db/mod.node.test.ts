@@ -6,11 +6,11 @@ import { createTestContext } from "../../testing/context";
 import { fakeD1 } from "../../testing/fakes";
 import { resolveD1Client, validateD1Binding } from "./bindings";
 import { createD1Client } from "./client";
-import { schemaHealthMonitor } from "./health";
+import { createSchemaHealthMonitor } from "./health";
 import { createRowLoader } from "./loader";
 import type * as DbModule from "./mod";
 import { defineD1Binding } from "./mount";
-import { d1Sessions } from "./session";
+import { createD1Sessions } from "./session";
 import { sql } from "./sql";
 import type { D1DatabaseLike } from "./types";
 
@@ -19,7 +19,16 @@ type Env = { DB: D1DatabaseLike };
 
 const REQUEST_FREE = /`node`.*request-free.*docs\/TEST_RUNNERS\.md §7f/;
 
-const SOURCE = { createD1Client, createRowLoader, d1Sessions, defineD1Binding, resolveD1Client, schemaHealthMonitor, sql, validateD1Binding } as Db;
+const SOURCE = {
+  createD1Client,
+  createRowLoader,
+  createD1Sessions,
+  defineD1Binding,
+  resolveD1Client,
+  createSchemaHealthMonitor,
+  sql,
+  validateD1Binding,
+} as Db;
 
 async function bundled(): Promise<Db> {
   return (await import(new URL("./mod.node.mjs", import.meta.url).href)) as Db;
@@ -40,8 +49,11 @@ async function settle(run: (c: AppContext<Env>) => Promise<unknown>): Promise<st
 
 const entryPoints: { name: string; run: (db: Db) => (c: AppContext<Env>) => Promise<unknown> }[] = [
   { name: "validateD1Binding's middleware", run: (db) => (c) => Promise.resolve(db.validateD1Binding("DB")(c as never, next)) },
-  { name: "d1Sessions' middleware", run: (db) => (c) => Promise.resolve(db.d1Sessions<Env>({ binding })(c as never, next)) },
-  { name: "schemaHealthMonitor's middleware", run: (db) => (c) => Promise.resolve(db.schemaHealthMonitor<Env>({ binding })(c as never, next)) },
+  { name: "createD1Sessions' middleware", run: (db) => (c) => Promise.resolve(db.createD1Sessions<Env>({ binding })(c as never, next)) },
+  {
+    name: "createSchemaHealthMonitor's middleware",
+    run: (db) => (c) => Promise.resolve(db.createSchemaHealthMonitor<Env>({ binding })(c as never, next)),
+  },
   {
     name: "resolveD1Client with no client logger, at the request logger lookup",
     run: (db) => async (c) => db.resolveD1Client(c, { binding })?.query(db.sql`SELECT 1`),

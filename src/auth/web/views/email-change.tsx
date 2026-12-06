@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
+import { hxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
@@ -9,8 +10,12 @@ import { FormField } from "../../../ui/core/field-layout";
 import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
+import { Turnstile } from "../../../ui/core/turnstile";
 import { cn } from "../../../ui/core/utils/cn";
 import type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
+
+/** The id on the email-change view's root, which its form swaps the re-rendered view into. @public */
+export const AUTH_EMAIL_CHANGE_ID = "auth-email-change";
 
 // Design Read: a signed-in visitor changing the address they sign in with; the one action is
 // requesting it; failure is a rejected address — `destructive` Alert above, the typed address kept.
@@ -23,6 +28,7 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
   csrfHeader,
   email,
   fieldError,
+  turnstile,
   error,
   sentTo,
   icon: AppIcon,
@@ -31,7 +37,7 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
 }) => {
   const Heading = `h${level ?? 1}` as "h1";
   return (
-    <Card class={cn("mx-auto w-full max-w-md", cls)}>
+    <Card id={AUTH_EMAIL_CHANGE_ID} class={cn("mx-auto w-full max-w-md", cls)}>
       <Card.Header>
         <Card.Title>
           <Heading class='text-xl'>Change your email address</Heading>
@@ -40,7 +46,12 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
       </Card.Header>
       <Card.Content>
         {sentTo === undefined ? (
-          <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+          <Form
+            action={submitPath}
+            csrfToken={csrfToken}
+            csrfHeader={csrfHeader}
+            {...hxAttrs({ post: submitPath, target: `#${AUTH_EMAIL_CHANGE_ID}`, swap: "outerHTML" })}
+            class='flex flex-col gap-6'>
             {error === undefined ? null : (
               <Alert tone='destructive'>
                 <AppIcon name='alert' class='size-4' />
@@ -66,6 +77,9 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
                 </FormField.Error>
               )}
             </FormField>
+            {turnstile === undefined ? null : (
+              <Turnstile siteKey={turnstile.siteKey} action={turnstile.action} challenge='submit' appearance='interaction-only' />
+            )}
             <Button type='submit'>Send the confirmation link</Button>
           </Form>
         ) : (

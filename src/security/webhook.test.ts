@@ -253,6 +253,45 @@ describe("createWebhookSigning verify", () => {
     }
   });
 
+  describe('an id containing "."', () => {
+    async function selfSignedRequest(id: string): Promise<Request> {
+      const timestamp = Math.floor(NOW / 1000);
+      const mac = await computeWebhookSignature(await importHmacKey(new Uint8Array(rawSecret(SECRET_OLD))), {
+        id,
+        timestamp,
+        body: utf8Encode("{}"),
+      });
+      return new Request(ENDPOINT, {
+        method: "POST",
+        body: "{}",
+        headers: { "webhook-id": id, "webhook-timestamp": String(timestamp), "webhook-signature": `v1,${base64Encode(mac)}` },
+      });
+    }
+
+    for (const id of ["msg_1", "msg-1", "msg:1", "msg_p5jXN8AQM9LWM0D4loKWxJek"]) {
+      it(`verifies the id ${JSON.stringify(id)}, signed over id.timestamp.body`, async () => {
+        const result = await signing().verify(await selfSignedRequest(id));
+        expect(result.ok && result.data.id).toBe(id);
+      });
+    }
+
+    for (const id of ["msg.1", ".", ".msg_1", "msg_1.", "a.1700000000"]) {
+      it(`answers invalid-signature for the id ${JSON.stringify(id)}, though its signature over id.timestamp.body is valid, without reading the body`, async () => {
+        const request = await selfSignedRequest(id);
+        expect({ result: await signing().verify(request), bodyUsed: request.bodyUsed }).toEqual({
+          result: { ok: false, error: "invalid-signature" },
+          bodyUsed: false,
+        });
+      });
+    }
+
+    it("is refused by sign as verify refuses it", () => {
+      expect(() => signing().sign({ id: "msg.1", body: "{}" })).toThrow(
+        new Error('sign: id contains ".", which makes the signed content ambiguous.'),
+      );
+    });
+  });
+
   it("verifies across a secret rotation", async () => {
     const signedOld = () => signedRequest("{}", { secrets: [SECRET_OLD] });
     const signedBoth = await signedRequest("{}", { secrets: [SECRET_NEXT, SECRET_OLD] });

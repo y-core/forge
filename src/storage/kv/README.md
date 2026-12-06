@@ -126,7 +126,10 @@ themselves are [`TEST_RUNNERS.md`][tr-7b] §7b's.
   run only once.
 - **An empty-string `prefix` throws at `createKVStore`**, because it is a programming error that would silently mean "no prefix". Omit
   `prefix` for an unprefixed store.
-- **A key containing the reserved `||` separator fails the call.** The operation answers `{ ok: false, error }` and does not reach KV.
+- **A `prefix` containing `||` or ending with `|` throws at `createKVStore`.** Either would let a prefix and a key join into another store's
+  name.
+- **A key containing the reserved `||` separator, or starting with `|`, fails the call.** The operation answers `{ ok: false, error }` and does
+  not reach KV. A `list` prefix is checked the same way.
 
 ---
 

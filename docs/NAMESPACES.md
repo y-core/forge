@@ -43,6 +43,7 @@ audience: internal
 - §5k `crypto/keyring` signs or seals under the app's secret: what routes here, and the one HMAC key kept apart
 - §5l `security` — webhook message authentication, by local ruling: why a body-reading signature check is transport-layer
 - §5m `html` — safe-markup primitives: what belongs here, and why it is a leaf below both `http` and `render`
+- §5n `security` — a shared-secret header check, by local ruling: why a check against one deployment secret is not an API key
 - §7 Binding a subpath to its governance: a prose rule binds a subpath, and naming it does not
 
 ---
@@ -245,6 +246,10 @@ exception ([`FORGE_ERRORS.md`][fe-1a] §1a).
 **`authNav`, `authEnrolmentPaths`, `routePaths` and `fragmentResponse` are the carve-out from verb-first function names** ([`CODE_RULES.md`][cr-7e]
 §7e): each is named for the value it returns, and renaming it would break every consumer for no gain in clarity. A new export is verb-first.
 
+<!-- rule:forge-factory-verb-first --> A factory that builds middleware, a hook, a handler, a channel or a backend is `create*`; a route map is
+`define*`; one that wraps or serves an existing value keeps its own verb (`withRedaction`, `refuseAsProblem`, `serveAssets`); the names above
+are the whole carve-out list, held by `src/factory-names.test.ts`.
+
 **An adapter is named by the contract it fulfils; the backing is the argument's type**: `createUserStore(db: D1Client)`, never `createD1UserStore`,
 because the product beneath an adapter is a detail a later adapter may change (`createD1Client` is product-named only because it wraps D1's own
 API). A second adapter for the same contract takes the name of what distinguishes it: a Durable Object store beside `createChallengeStore`
@@ -310,10 +315,10 @@ Nothing auth-specific goes in `ui/contracts` or `ui/client`.
 
 ### 5i. Dev-only relaxations live in `#relax`
 
-<!-- rule:forge-relax-dev-module --> `rateLimit`'s absent binding is the standing case: a Worker admits it only when
+<!-- rule:forge-relax-dev-module --> `createRateLimiter`'s absent binding is the standing case: a Worker admits it only when
 one of the armed builds [`src/tooling/cf/README.md`][cf-readme] lists built it.
 
-**The reason is where the boolean could be set from.** A boolean such as `rateLimit({ required: false })` would sit on a production
+**The reason is where the boolean could be set from.** A boolean such as `createRateLimiter({ required: false })` would sit on a production
 option, so a shared middleware module both entries import could set it, and a missing `RATE_LIMITER` binding in production would then disable
 rate limiting in silence. A `#relax` module is
 chosen when the Worker is bundled, so whether a deployed Worker can relax is a fact about how it was built rather than a promise about a call site.
@@ -337,8 +342,8 @@ and nothing defines `__FORGE_DEV__` in a test run, so it answers strict. A stric
 import the helper and deploy the relaxed function beside it. `forge.devOnly` lists `./relax`, so rule C below holds an app's import of it.
 
 **A hook keeps its public signature and takes no relaxation.** The relaxation enters through an `@internal` function taking it as its last
-parameter, bound where the `#relax` import is read — passed in by the hook, as `rateLimit` does to `limitRequests`, or bound as its own default, as
-`withExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
+parameter, bound where the `#relax` import is read — passed in by the hook, as `createRateLimiter` does to `limitRequests`, or bound as its own
+default, as `withExtraOrigins` does — and never as a public function's default parameter, which a consumer reaches. No barrel exports it.
 
 **The check holds it in three places**: `validate-dev-boundary` fails a production module importing a `*.dev.ts` (rule B) and a value import of a
 dev-only subpath outside one (rule C), through `#` specifiers too; `validate-dev-bundle` proves the built bundle on the `scheduled` tier; and
@@ -466,6 +471,17 @@ to `#`. The contracts differ, so depending on `html` would give the engine an ed
 
 **Pre-styled markup is not a primitive.** The htmx status banners carry forge's status classes and answer a swap, so they are `render/htmx`'s, and
 `html` emits no class string.
+
+### 5n. `security` — a shared-secret header check, by local ruling
+
+**`createSharedSecretCheck` is `security`'s, although [`BOUNDARIES.md`][b-2a] §2a does not list it and §5a sends API-key verification to
+`auth`.** It compares one request header with one deployment secret and knows no user. Nothing is issued, rotated per caller or revoked, so
+nothing of an API-key lifecycle applies. It is a pure function of the request and `env`, the property [`BOUNDARIES.md`][b-2c] §2c asks of a
+transport guard. `auth` would put a comparison that needs no session or key ring behind both, and `app`, which takes it as a health route's
+`access`, owns no guard.
+
+**A credential that names its caller is not this check.** One secret per caller, or one a caller is issued and can lose, is an API key and
+belongs in `auth` (§5h).
 
 ---
 

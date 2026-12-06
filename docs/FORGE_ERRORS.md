@@ -78,7 +78,8 @@ Each renders HTMX-compatible partial HTML — never a full `<html>` document —
 ### 2a. `renderError` — error fragment
 
 Use `renderError` for a single-message failure with no field attribution, such as a service-unavailable or a generic handler error. **It is not
-the rate-limit answer:** `rateLimit` refuses with a plain-text `429` unless the refusal hook answers otherwise, as every guard does (§3d, §3e).
+the rate-limit answer:** `createRateLimiter` refuses with a plain-text `429` unless the refusal hook answers otherwise, as every guard does (§3d,
+§3e).
 
 **The banner carries `ANNOUNCE_FAILURE_ATTR` holding the message**, as `refuseAsFragment`'s panel does (§3e), so forge's client runtime speaks it
 once, assertively, on the `failure` channel when it arrives. `defineAction`'s `413`, `400` and `500` fragments are this banner, so an app announces
@@ -174,9 +175,9 @@ default writes it into a body or a header, and a hook that echoes it breaks [`ER
 **Where the hook is declared.** `applyMiddlewareChain` takes `onRefuse` once, and a guard group may take its own, which answers for the stages that
 group expands: its origin check, its rate limit and its CSRF verify. A CSRF refusal at a group's verify stage is answered by the last-registered
 group that matches the request outside its `exclude`, carries a verify stage and declares a hook, whichever group's stage ran the check; with
-none, and at the router's final verify stage, the chain's answers. The chain publishes its hook on the request context, so a `rateLimit` or
-`originProtection` mounted on a route with no hook of its own answers through the chain's, and so does `requireAdmin` given none. Where no hook is
-declared anywhere, the guard answers with the default body above.
+none, and at the router's final verify stage, the chain's answers. The chain publishes its hook on the request context, so a `createRateLimiter` or
+`createOriginProtection` mounted on a route with no hook of its own answers through the chain's, and so does `requireAdmin` given none. Where no
+hook is declared anywhere, the guard answers with the default body above.
 
 **A hook may decline a refusal by returning `undefined`.** The refusal then falls through to the next hook out: a stage's own, then its
 group's, which on an `auth/web` HTML group is the `onRefuse` passed to `createAuthGuards`, then the chain's, and past the last to the default
@@ -216,8 +217,8 @@ remedy page, as the sign-out confirm does ([`AUTH_MOUNTING.md`][am-1] §1); `isH
 
 **A `429` carries `Retry-After`, and nothing else about the limit.** Its value is the binding's `period` in seconds, read from wrangler's
 `ratelimits` entry through the generated table ([`SECURITY_HARDENING.md`][sh-4e] §4e). forge sets it on whatever answers the `429`, unless the
-hook's response already carries one. The binding reports nothing more, so the period is an honest upper bound. A `rateLimit` on a request no chain
-published `rateLimits` for knows no period, so its refusal carries no `retryAfter` and its `429` no `Retry-After`, rather than a guessed one.
+hook's response already carries one. The binding reports nothing more, so the period is an honest upper bound. A `createRateLimiter` on a request no
+chain published `rateLimits` for knows no period, so its refusal carries no `retryAfter` and its `429` no `Retry-After`, rather than a guessed one.
 
 **Every refusal is logged once, as `security.<guard>.refused`** — `security.csrf.refused`, `security.origin.refused`,
 `security.rate-limit.refused`, `security.admin.refused` — at `warn` for a 4xx and `error` for a 5xx ([`STRUCTURED_LOGGING.md`][sl-4a] §4a).
@@ -229,7 +230,7 @@ is logged like every other.
 **A CSRF body problem is not a token failure.** A body over the policy's `maxBytes` is refused `413` with reason `too-large`, and a body the
 policy cannot parse `400` with reason `unreadable-body`, each through the hook ([`INPUT_VALIDATION.md`][iv-3a] §3a).
 
-**"Rate limit" and "attempt budget" name different things.** A rate limit is the Workers binding `rateLimit` spends. An attempt budget is
+**"Rate limit" and "attempt budget" name different things.** A rate limit is the Workers binding `createRateLimiter` spends. An attempt budget is
 `auth`'s D1 counter on codes and passwords. A spent attempt budget the visitor is told about answers `429` with the same re-rendered page and
 its failure panel, and `Retry-After` where the window is known: the status is set on the response builder and the page stays usable
 ([`ERROR_HANDLING.md`][eh-3a] §3a). Where the throttle is folded into "that did not match" to close the membership oracle — the primary sign-in
@@ -290,7 +291,7 @@ an error boundary as a global middleware, at two depths: one innermost, one wrap
   | `X-Content-Type-Options` | `nosniff` |
   | `Content-Security-Policy` | `default-src 'none'` |
   | `Referrer-Policy` | `no-referrer` |
-  | `X-Request-Id` | this request's id — **only when `requestId` middleware already ran** |
+  | `X-Request-Id` | this request's id — **only when `createRequestIdMiddleware` already ran** |
 
   On the in-chain path `mergePendingHeaders` set-overwrites these with the consumer's policy. No error path ships an unprotected response.
 
@@ -302,14 +303,14 @@ an error boundary as a global middleware, at two depths: one innermost, one wrap
 
 **Both error pages quote the request id when there is one to quote.** The default page and `createErrorPage` render a short `Reference: <id>` line
 from `requestIdCtx`, escaped — the opaque internal identifier [`ERROR_HANDLING.md`][eh-3b] §3b permits, and what a user can paste into a support
-ticket. **Neither generates one:** without the `requestId` middleware there is no id, and the line is omitted. On the out-of-chain path no
-middleware ran, so a throw before `requestId` carries neither the line nor the header.
+ticket. **Neither generates one:** without `createRequestIdMiddleware` there is no id, and the line is omitted. On the out-of-chain path no
+middleware ran, so a throw before `createRequestIdMiddleware` carries neither the line nor the header.
 
 - **Cancellation** (the client disconnected before the handler finished) — **not an error.** The boundary checks `request.signal.aborted` first and
   answers a bodyless **499**: no `onError` override is called, no error page is rendered, and nothing is logged — not by the boundary, and not by
-  `requestLogger`, whose own error record is suppressed on the same condition. There is no client left to receive a page, and a disconnect is not a
-  defect to page anyone about. `definePage` and `defineAction` rethrow on the same condition, so neither an `onError` page nor the generic fragment
-  is built for a gone client — **this is the one case `defineAction` rethrows** (§5d).
+  `createRequestLogger`, whose own error record is suppressed on the same condition. There is no client left to receive a page, and a disconnect is
+  not a defect to page anyone about. `definePage` and `defineAction` rethrow on the same condition, so neither an `onError` page nor the generic
+  fragment is built for a gone client — **this is the one case `defineAction` rethrows** (§5d).
 
 The boundary logs to the request logger when one is on the context. Otherwise it logs to `createApp`'s `logger`: a fixed `Logger`, or
 `(env) => Logger` called with the request's env so a throw before the chain reaches the env's channels, and `createLogger("app")` by default.
@@ -349,8 +350,8 @@ the client receives, never in whether the error is recorded.
 the terminating layer and reports it there, and it stays the one that reports when a `createApp` `onError` renders the answer (§5b). A builder that
 recovers the error itself logs it, because the boundary never will: `definePage` with an `onError` at error level, `defineAction` at **warn** when
 its `onError` recovers and at error when it renders the generic 500. Every one of those records carries `serializeError(error)`, so the shape is the
-same wherever it was written. `requestLogger`'s per-request summary is a separate record by design — it carries the `method`, `path` and `duration`
-the error record does not.
+same wherever it was written. `createRequestLogger`'s per-request summary is a separate record by design — it carries the `method`, `path` and
+`duration` the error record does not.
 
 **A throwing `onError` is attributed to the hook, not folded into the original.** Every hook — `createApp`'s, `definePage`'s and `defineAction`'s —
 logs its own failure with the original error alongside it, then falls through as if no hook had been supplied. For `createApp`'s that is a second
@@ -403,9 +404,18 @@ the same stack frame as the mistake, and a function typed `Promise<Result<…>>`
 **`operation` is the function the consumer called** — `createEmailOtpFactor`, not `auth/passkey`. Helpers wrapping `authLimit` take the label as a
 parameter and never supply their own (`passkeyTtlSeconds(operation, requested)`), because the wrapper's name is not one a consumer has ever typed.
 
+**`createAuthGuards` asserts that its group table covers every route its maps hold**, because a group's stack covers only its own map's direct
+leaves and a route outside every group mounts with no guard ([`AUTH_MOUNTING.md`][am-2] §2). The two shapes, each naming the first route found:
+
+```text
+createAuthGuards: the route `${map}.${leaf}` (`${pattern}`) sits in `${map}`, which no group in the table names, so it would mount with no guard at all — add a group with `path: [...]` to `groups`, or move the route into a grouped map.
+createAuthGuards: the admin route `${map}.${leaf}` (`${pattern}`) falls in group `${map}`, which lists no `require-admin`, so a non-administrator reaches it — move it into a group listing `require-admin`, or set `admitsNonAdmins: true` on `${map}` if non-administrators are meant to.
+```
+
 [accessibility-5a]: ../src/ui/design/reference/10-accessibility.md#5a-one-live-region-toast-is-not-one
 [af-2b]: ./AUTH_FLOWS.md#2b-what-the-visitor-is-told
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
+[am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
 [b-5]: ../warden/canon/libs/BOUNDARIES.md#5-security-dependencies-fail-closed
 [b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
 [cf-armed]: ../src/tooling/cf/README.md#running-the-app-locally

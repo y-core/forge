@@ -31,6 +31,7 @@ import {
   authReturnQuery,
   authServices,
   authSettledPath,
+  authTotpApp,
   authTurnstileWidget,
 } from "./options";
 import { AUTH_FACTOR_PARAM, AUTH_RECOVERED_PARAM, AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM } from "./paths";
@@ -58,6 +59,9 @@ const NOT_FOUND = "Not Found";
 const FORBIDDEN = "Forbidden";
 
 const TOTP_REMOVED = "Your authenticator app was removed before the replacement finished. Add one again below.";
+
+/** What a refused code says once the setup it answered has lapsed, so the page has no code field to retry it in. @internal */
+export const AUTH_TOTP_SETUP_RESTARTED = "That setup expired. Remove the entry you just added to your app, then start again below.";
 
 /** The refusal every resolver gives when the store behind the page it is reading is down. @internal */
 export function unavailable(): Response {
@@ -272,7 +276,7 @@ async function resolveSignin<Bindings>(
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
-    ...(turnstile === undefined ? {} : { turnstile }),
+    turnstile,
     icon: options.icon,
   });
 }
@@ -302,7 +306,7 @@ async function resolveSignup<Bindings>(
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
-    ...(turnstile === undefined ? {} : { turnstile }),
+    turnstile,
     icon: options.icon,
   });
 }
@@ -383,7 +387,7 @@ async function resolveVerify<Bindings>(
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
-    ...(turnstile === undefined ? {} : { turnstile }),
+    turnstile,
     ...(resendTurnstile === undefined ? {} : { resendTurnstile }),
     icon: options.icon,
   });
@@ -525,6 +529,7 @@ async function resolvePasskeyEdit<Bindings>(
 
 interface TotpPageTargets {
   readonly enrolPath: string;
+  readonly beginPath: string;
   readonly removePath?: string | undefined;
   readonly replacePath?: string | undefined;
 }
@@ -539,7 +544,12 @@ async function totpViewProps<Bindings>(
   mandatory: boolean,
   state: AuthPageState,
 ): Promise<TotpEnrolViewProps> {
-  const posts = enrolState.status === "enrolled" ? (targets.removePath ?? targets.enrolPath) : targets.enrolPath;
+  const posts =
+    enrolState.status === "unstarted"
+      ? enrolState.beginPath
+      : enrolState.status === "enrolled"
+        ? (targets.removePath ?? targets.enrolPath)
+        : targets.enrolPath;
   return {
     state: enrolState,
     enrolPath: targets.enrolPath,
@@ -566,7 +576,7 @@ async function totpPage<Bindings>(
   targets: TotpPageTargets,
 ): Promise<Result<TotpEnrolViewProps, Response>> {
   const services = await authServices(c, options);
-  const offered = authEnrollable(services, "totp-app");
+  const offered = authTotpApp(services);
   if (!offered.ok) return err(offered.error);
   const service = offered.data;
 
@@ -578,10 +588,20 @@ async function totpPage<Bindings>(
     const enrolled: TotpEnrolState = { status: "enrolled", enrolledAt: confirmed.confirmedAt };
     return ok(await totpViewProps(c, options, service, enrolled, targets, services.factors.mandatory.includes("totp-app"), state));
   }
-  const begun = await service.beginEnrolment(identity.userId, authNow(options));
-  if (!begun.ok) return err(unavailable());
-  const enrolling: TotpEnrolState = { status: "enrolling", ...(begun.data.options as TotpAppEnrolment) };
-  return ok(await totpViewProps(c, options, service, enrolling, targets, false, state));
+  const pending = await service.peekEnrolment(identity.userId, authNow(options));
+  if (!pending.ok) return err(unavailable());
+  if (pending.data !== null) {
+    const enrolling: TotpEnrolState = { status: "enrolling", ...(pending.data.options as TotpAppEnrolment) };
+    return ok(await totpViewProps(c, options, service, enrolling, targets, false, state));
+  }
+  const unstarted: TotpEnrolState = { status: "unstarted", mode: "enrol", beginPath: targets.beginPath };
+  return ok(await totpViewProps(c, options, service, unstarted, targets, false, lapsedSetupState(state)));
+}
+
+// Decided here, where the page is, rather than by the refusing action, for the enrol and replace pages
+// alike: whatever a refused code was told, its setup has lapsed and the page offers no field to retry in.
+function lapsedSetupState(state: AuthPageState): AuthPageState {
+  return state.fieldError === undefined ? state : { ...state, fieldError: AUTH_TOTP_SETUP_RESTARTED };
 }
 
 async function resolveTotpEnrol<Bindings>(
@@ -598,12 +618,15 @@ async function resolveTotpEnrol<Bindings>(
     options,
     identity,
     { ...state, ...removed },
-    { enrolPath: account.totpEnrol(), removePath: account.totpRemove(), ...(replaceable ? { replacePath: account.totpReplace() } : {}) },
+    {
+      enrolPath: account.totpEnrol(),
+      beginPath: account.totpBegin(),
+      removePath: account.totpRemove(),
+      ...(replaceable ? { replacePath: account.totpReplace() } : {}),
+    },
   );
 }
 
-// Minting the pending secret on a `GET` is the enrolment page's own precedent: it binds to this
-// session alone and changes nothing until a code from it is posted.
 async function resolveTotpReplace<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -618,10 +641,15 @@ async function resolveTotpReplace<Bindings>(
   const session = sessionCtx.getOptional(c);
   if (session === undefined) return err(unavailable());
 
-  const begun = await replaceable.data.beginReplacement(identity.userId, authNow(options), await authFactorCaller(session));
-  if (!begun.ok) return err(begun.error === "not-enrolled" ? createAuthRedirect(c, account.totp()) : unavailable());
-  const replacing: TotpEnrolState = { status: "replacing", ...(begun.data.options as TotpAppEnrolment) };
-  return ok(await totpViewProps(c, options, replaceable.data, replacing, { enrolPath: account.totpReplaceConfirm() }, false, state));
+  const pending = await replaceable.data.peekReplacement(identity.userId, authNow(options), await authFactorCaller(session));
+  if (!pending.ok) return err(pending.error === "not-enrolled" ? createAuthRedirect(c, account.totp()) : unavailable());
+  const beginPath = account.totpReplaceBegin();
+  const replacing: TotpEnrolState =
+    pending.data === null
+      ? { status: "unstarted", mode: "replace", beginPath }
+      : { status: "replacing", ...(pending.data.options as TotpAppEnrolment) };
+  const targets = { enrolPath: account.totpReplaceConfirm(), beginPath };
+  return ok(await totpViewProps(c, options, replaceable.data, replacing, targets, false, pending.data === null ? lapsedSetupState(state) : state));
 }
 
 // The same page outside the `account` group, which `require-enrolment` refuses precisely while the
@@ -632,7 +660,8 @@ function resolveEnrolTotp<Bindings>(
   identity: AuthIdentity,
   state: AuthPageState,
 ): Promise<Result<AuthViewProps["enrolTotp"], Response>> {
-  return totpPage(c, options, identity, state, { enrolPath: options.paths.auth.enrol.totpEnrol() });
+  const { enrol } = options.paths.auth;
+  return totpPage(c, options, identity, state, { enrolPath: enrol.totpEnrol(), beginPath: enrol.totpBegin() });
 }
 
 async function resolveEmailChange<Bindings>(
@@ -643,6 +672,7 @@ async function resolveEmailChange<Bindings>(
 ): Promise<Result<AuthViewProps["accountEmailChange"], Response>> {
   const { account } = options.paths;
   const submitPath = account.emailChangeSubmit();
+  const turnstile = await authTurnstileWidget(c, options, "emailChange");
 
   return ok({
     currentEmail: identity.email,
@@ -654,6 +684,7 @@ async function resolveEmailChange<Bindings>(
     fieldError: state.fieldError,
     error: state.error,
     sentTo: state.sentTo,
+    turnstile,
     icon: options.icon,
   });
 }

@@ -209,15 +209,27 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     return ok({ kind: "totp-app", expiresAt: stepEndsAt(at), options: enrolment });
   }
 
+  async function resumableSecret(userId: string, factor: AuthFactor | null, at: number): Promise<Uint8Array<ArrayBuffer> | null> {
+    if (!factor?.secret || at - factor.createdAt >= UNCONFIRMED_SECRET_REUSE_MS) return null;
+    const held = await openTotpSecret(options.keys, userId, factor.secret);
+    return held.ok ? held.data.secret : null;
+  }
+
+  async function peekEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>> {
+    const existing = await options.factors.find(userId, "totp-app");
+    if (!existing.ok) return err("unavailable");
+    if (existing.data?.confirmedAt != null) return err("already-enrolled");
+    const resumed = await resumableSecret(userId, existing.data, at);
+    return resumed === null ? ok(null) : enrolmentOf(userId, resumed, at);
+  }
+
   async function beginEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
     const existing = await options.factors.find(userId, "totp-app");
     if (!existing.ok) return err("unavailable");
     if (existing.data?.confirmedAt != null) return err("already-enrolled");
 
-    if (existing.data?.secret && at - existing.data.createdAt < UNCONFIRMED_SECRET_REUSE_MS) {
-      const held = await openTotpSecret(options.keys, userId, existing.data.secret);
-      if (held.ok) return enrolmentOf(userId, held.data.secret, at);
-    }
+    const resumed = await resumableSecret(userId, existing.data, at);
+    if (resumed !== null) return enrolmentOf(userId, resumed, at);
 
     if (existing.data) {
       const removed = await options.factors.remove(existing.data.id, userId, at, { keep: null }, []);
@@ -290,6 +302,24 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     return enrolmentOf(userId, secret, at);
   }
 
+  async function peekReplacement(
+    userId: string,
+    at: number,
+    caller: AuthFactorCaller,
+  ): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>> {
+    if (caller.keep === null) return err("unavailable");
+    const found = await options.factors.find(userId, "totp-app");
+    if (!found.ok) return err("unavailable");
+    if (found.data?.confirmedAt == null) return err("not-enrolled");
+
+    const record = await options.challenges.peek(replacementKey(caller.keep));
+    if (!record.ok) return err("unavailable");
+    const pending = record.data === null ? null : readPending(record.data, userId);
+    if (pending === null || at >= pending.expiresAt) return ok(null);
+    const opened = await openTotpSecret(options.keys, userId, pending.sealed);
+    return opened.ok ? enrolmentOf(userId, opened.data.secret, at) : ok(null);
+  }
+
   // The guesses are counted on the pending entry, taken out of the store for the comparison: two
   // confirms racing cannot both hold it, and a bad new code never spends the live row's budget.
   async function completeReplacement(
@@ -350,8 +380,10 @@ export function createTotpAppFactor(options: TotpAppFactorOptions): TotpReplacea
     createChallenge,
     verifyChallenge,
     beginEnrolment,
+    peekEnrolment,
     completeEnrolment,
     beginReplacement,
+    peekReplacement,
     completeReplacement,
     listEnrolments,
   };

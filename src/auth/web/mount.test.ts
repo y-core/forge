@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
-import { pageShell } from "../../app/shell";
+import { createPageShell } from "../../app/shell";
 import type { MiddlewareGuardGroup } from "../../app/types";
 import { contextVar } from "../../context/accessor";
 import type { AppContext, RefuseHook } from "../../context/types";
@@ -61,10 +61,10 @@ import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { registerApproval } from "./approval";
 import { createAuthGuards, requireAuth, resolveAuth } from "./guards";
 import { authCtx } from "./identity";
-import { authEnrolmentPaths, authPaths } from "./paths";
+import { authEnrolmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
-import { accountRoutes, adminRoutes, authRoutes } from "./routes";
-import { authRequestServices } from "./services";
+import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
+import { createAuthRequestServices } from "./services";
 import type { AuthGuardChainOptions, AuthRequestServices, AuthRequestServicesResolver, AuthWebOptions } from "./types";
 import {
   attrOf,
@@ -72,6 +72,7 @@ import {
   elementsOf,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
+  FAKE_TURNSTILE,
   fakeApproval,
   fakeLimiterContribution,
   fakeAuthCredential,
@@ -80,8 +81,13 @@ import {
   fakeAuthServices,
   fakeAuthSessionStore,
   fakeAuthSigninFlow,
+  fakeAuthSiteverify,
   fakeFactorRegistry,
   fakeSecondFactorOffering,
+  restoreAuthSiteverify,
+  SOLVED_TURNSTILE_FIELD,
+  solvedTurnstile,
+  tagOf,
   textOf,
 } from "./web.fixture";
 
@@ -94,11 +100,13 @@ interface MountEnv extends Record<string, unknown> {
   readonly LIMITER?: RateLimit;
 }
 
-const authMap = authRoutes("/auth");
-const accountMap = accountRoutes("/account");
-const adminMap = adminRoutes("/admin");
+afterEach(restoreAuthSiteverify);
 
-const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
+const authMap = defineAuthRoutes("/auth");
+const accountMap = defineAccountRoutes("/account");
+const adminMap = defineAdminRoutes("/admin");
+
+const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 /** Every store this request runs against, built from the bindings the request carries. */
 function requestStores(c: AppContext<MountEnv>) {
@@ -114,7 +122,7 @@ function requestStores(c: AppContext<MountEnv>) {
   };
 }
 
-/** `build` as the services resolver the guards and the pages share, built once per request as `authRequestServices` builds its own. */
+/** `build` as the services resolver the guards and the pages share, built once per request as `createAuthRequestServices` builds its own. */
 function perRequestServices(
   build: (c: AppContext<MountEnv>) => AuthRequestServices | Promise<AuthRequestServices>,
 ): AuthRequestServicesResolver<MountEnv> {
@@ -149,7 +157,7 @@ async function factorRegistryFor(c: AppContext<MountEnv>) {
   return (await services(c)).factors;
 }
 
-const options: AuthWebOptions<MountEnv> = { resolveServices: services, paths, icon: fakeAuthIcon };
+const options: AuthWebOptions<MountEnv> = { resolveServices: services, paths, icon: fakeAuthIcon, turnstile: FAKE_TURNSTILE };
 
 /** The app's admin-only page answers a non-administrator; every other refusal is declined to the chain's hook, else forge's default. */
 const adminPage: RefuseHook<MountEnv> = (_c, refusal) =>
@@ -171,7 +179,7 @@ interface MountExtras {
 /** The whole mount, in the order AUTH_MOUNTING.md §1 gives it. */
 function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras = {}): Forge<MountEnv> {
   const app = new Forge<MountEnv>(nullLogger);
-  app.setShell(pageShell({ stylesheet: "/assets/app.css", script: "/assets/auth.js" }));
+  app.setShell(createPageShell({ stylesheet: "/assets/app.css", script: "/assets/auth.js" }));
 
   applyMiddlewareChain<MountEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
@@ -238,6 +246,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("lets an anonymous visitor on a fresh profile complete the sign-up POST", async () => {
+    fakeAuthSiteverify(solvedTurnstile("auth-signup"));
     const app = mount();
     const bindings = env();
 
@@ -250,7 +259,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
     const cookie = page.headers.getSetCookie().find((c) => c.startsWith("__Host-session="));
     expect(cookie).toBeDefined();
 
-    const body = new URLSearchParams({ email: "ada@example.com", _csrf: token });
+    const body = new URLSearchParams({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token });
     const res = await app.request(
       "/auth/signup",
       {
@@ -265,6 +274,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("answers a sign-in POST over the auth form cap at 413 with the policy's cap raised to 1 MiB, and admits a normal one", async () => {
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const app = mount(options, { csrfMaxBytes: 1 << 20 });
     const bindings = env();
     const page = await app.request("/auth/signin", {}, bindings);
@@ -280,7 +290,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
         {
           method: "POST",
           headers: { origin: "http://localhost", "content-type": "application/x-www-form-urlencoded", cookie },
-          body: new URLSearchParams({ email: "ada@example.com", _csrf: token, ...fields }).toString(),
+          body: new URLSearchParams({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token, ...fields }).toString(),
         },
         bindings,
       );
@@ -294,6 +304,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("answers sign-in under a 1 MiB policy by size: admitted to 100 KiB, the form's 413 past it, the policy's plain 413 past 1 MiB, starting no sign-in when refused", async () => {
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const requested: string[] = [];
     const recording = perRequestServices((c) => {
       const stores = requestStores(c);
@@ -312,7 +323,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
 
     /** Posts a valid sign-in padded to exactly `bytes` in a second `_csrf` field, which the policy reads past and the action drops. */
     async function signinOf(bytes: number) {
-      const prefix = `${new URLSearchParams({ email: "ada@example.com", _csrf: token }).toString()}&_csrf=`;
+      const prefix = `${new URLSearchParams({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token }).toString()}&_csrf=`;
       const res = await app.request(
         "/auth/signin",
         {
@@ -592,6 +603,7 @@ function memoryUsers(): UserStore & { readonly rows: readonly AuthUser[] } {
         deactivatedAt: null,
         createdAt: at,
         updatedAt: at,
+        emailChangeRequestedAt: null,
       };
       rows.push(row);
       return ok(row);
@@ -689,14 +701,49 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
     },
   };
   if (kind === "email-otp") return { ...base, enrolment: "implicit" };
+  const challenge = { kind, expiresAt: 9_999_999, options: { secret: "JBSWY3DP", uri: `otpauth://totp/${kind}` } };
+  const replacing = new Set<string>();
+  const confirmedRow = async (userId: string) => {
+    const held = await store.find(userId, kind);
+    return held.ok ? held.data?.confirmedAt != null : null;
+  };
+  const app =
+    kind === "totp-app"
+      ? {
+          peekEnrolment: async (userId: string) => {
+            const held = await store.find(userId, kind);
+            if (!held.ok) return err("unavailable" as const);
+            if (held.data?.confirmedAt != null) return err("already-enrolled" as const);
+            return ok(held.data === null ? null : challenge);
+          },
+          beginReplacement: async (userId: string) => {
+            if (!(await confirmedRow(userId))) return err("not-enrolled" as const);
+            replacing.add(userId);
+            return ok(challenge);
+          },
+          peekReplacement: async (userId: string) => {
+            if (!(await confirmedRow(userId))) return err("not-enrolled" as const);
+            return ok(replacing.has(userId) ? challenge : null);
+          },
+          completeReplacement: async (userId: string, presented: string) => {
+            const held = await store.find(userId, kind);
+            if (!held.ok || held.data === null) return err("not-enrolled" as const);
+            if (!replacing.has(userId)) return err("expired" as const);
+            if (!presented.includes(CODE)) return err("unrecognised" as const);
+            replacing.delete(userId);
+            return ok(held.data);
+          },
+        }
+      : {};
   return {
     ...base,
+    ...app,
     enrolment: "explicit",
     beginEnrolment: async (userId: string, at: number) => {
       const held = await store.find(userId, kind);
       if (!held.ok) return err("unavailable" as const);
       if (!held.data) await store.enrol({ userId, kind, confirmedAt: null }, at);
-      return ok({ kind, expiresAt: 9_999_999, options: { secret: "JBSWY3DP", uri: `otpauth://totp/${kind}` } });
+      return ok(challenge);
     },
     completeEnrolment: async (userId: string, presented: string, at: number) => {
       if (!presented.includes(CODE)) return err("unrecognised" as const);
@@ -718,14 +765,26 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
   };
 }
 
-/** The whole mount again, this time over stores a drive-through can change and a clock it can move; `passkey` offers a passkey beside `stepUp`, which is required where given, and `signOut` and `signoutClearsSiteData` are the mount's sign-out mode. */
+/** Begins the authenticator-app enrolment a sign-in owes from its page's button, then confirms it with `CODE`. */
+async function enrolApp(ada: ReturnType<typeof visitor>): Promise<Response> {
+  await ada.form("/auth/enrol/totp", {}, "/auth/enrol/totp/begin");
+  return ada.form("/auth/enrol/totp", { code: CODE });
+}
+
+/** The whole mount again, this time over stores a drive-through can change and a clock it can move; `passkey` offers a passkey and `optionalApp` an optional authenticator app beside `stepUp`, which is required where given, and `signOut` and `signoutClearsSiteData` are the mount's sign-out mode. */
 function flowMount(
   stepUp: AuthSecondFactorKind | null,
   {
     passkey = false,
+    optionalApp = false,
     signOut,
     signoutClearsSiteData,
-  }: { readonly passkey?: boolean; readonly signOut?: AuthWebOptions["signOut"]; readonly signoutClearsSiteData?: boolean | undefined } = {},
+  }: {
+    readonly passkey?: boolean;
+    readonly optionalApp?: boolean;
+    readonly signOut?: AuthWebOptions["signOut"];
+    readonly signoutClearsSiteData?: boolean | undefined;
+  } = {},
 ): { readonly app: Forge<MountEnv>; readonly settle: () => Promise<void>; readonly advance: (ms: number) => void } {
   const users = memoryUsers();
   const sessions = fakeAuthSessionStore(users.rows);
@@ -736,7 +795,11 @@ function flowMount(
   const pending: Promise<unknown>[] = [];
   const defer = (work: Promise<unknown>) => void pending.push(work.catch(() => undefined));
 
-  const kinds: readonly AuthSecondFactorKind[] = [...(stepUp === null ? [] : [stepUp]), ...(passkey ? (["passkey"] as const) : [])];
+  const kinds: readonly AuthSecondFactorKind[] = [
+    ...(stepUp === null ? [] : [stepUp]),
+    ...(passkey ? (["passkey"] as const) : []),
+    ...(optionalApp ? (["totp-app"] as const) : []),
+  ];
   const seconds = kinds.map((kind) => driveableFactor(kind, enrolments, credentials) as AuthSecondFactorService);
   const primary = driveableFactor("email-otp", enrolments) as AuthIdentifyingFactorService;
   const factors = createFactorRegistry(
@@ -842,8 +905,11 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** The action and token of the page's form posting to `actionPath`, as the page rendered them. */
-  async function formOf(url: string, actionPath?: string): Promise<{ readonly action: string; readonly token: string }> {
+  /** The action, token and Turnstile action of the page's form posting to `actionPath`, as the page rendered them. */
+  async function formOf(
+    url: string,
+    actionPath?: string,
+  ): Promise<{ readonly action: string; readonly token: string; readonly challenge: string | undefined }> {
     const page = await get(url);
     const path = actionPath ?? new URL(url, "http://localhost").pathname;
     const html = await page.text();
@@ -853,7 +919,8 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
       html.split("<form").find((part) => new URL(/action="([^"]*)"/.exec(part)?.[1] ?? "/", "http://localhost").pathname === path) ?? "";
     const action = (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&");
     const token = /name="_csrf" value="([^"]+)"/.exec(block)?.[1] ?? "";
-    return { action, token };
+    const challenge = /data-action="([^"]+)"/.exec(block)?.[1];
+    return { action, token, challenge };
   }
 
   /** Posts `fields` as a same-origin form, carrying the visitor's cookie. */
@@ -873,10 +940,12 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** Posts one of the page's forms, to its own action and with its own token, as a browser would. */
+  /** Posts one of the page's forms, to its own action and with its own token, its challenge solved, as a browser would. */
   async function form(url: string, fields: Record<string, string>, actionPath?: string): Promise<Response> {
-    const { action, token } = await formOf(url, actionPath);
-    return post(action, { ...fields, _csrf: token });
+    const { action, token, challenge } = await formOf(url, actionPath);
+    if (challenge === undefined) return post(action, { ...fields, _csrf: token });
+    fakeAuthSiteverify(solvedTurnstile(challenge));
+    return post(action, { ...fields, ...SOLVED_TURNSTILE_FIELD, _csrf: token });
   }
 
   /** Posts `payload` as JSON with `token` in the header, as the browser controller does. */
@@ -1186,7 +1255,7 @@ describe("a second factor, driven through the mount", () => {
 
       expect((await ada.get("/account/factors")).headers.get("location")).toBe(enrolAt);
 
-      const enrolled = stepUp === "totp-app" ? await ada.form(enrolAt, { code: CODE }) : await ada.ceremony(enrolAt);
+      const enrolled = stepUp === "totp-app" ? await enrolApp(ada) : await ada.ceremony(enrolAt);
       expect(enrolled.status).toBe(stepUp === "totp-app" ? 303 : 200);
 
       expect((await ada.get("/account/factors")).headers.get("location")).toBe("/auth/verify");
@@ -1206,7 +1275,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
 
     const returning = visitor(mounted, bindings);
     const refused = await returning.get("/app/dashboard");
@@ -1229,7 +1298,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
 
     const returning = visitor(mounted, bindings);
     const refused = await returning.get("/app/dashboard");
@@ -1251,7 +1320,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
 
     const returning = visitor(mounted, bindings);
     expect((await returning.form("/auth/signin", { email: "ada@example.com" })).headers.get("location")).toBe("/auth/verify");
@@ -1272,7 +1341,7 @@ describe("a second factor, driven through the mount", () => {
 
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
 
     const page = await (await ada.get("/auth/verify")).text();
     expect(textOf(page, "div", 'data-slot="card-description"')).toBe("Enter the current code from your authenticator app.");
@@ -1308,7 +1377,7 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
     const ada = visitor(flowMount("totp-app"), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     expect(answerOf(await ada.get("/app/dashboard"))).toEqual(DASHBOARD);
     return ada;
@@ -1426,7 +1495,8 @@ describe("a sign-out, driven through the mount", () => {
   }
 
   async function signinWith(ada: ReturnType<typeof visitor>, token: string) {
-    const res = await ada.post("/auth/signin", { email: "ada@example.com", _csrf: token });
+    fakeAuthSiteverify(solvedTurnstile("auth-signin"));
+    const res = await ada.post("/auth/signin", { email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token });
     return { status: res.status, location: res.headers.get("location") };
   }
 
@@ -1600,6 +1670,139 @@ describe("a sign-out clearing site data, driven through the mount", () => {
   });
 });
 
+describe("beginning an authenticator-app setup, driven through the mount", () => {
+  const answerOf = (res: Response) => ({ status: res.status, location: res.headers.get("location") });
+
+  /** A visitor who signed up and verified, owing the authenticator app where `owed`, and holding a confirmed one where `settled`. */
+  async function signedUp(mounted: ReturnType<typeof flowMount>, { settled = false } = {}) {
+    const ada = visitor(mounted, env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    if (settled) {
+      await enrolApp(ada);
+      await ada.form("/auth/verify", { code: CODE });
+    }
+    return ada;
+  }
+
+  it("refuses a tokenless begin as CSRF does for a visitor each route would otherwise admit, and leaves each page unstarted", async () => {
+    const owed = await signedUp(flowMount("totp-app"));
+    const optional = await signedUp(flowMount(null, { optionalApp: true }));
+    const settled = await signedUp(flowMount("totp-app"), { settled: true });
+    const refusals = [];
+    const pages = [];
+    for (const [ada, page, begin] of [
+      [owed, "/auth/enrol/totp", "/auth/enrol/totp/begin"],
+      [optional, "/account/totp", "/account/totp/begin"],
+      [settled, "/account/totp/replace", "/account/totp/replace/begin"],
+    ] as const) {
+      const res = await ada.post(begin, {});
+      refusals.push({ status: res.status, body: await res.text() });
+      const html = await (await ada.get(page)).text();
+      pages.push({ begins: attrOf(html, 'method="post"', "action"), secret: textOf(html, "code", 'data-ref="totp-secret"') });
+    }
+    expect({ refusals, pages }).toEqual({
+      refusals: [
+        { status: 403, body: "Forbidden" },
+        { status: 403, body: "Forbidden" },
+        { status: 403, body: "Forbidden" },
+      ],
+      pages: [
+        { begins: "/auth/enrol/totp/begin", secret: "" },
+        { begins: "/account/totp/begin", secret: "" },
+        { begins: "/account/totp/replace/begin", secret: "" },
+      ],
+    });
+  });
+
+  it("sends an account begin carrying the page's own token to verify once the step-up went stale, beginning nothing until it is proved again", async () => {
+    const FRESH_STEP_UP_MS = 15 * 60_000;
+    const STALE = { status: 303, location: "/auth/verify" };
+    const answers = [];
+    for (const [stepUp, settled, page] of [
+      [null, false, "/account/totp"],
+      ["totp-app", true, "/account/totp/replace"],
+    ] as const) {
+      const mounted = flowMount(stepUp, { optionalApp: stepUp === null });
+      const ada = await signedUp(mounted, { settled });
+      const held = await ada.formOf(page, `${page}/begin`);
+      mounted.advance(FRESH_STEP_UP_MS);
+      const stale = await ada.post(held.action, { _csrf: held.token });
+      await ada.form("/auth/verify", { code: CODE });
+      const unstarted = await (await ada.get(page)).text();
+      const reproved = answerOf(await ada.form(page, {}, `${page}/begin`));
+      const shown = await (await ada.get(page)).text();
+      answers.push({
+        stale: answerOf(stale),
+        unstarted: { begins: attrOf(unstarted, 'method="post"', "action"), secret: textOf(unstarted, "code", 'data-ref="totp-secret"') },
+        reproved,
+        secret: textOf(shown, "code", 'data-ref="totp-secret"'),
+      });
+    }
+    expect(answers).toEqual([
+      {
+        stale: STALE,
+        unstarted: { begins: "/account/totp/begin", secret: "" },
+        reproved: { status: 303, location: "/account/totp" },
+        secret: "JBSWY3DP",
+      },
+      {
+        stale: STALE,
+        unstarted: { begins: "/account/totp/replace/begin", secret: "" },
+        reproved: { status: 303, location: "/account/totp/replace" },
+        secret: "JBSWY3DP",
+      },
+    ]);
+  });
+
+  it("begins with the token each page rendered, returning to that page with its secret on it", async () => {
+    const owed = await signedUp(flowMount("totp-app"));
+    const enrol = answerOf(await owed.form("/auth/enrol/totp", {}, "/auth/enrol/totp/begin"));
+    const enrolPage = await (await owed.get("/auth/enrol/totp")).text();
+
+    const optional = await signedUp(flowMount(null, { optionalApp: true }));
+    const account = answerOf(await optional.form("/account/totp", {}, "/account/totp/begin"));
+    const accountPage = await (await optional.get("/account/totp")).text();
+
+    const settled = await signedUp(flowMount("totp-app"), { settled: true });
+    const replace = answerOf(await settled.form("/account/totp/replace", {}, "/account/totp/replace/begin"));
+    const replacePage = await (await settled.get("/account/totp/replace")).text();
+
+    expect({
+      answers: [enrol, account, replace],
+      secrets: [enrolPage, accountPage, replacePage].map((html) => textOf(html, "code", 'data-ref="totp-secret"')),
+    }).toEqual({
+      answers: [
+        { status: 303, location: "/auth/enrol/totp" },
+        { status: 303, location: "/account/totp" },
+        { status: 303, location: "/account/totp/replace" },
+      ],
+      secrets: ["JBSWY3DP", "JBSWY3DP", "JBSWY3DP"],
+    });
+  });
+
+  it("refuses a begin carrying the token minted for the confirmation, and takes the begin's own", async () => {
+    const optional = await signedUp(flowMount(null, { optionalApp: true }));
+    const begin = await optional.formOf("/account/totp", "/account/totp/begin");
+    await optional.post(begin.action, { _csrf: begin.token });
+    const confirm = await optional.formOf("/account/totp");
+    expect({
+      confirmToken: confirm.token !== "" && confirm.token !== begin.token,
+      onBegin: (await optional.post("/account/totp/begin", { _csrf: confirm.token })).status,
+    }).toEqual({ confirmToken: true, onBegin: 403 });
+  });
+
+  it("creates no enrolment however often the enrol page is opened", async () => {
+    const owed = await signedUp(flowMount("totp-app"));
+    const pages = [];
+    for (let opened = 0; opened < 2; opened++) pages.push(await (await owed.get("/auth/enrol/totp")).text());
+    expect({
+      begins: pages.map((html) => attrOf(html, 'method="post"', "action")),
+      secrets: pages.map((html) => tagOf(html, 'data-ref="totp-secret"')),
+    }).toEqual({ begins: ["/auth/enrol/totp/begin", "/auth/enrol/totp/begin"], secrets: ["", ""] });
+  });
+});
+
 describe("adding a passkey from the account pages, driven through the mount", () => {
   const FRESH_STEP_UP_MS = 15 * 60_000;
   const STALE = { status: 403, body: { error: "This change needs a fresh verification." } };
@@ -1609,7 +1812,7 @@ describe("adding a passkey from the account pages, driven through the mount", ()
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     expect((await ada.get("/account/factors")).status).toBe(200);
     return ada;
@@ -1676,7 +1879,7 @@ describe("managing several passkeys from the account list, driven through the mo
     const ada = visitor(flowMount("totp-app", { passkey: true }), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     for (const label of labels) expect((await ada.ceremony("/account/passkeys/new", label)).status).toBe(200);
     return ada;
@@ -1774,7 +1977,7 @@ describe("the session list, driven through the mount", () => {
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await ada.form("/auth/enrol/totp", { code: CODE });
+    await enrolApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     const other = visitor(mounted, env());
     await other.form("/auth/signin", { email: "ada@example.com" });
@@ -1824,30 +2027,41 @@ describe("the session list, driven through the mount", () => {
   });
 });
 
+describe("the mount with Turnstile on the email-change form", () => {
+  it("refuses a signed-in, stepped-up visitor's request without a token at 422 before the flow, and reaches the flow with the form's own", async () => {
+    const mounted = flowMount(null);
+    const ada = visitor(mounted, env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const { action, token, challenge } = await ada.formOf("/account/email-change");
+    const answerOf = async (res: Response) => {
+      const html = await res.text();
+      return {
+        status: res.status,
+        field: textOf(html, "p", 'id="field-email-error"'),
+        notice: textOf(html, "div", 'data-slot="alert-description"'),
+      };
+    };
+
+    const refused = await answerOf(await ada.post(action, { email: "new@example.com", _csrf: token }));
+    const reached = await answerOf(await ada.form("/account/email-change", { email: "new@example.com" }));
+
+    expect({ challenge, refused, reached }).toEqual({
+      challenge: "auth-email-change",
+      refused: { status: 422, field: "Verification failed. Please try again.", notice: "" },
+      reached: { status: 422, field: "", notice: "We could not start that change. Check the address and try again." },
+    });
+  });
+});
+
 describe("the mount with Turnstile on the sign-in form", () => {
   const guarded: AuthWebOptions<MountEnv> = {
     ...options,
-    turnstile: {
-      keys: () => ({ siteKey: "site-key-public", secretKey: "secret-key-private" }),
-      verify: () => ({ expectedHostname: "localhost" }),
-      flows: ["signin"],
-    },
+    turnstile: { keys: () => ({ siteKey: "site-key-public", secretKey: "secret-key-private" }), verify: () => ({ expectedHostname: "localhost" }) },
   };
 
-  let savedFetch: typeof globalThis.fetch | undefined;
-
-  afterEach(() => {
-    if (savedFetch !== undefined) globalThis.fetch = savedFetch;
-    savedFetch = undefined;
-  });
-
   it("shows the widget, refuses a POST without a token at 422, and admits a solved one", async () => {
-    const sent: unknown[] = [];
-    savedFetch = globalThis.fetch;
-    globalThis.fetch = (async (_url: URL | RequestInfo, init?: RequestInit) => {
-      sent.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ success: true, hostname: "localhost", action: "auth-signin" }));
-    }) as typeof globalThis.fetch;
+    const sent = fakeAuthSiteverify(solvedTurnstile("auth-signin"));
     const app = mount(guarded);
     const bindings = env();
 
@@ -1924,8 +2138,8 @@ function hybridServicesOver(
 function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServicesResolver<MountEnv> = hybridServicesOver()): Forge<MountEnv> {
   const app = new Forge<MountEnv>(nullLogger);
   const ring = (bindings: MountEnv) => importKeyRing([bindings.SESSION_SECRET]);
-  const hybridOptions: AuthWebOptions<MountEnv> = { resolveServices: hybridServices, paths, icon: fakeAuthIcon };
-  const approval = fakeApproval({ origin: { allowedOrigins: ["http://localhost"] } });
+  const hybridOptions: AuthWebOptions<MountEnv> = { resolveServices: hybridServices, paths, icon: fakeAuthIcon, turnstile: FAKE_TURNSTILE };
+  const approval = fakeApproval({ origin: { allowedOrigins: ["http://localhost"] }, turnstile: FAKE_TURNSTILE });
   applyMiddlewareChain<MountEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
     rateLimits: FAKE_RATE_LIMITS,
@@ -2015,10 +2229,12 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
       html.split("<form").find((part) => new URL(/action="([^"]*)"/.exec(part)?.[1] ?? "/", "http://localhost").pathname === path) ?? "";
     const action = (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&");
     const token = /name="_csrf" value="([^"]+)"/.exec(block)?.[1] ?? "";
+    const challenge = /data-action="([^"]+)"/.exec(block)?.[1];
+    if (challenge !== undefined) fakeAuthSiteverify(solvedTurnstile(challenge));
     return send(action, {
       method: "POST",
       headers: { origin: "http://localhost", "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ ...fields, _csrf: token }).toString(),
+      body: new URLSearchParams({ ...fields, ...(challenge === undefined ? {} : SOLVED_TURNSTILE_FIELD), _csrf: token }).toString(),
     });
   }
 
@@ -2338,7 +2554,7 @@ function rotated(bindings: RingEnv, ring: RingName): RingEnv {
 /** The auth mount under four independent rings, with a route minting and a route checking a value under each. */
 function ringMount(): Forge<RingEnv> {
   const app = new Forge<RingEnv>(nullLogger);
-  const ringServices = authRequestServices<RingEnv>({
+  const ringServices = createAuthRequestServices<RingEnv>({
     auth: RING_AUTH,
     db: (c) => createD1Client(c.env.DB as never),
     notifier: () => ({ send: async () => ok() }),

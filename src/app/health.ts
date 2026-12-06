@@ -1,7 +1,11 @@
 import type { RequestHandler } from "@remix-run/fetch-router";
 
+import type { AppContext } from "../context/types";
 import { getAppContext } from "../context/types";
-import type { HealthCheckFn, HealthCheckOptions, HealthCheckResult, HealthChecks } from "./types";
+import type { HealthCheckAccess, HealthCheckFn, HealthCheckOptions, HealthCheckResult, HealthChecks } from "./types";
+
+/** How long a deep health result is answered from the handler's cache before the checks run again. @internal */
+export const HEALTH_RESULT_HOLD_MS = 30_000;
 
 function checkWithin(run: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -11,26 +15,65 @@ function checkWithin(run: () => boolean | Promise<boolean>, timeoutMs: number): 
   return Promise.race([Promise.resolve().then(run), expired]).finally(() => clearTimeout(timer));
 }
 
-/** Returns a RequestHandler that runs named check functions concurrently and responds with JSON health status. @public */
-export function healthCheck<Bindings = Record<string, unknown>>(
+async function runHealthChecks<Bindings>(
   checks: Record<string, HealthCheckFn<Bindings>>,
-  options?: HealthCheckOptions,
+  c: AppContext<Bindings>,
+  timeoutMs: number,
+): Promise<HealthCheckResult> {
+  const entries = Object.entries(checks);
+  const settled = await Promise.allSettled(entries.map(([, fn]) => checkWithin(() => fn(c), timeoutMs)));
+  const results: Record<string, boolean> = {};
+  entries.forEach(([name], i) => {
+    const outcome = settled[i];
+    results[name] = outcome?.status === "fulfilled" ? outcome.value : false;
+  });
+
+  const allOk = Object.values(results).every(Boolean);
+  const payload: HealthCheckResult = { ok: allOk, checks: results };
+  return payload;
+}
+
+function isHealthCheckAccess(value: unknown): value is HealthCheckAccess<never> {
+  return typeof value === "function" || value === "allow-unauthenticated";
+}
+
+/** Answers a constant `200` liveness probe that runs no check and reads nothing from the request. @public */
+export function serveLiveness(): Response {
+  return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
+}
+
+/** Returns a RequestHandler that admits a request through `access`, then answers the named checks' JSON status, running them at most once per 30 s per env. @public */
+export function createHealthCheck<Bindings = Record<string, unknown>>(
+  checks: Record<string, HealthCheckFn<Bindings>>,
+  options: HealthCheckOptions<Bindings>,
 ): RequestHandler {
-  const timeoutMs = Math.max(1, options?.timeoutMs ?? 5_000);
+  if (!isHealthCheckAccess(options?.access)) {
+    throw new Error(
+      'createHealthCheck: options.access is required — pass an access check, such as createSharedSecretCheck from @y-core/forge/security, or "allow-unauthenticated".',
+    );
+  }
+  const timeoutMs = Math.max(1, options.timeoutMs ?? 5_000);
+  const access = options.access;
+  const held = new WeakMap<object, { at: number; result: Promise<HealthCheckResult> }>();
+
+  const heldResult = (c: AppContext<Bindings>): Promise<HealthCheckResult> => {
+    const env: unknown = c.env;
+    if (!env || typeof env !== "object") return runHealthChecks(checks, c, timeoutMs);
+    const at = Date.now();
+    const entry = held.get(env);
+    if (entry !== undefined && at - entry.at < HEALTH_RESULT_HOLD_MS) return entry.result;
+    const fresh = { at, result: runHealthChecks(checks, c, timeoutMs) };
+    held.set(env, fresh);
+    return fresh.result;
+  };
+
   return async (context) => {
     const c = getAppContext<Bindings>(context);
-    const entries = Object.entries(checks);
-    const settled = await Promise.allSettled(entries.map(([, fn]) => checkWithin(() => fn(c), timeoutMs)));
-    const results: Record<string, boolean> = {};
-    entries.forEach(([name], i) => {
-      const outcome = settled[i];
-      results[name] = outcome?.status === "fulfilled" ? outcome.value : false;
-    });
-
-    const allOk = Object.values(results).every(Boolean);
-    const payload: HealthCheckResult = { ok: allOk, checks: results };
-
-    return Response.json(payload, { status: allOk ? 200 : 503, headers: { "cache-control": "no-store" } });
+    if (access !== "allow-unauthenticated" && !(await access(c))) {
+      return new Response("Forbidden", { status: 403, headers: { "cache-control": "no-store" } });
+    }
+    const result = await heldResult(c);
+    return Response.json(result, { status: result.ok ? 200 : 503, headers: { "cache-control": "no-store" } });
   };
 }
 
@@ -46,5 +89,5 @@ export function createHealthChecks<Bindings = Record<string, unknown>>(
   }
   const held = Object.freeze(merged);
 
-  return Object.freeze({ checks: () => held, handler: (options?: HealthCheckOptions) => healthCheck<Bindings>(held, options) });
+  return Object.freeze({ checks: () => held, handler: (options: HealthCheckOptions<Bindings>) => createHealthCheck<Bindings>(held, options) });
 }

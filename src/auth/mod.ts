@@ -22,6 +22,7 @@ export {
   AUTH_OTP_DIGITS,
   AUTH_OTP_GUESS_WINDOW_MS,
   AUTH_OTP_MAX_ATTEMPTS,
+  AUTH_OTP_MAX_PENDING,
   AUTH_OTP_TTL_MS,
   AUTH_SESSION_IDLE_MS,
   AUTH_SESSION_MAX_MS,
@@ -76,7 +77,7 @@ export type { PasskeyFactorOptions, PasskeyFactorSubject, PasskeyPrfSalts } from
 export { createPasskeyFactor } from "./factors/passkey";
 export type { RecoveryCodeFactorOptions, RecoveryCodeFactorService } from "./factors/types";
 export { createRecoveryCodeFactor } from "./factors/recovery-code";
-export type { TotpAppEnrolment, TotpAppFactorOptions, TotpReplaceableFactorService } from "./factors/types";
+export type { TotpAppEnrolment, TotpAppFactorOptions, TotpAppFactorService, TotpReplaceableFactorService } from "./factors/types";
 export { createTotpAppFactor } from "./factors/totp-app";
 export type { AuthDecoyStores, AuthDeferral, AuthFlowChallenge, AuthIssueOutcome } from "./flows/types";
 export type {

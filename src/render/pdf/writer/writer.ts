@@ -43,7 +43,7 @@ async function attachedFiles(manager: PdfObjectManager, attachments: readonly Pd
     const key = pdfTextString(attachment.name);
     const described = attachment.description === undefined ? "" : ` /Desc ${pdfTextString(attachment.description)}`;
     const id = manager.allocate(
-      `<< /Type /Filespec /F ${key} /UF ${key}${described} /AFRelationship /${attachment.relationship} ` +
+      `<< /Type /Filespec /F ${key} /UF ${key}${described} /AFRelationship /${pdfName(attachment.relationship)} ` +
         `/EF << /F ${stream} 0 R /UF ${stream} 0 R >> >>`,
     );
     specs.push({ name: attachment.name, key, id });
