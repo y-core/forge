@@ -66,6 +66,7 @@ import {
   authStaleStepUpDetour,
   authVerifyDetour,
   forbidden,
+  resolveAdmittedViewer,
   resolveAuthVerifyDemand,
   resolveAuthViewer,
   resolveRecoveryStanding,
@@ -552,7 +553,7 @@ function passkeyEnrolCeremony<Bindings>(
   otherwise: string,
 ): { readonly begin: RequestHandler; readonly finish: RequestHandler } {
   async function enrolmentService(c: AppContext<Bindings>, services: AuthRequestSurface) {
-    const identity = resolveAuthViewer(c);
+    const identity = resolveAdmittedViewer(c);
     const offered = authEnrollable(services, "passkey");
     if (identity === null || !offered.ok) return null;
     return { identity, service: offered.data } as const;
@@ -621,7 +622,7 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
     passkeyRename: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       const id = c.params.id;
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const offered = authEnrollable(services, "passkey");
@@ -641,7 +642,7 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       const id = c.params.id;
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const offered = authEnrollable(services, "passkey");
@@ -673,7 +674,7 @@ async function confirmTotp<Bindings>(
   reload: AuthPageReload<Bindings>,
 ): Promise<Result<AuthIdentity, Response>> {
   const services = await authServices(c, options);
-  const identity = resolveAuthViewer(c);
+  const identity = resolveAdmittedViewer(c);
   if (identity === null) return err(createAuthRedirect(c, options.paths.auth.signin()));
   const service = services.factors.find(TOTP_KIND);
   if (service === undefined || service.enrolment !== "explicit") return err(notFound());
@@ -723,7 +724,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
     totpRemove: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const service = services.factors.find(kind);
       if (service === undefined) return notFound();
@@ -747,7 +748,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const c = getAppContext<Bindings>(context);
       const { account } = options.paths;
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const detour = authStaleStepUpDetour(c, options, identity, account.totpReplace());
       if (detour !== null) return detour;
@@ -778,7 +779,7 @@ async function recoveryCodeHolder<Bindings>(
 ): Promise<Result<{ readonly identity: AuthIdentity; readonly service: EnrollableFactorService }, Response>> {
   const services = await authServices(c, options);
   const { auth, account } = options.paths;
-  const identity = resolveAuthViewer(c);
+  const identity = resolveAdmittedViewer(c);
   if (identity === null) return err(createAuthRedirect(c, auth.signin()));
   const offered = authEnrollable(services, "recovery-code");
   if (!offered.ok) return err(offered.error);
@@ -839,7 +840,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
     sessionRevoke: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
       const parsed = await readAuthSubmission(c, authSessionRevokeSchema());
@@ -855,7 +856,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
     sessionsRevokeOthers: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
       const revoked = await revokeOtherAuthSessions(sessionCtx.get(c, NO_SESSION), services.sessions, identity.userId, authNow(options));
@@ -871,7 +872,7 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
     emailChangeSubmit: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
       const parsed = await readAuthSubmission(c, authEmailChangeSchema());
@@ -909,7 +910,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const id = c.params.id;
       if (id === undefined) return notFound();
 
-      const viewer = resolveAuthViewer(c);
+      const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       // The role is judged here and not left to the group's `require-admin`: that guard runs on the
       // loader this handler redirects to, which is after the write it was meant to refuse has landed.
@@ -965,7 +966,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const id = c.params.id;
       if (id === undefined) return notFound();
 
-      const viewer = resolveAuthViewer(c);
+      const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       if (!viewer.isAdmin) return forbidden(c);
 
@@ -988,7 +989,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const id = c.params.id;
       if (id === undefined) return notFound();
 
-      const viewer = resolveAuthViewer(c);
+      const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
       if (!viewer.isAdmin) return forbidden(c);
 
@@ -1016,7 +1017,7 @@ export function createAdminElevateActions<Bindings>(options: AuthWebOptions<Bind
       const c = getAppContext<Bindings>(context);
       if (approvalCtx.getOptional(c) === undefined) return notFound();
       const services = await authServices(c, options);
-      const identity = resolveAuthViewer(c);
+      const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
       const parsed = await readAuthSubmission(c, authAdminElevateSchema());

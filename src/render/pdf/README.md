@@ -474,6 +474,8 @@ if (!logo.ok) throw new Error(logo.error.message);
 ```
 
 A PNG that declares more than `MAX_PDF_IMAGE_PIXELS` pixels is refused unread, before anything is sized from its header.
+A PNG with an alpha channel is also refused unread when its rows declare more than `MAX_PDF_IMAGE_BYTES` (16 MiB), counted as height ×
+(1 + width × bytes per pixel). That ceiling admits a 2000×2000 8-bit RGBA image and refuses the same image at 16 bits per channel.
 
 `Image` fills the width of its box and scales at the image's own aspect ratio unless it is given a height.
 

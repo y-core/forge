@@ -147,9 +147,32 @@ export function inlinePlainText(nodes: readonly MarkdownInline[]): string {
   return text;
 }
 
-const TRIM_LINES = /[ \t]*(\r\n|\r|\n)[ \t]*/g;
 const LINE_ENDING = /\r\n|\r|\n/g;
 const TRAILING_LINE_ENDING = /(?:\r\n|\r|\n)$/;
+
+function isSpaceOrTab(code: number): boolean {
+  return code === 0x20 || code === 0x09;
+}
+
+function sliceTrimmed(value: string, from: number, to: number, trimStart: boolean, trimEnd: boolean): string {
+  let start = from;
+  let end = to;
+  if (trimStart) while (start < end && isSpaceOrTab(value.charCodeAt(start))) start++;
+  if (trimEnd) while (end > start && isSpaceOrTab(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
+}
+
+/** Splits text into its lines, each stripped of the spaces and tabs beside a line ending, with every ending kept at an odd index. */
+function splitTrimmedLines(value: string): string[] {
+  const parts: string[] = [];
+  let from = 0;
+  for (const match of value.matchAll(LINE_ENDING)) {
+    parts.push(sliceTrimmed(value, from, match.index, from > 0, true), match[0]);
+    from = match.index + match[0].length;
+  }
+  parts.push(sliceTrimmed(value, from, value.length, from > 0, false));
+  return parts;
+}
 
 function writeElement(tag: string, attributes: HtmlAttributes = []): MarkdownNodeHandler {
   return { enter: (_node, { writer }) => writer.open(tag, attributes), leave: (_node, { writer }) => writer.close(), layout: "inline" };
@@ -241,8 +264,8 @@ export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
   text: {
     enter: (node, { writer, breaks }) => {
       if (node.type !== "text") return;
-      if (!breaks) writer.text(node.value.replace(TRIM_LINES, "$1"));
-      else node.value.split(TRIM_LINES).forEach((part, index) => (index % 2 === 0 ? writer.text(part) : writeHardBreak(writer)));
+      if (!breaks) writer.text(splitTrimmedLines(node.value).join(""));
+      else splitTrimmedLines(node.value).forEach((part, index) => (index % 2 === 0 ? writer.text(part) : writeHardBreak(writer)));
     },
   },
   inlineCode: {

@@ -1,4 +1,12 @@
 const INFLATE_FLOOR = 64 * 1024;
+const INFLATE_SLICE = 64 * 1024;
+
+// One slice at a time, each awaited, so the runtime holds at most one slice's expansion ahead of the
+// reader: a single whole write would leave it free to inflate far past `limit` before `cancel()`.
+async function feed(writer: WritableStreamDefaultWriter<BufferSource>, deflated: Uint8Array<ArrayBuffer>): Promise<void> {
+  for (let at = 0; at < deflated.length; at += INFLATE_SLICE) await writer.write(deflated.subarray(at, at + INFLATE_SLICE));
+  await writer.close();
+}
 
 /** One `/FlateDecode` payload back as the bytes it was deflated from, canceled once it passes `limit`. @internal */
 export async function inflate(
@@ -7,11 +15,7 @@ export async function inflate(
   refusal = `a stream inflates past the ${limit}-byte limit`,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const stream = new DecompressionStream("deflate");
-  const writer = stream.writable.getWriter();
-  writer
-    .write(deflated)
-    .then(() => writer.close())
-    .catch(() => undefined);
+  feed(stream.writable.getWriter(), deflated).catch(() => undefined);
   const reader = stream.readable.getReader();
   let out = new Uint8Array(Math.min(limit, Math.max(INFLATE_FLOOR, deflated.length)));
   let at = 0;

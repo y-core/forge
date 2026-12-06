@@ -16,7 +16,7 @@ import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
 import { approvalCtx } from "./guards";
-import { AUTH_SITE_DATA_OWED_SESSION_KEY, authCtx } from "./identity";
+import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
 import {
   loadAccountPasskeyEnrol,
   loadAdminElevate,
@@ -34,6 +34,7 @@ import {
 } from "./loaders";
 import type { AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import {
+  admitAuthIdentity,
   attrOf,
   attrsOf,
   elementOf,
@@ -73,12 +74,10 @@ function loaderApp(load: Loader, options: AuthWebOptions, pattern = "/page", use
   app.use("*", (context, next) => {
     // The identity as `requireAuth` would have established it: a loader reads `authCtx` and never
     // the session, so seeding the session alone no longer stands in for a guarded route.
-    if (userId !== undefined) {
-      authCtx.set(context, { userId, email: signedIn.email, isAdmin: admin, sessionId: "s1", stepUpAt: null, stepUpKind: null });
-      approvalCtx.set(context, Date.now());
-    }
     csrfMinterCtx.set(context, minter);
-    return next();
+    if (userId === undefined) return next();
+    approvalCtx.set(context, Date.now());
+    return admitAuthIdentity(context, { userId, email: signedIn.email, isAdmin: admin, sessionId: "s1", stepUpAt: null, stepUpKind: null }, next);
   });
   mapHandler(app, "GET", pattern, (context) => load(getAppContext(context) as never, options));
   return app;

@@ -42,7 +42,7 @@ import type {
   UserStore,
 } from "../types";
 import { defineApproval } from "./approval";
-import { createAuthGuards, signApprovalCode } from "./guards";
+import { createAuthGuards, requireAuth, signApprovalCode } from "./guards";
 import { authCtx, establishAuthSession, markApproval, markAuthStepUp } from "./identity";
 import { authPaths } from "./paths";
 import { accountRoutes, adminRoutes, authRoutes } from "./routes";
@@ -56,7 +56,7 @@ import type {
   AuthWebOptions,
   AuthWebPaths,
 } from "./types";
-import type { AuthFactorAssignment, AuthFactorCell, AuthFactorChoices } from "./types";
+import type { AuthFactorAssignment, AuthFactorCell, AuthFactorChoices, AuthIdentity } from "./types";
 
 /** Escapes a literal so it can be spliced into a regular expression. */
 function rx(literal: string): string {
@@ -453,6 +453,22 @@ export function signedInSession(sessions: AuthSessionStore, userId: string, step
     }
     return next();
   };
+}
+
+// `clearsStepUp`, so the identity is admitted as the fixture seeded it: a `requireAuth` reads no
+// session once `authCtx` holds one, and judging a step-up here would be the fixture's own policy.
+const admitSeeded = requireAuth({
+  services: fakeAuthServicesResolver({ sessions: fakeAuthSessionStore([]) }),
+  signinPath: "/auth/signin",
+  factors: () => fakeFactorRegistry([]),
+  stepUpPath: "/auth/verify",
+  clearsStepUp: true,
+});
+
+/** Seeds `identity` on the request and has a real `requireAuth` admit it, as a guarded route would, then runs `next`. @internal */
+export function admitAuthIdentity(context: Parameters<Middleware>[0], identity: AuthIdentity, next: Parameters<Middleware>[1]) {
+  authCtx.set(context, identity);
+  return admitSeeded(context, next);
 }
 
 /** A credential store reading `credentials`, whose writes report success. @internal */

@@ -8,6 +8,15 @@ const latin1 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(text, 
 
 const MiB = 1024 * 1024;
 
+const SLICE = 64 * 1024;
+
+// Random bytes: deflate cannot shrink them, so their deflated form is at least as long as they are.
+function incompressible(length: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(length);
+  for (let at = 0; at < length; at += SLICE) crypto.getRandomValues(bytes.subarray(at, at + SLICE));
+  return bytes;
+}
+
 const settledStreams = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("inflate", () => {
@@ -47,6 +56,23 @@ describe("inflate", () => {
     const zeros = await deflate(new Uint8Array(16 * MiB));
     await expect(inflate(zeros, 1024)).rejects.toThrow("inflates past the 1024-byte limit");
     await settledStreams();
+  });
+
+  test("feeds a payload longer than 64 KiB to the decompressor in 64 KiB slices, and returns it whole", async () => {
+    const original = incompressible(200_000);
+    const deflated = await deflate(original);
+    const slices = Array.from({ length: Math.ceil(deflated.length / SLICE) }, (_unused, at) => Math.min(SLICE, deflated.length - at * SLICE));
+    const { settled, fed } = await inflatedDuring(() => inflate(deflated));
+    expect(slices.length).toBeGreaterThan(3);
+    expect({ settled, fed }).toEqual({ settled: original, fed: slices });
+  });
+
+  test("refuses a payload spanning several slices one byte past the limit, and admits it at the limit", async () => {
+    const original = incompressible(200_000);
+    const deflated = await deflate(original);
+    expect(deflated.length).toBeGreaterThan(3 * SLICE);
+    expect(await inflate(deflated, original.length)).toEqual(original);
+    await expect(inflate(deflated, original.length - 1)).rejects.toThrow(`${original.length - 1}-byte limit`);
   });
 
   test("stops decompressing a bomb once past the limit rather than inflating it whole", async () => {

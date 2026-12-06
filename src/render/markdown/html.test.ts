@@ -234,6 +234,33 @@ describe("renderMarkdownHtml breaks", () => {
     expect([rendered("a\r\nb", true), rendered("a \n b", true)]).toEqual(["<p>a<br>\nb</p>", "<p>a<br>\nb</p>"]);
   });
 
+  // The parser already drops raw spaces and tabs beside a line ending, so only entity-encoded ones reach the renderer's own trim.
+  const TRIMMED_BESIDE_A_LINE_ENDING = [
+    { name: "LF", markdown: "a&#32;&#9;\n&#9;&#32;b", plain: "<p>a\nb</p>", breaks: "<p>a<br>\nb</p>" },
+    { name: "CRLF", markdown: "a&#32;&#9;\r\n&#9;&#32;b", plain: "<p>a\r\nb</p>", breaks: "<p>a<br>\nb</p>" },
+    { name: "CR", markdown: "a&#32;&#9;\r&#9;&#32;b", plain: "<p>a\rb</p>", breaks: "<p>a<br>\nb</p>" },
+  ];
+
+  for (const { name, markdown, plain, breaks } of TRIMMED_BESIDE_A_LINE_ENDING)
+    test(`strips the spaces and tabs beside a ${name} soft break, keeping the ending without breaks and writing <br> with them`, () => {
+      expect([rendered(markdown), rendered(markdown, true)]).toEqual([plain, breaks]);
+    });
+
+  test("keeps the leading run before a text's first line ending and the trailing run after its last", () => {
+    const markdown = "*x*&#32;&#9;b&#32;\n&#32;c&#9;&#32;";
+    expect([rendered(markdown), rendered(markdown, true)]).toEqual(["<p><em>x</em> \tb\nc\t </p>", "<p><em>x</em> \tb<br>\nc\t </p>"]);
+  });
+
+  test("keeps a leading and a trailing run of spaces and tabs exactly in a text with no line ending", () => {
+    const markdown = "*x*&#32;&#9;b&#9;&#32;";
+    expect([rendered(markdown), rendered(markdown, true)]).toEqual(["<p><em>x</em> \tb\t </p>", "<p><em>x</em> \tb\t </p>"]);
+  });
+
+  test("keeps a no-break space beside a line ending, since only spaces and tabs are stripped", () => {
+    const markdown = "a&#160;\n&#160;b";
+    expect([rendered(markdown), rendered(markdown, true)]).toEqual(["<p>a \n b</p>", "<p>a <br>\n b</p>"]);
+  });
+
   test("writes a soft break inside a tight list item as <br>", () => {
     expect(rendered("- a\n  b\n- c\n", true)).toBe("<ul>\n<li>a<br>\nb</li>\n<li>c</li>\n</ul>");
   });

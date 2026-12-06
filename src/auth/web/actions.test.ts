@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
+import type { Middleware, RequestHandler } from "@remix-run/fetch-router";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
@@ -72,7 +73,7 @@ import {
   createTotpManageActions,
   createVerifyActions,
 } from "./actions";
-import { requireApproval, requireFreshStepUp, resolveAuth } from "./guards";
+import { requireApproval, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
 import {
   AUTH_PENDING_SIGNIN_SESSION_KEY,
   AUTH_SESSION_TOKEN_KEY,
@@ -84,8 +85,9 @@ import {
 } from "./identity";
 import { authEnrolmentPaths, authPaths } from "./paths";
 import { authRoutes } from "./routes";
-import type { AuthAdminGuardOptions, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
+import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import {
+  admitAuthIdentity,
   approvedSession,
   attrOf,
   demoteAuthIdentity,
@@ -114,6 +116,7 @@ import {
   fakeRecoveryCodeService,
   fakeSecondFactorOffering,
   fakeSessionCookie,
+  signedInSession,
   tagOf,
   textOf,
 } from "./web.fixture";
@@ -141,24 +144,36 @@ async function actionRowStepUp(token: unknown): Promise<number | null> {
   return actionSessions.rows.get(bytesToHex(await sha256(token)))?.stepUpAt ?? null;
 }
 
+/** The `requireAuth` a guard reading the identity needs in front of it, admitting the identity `actionApp` seeds over a registry owing nothing. */
+function seededRequireAuth(now: () => number): Middleware {
+  return requireAuth({
+    services: fakeAuthServicesResolver({ sessions: actionSessions }),
+    signinPath: "/auth/signin",
+    factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
+    stepUpPath: "/auth/verify",
+    now,
+  });
+}
+
 /** A `Forge` app with a seeded session and a deterministic CSRF minter, but no CSRF verification. */
 function actionApp(seed: Seed = {}): Forge {
   const app = new Forge();
   app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", async (context, next) => {
     const session = sessionCtx.get(context);
+    let identity: AuthIdentity | undefined;
     if (seed.userId !== undefined) {
       const now = Date.now();
       await establishAuthSession(session, actionSessions, seed.userId, now, now, { kind: "email-otp" });
       if (seed.stepUpAt !== undefined) await markAuthStepUp(session, actionSessions, seed.stepUpAt, seed.stepUpAt, "email-otp");
-      authCtx.set(context, {
+      identity = {
         userId: seed.userId,
         email: seed.email ?? signedIn.email,
         isAdmin: seed.admin === true,
         sessionId: SEEDED_SESSION_ID,
         stepUpAt: seed.stepUpAt ?? null,
         stepUpKind: seed.stepUpAt === undefined ? null : "email-otp",
-      });
+      };
     }
     if (seed.pendingEmail !== undefined) session.set(AUTH_PENDING_SIGNIN_SESSION_KEY, seed.pendingEmail);
     const marks = seed.stepUpWrites;
@@ -172,7 +187,7 @@ function actionApp(seed: Seed = {}): Forge {
     csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
     csrfFieldCtx.set(context, "_csrf");
     try {
-      const response = await next();
+      const response = await (identity === undefined ? next() : admitAuthIdentity(context, identity, next));
       seed.stepUpAfter?.push(await actionRowStepUp(session.get(AUTH_SESSION_TOKEN_KEY)));
       return response;
     } finally {
@@ -2061,7 +2076,12 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     });
     const request = async (seed: Seed, code = "123456") => {
       const app = actionApp(seed);
-      if (guard.mounted !== false) app.use("*", freshStepUp);
+      if (guard.mounted !== false)
+        app.use(
+          "*",
+          seededRequireAuth(() => NOW),
+          freshStepUp,
+        );
       mounted(app, "POST", "/account/totp/replace", createTotpManageActions(options).totpReplaceConfirm);
       return app.request("/account/totp/replace", formBody({ code }));
     };
@@ -2315,7 +2335,12 @@ describe("createRecoveryCodeActions", () => {
     });
     const app = (seed: Seed) => {
       const guardedApp = actionApp(seed);
-      if (seed.userId !== undefined && guard.mounted !== false) guardedApp.use("*", freshStepUp);
+      if (seed.userId !== undefined && guard.mounted !== false)
+        guardedApp.use(
+          "*",
+          seededRequireAuth(() => NOW),
+          freshStepUp,
+        );
       const mountedApp = mounted(guardedApp, "POST", "/account/recovery-codes", actions.recoveryCodesGenerate);
       return mounted(mountedApp, "POST", "/account/recovery-codes/confirm", actions.recoveryCodesConfirm);
     };
@@ -3701,7 +3726,7 @@ describe("the auth-session row each action acts on", () => {
     return { sessions, inner, rows: inner.rows };
   }
 
-  /** `action` mounted behind a real `resolveAuth` over `sessions`, with a seeding route and a route naming who the request resolved as. */
+  /** `action` mounted behind a real `resolveAuth`, and `requireAuth` outside `/auth/`, over `sessions`, with a seeding route and a route naming who the request resolved as. */
   function rowApp(
     sessions: AuthSessionStore,
     services: Partial<AuthRequestServices>,
@@ -3727,7 +3752,18 @@ describe("the auth-session row each action acts on", () => {
       return new Response("seeded");
     });
     mapHandler(app, "GET", "/whoami", (context) => new Response(authCtx.getOptional(context)?.userId ?? "anonymous"));
-    mapHandler(app, method, pattern, action(options));
+    const required = requireAuth({
+      services: fakeAuthServicesResolver({ sessions }),
+      signinPath: "/auth/signin",
+      factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
+      stepUpPath: "/auth/verify",
+      now: () => CLOCK,
+    });
+    // The `auth` routes these tests mount sit in groups that run no `requireAuth`; the account and admin ones do.
+    const mountedAction = action(options);
+    if (pattern.startsWith("/auth/")) mapHandler(app, method, pattern, mountedAction);
+    else if (typeof mountedAction === "function") mapHandler(app, method, pattern, { middleware: [required], handler: mountedAction });
+    else mapHandler(app, method, pattern, { ...mountedAction, middleware: [required, ...mountedAction.middleware] });
     return app;
   }
 
@@ -4352,7 +4388,14 @@ describe("the auth-session row each action acts on", () => {
         settledPath: "/account",
         now,
       });
-      mapHandler(app, "POST", "/account/email", { middleware: [fresh], handler: () => new Response("changed") });
+      const required = requireAuth({
+        services: fakeAuthServicesResolver({ sessions }),
+        signinPath: "/auth/signin",
+        factors: () => factors,
+        stepUpPath: "/auth/verify",
+        now,
+      });
+      mapHandler(app, "POST", "/account/email", { middleware: [required, fresh], handler: () => new Response("changed") });
 
       const browser = async () => {
         let cookie = "";
@@ -4972,6 +5015,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
   function freshlySteppedUp(app: Forge, options: AuthWebOptions): Forge {
     app.use(
       "*",
+      seededRequireAuth(() => NOW),
       requireFreshStepUp({
         factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
         enrolmentPaths: authEnrolmentPaths(options.paths.auth),
@@ -5297,5 +5341,316 @@ describe("the passkey ceremony cap, which stays at 64 KiB beside the form cap", 
       streamed: [await answerTo(CEREMONY_CAP, false), await answerTo(CEREMONY_CAP + 1, false)],
       declared: [await answerTo(CEREMONY_CAP, true), await answerTo(CEREMONY_CAP + 1, true)],
     }).toEqual({ streamed: [400, 413], declared: [400, 413] });
+  });
+});
+
+describe("every action a signed-in account reaches answers only a request `requireAuth` admitted", () => {
+  const owner = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+  const target = fakeAuthUser({ id: "u2", email: "member@example.com" });
+  const owing = { resolve: async () => ok({ status: "step-up-required" as const, kinds: ["totp-app" as const], stepUpKinds: [] }) };
+  const confirmedRow = (kind: AuthFactorKind): AuthFactor => ({
+    id: `f-${kind}`,
+    userId: "u9",
+    kind,
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    lastVerifiedAt: null,
+    confirmedAt: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  /** Services over `sessions` offering a passkey, an authenticator app and recovery codes, every store write and factor ceremony recorded in `writes`. */
+  function recordingServices(sessions: AuthSessionStore, writes: string[]) {
+    const write =
+      <T>(name: string, answer: T) =>
+      async (first: unknown) => (writes.push(`${name}:${String(first)}`), answer);
+    const enrollable = <kind extends "passkey" | "totp-app" | "recovery-code">(kind: kind) => ({
+      ...fakeFactorService(kind),
+      beginEnrolment: write(`${kind}.beginEnrolment`, ok({ kind, expiresAt: 2_000, options: { codes: ["code-1"] } })),
+      completeEnrolment: write(`${kind}.completeEnrolment`, ok(confirmedRow(kind))),
+    });
+    const totp = { ...enrollable("totp-app"), completeReplacement: write("totp-app.completeReplacement", ok(confirmedRow("totp-app"))) };
+    const recovery = enrollable("recovery-code") as unknown as RecoveryCodeFactorService;
+    const notices = fakeSecurityNotices();
+    const services = fakeAuthServices({
+      users: fakeAuthUserStore([owner, target]),
+      sessions: { ...sessions, revoke: write("sessions.revoke", ok(true)), revokeOthers: write("sessions.revokeOthers", ok(0)) },
+      credentials: {
+        ...fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]),
+        relabel: write("credentials.relabel", ok(true)),
+        removeForUser: write("credentials.removeForUser", ok("changed" as const)),
+      },
+      enrolments: { ...fakeFactorStore([]), remove: write("enrolments.remove", ok("changed" as const)) },
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([enrollable("passkey") as AuthSecondFactorService, totp as AuthSecondFactorService], [], recovery),
+      }),
+      emailChange: fakeAuthEmailChangeFlow({ request: write("emailChange.request", ok({ expiresAt: 2_000, sentTo: owner.email })) }),
+      admin: fakeAdminUserStore([target], {
+        setAdmin: write("admin.setAdmin", ok("changed" as const)),
+        setDeactivated: write("admin.setDeactivated", ok("changed" as const)),
+        remove: write("admin.remove", ok("changed" as const)),
+        resetFactors: write("admin.resetFactors", ok("changed" as const)),
+        claimFirstAdmin: write("admin.claimFirstAdmin", ok("changed" as const)),
+      }),
+      notices,
+    });
+    return { services, notices: notices.sent };
+  }
+
+  interface Row {
+    readonly name: string;
+    readonly method: "POST" | "PATCH" | "DELETE";
+    readonly pattern: string;
+    readonly path: string;
+    readonly action: (options: AuthWebOptions) => RequestHandler;
+    readonly body?: RequestInit;
+    readonly admin?: boolean;
+    readonly approval?: boolean;
+    readonly ceremony?: boolean;
+  }
+
+  /** `row` mounted behind a global `resolveAuth` over a real session for `owner`, stepped up at `stepUpAt` when given, and behind `requireAuth` when `required`. */
+  async function answerOf(row: Row, stepUpAt: number | undefined, required: boolean) {
+    const user = row.admin === true ? { ...owner, isAdmin: true } : owner;
+    const sessions = fakeAuthSessionStore([user, target]);
+    const writes: string[] = [];
+    const { services, notices } = recordingServices(sessions, writes);
+    const options = fakeAuthWebOptions({ resolveServices: () => services });
+    const app = new Forge();
+    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, user.id, stepUpAt));
+    app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
+    app.use("*", (context, next) => {
+      csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
+      csrfFieldCtx.set(context, "_csrf");
+      return next();
+    });
+    if (row.approval === true) approved(app);
+    const guard = requireAuth({
+      services: fakeAuthServicesResolver({ sessions }),
+      signinPath: "/auth/signin",
+      factors: () => owing,
+      stepUpPath: "/auth/verify",
+    });
+    mapHandler(app, row.method, row.pattern, { middleware: required ? [guard] : [], handler: row.action(options) });
+    const res = await app.request(row.path, row.body ?? { method: row.method });
+    return {
+      status: res.status,
+      location: res.headers.get("location"),
+      body: await res.text(),
+      writes,
+      notices: notices.map(({ to, notice }) => `${notice.type}:${to}`),
+    };
+  }
+
+  const ceremony = jsonBody({ credential: { id: "cred-1" } });
+  const ROWS: readonly Row[] = [
+    {
+      name: "admin user update",
+      method: "PATCH",
+      pattern: "/admin/users/:id",
+      path: "/admin/users/u2",
+      action: (o) => createAdminUserActions(o).update,
+      body: formBody({ role: "admin", status: "active" }, "PATCH"),
+      admin: true,
+    },
+    {
+      name: "admin user remove",
+      method: "DELETE",
+      pattern: "/admin/users/:id",
+      path: "/admin/users/u2",
+      action: (o) => createAdminUserActions(o).remove,
+      admin: true,
+    },
+    {
+      name: "admin user factor reset",
+      method: "POST",
+      pattern: "/admin/users/:id/factors",
+      path: "/admin/users/u2/factors",
+      action: (o) => createAdminUserActions(o).resetFactors,
+      admin: true,
+    },
+    {
+      name: "admin elevate",
+      method: "POST",
+      pattern: "/admin/elevate",
+      path: "/admin/elevate",
+      action: (o) => createAdminElevateActions(o).submit,
+      body: formBody({ confirm: "yes" }),
+      approval: true,
+    },
+    {
+      name: "passkey rename",
+      method: "POST",
+      pattern: "/account/passkeys/:id",
+      path: "/account/passkeys/c1",
+      action: (o) => createPasskeyManageActions(o).passkeyRename,
+      body: formBody({ label: "Stolen" }),
+    },
+    {
+      name: "passkey remove",
+      method: "DELETE",
+      pattern: "/account/passkeys/:id",
+      path: "/account/passkeys/c1",
+      action: (o) => createPasskeyManageActions(o).passkeyRemove,
+    },
+    {
+      name: "authenticator-app remove",
+      method: "POST",
+      pattern: "/account/totp/remove",
+      path: "/account/totp/remove",
+      action: (o) => createTotpManageActions(o).totpRemove,
+    },
+    {
+      name: "authenticator-app replace",
+      method: "POST",
+      pattern: "/account/totp/replace",
+      path: "/account/totp/replace",
+      action: (o) => createTotpManageActions(o).totpReplaceConfirm,
+      body: formBody({ code: "123456" }),
+    },
+    {
+      name: "session revoke",
+      method: "POST",
+      pattern: "/account/sessions/revoke",
+      path: "/account/sessions/revoke",
+      action: (o) => createSessionActions(o).sessionRevoke,
+      body: formBody({ session: SEEDED_SESSION_ID }),
+    },
+    {
+      name: "other sessions revoke",
+      method: "POST",
+      pattern: "/account/sessions/revoke-others",
+      path: "/account/sessions/revoke-others",
+      action: (o) => createSessionActions(o).sessionsRevokeOthers,
+    },
+    {
+      name: "email change",
+      method: "POST",
+      pattern: "/account/email-change",
+      path: "/account/email-change",
+      action: (o) => createEmailChangeActions(o).emailChangeSubmit,
+      body: formBody({ email: "attacker@example.com" }),
+    },
+    {
+      name: "pending passkey enrollment begin",
+      method: "POST",
+      pattern: "/auth/enrol/passkey/begin",
+      path: "/auth/enrol/passkey/begin",
+      action: (o) => createPasskeyEnrolActions(o).begin,
+      body: jsonBody({}),
+      ceremony: true,
+    },
+    {
+      name: "pending passkey enrollment finish",
+      method: "POST",
+      pattern: "/auth/enrol/passkey/finish",
+      path: "/auth/enrol/passkey/finish",
+      action: (o) => createPasskeyEnrolActions(o).finish,
+      body: ceremony,
+      ceremony: true,
+    },
+    {
+      name: "account passkey enrollment begin",
+      method: "POST",
+      pattern: "/account/passkeys/enrol/begin",
+      path: "/account/passkeys/enrol/begin",
+      action: (o) => createPasskeyAccountEnrolActions(o).begin,
+      body: jsonBody({}),
+      ceremony: true,
+    },
+    {
+      name: "account passkey enrollment finish",
+      method: "POST",
+      pattern: "/account/passkeys/enrol/finish",
+      path: "/account/passkeys/enrol/finish",
+      action: (o) => createPasskeyAccountEnrolActions(o).finish,
+      body: ceremony,
+      ceremony: true,
+    },
+    {
+      name: "pending authenticator-app enrollment",
+      method: "POST",
+      pattern: "/auth/enrol/totp",
+      path: "/auth/enrol/totp",
+      action: (o) => createTotpEnrolActions(o).totpEnrol,
+      body: formBody({ code: "123456" }),
+    },
+    {
+      name: "account authenticator-app enrollment",
+      method: "POST",
+      pattern: "/account/totp",
+      path: "/account/totp",
+      action: (o) => createTotpManageActions(o).totpEnrol,
+      body: formBody({ code: "123456" }),
+    },
+    {
+      name: "recovery codes generate",
+      method: "POST",
+      pattern: "/account/recovery-codes",
+      path: "/account/recovery-codes",
+      action: (o) => createRecoveryCodeActions(o).recoveryCodesGenerate,
+    },
+    {
+      name: "recovery codes confirm",
+      method: "POST",
+      pattern: "/account/recovery-codes/confirm",
+      path: "/account/recovery-codes/confirm",
+      action: (o) => createRecoveryCodeActions(o).recoveryCodesConfirm,
+      body: formBody({ code: "code-1" }),
+    },
+  ];
+
+  const signedOut = { status: 303, location: "/auth/signin", body: "", writes: [], notices: [] };
+  const ceremonyRefused = { status: 401, location: null, body: '{"error":"The passkey was not accepted."}', writes: [], notices: [] };
+
+  for (const row of ROWS) {
+    it(`treats a session owing a step-up as signed out on the ${row.name} behind \`resolveAuth\` alone, writing nothing`, async () => {
+      expect(await answerOf(row, undefined, false)).toEqual(row.ceremony === true ? ceremonyRefused : signedOut);
+    });
+  }
+
+  const byName = (name: string): Row => ROWS.find((row) => row.name === name) as Row;
+
+  it("requests the address change behind `requireAuth` once the step-up is done", async () => {
+    const answer = await answerOf(byName("email change"), Date.now(), true);
+    expect({ status: answer.status, location: answer.location, writes: answer.writes, notices: answer.notices }).toEqual({
+      status: 200,
+      location: null,
+      writes: ["emailChange.request:u9"],
+      notices: [],
+    });
+  });
+
+  it("grants the administrator role behind `requireAuth` to a stepped-up administrator", async () => {
+    const answer = await answerOf(byName("admin user update"), Date.now(), true);
+    expect({ status: answer.status, location: answer.location, writes: answer.writes, notices: answer.notices }).toEqual({
+      status: 200,
+      location: null,
+      writes: ["admin.setAdmin:u2"],
+      notices: ["admin-granted:member@example.com"],
+    });
+  });
+
+  it("grants the first-admin claim behind `requireAuth` once the step-up is done", async () => {
+    const answer = await answerOf(byName("admin elevate"), Date.now(), true);
+    expect({ status: answer.status, location: answer.location, writes: answer.writes, notices: answer.notices }).toEqual({
+      status: 303,
+      location: "/admin/users",
+      writes: ["admin.claimFirstAdmin:u9"],
+      notices: ["admin-granted:grace@example.com"],
+    });
+  });
+
+  it("confirms the authenticator app behind `requireAuth` once the step-up is done, landing on the settled page", async () => {
+    const answer = await answerOf(byName("pending authenticator-app enrollment"), Date.now(), true);
+    expect({ status: answer.status, location: answer.location, writes: answer.writes, notices: answer.notices }).toEqual({
+      status: 303,
+      location: "/account/passkeys",
+      writes: ["totp-app.completeEnrolment:u9"],
+      notices: ["factor-added:grace@example.com"],
+    });
   });
 });

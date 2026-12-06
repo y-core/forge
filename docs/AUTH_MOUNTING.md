@@ -386,8 +386,9 @@ The compiler holds you to the exact list, in order, because `AUTH_VIEW_GUARDS` i
 mistake, not a request to refuse, so it 500s rather than rendering. An unguarded name types as `readonly []`, so the field stays inert there.
 
 **`require-auth`, `require-admin` and `require-approval` are re-checked here and are not taken on trust.** `require-auth` reads the identity off
-`authCtx` and nowhere else, so a route that never ran the guard resolves nobody and gets the sign-in redirect. `require-admin` re-reads `isAdmin`
-off that identity and refuses as `requireAdmin` does ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
+`authCtx` and nowhere else, and only once `requireAuth` admitted the request. A route that never ran `requireAuth` gets the sign-in redirect, and
+so does a route where only `resolveAuth` established the identity: `resolveAuth` never judges an owed step-up. `require-admin` re-reads `isAdmin`
+off that admitted identity and refuses as `requireAdmin` does ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 `require-approval` reads `approvalCtx`, which only an admitting `requireApproval` sets, so an `adminElevate` embed on a route that skips it answers
 404 rather than showing the claim form to a visitor who never presented the code; the claim's own handler refuses the same way.
 `resolve-auth` and `require-fresh-step-up` are not re-checked because a render has nothing for either to refuse: `resolve-auth` admits every

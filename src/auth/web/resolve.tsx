@@ -19,7 +19,7 @@ import type {
 } from "../factors/types";
 import type { AuthSecondFactorKind } from "../factors/types";
 import type { AuthFactor, AuthFactorKind } from "../types";
-import { adminRefusalCtx, approvalCtx, authFreshStepUpWindow, authStepUpOwed, authStepUpWindow, stepUpHolds } from "./guards";
+import { adminRefusalCtx, approvalCtx, authAdmitted, authFreshStepUpWindow, authStepUpOwed, authStepUpWindow, stepUpHolds } from "./guards";
 import { authCtx, authFactorCaller } from "./identity";
 import {
   authNow,
@@ -77,9 +77,14 @@ export function forbidden<Bindings>(c: AppContext<Bindings>): Response | Promise
 
 // `authCtx` and nothing else: a page's data is read for whoever a guard established, so a route that
 // ran neither guard resolves nobody rather than reading the session the guards were meant to judge.
-/** Who this request is, as the guards established it. @internal */
+/** Who this request is, as `resolveAuth` or `requireAuth` established it; `resolveAuth` judged no owed step-up. @internal */
 export function resolveAuthViewer<Bindings>(c: AppContext<Bindings>): AuthIdentity | null {
   return authCtx.getOptional(c) ?? null;
+}
+
+/** Who this request is once `requireAuth` admitted it, and `null` for an identity `resolveAuth` alone established. @internal */
+export function resolveAdmittedViewer<Bindings>(c: AppContext<Bindings>): AuthIdentity | null {
+  return authAdmitted(c) ? resolveAuthViewer(c) : null;
 }
 
 async function offeredEnrolments(services: AuthRequestSurface, userId: string): Promise<AuthFactor[] | null> {
@@ -915,8 +920,9 @@ async function refuseUnguarded<Bindings>(
   guards: readonly AuthGuardName[],
 ): Promise<Result<AuthIdentity | null, Response>> {
   const viewer = resolveAuthViewer(c);
-  if (guards.includes("require-auth") && viewer === null) return err(createAuthRedirect(c, options.paths.auth.signin(), 302));
-  if (guards.includes("require-admin") && viewer?.isAdmin !== true) return err(await forbidden(c));
+  const admitted = resolveAdmittedViewer(c);
+  if (guards.includes("require-auth") && admitted === null) return err(createAuthRedirect(c, options.paths.auth.signin(), 302));
+  if (guards.includes("require-admin") && admitted?.isAdmin !== true) return err(await forbidden(c));
   if (guards.includes("require-approval") && approvalCtx.getOptional(c) === undefined) return err(notFound());
   return ok(viewer);
 }

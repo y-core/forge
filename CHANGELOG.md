@@ -135,6 +135,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   specifier as the module it resolves to. A `tsconfig.json` in that chain that does not parse fails each row. Each of these
   rows declares no `watches`, so `verify --affected` runs it on every change, since no path list bounds the `extends` chain it reads. `@y-core/forge/tooling/gate` exports the type
   `TsconfigPaths`, and `validateSsrBoundary`, `buildGraph` and `diffEdgeModules` take an optional trailing `aliases`. Migration step 9.
+- **`requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp` refuse an identity only `resolveAuth` established.**
+  `resolveAuth` never judges an owed step-up, so `[resolveAuth, requireAdmin]` admitted a session that had proved its first factor and still owed
+  its second. Each of these guards now throws unless `requireAuth` admitted the request, so that wiring fails on its first request; mount
+  `requireAuth` between them. `resolveAuthView` refuses the same identity on a `require-auth` or `require-admin` page with the sign-in redirect,
+  and the account, enrollment and admin action handlers treat it as signed out. `createAuthGuards` groups already run `requireAuth` first and are
+  unchanged. Migration step 13.
+- **`createPdfImage` refuses an alpha PNG whose rows declare more than 16 MiB (`MAX_PDF_IMAGE_BYTES`), unread and before anything is
+  inflated.** The pixel ceiling left the bit depth free, so a small crafted 2000×2000 16-bit RGBA PNG inflated past a Worker's 128 MB isolate.
+  The size counted is height × (1 + width × bytes per pixel). A 2000×2000 8-bit RGBA PNG still embeds. A 16-bit RGBA PNG at that size, and a
+  tall, narrow alpha PNG such as 1×4,000,000 8-bit RGBA, are now refused. Re-save such an image at 8 bits per channel or smaller.
+  `MAX_PDF_IMAGE_BYTES` is exported beside `MAX_PDF_IMAGE_PIXELS` for a caller that pre-checks uploads.
 
 ### Added
 
@@ -219,6 +230,9 @@ Take these steps in order.
     step 8 and the Preview command to `forge cf preview`, then deploy by pushing to the connected branch. Delete every GitHub Actions step and
     local script that deploys, and keep every token holding Workers Scripts Edit out of agent workspaces (`src/tooling/cf/README.md`
     "Deploying").
+13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`,
+    and in front of every route that embeds a guarded `resolveAuthView` or mounts an account, enrollment or admin action by hand.** A
+    `resolveAuth` mounted globally no longer stands in for it.
 
 ---
 

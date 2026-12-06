@@ -22,12 +22,13 @@ import {
 } from "../passkey-contract";
 import { createSigninActions } from "./actions";
 import { approvalCtx } from "./guards";
-import { AUTH_PENDING_SIGNIN_SESSION_KEY, AUTH_SESSION_TOKEN_KEY, authCtx, establishAuthSession } from "./identity";
+import { AUTH_PENDING_SIGNIN_SESSION_KEY, AUTH_SESSION_TOKEN_KEY, establishAuthSession } from "./identity";
 import { loadSignin } from "./loaders";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { accountRoutes, adminRoutes, authRoutes } from "./routes";
-import type { AuthWebOptions } from "./types";
+import type { AuthIdentity, AuthWebOptions } from "./types";
 import {
+  admitAuthIdentity,
   attrOf,
   attrsOf,
   fakeAuthCredential,
@@ -68,16 +69,10 @@ function authApp(seed: AppSeed = {}): Forge {
     const session = sessionCtx.get(context);
     // These files mount the routes without `createAuthGuards`, so the identity the guards would have
     // established is seeded here instead — a page reads `authCtx` and never the session.
+    let identity: AuthIdentity | undefined;
     if (seed.userId !== undefined) {
       await establishAuthSession(session, fakeAuthSessionStore([]), seed.userId, Date.now(), Date.now(), { kind: "email-otp" });
-      authCtx.set(context, {
-        userId: seed.userId,
-        email: "ada@example.com",
-        isAdmin: seed.admin === true,
-        sessionId: "s1",
-        stepUpAt: null,
-        stepUpKind: null,
-      });
+      identity = { userId: seed.userId, email: "ada@example.com", isAdmin: seed.admin === true, sessionId: "s1", stepUpAt: null, stepUpKind: null };
       approvalCtx.set(context, Date.now());
     }
     if (seed.pendingEmail !== undefined) session.set(AUTH_PENDING_SIGNIN_SESSION_KEY, seed.pendingEmail);
@@ -89,7 +84,7 @@ function authApp(seed: AppSeed = {}): Forge {
         return write(key as never, value as never);
       }) as typeof session.set;
     }
-    return next();
+    return identity === undefined ? next() : admitAuthIdentity(context, identity, next);
   });
 
   if (seed.fixedCsrf === true) {

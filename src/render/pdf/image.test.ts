@@ -206,6 +206,174 @@ describe("a crafted PNG is refused rather than acted on", () => {
   });
 });
 
+// One 16-bit RGBA row is a filter byte and eight bytes a pixel, so 2000×2000 declares 2000 × (1 + 2000 × 8) bytes, nearly
+// twice what a 16 MiB decode admits; Paeth rows of zero deflate to almost nothing, which is what makes the file small.
+async function zeroRowsPng(width: number, height: number, depth: number): Promise<Uint8Array> {
+  const stride = 1 + width * 4 * (depth / 8);
+  const rows = new Uint8Array(stride * height);
+  for (let row = 0; row < height; row += 1) rows[row * stride] = 4;
+  return pngRawIdat({ width, height, depth, color: 6, data: [...(await deflate(rows))] });
+}
+
+describe("a PNG is refused by the bytes it decodes to, not only by its pixels", () => {
+  test("a 2000×2000 16-bit RGBA PNG of a few kilobytes is refused before a decompressor is opened", async () => {
+    const file = await zeroRowsPng(2000, 2000, 16);
+    expect(file.length).toBeLessThan(64 * 1024);
+    const { settled, opened } = await inflatedDuring(() => createPdfImage(file));
+    expect({ settled, opened }).toEqual({
+      settled: {
+        ok: false,
+        error: {
+          kind: "image",
+          message: "png: 2000×2000 at 16 bits inflates to 32002000 bytes, past the 16777216-byte ceiling a decode is bounded by",
+        },
+      },
+      opened: 0,
+    });
+  });
+
+  test("a 2000×2000 8-bit RGBA PNG, the pixel ceiling's square at its narrowest alpha depth, still embeds whole", async () => {
+    // Every row is Sub over one opening pixel, so each pixel decodes to that one.
+    const [width, height, stride] = [2000, 2000, 1 + 2000 * 4];
+    const rows = new Uint8Array(stride * height);
+    for (let row = 0; row < height; row += 1) rows.set([1, 10, 20, 30, 40], row * stride);
+    const file = pngRawIdat({ width, height, depth: 8, color: 6, data: [...(await deflate(rows))] });
+    const image = embedded(await createPdfImage(file));
+    const color = new Uint8Array(width * height * 3);
+    for (let at = 0; at < color.length; at += 3) color.set([10, 20, 30], at);
+    expect({
+      width: image.width,
+      height: image.height,
+      color: new Uint8Array(await inflate(image.bytes)),
+      mask: new Uint8Array(await inflate(image.mask?.bytes ?? new Uint8Array())),
+    }).toEqual({ width, height, color, mask: new Uint8Array(width * height).fill(40) });
+  });
+
+  // 16-bit RGBA declares height × (1 + 8 × width) bytes against 16 MiB = 16777216. The IDAT is empty, so a header the
+  // ceiling admits reaches the decompressor, which finds no rows and refuses the file as corrupt instead.
+  const CORRUPT = "png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt";
+  for (const { name, width, height, message, opened } of [
+    {
+      name: "one row declaring one byte past the ceiling",
+      width: 2_097_152,
+      height: 1,
+      message: "png: 2097152×1 at 16 bits inflates to 16777217 bytes, past the 16777216-byte ceiling a decode is bounded by",
+      opened: 0,
+    },
+    {
+      name: "two rows declaring two bytes past the ceiling",
+      width: 1_048_576,
+      height: 2,
+      message: "png: 1048576×2 at 16 bits inflates to 16777218 bytes, past the 16777216-byte ceiling a decode is bounded by",
+      opened: 0,
+    },
+    { name: "one row declaring seven bytes under the ceiling", width: 2_097_151, height: 1, message: CORRUPT, opened: 1 },
+    { name: "two rows declaring fourteen bytes under the ceiling", width: 1_048_575, height: 2, message: CORRUPT, opened: 1 },
+  ]) {
+    test(`a header of ${name} is ${opened === 0 ? "refused unread" : "admitted to the decompressor"}`, async () => {
+      const file = pngRawIdat({ width, height, depth: 16, color: 6, data: [] });
+      const { settled, opened: streams } = await inflatedDuring(() => createPdfImage(file));
+      expect({ settled, opened: streams }).toEqual({ settled: { ok: false, error: { kind: "image", message } }, opened });
+    });
+  }
+});
+
+// PNG's filters as the specification defines them, run forward: each byte is stored as its difference from a prediction
+// made from the left, above and upper-left samples, which the decoder has to rebuild from rows it has already decoded.
+function predict(filter: number, left: number, above: number, corner: number): number {
+  if (filter === 1) return left;
+  if (filter === 2) return above;
+  if (filter === 3) return Math.floor((left + above) / 2);
+  if (filter === 4) {
+    const p = left + above - corner;
+    const [pa, pb, pc] = [Math.abs(p - left), Math.abs(p - above), Math.abs(p - corner)];
+    if (pa <= pb && pa <= pc) return left;
+    return pb <= pc ? above : corner;
+  }
+  return 0;
+}
+
+function filtered(pixels: readonly (readonly number[])[], filters: readonly number[], sample: number): number[][] {
+  return pixels.map((row, y) =>
+    row.map((byte, x) => {
+      const left = x >= sample ? (row[x - sample] ?? 0) : 0;
+      const above = y > 0 ? (pixels[y - 1]?.[x] ?? 0) : 0;
+      const corner = y > 0 && x >= sample ? (pixels[y - 1]?.[x - sample] ?? 0) : 0;
+      return (byte - predict(filters[y] ?? 0, left, above, corner) + 256) & 0xff;
+    }),
+  );
+}
+
+// Three RGBA pixels a row, varied enough that a Paeth prediction picks left, above and upper-left in turn and the stored
+// differences wrap past 255.
+const RGBA_3X3 = [
+  [200, 10, 250, 128, 3, 255, 17, 64, 90, 90, 90, 0],
+  [12, 240, 33, 7, 250, 1, 128, 255, 60, 200, 5, 99],
+  [255, 0, 128, 64, 30, 30, 220, 180, 1, 2, 254, 77],
+];
+
+function split(pixels: readonly (readonly number[])[], sample: number, alphaWidth: number): { color: number[]; mask: number[] } {
+  const flat = pixels.flat();
+  const color: number[] = [];
+  const mask: number[] = [];
+  for (let at = 0; at < flat.length; at += sample) {
+    color.push(...flat.slice(at, at + sample - alphaWidth));
+    mask.push(...flat.slice(at + sample - alphaWidth, at + sample));
+  }
+  return { color, mask };
+}
+
+describe("an alpha PNG's rows are unfiltered back to the samples they were filtered from", () => {
+  for (const { name, filters } of [
+    { name: "None on every row", filters: [0, 0, 0] },
+    { name: "Sub on every row", filters: [1, 1, 1] },
+    { name: "Up on every row", filters: [2, 2, 2] },
+    { name: "Average on every row", filters: [3, 3, 3] },
+    { name: "Paeth on every row", filters: [4, 4, 4] },
+    { name: "a different filter on each row", filters: [4, 3, 1] },
+    { name: "Up, Average and Paeth each over the row before", filters: [1, 2, 4] },
+  ]) {
+    test(`3×3 8-bit RGBA stored under ${name}`, async () => {
+      const file = await pngBytes({ width: 3, height: 3, depth: 8, color: 6, rows: filtered(RGBA_3X3, filters, 4), filters });
+      const image = embedded(await createPdfImage(file));
+      expect({ color: await inflate(image.bytes), mask: await inflate(image.mask?.bytes ?? new Uint8Array()) }).toEqual(split(RGBA_3X3, 4, 1));
+    });
+  }
+
+  test("Paeth breaks a tie between above and upper-left toward above, as the specification orders them", async () => {
+    // Row 2 stored under Paeth, worked by hand. Its third byte has left 105, above 90, upper-left 100: the estimate is 95,
+    // 5 from above and 5 from upper-left, so it predicts above's 90 and 110 decodes to 200, where upper-left would give 210.
+    const file = await pngBytes({
+      width: 2,
+      height: 2,
+      depth: 8,
+      color: 4,
+      rows: [
+        [100, 50, 90, 60],
+        [5, 246, 110, 20],
+      ],
+      filters: [0, 4],
+    });
+    const image = embedded(await createPdfImage(file));
+    expect({ color: await inflate(image.bytes), mask: await inflate(image.mask?.bytes ?? new Uint8Array()) }).toEqual({
+      color: [100, 90, 105, 200],
+      mask: [50, 60, 40, 70],
+    });
+  });
+
+  test("16-bit RGBA under Paeth predicts from the whole eight-byte pixel to the left, not the byte beside it", async () => {
+    const pixels = [
+      [200, 10, 250, 128, 3, 255, 17, 64, 90, 90, 90, 0, 12, 240, 33, 7],
+      [250, 1, 128, 255, 60, 200, 5, 99, 255, 0, 128, 64, 30, 30, 220, 180],
+      [1, 2, 254, 77, 200, 10, 250, 128, 3, 255, 17, 64, 90, 90, 90, 0],
+    ];
+    const filters = [4, 4, 4];
+    const file = await pngBytes({ width: 2, height: 3, depth: 16, color: 6, rows: filtered(pixels, filters, 8), filters });
+    const image = embedded(await createPdfImage(file));
+    expect({ color: await inflate(image.bytes), mask: await inflate(image.mask?.bytes ?? new Uint8Array()) }).toEqual(split(pixels, 8, 2));
+  });
+});
+
 describe("what the file is", () => {
   test("bytes that are neither a PNG nor a JPEG are refused before anything is parsed", async () => {
     expect(refusal(await createPdfImage(new Uint8Array([0x47, 0x49, 0x46, 0x38])))).toContain("signature");

@@ -63,6 +63,28 @@ describe("parseMarkdown and render grow linearly", () => {
   }
 });
 
+describe("renderMarkdownHtml on a long run of spaces or tabs with no line ending", () => {
+  const RUN = 200_000;
+  const BOUND_MS = 1_000;
+  const LONG_RUNS = [
+    { name: "spaces, without breaks", run: " ", breaks: false },
+    { name: "spaces, with breaks", run: " ", breaks: true },
+    { name: "tabs, without breaks", run: "\t", breaks: false },
+    { name: "tabs, with breaks", run: "\t", breaks: true },
+  ];
+
+  for (const { name, run, breaks } of LONG_RUNS)
+    test(`${name}: renders ${RUN} of them inside a paragraph, unchanged, within ${BOUND_MS} ms`, () => {
+      const text = "a" + run.repeat(RUN) + "b";
+      const document = parseMarkdown(text);
+      const started = performance.now();
+      const html = renderMarkdownHtml(document, { schema: SPEC_SCHEMA, breaks });
+      const took = performance.now() - started;
+      expect(html).toBe(`<p>${text}</p>`);
+      expect(took).toBeLessThan(BOUND_MS);
+    });
+});
+
 describe("an extension's lookahead keeps it linear", () => {
   test("a scan failing after its whole maxLength at every trigger reads at most lookbehind + maxLength per trigger", () => {
     let calls = 0;

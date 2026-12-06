@@ -31,8 +31,7 @@ import { createCredentialStore } from "../stores/credentials";
 import { squashSql } from "../stores/events.fixture";
 import { createFactorStore } from "../stores/factors";
 import type { AuthFactorKind, AuthMessage, OtpStateStore } from "../types";
-import { approvalCtx, requireFreshStepUp, resolveAuth } from "./guards";
-import { authCtx } from "./identity";
+import { approvalCtx, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
 import {
   loadAccountFactors,
   loadAccountPasskeyEnrol,
@@ -69,6 +68,7 @@ import { SigninView } from "./views/signin";
 import type { SigninViewProps } from "./views/types";
 import type { AuthViewChrome } from "./views/types";
 import {
+  admitAuthIdentity,
   fakeAdminGuardChain,
   fakeAdminUserStore,
   fakeAuthCredential,
@@ -85,6 +85,7 @@ import {
   fakeRecoveryCodeService,
   fakeSecondFactorOffering,
   fakeSessionCookie,
+  signedInSession,
   attrOf,
   attrsOf,
   demoteAuthIdentity,
@@ -117,11 +118,9 @@ function guardedApp(
   const app = new Forge();
   app.use("*", (context, next) => {
     csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
-    if (identity !== null) {
-      authCtx.set(context, identity);
-      approvalCtx.set(context, Date.now());
-    }
-    return next();
+    if (identity === null) return next();
+    approvalCtx.set(context, Date.now());
+    return admitAuthIdentity(context, identity, next);
   });
   for (const guard of guards) app.use("*", guard);
   mapHandler(app, "GET", pattern, (context) => handler(getAppContext(context)));
@@ -476,10 +475,7 @@ describe("resolveAuthView refusals", () => {
   });
 
   it("answers 404 on the elevate page to a signed-in viewer that no `requireApproval` admitted", async () => {
-    const identified: Middleware = (context, next) => {
-      authCtx.set(context, member);
-      return next();
-    };
+    const identified: Middleware = (context, next) => admitAuthIdentity(context, member, next);
     const options = optionsWith({ admin: fakeAdminUserStore([viewer]) });
     const res = await guardedApp((c) => loadAdminElevate(c as never, options), null, "/page", [identified]).request("/page");
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 404, body: "Not Found" });
@@ -740,6 +736,85 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
     }, null);
 
     expect((await app.request("/page")).status).toBe(200);
+  });
+});
+
+describe("resolveAuthView admits a guarded page only for a request `requireAuth` admitted", () => {
+  const owner = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
+  const owing = { resolve: async () => ok({ status: "step-up-required" as const, kinds: ["totp-app" as const], stepUpKinds: [] }) };
+
+  /** `name` served over a real session signed in as `owner`, behind a global `resolveAuth` and then `guards`, recording each roster read. */
+  function sessionViewApp(name: "adminUsers" | "accountEmailChange", stepUpAt: number | undefined, required: boolean) {
+    const sessions = fakeAuthSessionStore([owner]);
+    const listed: string[] = [];
+    const options = optionsWith({
+      users: fakeAuthUserStore([owner]),
+      sessions,
+      admin: fakeAdminUserStore(roster, { list: async () => (listed.push("list"), ok(roster)) }),
+    });
+    const app = new Forge();
+    app.use("*", sessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, owner.id, stepUpAt));
+    app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
+    if (required) {
+      app.use(
+        "*",
+        requireAuth({
+          services: fakeAuthServicesResolver({ sessions }),
+          signinPath: "/auth/signin",
+          factors: () => owing,
+          stepUpPath: "/auth/verify",
+        }),
+      );
+    }
+    app.use("*", (context, next) => (csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`)), next()));
+    mapHandler(app, "GET", "/page", async (context) => {
+      const view = await resolveAuthView(getAppContext(context), options, { name, guarded: AUTH_VIEW_GUARDS[name] } as AuthViewRequest<
+        typeof name
+      >);
+      return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
+    });
+    const answer = async () => {
+      const res = await app.request("/page");
+      return { status: res.status, location: res.headers.get("location"), body: await res.text(), listed: [...listed] };
+    };
+    return { answer, options };
+  }
+
+  /** The page `name` renders for `owner` admitted by the fixture's own `requireAuth`, the outcome a guarded route is owed. */
+  async function admittedPage(name: "adminUsers" | "accountEmailChange", options: AuthWebOptions): Promise<string> {
+    const identity: AuthIdentity = { userId: owner.id, email: owner.email, isAdmin: true, sessionId: "s1", stepUpAt: 1, stepUpKind: "email-otp" };
+    const app = guardedApp(async (c) => {
+      const view = await resolveAuthView(c, options, { name, guarded: AUTH_VIEW_GUARDS[name] } as AuthViewRequest<typeof name>);
+      return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
+    }, identity);
+    return (await app.request("/page")).text();
+  }
+
+  it("sends an administrator owing a step-up to sign-in from the admin user list behind `resolveAuth` alone, reading no roster", async () => {
+    const { answer } = sessionViewApp("adminUsers", undefined, false);
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+  });
+
+  it("refuses the admin user list behind `resolveAuth` alone even to an administrator who has stepped up, since no `requireAuth` admitted the request", async () => {
+    const { answer } = sessionViewApp("adminUsers", Date.now(), false);
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+  });
+
+  it("renders the admin user list behind `requireAuth` for an administrator who has stepped up", async () => {
+    const { answer, options } = sessionViewApp("adminUsers", Date.now(), true);
+    const answered = await answer();
+    expect(answered).toEqual({ status: 200, location: null, body: await admittedPage("adminUsers", options), listed: ["list"] });
+  });
+
+  it("sends a session owing a step-up to sign-in from the email-change page behind `resolveAuth` alone", async () => {
+    const { answer } = sessionViewApp("accountEmailChange", undefined, false);
+    expect(await answer()).toEqual({ status: 302, location: "/auth/signin", body: "", listed: [] });
+  });
+
+  it("renders the email-change page behind `requireAuth` for a session that has stepped up", async () => {
+    const { answer, options } = sessionViewApp("accountEmailChange", Date.now(), true);
+    const answered = await answer();
+    expect(answered).toEqual({ status: 200, location: null, body: await admittedPage("accountEmailChange", options), listed: [] });
   });
 });
 

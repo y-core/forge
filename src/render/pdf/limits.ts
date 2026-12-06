@@ -8,6 +8,11 @@ export const DEFAULT_PDF_MAX_PAGES = 64;
 /** The most pixels a PNG may declare before it is refused unread. */
 export const MAX_PDF_IMAGE_PIXELS = 4_000_000;
 
+// Pixels alone leave the depth free, and sixteen bits a channel doubles every buffer the alpha split
+// holds: this admits the pixel ceiling's square at eight-bit RGBA, filter bytes included, and no more.
+/** The most bytes a PNG's rows may inflate to before it is refused unread. */
+export const MAX_PDF_IMAGE_BYTES = 16 * 1024 * 1024;
+
 // Frozen as well as typed readonly: this is the guard itself, published on a subpath, and `const`
 // seals the binding rather than the contents — so anything sharing the isolate could push to it.
 /** The URI schemes a link annotation may target; every other one is refused by name. */

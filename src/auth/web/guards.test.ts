@@ -590,8 +590,9 @@ describe("resolveAuth", () => {
     });
   }
 
-  it("establishes the identity, so a guard ordered after it authorises without its own lookup", async () => {
-    const app = guardedApp([resolveAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })]))), requireAdmin()], { userId: "u1" });
+  it("establishes the identity, so a `requireAuth` after it lets `requireAdmin` authorize without a lookup of its own", async () => {
+    const users = fakeSessions([fakeAuthUser({ isAdmin: true })]);
+    const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users)), requireAdmin()], { userId: "u1" });
     expect(await (await app.request("/admin/users")).text()).toBe("users");
   });
 
@@ -767,6 +768,103 @@ describe("requireAdmin", () => {
     );
     expect(consulted).toEqual([]);
   });
+});
+
+/** The error `guard` throws when no `requireAuth` admitted the request ahead of it. */
+const noAdmission = (guard: string) =>
+  `auth/web guard: no identity on this request — \`requireAuth\` must run before \`${guard}\`, which reads the identity it establishes.`;
+
+/** `guards` over a seeded session, with an admin handler recording each run and a 500 boundary answering with the thrown message. */
+function adminRouteApp(guards: readonly Parameters<Forge["use"]>[1][], seed: SessionSeed) {
+  const ran: string[] = [];
+  const app = guardedApp(guards, seed);
+  mapHandler(app, "GET", "/admin/audit", () => (ran.push("admin"), new Response("audit")));
+  app.setOnError((err) => new Response(err.message, { status: 500 }));
+  const answer = async () => {
+    const res = await app.request("/admin/audit");
+    return { status: res.status, location: res.headers.get("location"), body: await res.text(), ran };
+  };
+  return answer;
+}
+
+describe("requireAdmin — admitted only behind `requireAuth`, never behind `resolveAuth` alone", () => {
+  const admins = fakeSessions([fakeAuthUser({ isAdmin: true })]);
+
+  it("refuses `[resolveAuth, requireAdmin]` for an administrator owing a step-up, running no admin handler", async () => {
+    const answer = adminRouteApp([resolveAuth(guardOptions(admins)), requireAdmin()], { userId: "u1" });
+    expect(await answer()).toEqual({ status: 500, location: null, body: noAdmission("requireAdmin"), ran: [] });
+  });
+
+  it("refuses `[resolveAuth, requireAdmin]` even for an administrator owing nothing, since no `requireAuth` admitted the request", async () => {
+    const answer = adminRouteApp([resolveAuth(guardOptions(admins)), requireAdmin()], { userId: "u1", stepUpAt: Date.now() });
+    expect(await answer()).toEqual({ status: 500, location: null, body: noAdmission("requireAdmin"), ran: [] });
+  });
+
+  it("admits `[requireAuth, requireAdmin]` for an administrator who has completed the owed step-up", async () => {
+    const answer = adminRouteApp([requireAuth(guardOptions(admins, stepUpOwed)), requireAdmin()], { userId: "u1", stepUpAt: Date.now() });
+    expect(await answer()).toEqual({ status: 200, location: null, body: "audit", ran: ["admin"] });
+  });
+
+  it("refuses `[requireAuth, requireAdmin]` at `requireAuth` for an administrator owing a step-up, sending them to verify", async () => {
+    const answer = adminRouteApp([requireAuth(guardOptions(admins, stepUpOwed)), requireAdmin()], { userId: "u1" });
+    expect(await answer()).toEqual({ status: 303, location: "/auth/verify", body: "", ran: [] });
+  });
+
+  it("refuses an owed step-up at `requireAuth` even when a global `resolveAuth` established the identity first", async () => {
+    const answer = adminRouteApp([resolveAuth(guardOptions(admins)), requireAuth(guardOptions(admins, stepUpOwed)), requireAdmin()], {
+      userId: "u1",
+    });
+    expect(await answer()).toEqual({ status: 303, location: "/auth/verify", body: "", ran: [] });
+  });
+});
+
+describe("the guards reading the identity, behind `resolveAuth` alone", () => {
+  const owedEnrollment: AuthFactorResolution = { status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] };
+  const cases = [
+    {
+      name: "requireEnrolment",
+      build: requireEnrolment,
+      resolution: { status: "satisfied" },
+      method: "GET",
+      path: "/account/passkeys",
+      admitted: "passkeys",
+    },
+    {
+      name: "requirePendingEnrolment",
+      build: requirePendingEnrolment,
+      resolution: owedEnrollment,
+      method: "GET",
+      path: "/auth/enrol/passkey",
+      admitted: "enrol",
+    },
+    {
+      name: "requireFreshStepUp",
+      build: requireFreshStepUp,
+      resolution: { status: "satisfied" },
+      method: "POST",
+      path: "/account/passkeys",
+      admitted: "enrolled",
+    },
+  ] as const;
+
+  for (const { name, build, resolution, method, path, admitted } of cases) {
+    const factors = perRequest(fakeFactors(resolution));
+    const users = fakeSessions([fakeAuthUser()]);
+    const answer = async (first: Parameters<Forge["use"]>[1]) => {
+      const app = guardedApp([first, build({ factors, ...enrolment })], { userId: "u1", stepUpAt: Date.now() });
+      app.setOnError((err) => new Response(err.message, { status: 500 }));
+      const res = await app.request(path, { method });
+      return { status: res.status, body: await res.text() };
+    };
+
+    it(`refuses \`${name}\` behind \`resolveAuth\` alone, an identity no \`requireAuth\` admitted`, async () => {
+      expect(await answer(resolveAuth(guardOptions(users)))).toEqual({ status: 500, body: noAdmission(name) });
+    });
+
+    it(`admits the same request to \`${name}\` behind \`requireAuth\``, async () => {
+      expect(await answer(requireAuth(guardOptions(users, factors)))).toEqual({ status: 200, body: admitted });
+    });
+  }
 });
 
 /** A protected page guarded by `requireAuth` then `requireEnrolment`, under one factor verdict. */

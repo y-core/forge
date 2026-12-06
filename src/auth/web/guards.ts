@@ -130,6 +130,7 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
       }
     }
 
+    authRequiredCtx.set(context, true);
     return next();
   };
 }
@@ -153,9 +154,18 @@ function establish(context: Parameters<Middleware>[0], identity: AuthIdentity, o
   stepUpWindowCtx.set(context, stepUpWindow(options));
 }
 
+// `resolveAuth` establishes an identity too, but never judges its owed step-up, so an identity
+// alone is no proof the request was authorized: only `requireAuth`'s admission is.
+const authRequiredCtx = contextVar<true>("auth.required");
+
+/** Whether `requireAuth` admitted this request, an identity `resolveAuth` alone established being no admission. @internal */
+export function authAdmitted(context: Parameters<Middleware>[0]): boolean {
+  return authRequiredCtx.getOptional(context) === true;
+}
+
 function establishedIdentity(context: Parameters<Middleware>[0], guard: string): AuthIdentity {
   const identity = authCtx.getOptional(context);
-  if (identity === undefined) {
+  if (identity === undefined || !authAdmitted(context)) {
     throw new Error(
       `auth/web guard: no identity on this request — \`requireAuth\` must run before \`${guard}\`, which reads the identity it establishes.`,
     );

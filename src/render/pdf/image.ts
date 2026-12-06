@@ -1,6 +1,6 @@
 import { err, ok } from "../../result/result";
 import { inflate } from "./inflate";
-import { MAX_PDF_IMAGE_PIXELS } from "./limits";
+import { MAX_PDF_IMAGE_BYTES, MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfNode, PdfPage, PdfResult } from "./types";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -41,30 +41,33 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
 
 function paeth(a: number, b: number, c: number): number {
   const estimate = a + b - c;
-  const [da, db, dc] = [Math.abs(estimate - a), Math.abs(estimate - b), Math.abs(estimate - c)];
+  const da = Math.abs(estimate - a);
+  const db = Math.abs(estimate - b);
+  const dc = Math.abs(estimate - c);
   if (da <= db && da <= dc) return a;
   return db <= dc ? b : c;
 }
 
 // PNG's five filters are what `/Predictor 15` describes, so a passthrough never runs this; only the
 // alpha path does, because splitting a channel out means seeing the samples themselves.
-function unfilter(raw: Uint8Array, stride: number, height: number, sample: number): Uint8Array {
-  const out = new Uint8Array(stride * height);
+function unfilter(rows: Uint8Array, stride: number, height: number, sample: number): Uint8Array {
+  // In place, so no second copy is held: a sample lands at or before the byte it is read from, so
+  // dropping the filter bytes never overwrites one still to be read.
   let at = 0;
   for (let row = 0; row < height; row += 1) {
-    const filter = raw[at] ?? 0;
+    const filter = rows[at] ?? 0;
     at += 1;
     const from = row * stride;
     for (let index = 0; index < stride; index += 1) {
-      const left = index >= sample ? (out[from + index - sample] ?? 0) : 0;
-      const above = row === 0 ? 0 : (out[from - stride + index] ?? 0);
-      const corner = row === 0 || index < sample ? 0 : (out[from - stride + index - sample] ?? 0);
+      const left = index >= sample ? (rows[from + index - sample] ?? 0) : 0;
+      const above = row === 0 ? 0 : (rows[from - stride + index] ?? 0);
+      const corner = row === 0 || index < sample ? 0 : (rows[from - stride + index - sample] ?? 0);
       const guess = filter === 1 ? left : filter === 2 ? above : filter === 3 ? (left + above) >> 1 : filter === 4 ? paeth(left, above, corner) : 0;
-      out[from + index] = ((raw[at + index] ?? 0) + guess) & 0xff;
+      rows[from + index] = ((rows[at + index] ?? 0) + guess) & 0xff;
     }
     at += stride;
   }
-  return out;
+  return rows.subarray(0, stride * height);
 }
 
 // A declared length is the one number in the file a crafted PNG controls outright, and the cursor
@@ -96,6 +99,11 @@ async function withAlpha(
   // Each row is its filter byte and its samples, so the header fixes the inflated size exactly: a
   // few compressed bytes can expand without bound, and the inflate is canceled once it passes this.
   const declared = height * (1 + width * sample);
+  if (declared > MAX_PDF_IMAGE_BYTES) {
+    return refuse(
+      `png: ${width}×${height} at ${depth} bits inflates to ${declared} bytes, past the ${MAX_PDF_IMAGE_BYTES}-byte ceiling a decode is bounded by`,
+    );
+  }
   const bomb = `png: the IDAT data inflates past the ${declared} bytes the header declares, so it is refused rather than inflated in full`;
   // A truncated or corrupt IDAT fails inside the runtime's own decompressor, so the throw is caught
   // here and answered as this namespace's refusal rather than escaping past the `PdfResult`.
