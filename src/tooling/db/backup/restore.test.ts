@@ -42,7 +42,9 @@ async function sidecarOf(dump: string): Promise<D1BackupSidecar> {
   };
 }
 
-async function wire(over: Partial<D1RestoreOptions> = {}, rest = fakeD1Rest(), fetch = rest.fetch, dump = DUMP) {
+const SOURCES = { unused: null };
+
+async function wire(over: Partial<D1RestoreOptions> = {}, rest = fakeD1Rest({ sources: SOURCES }), fetch = rest.fetch, dump = DUMP) {
   const bucket = fakeBackupBucket();
   bucket.objects.set(KEY, { bytes: new TextEncoder().encode(dump) });
   await writeSidecar(bucket, await sidecarOf(dump));
@@ -88,25 +90,25 @@ describe("restoreD1Backup()", () => {
   });
 
   it("skips the upload when D1 already holds a file with the dump's md5", async () => {
-    const { options, rest } = await wire({}, fakeD1Rest({ uploaded: true }));
+    const { options, rest } = await wire({}, fakeD1Rest({ uploaded: true, sources: SOURCES }));
     await restoreD1Backup(options);
     expect(rest.calls.some((call) => call.method === "PUT")).toBe(false);
   });
 
   it("never quotes the upload URL or the uploaded file's name", async () => {
-    const { options } = await wire({}, fakeD1Rest({ etag: () => "other" }));
+    const { options } = await wire({}, fakeD1Rest({ etag: () => "other", sources: SOURCES }));
     const error = await failure(restoreD1Backup(options));
     expect([error.kind, error.message.includes("sig=secret"), error.message.includes("secret-file")]).toEqual(["external", false, false]);
   });
 
   it("fails on an import D1 reports failed, naming the target", async () => {
-    const { options } = await wire({}, fakeD1Rest({ importError: "UNIQUE constraint failed" }));
+    const { options } = await wire({}, fakeD1Rest({ importError: "UNIQUE constraint failed", sources: SOURCES }));
     const error = await failure(restoreD1Backup(options));
     expect([error.kind, error.message]).toEqual(["external", "D1 reported the import into app-db-restore-1 failed: UNIQUE constraint failed"]);
   });
 
   it("refuses a standby that already holds a table, before any import call", async () => {
-    const rest = fakeD1Rest();
+    const rest = fakeD1Rest({ sources: SOURCES });
     const standby = fakeDatabase("CREATE TABLE users (id INTEGER);");
     rest.databases.set("standby-id", standby);
     const { options } = await wire({ into: { standby: "standby-id" } }, rest);
@@ -141,7 +143,7 @@ describe("restoreD1Backup()", () => {
   });
 
   it("adopts a database of the same name a lost create reply already made", async () => {
-    const rest = fakeD1Rest();
+    const rest = fakeD1Rest({ sources: SOURCES });
     const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
       const path = new URL(url).pathname;
       if (path.endsWith("/d1/database") && init?.method === "POST") {
@@ -166,7 +168,7 @@ describe("restoreD1Backup()", () => {
 
 describe("compareWithSidecar()", () => {
   it("names a table whose row count, the schema digest and the migration head that differ", async () => {
-    const rest = fakeD1Rest();
+    const rest = fakeD1Rest({ sources: SOURCES });
     const target = fakeDatabase(
       'CREATE TABLE "_forge_migrations" (id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE "notes" (id INTEGER PRIMARY KEY, body TEXT);',
     );

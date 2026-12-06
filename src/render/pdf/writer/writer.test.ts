@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { inflate } from "../attachments/parse";
 import type { PdfParsedObject } from "../attachments/types";
 import { parsePdfObjects } from "../conform/parse.fixture";
 import type { PdfParsedFile } from "../conform/types.fixture";
 import { PAGE_HEIGHT } from "../geometry";
+import { inflate } from "../inflate";
 import type { PdfAttachment, PdfEmbeddedFont, PdfImage, PdfLink, PdfNode, PdfPage } from "../types";
 import { composePdf } from "./content-stream";
 import { deflate } from "./deflate";

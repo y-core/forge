@@ -24,20 +24,6 @@ export default defineRules([
     ],
   },
   {
-    id: "workers-platform-no-force-deploy",
-    statement: "An agent shall not use a force flag to skip build or asset validation on a deploy.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`"[^"]*deploy[^"]*"\s*:\s*"[^"]*--(?:force|no-verify)\b`,
-        paths: ["package.json"],
-        level: "warn",
-        triage:
-          "A flag forcing something other than validation past its check, named so in the script, may stand; one skipping build or asset validation is the defect.",
-      },
-    ],
-  },
-  {
     id: "workers-platform-no-public-file-route",
     statement: "An application shall not add a route that reads and returns a file from the public directory.",
     detectors: [
@@ -100,30 +86,61 @@ export default defineRules([
     ],
   },
   {
-    id: "workers-platform-dev-vars-ignored",
-    statement: "An application's local variables file shall be ignored by git.",
+    id: "workers-platform-local-secrets-ignored",
+    statement: "An application's `.forge/` directory, which holds its local secret values, shall be ignored by git.",
     detectors: [{ kind: "step", label: "warden" }],
   },
   {
     id: "workers-platform-gate-before-deploy",
-    statement: "A deploy script shall run the full verification gate before it deploys.",
+    statement:
+      "A deploy script shall run the full verification gate, skip no validation with a force flag, then deploy only through `forge cf deploy`, `forge cf upload` or `forge cf preview`, with nothing after `--`.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"deploy[^"]*"\s*:\s*"(?![^"]*\bverify\b)[^"]*\bwrangler\s+deploy\b`,
+        pattern: String.raw`\bwrangler(?:@\S+)?\s+(?:deploy\b|versions\s+upload\b|preview\b(?!\s+(?:delete|secret|base-config)\b))(?![^"\n]*--dry-run)|\bcloudflare/wrangler-action\b|\bforge\s+cf\s+(?:deploy|upload|preview)\b[^"\n]*\s--(?=[\s"]|$)`,
+        pcre: true,
+        paths: ["package.json", ".github/workflows/"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["package.json", '    "deploy": "wrangler deploy",'],
+            ["package.json", '    "deploy": "forge verify && forge assets build && wrangler deploy",'],
+            ["package.json", '    "upload:staging": "forge verify && bunx wrangler@4 versions upload --env staging",'],
+            ["package.json", '    "deploy": "forge verify && forge assets build && forge cf deploy -- --keep-vars",'],
+            [".github/workflows/deploy.yml", "      - uses: cloudflare/wrangler-action@v3"],
+            [".github/workflows/deploy.yml", "        run: npx wrangler deploy --env production"],
+          ],
+          passes: [
+            ["package.json", '    "deploy": "forge verify && forge assets build && forge cf deploy",'],
+            ["package.json", '    "deploy:staging": "forge verify && forge assets build && forge cf deploy --env staging",'],
+            ["package.json", '    "preview": "forge verify && forge assets build && forge cf preview --preview-name pr-42",'],
+            ["package.json", '    "check:bundle": "wrangler deploy --dry-run --outdir dist",'],
+            ["package.json", '    "preview:clean": "wrangler preview delete --name pr-42",'],
+            ["package.json", '    "wrangler": "^4.164.0",'],
+          ],
+        },
+      },
+      {
+        kind: "rg",
+        pattern: String.raw`"[^"]*(?:deploy|upload|preview)[^"]*"\s*:\s*"(?:(?![^"]*(?:\bverify\b|\s--check\b))[^"]*\bforge\s+cf\s+(?:deploy|upload|preview)\b|[^"]*--(?:force|no-verify)\b)`,
         pcre: true,
         paths: ["package.json"],
         level: "warn",
         triage:
-          "A deploy that only CI runs, behind a gate job it depends on, may stand; a script anyone can run that deploys without the gate is the defect.",
+          "A deploy script that Workers Builds runs after a build command that runs the gate (`forge verify`) may stand, as may a flag forcing something other than validation, named so in the script; a script anyone can run that deploys without the gate, or a flag skipping build or asset validation, is the defect.",
         examples: {
           hits: [
-            ["package.json", '    "deploy": "wrangler deploy",'],
-            ["package.json", '    "deploy:staging": "forge assets build && wrangler deploy --env staging",'],
+            ["package.json", '    "deploy": "forge assets build && forge cf deploy",'],
+            ["package.json", '    "upload:staging": "forge assets build && forge cf upload --env staging --preview-alias staging",'],
+            ["package.json", '    "deploy": "forge verify && forge assets build --force && forge cf deploy",'],
+            ["package.json", '    "predeploy": "git commit --no-verify -am release",'],
+            ["package.json", '    "deploy": "wrangler deploy --force",'],
           ],
           passes: [
-            ["package.json", '    "deploy": "forge verify && forge assets build && wrangler deploy",'],
-            ["package.json", '    "dev": "forge db migrate && forge cf dev",'],
+            ["package.json", '    "deploy": "forge verify && forge assets build && forge cf deploy",'],
+            ["package.json", '    "deploy:check": "forge assets build && forge cf deploy --check",'],
+            ["package.json", '    "dev": "forge assets build && forge cf dev",'],
+            ["package.json", '    "db:reset": "forge db reset --force",'],
           ],
         },
       },

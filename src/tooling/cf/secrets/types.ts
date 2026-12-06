@@ -9,18 +9,23 @@ export type SecretsConfigProblem =
   | { readonly kind: "missing-slot"; readonly prefix: string; readonly root: string; readonly slot: string }
   | { readonly kind: "bad-selector"; readonly prefix: string; readonly selector: string };
 
-/** A file beside a wrangler config that holds, or may hold, a secret value outside `.forge/secrets`, with the key when one line is at fault; `env-unreadable` is a `.env*` link that resolves to nothing. @public */
-export interface StraySecretFile {
-  readonly file: string;
-  readonly key: string | null;
-  readonly reason: "dev-vars" | "secrets-local-json" | "env-holds-secret" | "env-holds-var" | "env-unreadable";
-}
+/** A file beside a wrangler config that holds, or may hold, a secret value outside `.forge/secrets`: a whole file, or one `.env*` line naming a root's slot, a provided secret or a var; `env-unreadable` is a `.env*` link that resolves to nothing. @public */
+export type StraySecretFile =
+  | { readonly file: string; readonly key: null; readonly reason: "dev-vars" | "secrets-local-json" | "env-unreadable" }
+  | { readonly file: string; readonly key: string; readonly reason: "env-holds-slot" | "env-holds-secret" | "env-holds-var" };
 
 /** Why a local secrets file under `.forge/secrets` cannot be used as it stands, naming the file and the key at fault, never a value. @internal */
 export type LocalSecretsProblem =
   | { readonly kind: "loose-permissions"; readonly path: string; readonly mode: number }
   | { readonly kind: "undeclared-provided"; readonly path: string; readonly key: string }
-  | { readonly kind: "malformed"; readonly path: string; readonly key: string | null };
+  | { readonly kind: "malformed"; readonly path: string; readonly key: string | null }
+  | { readonly kind: "tracked" | "unignored"; readonly path: string };
+
+/** Why `adoptGeneratedSlot` wrote nothing: the slot holds a key, the key equals its sibling, or a local file is at fault. @internal */
+export type LocalAdoptRefusal =
+  | { readonly kind: "present"; readonly path: string }
+  | { readonly kind: "equals-sibling"; readonly sibling: string }
+  | { readonly kind: "problems"; readonly problems: readonly LocalSecretsProblem[] };
 
 /** What `syncGenerated` left in `generated.json`: every slot value, and the names it generated and pruned. @internal */
 export interface GeneratedSync {
@@ -38,7 +43,9 @@ export type SecretStatusState =
   | "stray"
   | "unverified"
   | "stale"
-  | "drift";
+  | "drift"
+  | "tracked"
+  | "unignored";
 
 /** One row of `forge cf secret status`: a secret binding or a file, its state and the steps that would make it ready, never a value. @public */
 export interface SecretStatusRow {
@@ -90,12 +97,13 @@ export type SecretsWriteFailure =
   | { readonly kind: "version-not-deployed"; readonly code: number }
   | { readonly kind: "api"; readonly step: "draft" | "subdomain" | "write"; readonly error: CfApiClientError };
 
-/** What the `forge cf sync` secrets handler reconciles against: the declaration, and the one environment `--env` names, or every one but `dev` when undefined. @public */
+/** What the `forge cf sync` secrets handler reconciles against: the declaration, the one environment `--env` names, or every one but `dev` when undefined, and the stale names `--prune` and `--prune-key` name for deletion. @public */
 export interface SecretsHandlerOptions {
   readonly definitions: SecretDefinitions | undefined;
   readonly env: string | null | undefined;
   /** Where `IS_SANDBOX` is read, the process's own by default: under `IS_SANDBOX=1`, `--commit` writes no deployed secret. */
   readonly processEnv?: CfCredentialEnv;
+  readonly prune?: readonly string[];
 }
 
 /** What `forge cf secret` reaches the world through, each defaulting to the process's own. @public */
@@ -139,6 +147,7 @@ export type DeployedRootRefusal =
   | { readonly kind: "gradual"; readonly versions: number }
   | { readonly kind: "no-selector"; readonly selector: string }
   | { readonly kind: "missing-slot"; readonly slot: string }
+  | { readonly kind: "undated"; readonly deployment: string; readonly createdOn: string }
   | { readonly kind: "api"; readonly error: CfApiClientError };
 
 /** One guard's verdict for a rotation: met, met because `--force` waived a ttl, or unmet with what is missing. @public */

@@ -6,10 +6,10 @@ audience: consumer
 
 # `@y-core/forge/tooling/playwright`
 
-Your app's `playwright.config.ts` reads the same servers off the same variables as every other forge app's. It declares the same Chromium,
-Firefox, WebKit and workerd projects, and it tells a workerd-only run apart by its argv. This subpath holds those pieces, so the project names stay
-the ones `browserStep`, `crossEngineStep` and `workerdStep` pass to `--project`. What is your app's own stays in its config: the `webServer`, setup
-projects, timeouts, viewport and reporters.
+Your app's `playwright.config.ts` reads the same servers off the same variables as every other forge app's. It declares the same Chromium, Firefox,
+WebKit and workerd projects, and it tells a workerd-only run apart by its argv. This subpath holds those pieces, so the project names stay the ones
+`browserStep`, `crossEngineStep` and `workerdStep` pass to `--project`. What is your app's own stays in its config: the rest of the `webServer`,
+setup projects, timeouts, viewport and reporters.
 
 ```ts
 import { chromiumProject, playwrightServers } from "@y-core/forge/tooling/playwright";
@@ -25,12 +25,13 @@ import {
   chromiumProject,
   crossEngineProjects,
   playwrightServers,
+  readTestServer,
   runsOnlyWorkerd,
   workerdProject,
 } from "@y-core/forge/tooling/playwright";
 
 const { maxClients, compat } = playwrightServers(process.env);
-const SITE_USE = { baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true };
+const { command, port, ...SITE_USE } = readTestServer();
 const BROWSER_SET = { testDir: "tests/browser", testMatch: "**/*.browser.ts" };
 
 export default defineConfig({
@@ -41,7 +42,7 @@ export default defineConfig({
     ...crossEngineProjects(compat, SITE_USE, BROWSER_SET),
     workerdProject(),
   ],
-  ...(runsOnlyWorkerd(process.argv) ? {} : { webServer: { command: "bun run dev:fixtures", port: 8788 } }),
+  ...(runsOnlyWorkerd(process.argv) ? {} : { webServer: { command: `bun run build:assets && ${command}`, port } }),
 });
 ```
 
@@ -79,11 +80,16 @@ its Worker, and files run side by side.
 
 ---
 
-## Booting the dev server on fixtures
+## Starting the test server
 
-**Start the `webServer` with `bun run dev:fixtures`**, as in [Getting started](#getting-started): a script that runs `forge cf dev --fixtures`
-with the flag before any `--` ([`src/tooling/cf/README.md`][cf-fixtures]). It serves the values in your committed `secrets.fixtures.ts` and reads
-nothing under `.forge/secrets/`, so a clean checkout runs the browser set with no setup, and no spec runs on a developer's own value.
+**`readTestServer(root)` reads the server `forge cf dev --tests` starts**, as in [Getting started](#getting-started). It returns `command`
+(`forge cf dev --tests`), the `port` the `webServer` probes, `baseURL` (`https://127.0.0.1:8788` by default) and `ignoreHTTPSErrors: true`, since
+wrangler serves https with its own self-signed certificate. Spread `baseURL` and `ignoreHTTPSErrors` into a project's `use`. The values come from
+forge's `tests` profile and the `tests` section of `.forge/settings.json` under `root`, which defaults to the working directory
+([`src/tooling/cf/README.md`][cf-fixtures]). For a settings file `forge cf dev` would refuse, it throws with `forge cf dev`'s own refusal.
+
+`forge cf dev --tests` serves the values in your committed `secrets.fixtures.ts` and reads nothing under `.forge/secrets/`, so a clean checkout runs
+the browser set with no setup, and no spec runs on a developer's own value.
 
 **A launch script that starts `wrangler dev` itself takes the same values from `fixtureEnv`**, exported by `@y-core/forge/tooling/cf`. It
 returns `env`, holding every fixture and each root's selector from the config's top-level `vars`, and `args`, an `--env-file` pair naming an empty
@@ -106,7 +112,7 @@ launch script does not arm the build.
 
 **The subpath resolves to a prebuilt `config.node.mjs`.** Playwright transpiles TypeScript only outside `node_modules`, so the `import` condition
 names the bundle that `bun run gen:bundles` writes. The `types` condition names the source. `@playwright/test` stays external — the app's own
-install is the one the projects are built from.
+install is the one the projects are built from — and so does `valibot`, a forge dependency `readTestServer` validates the settings with.
 
 **Your `playwright.config.ts` cannot import `fixtureEnv`.** Node loads the config, and `@y-core/forge/tooling/cf` is TypeScript that Node does not
 load from `node_modules`. Call it from a script Bun runs.

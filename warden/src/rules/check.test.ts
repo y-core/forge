@@ -251,7 +251,7 @@ const PLANTS = [
   "return { ok: true, data };",
   "const text = issues[0].message;",
   "const secretKey = root.dataset.secret;",
-  "const secrets = parseKeyRingSecrets(c.env.CSRF_SECRET);",
+  "const ring = await importKeyRing([c.env.APP_KEY_A]);",
   'import { MatcherResourceError } from "@remix-run/route-pattern/match";',
   "const field = csrfFieldCtx.get(c);",
   'const user = c.get("user");',
@@ -294,6 +294,7 @@ const PLANTS = [
   "  retries: 2,",
   'const key = "AKIAIOSFODNN7EXAMPLE";',
   '"deploy": "wrangler deploy --force",',
+  '"deploy": "forge assets build && forge cf deploy",',
   "return c.env.ASSETS.fetch(request);",
   'const wasm = "node_modules/harfbuzzjs/dist/hb.wasm";',
   'const skip = (name: string) => name.endsWith(".test.ts");',
@@ -415,7 +416,7 @@ const PLANTS = [
   'const field = "_csrf";',
   '    const doc = html`<html lang="en">',
   '  renderSuccess(message, { successAttr: c.req.query("marker") })',
-  "  const url = await createSignedObjectUrl(ringOf(c.env.CSRF_SECRET), base, key);",
+  "  const url = await createSignedObjectUrl(ringOf(c.env.APP_KEY_A), base, key);",
   'import { defineLintRule } from "../report";',
   '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);',
   '  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);',
@@ -507,4 +508,111 @@ describe("parity with rg", () => {
     expect(mismatches).toEqual([]);
     expect(compared).toBeGreaterThan(0);
   }
+});
+
+describe("workers-platform-gate-before-deploy", () => {
+  const register = loadRegister({ root: REPO, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const entry = register.ok ? register.data.find((candidate) => candidate.id === "workers-platform-gate-before-deploy") : undefined;
+  const PACKAGE = [
+    "{",
+    '  "scripts": {',
+    '    "deploy": "forge verify && forge assets build && wrangler deploy",',
+    '    "deploy:staging": "forge assets build && forge cf deploy --env staging",',
+    '    "upload": "forge verify && forge cf upload -- --tag x",',
+    '    "deploy:production": "forge verify && forge assets build && forge cf deploy --env production",',
+    '    "deploy:check": "forge assets build && forge cf deploy --check",',
+    '    "check:bundle": "wrangler deploy --dry-run --outdir dist"',
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  const WORKFLOW = "jobs:\n      - uses: cloudflare/wrangler-action@v3\n";
+
+  function sweep() {
+    if (entry === undefined) throw new Error("the register holds no workers-platform-gate-before-deploy");
+    const root = fixture({ "package.json": PACKAGE, ".github/workflows/deploy.yml": WORKFLOW });
+    return sweepRules({ root, rules: [entry] });
+  }
+
+  it("fails wrangler run directly, its action and a passthrough, warns on a forge deploy without the gate, and passes the rest", () => {
+    expect(register.ok).toBe(true);
+    const swept = sweep();
+    const found = swept.ok ? swept.data.findings.map((finding) => `${finding.level} ${finding.file}:${finding.line}`).sort() : [];
+    expect(found).toEqual(["fail .github/workflows/deploy.yml:2", "fail package.json:3", "fail package.json:5", "warn package.json:4"]);
+  });
+
+  function levels(files: Record<string, string>): string[] {
+    if (entry === undefined) throw new Error("the register holds no workers-platform-gate-before-deploy");
+    const swept = sweepRules({ root: fixture(files), rules: [entry] });
+    return swept.ok ? swept.data.findings.map((finding) => `${finding.level} ${finding.file}:${finding.line}`).sort() : [swept.error];
+  }
+
+  const SCRIPTS: readonly { script: string; expected: readonly string[] }[] = [
+    { script: '"deploy": "wrangler deploy"', expected: ["fail package.json:3"] },
+    { script: '"upload:staging": "forge verify && bunx wrangler@4 versions upload --env staging"', expected: ["fail package.json:3"] },
+    { script: '"preview": "forge verify && forge assets build && wrangler preview --name pr-42"', expected: ["fail package.json:3"] },
+    { script: '"deploy": "forge verify && forge assets build && forge cf deploy -- --keep-vars"', expected: ["fail package.json:3"] },
+    { script: '"preview": "forge verify && forge cf preview -- --name pr-42"', expected: ["fail package.json:3"] },
+    { script: '"deploy": "wrangler deploy --force"', expected: ["fail package.json:3", "warn package.json:3"] },
+    { script: '"deploy": "forge assets build && forge cf deploy"', expected: ["warn package.json:3"] },
+    { script: '"upload:staging": "forge assets build && forge cf upload --env staging"', expected: ["warn package.json:3"] },
+    { script: '"preview": "forge assets build && forge cf preview --preview-name pr-42"', expected: ["warn package.json:3"] },
+    { script: '"deploy": "forge verify && forge assets build --force && forge cf deploy"', expected: ["warn package.json:3"] },
+    { script: '"predeploy": "git commit --no-verify -am release"', expected: ["warn package.json:3"] },
+    { script: '"deploy": "forge verify && forge assets build && forge cf deploy"', expected: [] },
+    { script: '"upload": "forge verify && forge assets build && forge cf upload --env staging"', expected: [] },
+    { script: '"preview": "forge verify && forge assets build && forge cf preview --preview-name pr-42"', expected: [] },
+    { script: '"check:bundle": "wrangler deploy --dry-run --outdir dist"', expected: [] },
+    { script: '"preview:clean": "wrangler preview delete --name pr-42"', expected: [] },
+    { script: '"db:reset": "forge db reset --force"', expected: [] },
+    { script: '"dev": "forge assets build && forge cf dev"', expected: [] },
+  ];
+
+  for (const { script, expected } of SCRIPTS) {
+    it(`reports ${expected.length === 0 ? "nothing" : expected.map((found) => found.split(" ")[0]).join(" and ")} for ${script}`, () => {
+      expect(levels({ "package.json": `{\n  "scripts": {\n    ${script}\n  }\n}\n` })).toEqual([...expected]);
+    });
+  }
+
+  it("fails a workflow step that runs wrangler, and leaves a dry run and a forge deploy to the gate", () => {
+    const workflow = [
+      "jobs:",
+      "  deploy:",
+      "    steps:",
+      "      - run: npx wrangler deploy --env production",
+      "      - run: npx wrangler deploy --dry-run --outdir dist",
+      "      - run: bun run forge cf deploy --env production",
+      "",
+    ].join("\n");
+    expect(levels({ ".github/workflows/deploy.yml": workflow })).toEqual(["fail .github/workflows/deploy.yml:4"]);
+  });
+
+  it("reports the warn detector's triage for the rule", () => {
+    const swept = sweep();
+    const triage = swept.ok ? swept.data.rules.find((summary) => summary.id === "workers-platform-gate-before-deploy")?.triage : undefined;
+    expect(triage).toBe(
+      "A deploy script that Workers Builds runs after a build command that runs the gate (`forge verify`) may stand, as may a flag forcing something other than validation, named so in the script; a script anyone can run that deploys without the gate, or a flag skipping build or asset validation, is the defect.",
+    );
+  });
+});
+
+describe("the workers-platform register", () => {
+  const register = loadRegister({ root: REPO, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const ids = register.ok ? register.data.map((entry) => entry.id) : [];
+
+  it("holds the local-secrets rule, anchored at WORKERS_PLATFORM.md §4b and held by the warden step", () => {
+    expect(register.ok).toBe(true);
+    const entry = register.ok ? register.data.find((candidate) => candidate.id === "workers-platform-local-secrets-ignored") : undefined;
+    expect(entry && { detectors: entry.detectors, path: entry.rationale.path, chunk: entry.rationale.chunk }).toEqual({
+      detectors: [{ kind: "step", label: "warden" }],
+      path: "WORKERS_PLATFORM.md",
+      chunk: "canon:WORKERS_PLATFORM.md#4b",
+    });
+  });
+
+  it("holds no rule teaching a variables file, and no force-flag rule beside the pre-deploy gate", () => {
+    expect(register.ok).toBe(true);
+    expect(ids.filter((id) => id === "workers-platform-dev-vars-ignored" || id === "workers-platform-no-force-deploy")).toEqual([]);
+    expect(ids).toContain("workers-platform-gate-before-deploy");
+  });
 });

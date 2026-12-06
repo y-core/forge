@@ -195,6 +195,12 @@ Most rows are opt-in, and each option is a question about your repository, not a
 | Cloned `.claude/` trees | `warden: true` | The `warden sync --check` row |
 | D1 schemas, Playwright specs, workerd specs | `db`, `browser`, `workerd` | The prerequisite-bearing rows: the database rows close `static` and follow `tier("unit")` in `runtime`, and `test:browser` and `test:workerd` close `scheduled` |
 
+**The boundary rows resolve a tsconfig alias as they resolve a relative path.** `validate-namespace-graph`, `validate-ssr-boundary`,
+`validate-client-boundary`, `validate-import-boundary`, `validate-vendor-boundary` and `validate-secrets-boundary` each read the root
+`tsconfig.json`, through a relative or absolute `extends`. Each maps a non-relative specifier through its `paths` and `baseUrl` to every module
+that exists there, and judges each one as it judges a relative import. A `tsconfig.json` that does not parse fails each of these rows, since an
+alias it hides cannot be judged. None of them declares `watches`: no path list bounds the `extends` chain, so each runs on every change.
+
 **`validate-dev-boundary` is a row that an app cannot opt out of.** It reads the forbidden specifiers from forge's installed manifest. An app
 that configures nothing therefore still fails on a deployed module that imports `@y-core/forge/testing`, whose fakes lose every write. Name the
 app's own dev-only code `*.dev.ts`, and put code that the shared path calls behind the app's `#app/relax` alias
@@ -204,8 +210,9 @@ app's own dev-only code `*.dev.ts`, and put code that the shared path calls behi
 judges lives in the shell and in gitignored files that no changed path names. It fails on a development setting in the shell, a root `.env*` file or
 a deployment's config: the settings `forge cf deploy` refuses, listed in [Deploying][cf-deploying]. It also fails a `package.json` script or
 `.github/workflows` line that runs `wrangler deploy`, `wrangler versions upload` or `wrangler preview` (none under `--dry-run`) or
-`cloudflare/wrangler-action`, since `forge cf deploy`, `forge cf upload` and `forge cf preview` are the deploy path, and a `forge cf deploy` line
-that carries a development setting. [`BUILD_TOOLING.md`][bt-8b] §8b owns the rule.
+`cloudflare/wrangler-action`, since Workers Builds running `forge cf deploy`, `forge cf upload` or `forge cf preview` is the one deploy path, and
+a `forge cf deploy` line that carries a development setting. A workflow's finding says to drop the step, because those verbs upload only under
+Workers Builds. [`BUILD_TOOLING.md`][bt-8b] §8b owns the rule.
 
 **`validate-declared-imports` follows it on the `static` tier, and has no opt-out.** It fails an import, in `sources`, in `config/` and, under
 `browser: true`, in `playwright.config.ts`, of a package that `package.json` does not declare: such a package resolves only as a dependency of
@@ -272,13 +279,19 @@ drop them:
 
 - **`validate-secrets-config`** fails each deployment in the wrangler config whose `secrets.required` lacks a declared name or a root's slot, or
   lists an undeclared one. It also fails a root selector that is not `"A"` or `"B"`, and a var named like a declared secret. `forge cf sync
-  --commit` fixes all but the last ([`src/tooling/cf/README.md`][cf-secrets]). With no declaration module, the row passes and says so.
+  --commit` fixes all but the last ([`src/tooling/cf/README.md`][cf-secrets]). With no declaration module, it passes only when no deployment
+  lists `secrets.required`, and fails each one that does.
 - **`validate-stray-secret-files`** fails a `.dev.vars`, a `.dev.vars.<env>` or a `.secrets.local.json` beside the wrangler config, and each
-  `.env*` line that names a declared secret or a var. A finding names the file and the key, never the value, and says to move the value to
-  `.forge/secrets/provided.json`. A `.env*` link that resolves to nothing fails too, with the fix to remove or repoint it. The files are
-  gitignored, so the row fails on your machine, and on CI only for a committed file.
-- **`validate-secrets-boundary`** fails a module under `src/`, outside `src/tooling/` and tests, that imports a `secrets.fixtures` module or a
-  module under `src/tooling/`, or that names `.forge/secrets`. It names the importing module and the line.
+  `.env*` line that names a declared secret or a var, each name matched in any letter case. A finding names the file and the key, never the
+  value. It says to delete a root's slot line, which `forge cf dev` generates, and a var's line, which `vars` supplies, and to move a provided
+  secret's value to `.forge/secrets/provided.json`. A `.env*` link that resolves to nothing fails too, with the fix to remove or repoint it. It
+  also fails a file under `.forge/secrets` that git tracks, and `generated.json` or `provided.json` there when git does not ignore it, naming
+  `git rm --cached` or the `.gitignore` line. Outside a git work tree that half passes. The stray files are gitignored, so the stray-file half
+  fails on your machine, and on CI only for a committed file; the git half fails on CI too.
+- **`validate-secrets-boundary`** fails a module under `src/`, outside `src/tooling/` and tests, that imports or `require()`s a `secrets.fixtures`
+  module or a module under `src/tooling/`, directly, through a `package.json` `#imports` alias, through a `tsconfig.json` `paths` or `baseUrl`
+  alias, or by the package's own name, that imports `@y-core/forge/tooling`, or that names `.forge/secrets`. It names the importing module and
+  the line.
 
 The first two declare no `watches`, so they run on every gate run: the declaration may be untracked, and the stray files are gitignored. The
 rules each row enforces are [`BUILD_TOOLING.md`][bt-2g] §2g's.

@@ -1,10 +1,12 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
+import journeySecrets from "../../tests/fixtures/auth-web/src/app/secrets";
 import { Forge } from "../app/forge-app";
 import { metaTags } from "../app/meta";
 import { applyMiddlewareChain } from "../app/middleware-chain";
 import type { PageShell } from "../app/types";
+import { createConfig } from "../config/config";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRingResolver } from "../crypto/keyring/types";
 import type { JSXNode } from "../render/jsx/types";
@@ -15,6 +17,7 @@ import type { D1DatabaseLike } from "../storage/db/types";
 import type { KVNamespace } from "../storage/kv/types";
 import type { NavState } from "../ui/chrome/types";
 import { Announcer } from "../ui/core/announcer";
+import { v } from "../validation/validation";
 import { importAuthKeyRing } from "./keys/ring";
 import type { AuthNotifier } from "./types";
 import { createAuthGuards, resolveAuth } from "./web/guards";
@@ -54,14 +57,11 @@ const accountMap = accountRoutes("/account");
 const adminMap = adminRoutes("/admin");
 const paths = { auth: authPaths(authMap), account: authPaths(accountMap), admin: authPaths(adminMap) };
 
-/** A root's two slots, the one its selector names first. */
-function activeFirst(a: string, b: string, active: "A" | "B"): readonly [string, string] {
-  return active === "A" ? [a, b] : [b, a];
-}
+const appKey = journeySecrets.secret("APP_KEY");
+const authKey = journeySecrets.secret("AUTH_KEY");
+const journeyKeys = createConfig({ appKey, authKey }, v.object({ appKey: appKey.schema, authKey: authKey.schema }));
 
-const appKeys = (env: JourneyEnv) => activeFirst(env.APP_KEY_A, env.APP_KEY_B, env.APP_KEY_ACTIVE);
-
-const csrfKey: KeyRingResolver<JourneyEnv> = (env) => importKeyRing(appKeys(env));
+const appRing: KeyRingResolver<JourneyEnv> = (env) => importKeyRing(journeyKeys.get(env).appKey);
 
 // wrangler prints a logged object across several lines, so the notice is one line of JSON instead.
 const notifier: AuthNotifier = {
@@ -74,7 +74,7 @@ const notifier: AuthNotifier = {
 };
 
 const resolveServices = authRequestServices<JourneyEnv>({
-  auth: { ring: (env) => importAuthKeyRing(activeFirst(env.AUTH_KEY_A, env.AUTH_KEY_B, env.AUTH_KEY_ACTIVE)) },
+  auth: { ring: (env) => importAuthKeyRing(journeyKeys.get(env).authKey) },
   db: (c) => createD1Client(c.env.DB as never),
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
@@ -139,8 +139,8 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
 
   applyMiddlewareChain<JourneyEnv>(app, {
     securityHeaders: { scriptSrc: ["'self'"] },
-    session: createAnonymousSession<JourneyEnv>({ ring: (env) => importKeyRing(appKeys(env)), kv: (env) => env.KV }),
-    csrf: { ring: csrfKey, subject: "session" },
+    session: createAnonymousSession<JourneyEnv>({ ring: appRing, kv: (env) => env.KV }),
+    csrf: { ring: appRing, subject: "session" },
     globals: [resolveAuth<JourneyEnv>({ services: resolveServices })],
     contributions: [
       createAuthGuards<JourneyEnv>({

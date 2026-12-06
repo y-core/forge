@@ -34,8 +34,11 @@ interface Sent {
   body: string;
 }
 
-/** A Cloudflare holding `deployed` names per script (`null`: none, answering 10007), each write answered by `write` or success. */
-function fakeAccount(deployed: Record<string, readonly string[] | null>, write?: () => Response): { fetch: typeof globalThis.fetch; sent: Sent[] } {
+/** A Cloudflare holding `deployed` names per script (`null`: none, answering 10007; `"unreadable"`: refusing the read), each write answered by `write` or success. */
+function fakeAccount(
+  deployed: Record<string, readonly string[] | null | "unreadable">,
+  write?: () => Response,
+): { fetch: typeof globalThis.fetch; sent: Sent[] } {
   const sent: Sent[] = [];
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const method = (init?.method ?? "GET").toUpperCase();
@@ -44,6 +47,7 @@ function fakeAccount(deployed: Record<string, readonly string[] | null>, write?:
     if (method !== "GET") return write?.() ?? success();
     const script = /\/workers\/scripts\/([^/]+)\/secrets$/.exec(new URL(url).pathname)?.[1] ?? "";
     const names = deployed[decodeURIComponent(script)];
+    if (names === "unreadable") return failure(10021, 400);
     return names === null || names === undefined ? failure(10007, 404) : success(names.map((name) => ({ name, type: "secret_text" })));
   }) as typeof globalThis.fetch;
   return { fetch, sent };
@@ -51,11 +55,16 @@ function fakeAccount(deployed: Record<string, readonly string[] | null>, write?:
 
 async function reconcile(
   dryRun: boolean,
-  deployed: Record<string, readonly string[] | null>,
-  options: { env?: string | null; write?: () => Response; processEnv?: Record<string, string> } = {},
+  deployed: Record<string, readonly string[] | null | "unreadable">,
+  options: { env?: string | null; write?: () => Response; processEnv?: Record<string, string>; prune?: readonly string[] } = {},
 ) {
   const { fetch, sent } = fakeAccount(deployed, options.write);
-  const handler = createSecretsHandler({ definitions, env: options.env, processEnv: options.processEnv ?? {} });
+  const handler = createSecretsHandler({
+    definitions,
+    env: options.env,
+    processEnv: options.processEnv ?? {},
+    ...(options.prune ? { prune: options.prune } : {}),
+  });
   const output = await syncBindings(CONFIG, { auth: AUTH, dryRun, resources: ["secrets"] }, [handler], fetch);
   return { results: output.results, notes: output.notes.map((note) => note.message), sent };
 }
@@ -116,13 +125,55 @@ describe("createSecretsHandler — what each target reports", () => {
           remoteName: "app-staging",
           binding: "OLD_KEY",
           action: "stale",
-          detail: "no declaration holds it",
+          detail: "no declaration holds it; kept: name it with --prune OLD_KEY to delete it",
           local: false,
           remote: true,
         },
       ],
       [],
       [`GET ${BASE}/app/secrets`, `GET ${BASE}/app-staging/secrets`],
+    ]);
+  });
+
+  it("reports a pruned stale name as would-delete and an unpruned one as kept, naming the flag each takes, on a dry run", async () => {
+    const { results, sent } = await reconcile(
+      true,
+      { app: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "OTHER", "OLD_ROOT_A", "OLD_ROOT_B", "APP_KEY_RING"] },
+      { env: null, prune: ["OLD_KEY", "OLD_ROOT_A"] },
+    );
+    expect([results.filter((row) => row.local === false).map((row) => [row.binding, row.action, row.detail, row.remote]), writes(sent)]).toEqual([
+      [
+        ["OLD_KEY", "would-delete", "no declaration holds it; --commit deletes it, as --prune names it", true],
+        ["OTHER", "stale", "no declaration holds it; kept: name it with --prune OTHER to delete it", true],
+        ["OLD_ROOT_A", "would-delete", "no declaration holds it; --commit deletes it, as --prune-key names it", true],
+        ["OLD_ROOT_B", "stale", "no declaration holds it; kept: name it with --prune-key OLD_ROOT_B to delete it", true],
+        ["APP_KEY_RING", "stale", "no declaration holds it; kept: name it with --prune-key APP_KEY_RING to delete it", true],
+      ],
+      [],
+    ]);
+  });
+
+  it("notes each pruned name no reconciled Worker holds", async () => {
+    const { notes } = await reconcile(true, SET_UP, { prune: ["OLD_KEY", "GONE"] });
+    expect(notes).toEqual(["--prune named GONE, which no reconciled Worker holds; nothing to delete"]);
+  });
+
+  it("notes a pruned name as unmatched when the Worker it would sit on does not exist yet", async () => {
+    const { notes } = await reconcile(true, { app: null }, { env: null, prune: ["GONE"] });
+    expect(notes).toEqual([
+      "app does not exist yet: --commit drafts a deny-all stub, workers.dev and previews off, first",
+      "--prune named GONE, which no reconciled Worker holds; nothing to delete",
+    ]);
+  });
+
+  it("gives no unmatched-prune note when one target's names could not be read", async () => {
+    const { results, notes } = await reconcile(true, { app: ["APP_KEY_A", "APP_KEY_B"], "app-staging": "unreadable" }, { prune: ["GONE"] });
+    expect([results.filter((row) => row.action === "error").map((row) => [row.remoteName, row.binding]), notes]).toEqual([
+      [
+        ["app-staging", "APP_KEY"],
+        ["app-staging", "API_KEY"],
+      ],
+      [],
     ]);
   });
 
@@ -168,8 +219,12 @@ describe("createSecretsHandler — what each target reports", () => {
 });
 
 describe("createSecretsHandler — under --commit", () => {
-  it("sends one bulk write per environment that needs one, generating missing slots and deleting stale names", async () => {
-    const { results, sent } = await reconcile(false, { app: ["API_KEY"], "app-staging": ["APP_KEY_A", "APP_KEY_B", "OLD_KEY"] });
+  it("sends one bulk write per environment that needs one, generating missing slots and deleting the pruned stale names", async () => {
+    const { results, sent } = await reconcile(
+      false,
+      { app: ["API_KEY"], "app-staging": ["APP_KEY_A", "APP_KEY_B", "OLD_KEY"] },
+      { prune: ["OLD_KEY"] },
+    );
     const [first, second] = writes(sent);
     const generated = (first?.[2] as { secrets: Record<string, { name: string; text: string; type: string }> } | undefined)?.secrets ?? {};
     expect([
@@ -190,6 +245,43 @@ describe("createSecretsHandler — under --commit", () => {
         ["app-staging", "APP_KEY", "in-sync"],
         ["app-staging", "API_KEY", "missing"],
         ["app-staging", "OLD_KEY", "deleted"],
+      ],
+    ]);
+  });
+
+  it("deletes nothing without --prune, keeping each stale name and sending no write", async () => {
+    const { results, sent } = await reconcile(false, { app: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "APP_KEY_RING"] }, { env: null });
+    expect([writes(sent), results.filter((row) => row.local === false).map((row) => [row.binding, row.action, row.detail])]).toEqual([
+      [],
+      [
+        ["OLD_KEY", "stale", "no declaration holds it; kept: name it with --prune OLD_KEY to delete it"],
+        ["APP_KEY_RING", "stale", "no declaration holds it; kept: name it with --prune-key APP_KEY_RING to delete it"],
+      ],
+    ]);
+  });
+
+  it("deletes only the pruned name in one write, keeping the other stale name", async () => {
+    const { results, sent } = await reconcile(false, { app: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "OTHER"] }, { env: null, prune: ["OLD_KEY"] });
+    expect([writes(sent), results.filter((row) => row.local === false).map((row) => [row.binding, row.action, row.remote])]).toEqual([
+      [["PATCH", `${BASE}/app/secrets-bulk`, { secrets: { OLD_KEY: null } }]],
+      [
+        ["OLD_KEY", "deleted", false],
+        ["OTHER", "stale", true],
+      ],
+    ]);
+  });
+
+  it("deletes a renamed root's two old slots when both are pruned", async () => {
+    const { results, sent } = await reconcile(
+      false,
+      { app: ["APP_KEY_A", "APP_KEY_B", "OLD_ROOT_A", "OLD_ROOT_B"] },
+      { env: null, prune: ["OLD_ROOT_A", "OLD_ROOT_B"] },
+    );
+    expect([writes(sent), results.filter((row) => row.local === false).map((row) => [row.binding, row.action])]).toEqual([
+      [["PATCH", `${BASE}/app/secrets-bulk`, { secrets: { OLD_ROOT_A: null, OLD_ROOT_B: null } }]],
+      [
+        ["OLD_ROOT_A", "deleted"],
+        ["OLD_ROOT_B", "deleted"],
       ],
     ]);
   });
@@ -223,14 +315,19 @@ describe("createSecretsHandler — under --commit", () => {
     expect(notes).toEqual(["app-staging does not exist yet: --commit drafts a deny-all stub, workers.dev and previews off, first"]);
   });
 
-  it("marks only the pending rows failed when the write is refused", async () => {
-    const { results } = await reconcile(false, { app: ["APP_KEY_A", "API_KEY", "OLD_KEY"] }, { env: null, write: () => failure(10214, 400) });
+  it("marks only the pending rows failed when the write is refused, an unpruned stale name not among them", async () => {
+    const { results } = await reconcile(
+      false,
+      { app: ["APP_KEY_A", "API_KEY", "OLD_KEY", "OTHER"] },
+      { env: null, prune: ["OLD_KEY"], write: () => failure(10214, 400) },
+    );
     const detail =
-      "app has a version not fully deployed (Cloudflare error 10214), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again";
+      "app is part-way through a gradual deployment (Cloudflare error 10214), and a secret write would deploy over the split. Nothing was written; finish it in the dashboard by sending 100% of traffic to the version that should serve, never to the latest upload by default, then run again";
     expect(results.map((row) => [row.binding, row.action, row.action === "error" ? row.detail : ""])).toEqual([
       ["APP_KEY", "error", detail],
       ["API_KEY", "unverified", ""],
       ["OLD_KEY", "error", detail],
+      ["OTHER", "stale", ""],
     ]);
   });
 });
@@ -244,7 +341,7 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
     const { results, notes, sent } = await reconcile(
       false,
       { app: ["API_KEY"], "app-staging": ["APP_KEY_A", "APP_KEY_B", "OLD_KEY"] },
-      { processEnv: SANDBOX },
+      { processEnv: SANDBOX, prune: ["OLD_KEY"] },
     );
     expect([
       sent.map((s) => `${s.method} ${s.url}`),
@@ -262,6 +359,19 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
       ],
       [],
       true,
+    ]);
+  });
+
+  it("treats an unpruned stale name as nothing to write: no error row, and the run does not fail", async () => {
+    const { results, sent } = await reconcile(false, { app: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY"] }, { env: null, processEnv: SANDBOX });
+    expect([writes(sent), results.map((row) => [row.binding, row.action]), failsRun(results)]).toEqual([
+      [],
+      [
+        ["APP_KEY", "in-sync"],
+        ["API_KEY", "missing"],
+        ["OLD_KEY", "stale"],
+      ],
+      false,
     ]);
   });
 

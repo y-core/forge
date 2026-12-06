@@ -157,14 +157,30 @@ describe("secret() through Config.get — refusals name the binding and never it
     {
       name: "a slot holding a non-hex character",
       env: { ...FULL_ENV, APP_KEY_A: G_KEY },
-      expected: "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64",
+      expected:
+        "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
       values: [G_KEY, KEY_B],
     },
     {
       name: "a slot one byte short of a key",
       env: { ...FULL_ENV, APP_KEY_A: KEY_A.slice(2) },
-      expected: "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64",
+      expected:
+        "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
       values: [KEY_A.slice(2), KEY_B],
+    },
+    {
+      name: "a slot of one repeated byte",
+      env: { ...FULL_ENV, APP_KEY_A: "0".repeat(64) },
+      expected:
+        "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
+      values: ["0".repeat(64), KEY_B],
+    },
+    {
+      name: "a slot of seven distinct byte values",
+      env: { ...FULL_ENV, APP_KEY_A: "01020304050607".repeat(5) },
+      expected:
+        "Invalid environment: APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
+      values: ["01020304050607".repeat(5), KEY_B],
     },
     {
       name: "a missing selector",
@@ -612,6 +628,15 @@ describe("secretValueStates", () => {
       ],
     },
     {
+      name: "a slot of one repeated byte",
+      values: { APP_KEY_A: "0".repeat(64), APP_KEY_B: KEY_B, ACCOUNT_ID: "42" },
+      expected: [
+        ["APP_KEY_A", "invalid"],
+        ["APP_KEY_B", "ok"],
+        ["ACCOUNT_ID", "ok"],
+      ],
+    },
+    {
       name: "a slot of 62 hex characters, one byte short",
       values: { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B.slice(0, 62), ACCOUNT_ID: "42" },
       expected: [
@@ -712,7 +737,12 @@ describe("checkSecretFixtures", () => {
     {
       name: "a slot that is no hex key",
       fixtures: { ...VALID, APP_KEY_B: "short" },
-      expected: ["APP_KEY_B: must be one hex key of an even number of hex characters, at least 64"],
+      expected: ["APP_KEY_B: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values"],
+    },
+    {
+      name: "a slot fixture of one repeated byte",
+      fixtures: { ...VALID, APP_KEY_B: "a".repeat(64) },
+      expected: ["APP_KEY_B: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values"],
     },
     {
       name: "two equal slots",
@@ -723,7 +753,10 @@ describe("checkSecretFixtures", () => {
     {
       name: "each binding that fails, across secrets",
       fixtures: { ...VALID, APP_KEY_A: "short", TURNSTILE_SECRET_KEY: "" },
-      expected: ["APP_KEY_A: must be one hex key of an even number of hex characters, at least 64", "TURNSTILE_SECRET_KEY: missing"],
+      expected: [
+        "APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
+        "TURNSTILE_SECRET_KEY: missing",
+      ],
     },
   ];
 
@@ -731,7 +764,10 @@ describe("checkSecretFixtures", () => {
     it(`names ${name}, never the value`, () => {
       const result = checkSecretFixtures(declared, fixtures);
       const printed = JSON.stringify(result);
-      expect([result, [KEY_A, KEY_B, "short", "seven"].filter((value) => printed.includes(value))]).toEqual([{ ok: false, error: expected }, []]);
+      expect([result, [KEY_A, KEY_B, "short", "seven", "a".repeat(64)].filter((value) => printed.includes(value))]).toEqual([
+        { ok: false, error: expected },
+        [],
+      ]);
     });
   }
 });

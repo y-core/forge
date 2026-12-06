@@ -1,6 +1,5 @@
 import { randomBytes, sha256, timingSafeEqual } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
-import { serializeError } from "../../logging/serialize-error";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import {
@@ -11,6 +10,7 @@ import {
   AUTH_OTP_MAX_ATTEMPTS,
   AUTH_OTP_TTL_MS,
 } from "../config";
+import { summarizeAuthFailure } from "../errors";
 import { authNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import { authLimit } from "../limits";
 import type { AuthStoreResult } from "../types";
@@ -94,7 +94,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
   }
 
   function unavailable(event: string, error: unknown): Result<never, AuthFactorReason> {
-    logger.error(event, { thrown: serializeError(error) });
+    logger.error(event, { thrown: summarizeAuthFailure(error) });
     return err("unavailable");
   }
 

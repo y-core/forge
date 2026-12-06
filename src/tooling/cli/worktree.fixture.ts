@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { cpSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import { worktreeGitEnv } from "./worktree";
@@ -28,6 +29,13 @@ export function worktreeFixture(files: Record<string, string> = {}): string {
     "fixture",
   ]);
   return root;
+}
+
+/** Makes `root` a git work tree with nothing committed, writing `ignore` as its `.gitignore` when given and adding each of `track` to the index. */
+export function gitWorkTree(root: string, options: { ignore?: string; track?: readonly string[] } = {}): void {
+  gitIn(root, ["init", "-q"]);
+  if (options.ignore !== undefined) writeFileSync(join(root, ".gitignore"), options.ignore, "utf-8");
+  if (options.track !== undefined && options.track.length > 0) gitIn(root, ["add", "-f", "--", ...options.track]);
 }
 
 /** A fresh copy of a `worktreeFixture` repository, history included, without spawning git. */

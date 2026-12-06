@@ -161,7 +161,7 @@ describe("fixtureEnv — refusals name the key, never a value", () => {
     const root = app({ fixtures: { ...FIXTURES, APP_KEY_A: bad } });
     const message = await refusal(fixtureEnv(join(root, "wrangler.jsonc")));
     expect([message, message.includes(bad)]).toEqual([
-      "fixtureEnv: the secrets fixtures are incomplete — APP_KEY_A: must be one hex key of an even number of hex characters, at least 64",
+      "fixtureEnv: the secrets fixtures are incomplete — APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
       false,
     ]);
   });

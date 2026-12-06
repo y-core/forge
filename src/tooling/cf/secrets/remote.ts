@@ -17,7 +17,7 @@ import type { CfCredentialEnv } from "../types";
 import type { WranglerConfig } from "../types";
 import { loadSecretDeclaration } from "./declaration";
 import { randomSecret } from "./random";
-import { remoteSecretStatus } from "./status";
+import { BUILD_DEPLOY_STEP, pruneFlag, remoteSecretStatus } from "./status";
 import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
 
 /** The environment served by `forge cf dev` alone, which a bare `forge cf sync` never reconciles. @internal */
@@ -65,8 +65,13 @@ export async function readRemoteSecretNames(
   return codeIn(listed.error, CF_ERROR_CODES.workerMissing) === undefined ? err(listed.error) : ok(null);
 }
 
-/** Compares a deployed Worker's secret names with the declaration: each root's missing slots, whether each provided secret is set, and each name no declaration holds. @public */
-export function planSecrets(input: { definitions: SecretDefinitions; target: SecretsTarget; remote: readonly string[] | null }): SecretsPlan {
+/** Compares a deployed Worker's secret names with the declaration: each root's missing slots, whether each provided secret is set, and each name no declaration holds, deleting only the stale names `prune` holds. @public */
+export function planSecrets(input: {
+  definitions: SecretDefinitions;
+  target: SecretsTarget;
+  remote: readonly string[] | null;
+  prune?: readonly string[];
+}): SecretsPlan {
   const { definitions, target, remote } = input;
   const deployed = new Set(remote ?? []);
   const declaredRows = Object.entries(definitions).map(([name, definition]): SecretsPlanRow =>
@@ -75,14 +80,38 @@ export function planSecrets(input: { definitions: SecretDefinitions; target: Sec
       : { kind: "provided", name, present: deployed.has(name) },
   );
   const declared = new Set(secretBindingNames(definitions).required);
-  const remove = [...deployed].filter((name) => !declared.has(name));
+  const stale = [...deployed].filter((name) => !declared.has(name));
+  const prune = input.prune ?? [];
+  const remove = stale.filter((name) => prune.includes(name));
   return {
     target,
     workerExists: remote !== null,
-    rows: [...declaredRows, ...remove.map((name): SecretsPlanRow => ({ kind: "stale", name }))],
+    rows: [...declaredRows, ...stale.map((name): SecretsPlanRow => ({ kind: "stale", name }))],
     generate: declaredRows.flatMap((row) => (row.kind === "root" ? row.missing : [])),
     remove,
   };
+}
+
+/** The deployed names `--prune` and `--prune-key` name, deduplicated, or every reason one cannot be deleted: declared, key material under `--prune`, or not key material under `--prune-key`. @internal */
+export function resolvePruneNames(
+  definitions: SecretDefinitions | undefined,
+  named: { readonly prune: readonly string[]; readonly pruneKeys: readonly string[] },
+): Result<readonly string[], readonly string[]> {
+  const all = [...named.prune, ...named.pruneKeys];
+  if (all.length === 0) return ok([]);
+  if (definitions === undefined) return err(["no secrets declaration beside the config, so --prune has no declaration to judge a name against"]);
+  const declared = new Set(secretBindingNames(definitions).required);
+  const refusals = [
+    ...all.filter((name) => declared.has(name)).map((name) => `${name} is declared, and --prune deletes only a name no declaration holds`),
+    ...named.prune
+      .filter((name) => pruneFlag(name) === "--prune-key")
+      .map(
+        (name) =>
+          `${name} is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key ${name} once nothing sealed under it remains`,
+      ),
+    ...named.pruneKeys.filter((name) => pruneFlag(name) === "--prune").map((name) => `${name} is not a key slot or key ring; name it with --prune`),
+  ];
+  return refusals.length > 0 ? err(refusals) : ok([...new Set(all)]);
 }
 
 function writeFailure(error: CfApiClientError): SecretsWriteFailure {
@@ -130,7 +159,7 @@ export async function writeSecrets(
   return retried.ok ? ok({ drafted: true }) : err(writeFailure(retried.error));
 }
 
-/** Generates each missing slot in memory and deletes each stale name in one write; sends nothing when nothing is pending. @internal */
+/** Generates each missing slot in memory and deletes each name the plan's `remove` holds in one write; sends nothing when nothing is pending. @internal */
 export async function applySecretsPlan(
   client: CfClient,
   accountId: string,
@@ -151,25 +180,57 @@ const WRITE_STEPS: Readonly<Record<"draft" | "subdomain" | "write", string>> = {
   write: "writing the secrets",
 };
 
-/** One line naming why a secrets write to `scriptName` failed, never the upstream message, which can echo a value. @internal */
-export function describeSecretsWriteFailure(failure: SecretsWriteFailure, scriptName: string): string {
+/** One line naming why a secrets write to the target's Worker failed and the safe next step, never the upstream message, which can echo a value. @internal */
+export function describeSecretsWriteFailure(failure: SecretsWriteFailure, target: Pick<SecretsTarget, "scriptName" | "env">): string {
+  const { scriptName } = target;
   switch (failure.kind) {
     case "over-limit":
       return `${failure.count} secrets in one write is over the ${SECRETS_BULK_MAX} Cloudflare takes at once; nothing was sent`;
     case "version-not-deployed":
-      return `${scriptName} has a version not fully deployed (Cloudflare error ${failure.code}), and a secret write would deploy over it; settle it with \`wrangler versions deploy\`, then run again`;
+      if (failure.code === 10215) {
+        return `${scriptName}'s latest uploaded version is not the one deployed (Cloudflare error 10215): it may be a preview build's upload, and promoting the latest upload would put it in production. Nothing was written; deploy the production commit: ${BUILD_DEPLOY_STEP}, then run again`;
+      }
+      return `${scriptName} is part-way through a gradual deployment (Cloudflare error ${failure.code}), and a secret write would deploy over the split. Nothing was written; finish it in the dashboard by sending 100% of traffic to the version that should serve, never to the latest upload by default, then run again`;
     case "api":
       return `${WRITE_STEPS[failure.step]} failed: ${describeCfFailure(failure.error, scriptName, { redactMessage: true })}`;
   }
 }
 
-async function loadDefinitions(configPath: string, module: string | undefined): Promise<SecretDefinitions | undefined> {
+/** Loads the secrets declaration beside the config, or the module `module` names, refusing one that does not exist; `undefined` when the default module is absent. @internal */
+export async function loadDeclaredSecrets(configPath: string, module: string | undefined): Promise<SecretDefinitions | undefined> {
   try {
     return await loadSecretDeclaration(dirname(resolve(configPath)), module);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     throw new CliError("invalid-args", error.message);
   }
+}
+
+/** The status of one deployed Worker's secrets against a loaded declaration, read with a Workers Scripts Read token. @internal */
+export async function readRemoteSecretStatus(input: {
+  definitions: SecretDefinitions;
+  config: WranglerConfig;
+  env: string | null;
+  fetch?: typeof globalThis.fetch;
+  credentials: CfCredentialEnv;
+}): Promise<SecretStatusReport> {
+  const targets = secretsTargets(input.config, input.env);
+  const target = targets.ok ? targets.data[0] : undefined;
+  if (target === undefined) throw new CliError("invalid-args", `\`${input.env}\` is not an environment the wrangler config declares`);
+  const auth = await resolveCfAuth({
+    env: input.credentials,
+    scope: WORKERS_SCRIPTS_READ_PERMISSION,
+    accountId: target.accountId,
+    fetch: input.fetch,
+  });
+  const client = createCfClient(auth, input.fetch);
+  const remote = await readRemoteSecretNames(client, auth.accountId, target.scriptName);
+  if (!remote.ok) {
+    const detail = describeCfFailure(remote.error, target.scriptName, { redactMessage: true });
+    throw new CliError("external", `reading the secret names of ${target.scriptName} failed: ${detail}`);
+  }
+  const plan = planSecrets({ definitions: input.definitions, target, remote: remote.data });
+  return remoteSecretStatus({ plan, definitions: input.definitions, config: input.config });
 }
 
 /** The status of one deployed Worker's secrets, read with a Workers Scripts Read token, or `undefined` when no declaration sits beside the config. @internal */
@@ -181,22 +242,7 @@ export async function loadRemoteSecretStatus(input: {
   fetch?: typeof globalThis.fetch;
   credentials: CfCredentialEnv;
 }): Promise<SecretStatusReport | undefined> {
-  const definitions = await loadDefinitions(input.configPath, input.module);
-  if (definitions === undefined) return undefined;
-  const target = secretsTargets(input.config, input.env);
-  const first = target.ok ? target.data[0] : undefined;
-  if (first === undefined) throw new CliError("invalid-args", `\`${input.env}\` is not an environment the wrangler config declares`);
-  const auth = await resolveCfAuth({
-    env: input.credentials,
-    scope: WORKERS_SCRIPTS_READ_PERMISSION,
-    accountId: first.accountId,
-    fetch: input.fetch,
-  });
-  const client = createCfClient(auth, input.fetch);
-  const remote = await readRemoteSecretNames(client, auth.accountId, first.scriptName);
-  if (!remote.ok) {
-    const detail = describeCfFailure(remote.error, first.scriptName, { redactMessage: true });
-    throw new CliError("external", `reading the secret names of ${first.scriptName} failed: ${detail}`);
-  }
-  return remoteSecretStatus({ plan: planSecrets({ definitions, target: first, remote: remote.data }), definitions, config: input.config });
+  const { configPath, module, ...read } = input;
+  const definitions = await loadDeclaredSecrets(configPath, module);
+  return definitions === undefined ? undefined : readRemoteSecretStatus({ ...read, definitions });
 }

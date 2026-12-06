@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { inflatedDuring } from "./attachments/inflate.fixture";
 import { collectPdfImages, createPdfImage, imageObject } from "./image";
 import { jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
 import { MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfPage, PdfResult } from "./types";
+import { deflate } from "./writer/deflate";
 
 const latin1 = new TextDecoder("latin1");
 
@@ -159,6 +161,43 @@ describe("a crafted PNG is refused rather than acted on", () => {
   test("an IDAT that does not inflate is refused rather than throwing past the Result", async () => {
     const file = pngRawIdat({ width: 2, height: 1, depth: 8, color: 6, data: [1, 2, 3, 4] });
     expect(refusal(await createPdfImage(file))).toContain("truncated or corrupt");
+  });
+
+  // A 2×1 RGBA image at 8 bits is one row of a filter byte and two 4-byte pixels: 1 × (1 + 2 × 4) = 9 bytes.
+  const DECLARED_RGBA_2X1 = 9;
+  const BOMB_REFUSAL = {
+    ok: false,
+    error: {
+      kind: "image",
+      message: `png: the IDAT data inflates past the ${DECLARED_RGBA_2X1} bytes the header declares, so it is refused rather than inflated in full`,
+    },
+  };
+
+  for (const { name, inflated, expected } of [
+    { name: "one byte past the size the header declares", inflated: DECLARED_RGBA_2X1 + 1, expected: BOMB_REFUSAL },
+    { name: "a mebibyte past the size the header declares", inflated: 1024 * 1024, expected: BOMB_REFUSAL },
+  ]) {
+    test(`an IDAT inflating ${name} is refused as a decompression bomb`, async () => {
+      const file = pngRawIdat({ width: 2, height: 1, depth: 8, color: 6, data: [...(await deflate(new Uint8Array(inflated)))] });
+      expect(await createPdfImage(file)).toEqual(expected);
+    });
+  }
+
+  test("an IDAT inflating to exactly the size the header declares embeds, with its alpha as a mask", async () => {
+    const row = [0, 10, 20, 30, 40, 50, 60, 70, 80];
+    const file = pngRawIdat({ width: 2, height: 1, depth: 8, color: 6, data: [...(await deflate(new Uint8Array(row)))] });
+    const image = embedded(await createPdfImage(file));
+    expect([await inflate(image.bytes), await inflate(image.mask?.bytes ?? new Uint8Array())]).toEqual([
+      [10, 20, 30, 50, 60, 70],
+      [40, 80],
+    ]);
+  });
+
+  test("stops inflating a bomb once past the declared size rather than inflating it whole", async () => {
+    const whole = 16 * 1024 * 1024;
+    const file = pngRawIdat({ width: 2, height: 1, depth: 8, color: 6, data: [...(await deflate(new Uint8Array(whole)))] });
+    const { settled, produced } = await inflatedDuring(() => createPdfImage(file));
+    expect({ settled, stoppedEarly: produced < whole }).toEqual({ settled: BOMB_REFUSAL, stoppedEarly: true });
   });
 
   test("an alpha color type below eight bits is refused, since its sample stride is fractional", async () => {

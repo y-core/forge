@@ -3,8 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { isWranglerUpload, judgeDeployCommand, readPackageScripts } from "./deploy-command";
-import type { DeployCommandVerdict, DeployScope, PackageScripts } from "./types";
+import {
+  findForgeDeploy,
+  isWranglerUpload,
+  judgeDeployCommand,
+  listForgeVerbFlags,
+  readPackageScripts,
+  refusedForgeArguments,
+  shellSegments,
+} from "./deploy-command";
+import type { DeployCommandVerdict, DeployScope, ForgeDeployVerb, PackageScripts } from "./types";
 
 const roots: string[] = [];
 
@@ -24,7 +32,7 @@ const FEAT_15_DEPLOY = "forge cf deploy --check && forge db migrate --remote && 
 
 const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope][] = [
   ["a direct forge deploy", "bunx forge cf deploy", {}, { kind: "forge" }, "production"],
-  ["a direct forge upload with arguments", "npx forge cf upload -- --preview-alias x", {}, { kind: "forge" }, "preview"],
+  ["a direct forge upload with its own flag", "npx forge cf upload --preview-alias x", {}, { kind: "forge" }, "preview"],
   ["a direct forge preview", "npx forge cf preview", {}, { kind: "forge" }, "preview"],
   ["a script running the recommended deploy", "bun run deploy", { deploy: FEAT_15_DEPLOY }, { kind: "forge" }, "production"],
   ["a script reaching forge through another", "npm run ship", { ship: "bun run real", real: "forge cf deploy" }, { kind: "forge" }, "production"],
@@ -135,6 +143,159 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
     { kind: "wrangler", segment: "npx wrangler deploy" },
     "preview",
   ],
+  ["a forge deploy with its --env", "forge cf deploy --env staging", {}, { kind: "forge" }, "production"],
+  ["a forge deploy with --env= and --check", "forge cf deploy --env=staging --check", {}, { kind: "forge" }, "production"],
+  ["a forge deploy with a bare trailing --", "forge cf deploy --", {}, { kind: "forge" }, "production"],
+  ["a forge upload with its --config and --preview-alias", "forge cf upload --config c.jsonc --preview-alias pr", {}, { kind: "forge" }, "preview"],
+  [
+    "a forge preview with its --preview-name and --secrets",
+    "forge cf preview --preview-name pr-1 --secrets src/s.ts",
+    {},
+    { kind: "forge" },
+    "preview",
+  ],
+  [
+    "a forge deploy passing wrangler flags after --",
+    "npx forge cf deploy -- --env staging",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--", "--env", "staging"] },
+    "production",
+  ],
+  [
+    "a forge deploy given a positional",
+    "forge cf deploy src/index.ts",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["src/index.ts"] },
+    "production",
+  ],
+  [
+    "a forge deploy given --name",
+    "forge cf deploy --name x",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--name", "x"] },
+    "production",
+  ],
+  [
+    "a forge deploy given a short flag",
+    "forge cf deploy -e prod",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["-e", "prod"] },
+    "production",
+  ],
+  [
+    "a forge deploy whose --env has no value",
+    "forge cf deploy --env",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--env"] },
+    "production",
+  ],
+  [
+    "a forge deploy whose --env is followed by a flag",
+    "forge cf deploy --env --check",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--env"] },
+    "production",
+  ],
+  [
+    "a forge deploy given upload's --preview-alias",
+    "forge cf deploy --preview-alias x",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--preview-alias", "x"] },
+    "production",
+  ],
+  [
+    "a forge upload given preview's --preview-name",
+    "forge cf upload --preview-name x",
+    {},
+    { kind: "wrong-arguments", verb: "upload", arguments: ["--preview-name", "x"] },
+    "preview",
+  ],
+  [
+    "a script passing a forge deploy wrangler flags after --",
+    "bun run deploy",
+    { deploy: "forge cf deploy -- --env production" },
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--", "--env", "production"], script: "deploy" },
+    "production",
+  ],
+  [
+    "wrangler before a forge deploy given arguments",
+    "npx wrangler deploy && forge cf deploy -- x",
+    {},
+    { kind: "wrangler", segment: "npx wrangler deploy" },
+    "production",
+  ],
+  ["a wrong forge verb given arguments", "forge cf preview -- x", {}, { kind: "wrong-verb", verb: "preview" }, "production"],
+  [
+    "a forge deploy given arguments before a clean one",
+    "forge cf deploy -- x && forge cf deploy",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--", "x"] },
+    "production",
+  ],
+  ["a forge deploy whose stderr is redirected", "forge cf deploy --env production 2>&1", {}, { kind: "forge" }, "production"],
+  [
+    "a forge upload whose alias is a quoted GitHub expression",
+    'npx forge cf upload --preview-alias "pr-${{ github.event.number }}"',
+    {},
+    { kind: "forge" },
+    "preview",
+  ],
+  ["a forge upload whose alias is an expression holding `||`", "forge cf upload --preview-alias ${{ a || b }}", {}, { kind: "forge" }, "preview"],
+  [
+    "a forge preview whose quoted name holds `;` and a forge deploy",
+    'forge cf preview --preview-name "a;forge cf deploy"',
+    {},
+    { kind: "forge" },
+    "preview",
+  ],
+  [
+    "a forge preview whose quoted name holds `|` and a forge deploy",
+    "forge cf preview --preview-name 'a|forge cf deploy'",
+    {},
+    { kind: "forge" },
+    "preview",
+  ],
+  ["a forge deploy given -- only in a comment", "echo ship # forge cf deploy -- x", {}, { kind: "no-forge" }, "production"],
+  ["a wrangler deploy only in a comment", "echo ship # npx wrangler deploy", {}, { kind: "no-forge" }, "production"],
+  ["a forge deploy then wrangler", "forge cf deploy && wrangler deploy", {}, { kind: "wrangler", segment: "wrangler deploy" }, "production"],
+  [
+    "a forge deploy whose --env meets a redirection instead of a value",
+    "forge cf deploy --env 2>&1",
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["--env"] },
+    "production",
+  ],
+  [
+    "a forge deploy given a quoted positional before a redirection",
+    'forge cf deploy "src/a b.ts" > deploy.log',
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["src/a b.ts"] },
+    "production",
+  ],
+  [
+    "a forge upload with a quoted expression alias, then wrangler flags after --",
+    'npx forge cf upload --preview-alias "pr-${{ github.event.number }}" -- --name x',
+    {},
+    { kind: "wrong-arguments", verb: "upload", arguments: ["--", "--name", "x"] },
+    "preview",
+  ],
+  ["a forge deploy a nested shell runs, its output redirected", 'bash -c "forge cf deploy" > log', {}, { kind: "forge" }, "production"],
+  ["a forge deploy a nested shell runs with its --env", 'bash -c "forge cf deploy --env x"', {}, { kind: "forge" }, "production"],
+  [
+    "a wrangler deploy after a backgrounded dry run",
+    "npx wrangler deploy --dry-run & npx wrangler deploy",
+    {},
+    { kind: "wrangler", segment: "npx wrangler deploy" },
+    "production",
+  ],
+  ["a forge deploy only echoed", 'echo "forge cf deploy"', {}, { kind: "no-forge" }, "production"],
+  [
+    "an echoed forge deploy before a forge preview",
+    'echo "forge cf deploy" && forge cf preview',
+    {},
+    { kind: "wrong-verb", verb: "preview" },
+    "production",
+  ],
 ];
 
 describe("judgeDeployCommand", () => {
@@ -143,6 +304,115 @@ describe("judgeDeployCommand", () => {
       expect(judgeDeployCommand(command, scripts, scope)).toEqual(verdict);
     });
   }
+});
+
+const scanned: { segment: string; verb: ForgeDeployVerb; expected: string[] }[] = [
+  { segment: "forge cf deploy --env staging", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env=staging --check", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --", verb: "deploy", expected: [] },
+  { segment: "forge cf upload --config c.jsonc --preview-alias pr", verb: "upload", expected: [] },
+  { segment: "forge cf preview --preview-name pr-1 --secrets src/s.ts", verb: "preview", expected: [] },
+  { segment: "npx forge cf deploy -- --env staging", verb: "deploy", expected: ["--", "--env", "staging"] },
+  { segment: "forge cf deploy src/index.ts", verb: "deploy", expected: ["src/index.ts"] },
+  { segment: "forge cf deploy --check src/index.ts", verb: "deploy", expected: ["src/index.ts"] },
+  { segment: "forge cf deploy --name x", verb: "deploy", expected: ["--name", "x"] },
+  { segment: "forge cf deploy --name=x", verb: "deploy", expected: ["--name=x"] },
+  { segment: "forge cf deploy -e prod", verb: "deploy", expected: ["-e", "prod"] },
+  { segment: "forge cf deploy -", verb: "deploy", expected: ["-"] },
+  { segment: "forge cf deploy --env", verb: "deploy", expected: ["--env"] },
+  { segment: "forge cf deploy --env --check", verb: "deploy", expected: ["--env"] },
+  { segment: "forge cf deploy --preview-alias x", verb: "deploy", expected: ["--preview-alias", "x"] },
+  { segment: "forge cf upload --preview-name x", verb: "upload", expected: ["--preview-name", "x"] },
+  { segment: "forge cf preview --config c.jsonc", verb: "preview", expected: ["--config", "c.jsonc"] },
+  { segment: "forge cf deploy -- x", verb: "deploy", expected: ["--", "x"] },
+  { segment: "npx wrangler deploy --name x", verb: "deploy", expected: [] },
+  { segment: "npx forge cf upload --preview-alias pr-${{ github.event.number }}", verb: "upload", expected: [] },
+  { segment: 'npx forge cf upload --preview-alias "pr-${{ github.event.number }}"', verb: "upload", expected: [] },
+  { segment: "npx forge cf deploy --env production 2>&1", verb: "deploy", expected: [] },
+  { segment: "npx forge cf deploy --env production > deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf upload --preview-alias ${{ a || b }}", verb: "upload", expected: [] },
+  { segment: 'forge cf deploy --env "a;b"', verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env 'a|b'", verb: "deploy", expected: [] },
+  { segment: 'forge cf deploy --env "a #b"', verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x # -- y", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x &", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x&", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x >> deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x < input", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x << EOF", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x &> deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x &>> deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x >& deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x 2> errors.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x 1>> deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x >deploy.log", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy --env x 2>/dev/null", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy x2>/dev/null", verb: "deploy", expected: ["x2"] },
+  { segment: 'forge cf deploy --name "a #b"', verb: "deploy", expected: ["--name", "a #b"] },
+  { segment: 'forge cf deploy --name "${{ x }}"', verb: "deploy", expected: ["--name", "${{ x }}"] },
+  { segment: "forge cf deploy --name ${{ a || b }}", verb: "deploy", expected: ["--name", "${{ a || b }}"] },
+  { segment: 'forge cf deploy -- "a b"', verb: "deploy", expected: ["--", "a b"] },
+  { segment: 'forge cf deploy "--" x', verb: "deploy", expected: ["--", "x"] },
+  { segment: 'forge cf deploy --env "${{ x }}" src/a.ts 2>&1', verb: "deploy", expected: ["src/a.ts"] },
+  { segment: "forge cf deploy --env 2>&1", verb: "deploy", expected: ["--env"] },
+  { segment: "forge cf deploy --env > deploy.log", verb: "deploy", expected: ["--env"] },
+  { segment: "forge cf deploy --env &", verb: "deploy", expected: ["--env"] },
+  { segment: "forge cf deploy --env # x", verb: "deploy", expected: ["--env"] },
+  { segment: 'bash -c "forge cf deploy" > log', verb: "deploy", expected: [] },
+  { segment: 'bash -c "forge cf deploy src/a.ts"', verb: "deploy", expected: ["src/a.ts"] },
+  { segment: "forge cf deploy > log src", verb: "deploy", expected: ["src"] },
+  { segment: "forge cf deploy > log -- --define X", verb: "deploy", expected: ["--", "--define", "X"] },
+  { segment: "forge cf deploy 2>&1 src", verb: "deploy", expected: ["src"] },
+  { segment: "forge cf deploy >&2", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy >&-", verb: "deploy", expected: [] },
+  { segment: "forge cf deploy >deploy.log y", verb: "deploy", expected: ["y"] },
+  { segment: 'echo "forge cf deploy -- x"', verb: "deploy", expected: [] },
+];
+
+describe("refusedForgeArguments", () => {
+  for (const { segment, verb, expected } of scanned) {
+    it(`refuses ${JSON.stringify(expected)} in \`${segment}\` as \`forge cf ${verb}\``, () => {
+      expect(refusedForgeArguments(segment, verb)).toEqual(expected);
+    });
+  }
+});
+
+const segmented: { command: string; expected: string[] }[] = [
+  { command: "a && b || c ; d | e\nf", expected: ["a ", " b ", " c ", " d ", " e", "f"] },
+  { command: "forge cf upload --preview-alias ${{ a || b }}", expected: ["forge cf upload --preview-alias ${{ a || b }}"] },
+  { command: 'a "x;y" && b', expected: ['a "x;y" ', " b"] },
+  { command: "a 'x|y' | b", expected: ["a 'x|y' ", " b"] },
+  { command: 'a "x && y\nz"', expected: ['a "x && y\nz"'] },
+  { command: "a\\;b; c", expected: ["a\\;b", " c"] },
+  { command: 'forge cf deploy --env "a #b"', expected: ['forge cf deploy --env "a #b"'] },
+  { command: "a # b && c\nd", expected: ["a ", "d"] },
+  { command: "a\n# forge cf deploy -- x\nb", expected: ["a", "", "b"] },
+  { command: "a;# b\nc", expected: ["a", "", "c"] },
+  { command: "a#b; c", expected: ["a#b", " c"] },
+  { command: "a 'b ; c", expected: ["a 'b ; c"] },
+  { command: "", expected: [""] },
+  { command: "a & b", expected: ["a ", " b"] },
+  { command: "a 2>&1 b", expected: ["a 2>&1 b"] },
+  { command: "a &> b", expected: ["a &> b"] },
+  { command: "a >& b", expected: ["a >& b"] },
+];
+
+describe("shellSegments", () => {
+  for (const { command, expected } of segmented) {
+    it(`splits ${JSON.stringify(command)} into ${JSON.stringify(expected)}`, () => {
+      expect(shellSegments(command)).toEqual(expected);
+    });
+  }
+});
+
+describe("listForgeVerbFlags", () => {
+  it("lists each verb's own flags, the shared ones first", () => {
+    expect([listForgeVerbFlags("deploy"), listForgeVerbFlags("upload"), listForgeVerbFlags("preview")]).toEqual([
+      ["--env", "--check", "--secrets"],
+      ["--env", "--check", "--secrets", "--config", "--preview-alias"],
+      ["--env", "--check", "--secrets", "--preview-name"],
+    ]);
+  });
 });
 
 const uploads: { segment: string; expected: boolean }[] = [
@@ -175,12 +445,45 @@ const uploads: { segment: string; expected: boolean }[] = [
   { segment: "forge cf deploy", expected: false },
   { segment: "echo deploy", expected: false },
   { segment: "wranglerx deploy", expected: false },
+  { segment: 'forge cf deploy --env "a;wrangler deploy"', expected: false },
+  { segment: 'echo "wrangler deploy"', expected: false },
+  { segment: 'bash -c "wrangler deploy"', expected: true },
 ];
 
 describe("isWranglerUpload", () => {
   for (const { segment, expected } of uploads) {
     it(`judges \`${segment}\` ${expected ? "an upload" : "not an upload"}`, () => {
       expect(isWranglerUpload(segment)).toBe(expected);
+    });
+  }
+});
+
+const found: { segment: string; expected: ReturnType<typeof findForgeDeploy> }[] = [
+  {
+    segment: "CLOUDFLARE_ENV=x forge cf deploy --env y",
+    expected: { verb: "deploy", command: ["CLOUDFLARE_ENV=x", "forge", "cf", "deploy", "--env", "y"], arguments: ["--env", "y"] },
+  },
+  {
+    segment: "bunx @y-core/forge cf deploy --check",
+    expected: { verb: "deploy", command: ["bunx", "@y-core/forge", "cf", "deploy", "--check"], arguments: ["--check"] },
+  },
+  {
+    segment: 'bash -c "forge cf upload --preview-alias x" > log',
+    expected: { verb: "upload", command: ["forge", "cf", "upload", "--preview-alias", "x"], arguments: ["--preview-alias", "x"] },
+  },
+  {
+    segment: 'forge cf preview --preview-name "a b" 2>&1',
+    expected: { verb: "preview", command: ["forge", "cf", "preview", "--preview-name", "a b"], arguments: ["--preview-name", "a b"] },
+  },
+  { segment: 'echo "forge cf deploy"', expected: undefined },
+  { segment: "forge cf dev", expected: undefined },
+  { segment: "npx wrangler deploy", expected: undefined },
+];
+
+describe("findForgeDeploy", () => {
+  for (const { segment, expected } of found) {
+    it(`finds ${expected === undefined ? "no forge deploy" : `\`forge cf ${expected.verb}\``} in \`${segment}\``, () => {
+      expect(findForgeDeploy(segment)).toEqual(expected);
     });
   }
 });

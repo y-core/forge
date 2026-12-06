@@ -184,6 +184,53 @@ describe("checkNamespaceGraph() — the walk over a tree carrying a real violati
     expect(result.findings[0]?.message).toContain("`alpha` imports `beta` but `EDGES` declares no such edge");
   });
 
+  const ALIASED = {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@beta/*": ["./src/beta/*"] } } }),
+    "src/alpha/mod.ts": 'export { a } from "./a";\n',
+    "src/alpha/a.ts": ["export const a = 1;", 'import { b } from "@beta/b";', "export const c = b;"].join("\n"),
+    "src/beta/mod.ts": 'export { b } from "./b";\n',
+    "src/beta/b.ts": "export const b = 2;\n",
+  };
+
+  it("reports an undeclared edge made through a tsconfig `paths` alias, at the aliased import's line", () => {
+    const result = checkNamespaceGraph({ root: fixtureRoot(ALIASED), exports: EXPORTS, graph: EMPTY_GRAPH });
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.line, finding.message])]).toEqual([
+      false,
+      [
+        [
+          "src/alpha/a.ts",
+          2,
+          '`alpha` imports `beta` but `EDGES` declares no such edge — add `"beta": "value"` to `EDGES["alpha"]`, or remove the import',
+        ],
+      ],
+    ]);
+  });
+
+  it("passes the aliased tree once the edge is declared", () => {
+    const result = checkNamespaceGraph({
+      root: fixtureRoot(ALIASED),
+      exports: EXPORTS,
+      graph: { primitives: [], leaf: [], edges: { alpha: { beta: "value" } } },
+    });
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
+  it("fails on a tsconfig.json that does not parse, since an alias it hides cannot be judged", () => {
+    const result = checkNamespaceGraph({
+      root: fixtureRoot({ ...ALIASED, "tsconfig.json": '{ "compilerOptions": ' }),
+      exports: EXPORTS,
+      graph: EMPTY_GRAPH,
+    });
+    const prefix = "`tsconfig.json` does not parse as JSONC";
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.message.slice(0, prefix.length), finding.detail])]).toEqual([
+      false,
+      [["tsconfig.json", prefix, ["an alias the gate cannot read may hide a cross-namespace edge"]]],
+    ]);
+  });
+
   it("passes the same tree once the edge is declared with the kind the import has", () => {
     const root = fixtureRoot({
       "src/alpha/mod.ts": 'export { a } from "./a";\n',

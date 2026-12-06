@@ -1,4 +1,5 @@
-import { dirname, relative, resolve } from "node:path";
+import { lstatSync, rmSync } from "node:fs";
+import { dirname, join, normalize, relative, resolve } from "node:path";
 import process, { exit } from "node:process";
 
 import { secretBindingNames } from "../../../config/secrets";
@@ -9,7 +10,6 @@ import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import { readDeployment } from "../config/environment";
-import { loadWranglerConfig } from "../config/parse";
 import type { WranglerDeployment } from "../config/types";
 import { describeSecretsProblem, judgeSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
@@ -20,18 +20,23 @@ import { localSecretPaths, readProvided, syncGenerated } from "../secrets/local"
 import { localSecretStatus, renderSecretStatus } from "../secrets/status";
 import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
-import { locateWorkerConfig, parseDeployArgs } from "./deploy";
+import { locateWorkerConfig } from "./deploy";
+import { buildDevProfile, DEV_SETTINGS_FILE, describeDevSettingsProblem, LOCAL_PROTOCOL, readDevSettings } from "./settings";
+import type { DevProfile } from "./types";
 
 const DEV_FLAGS = {
+  tests: {
+    type: "boolean" as const,
+    description:
+      "Serve the tests profile: the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first",
+  },
   secrets: {
     type: "string" as const,
     description: `The module declaring the app's secrets, beside the wrangler config. Defaults to ${SECRETS_MODULE_DEFAULT}`,
   },
-  fixtures: {
-    type: "boolean" as const,
-    description: "Serve the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there",
-  },
 };
+
+const SITE_ORIGIN = "SITE_ORIGIN";
 
 interface DevIO {
   stdout: (message: string) => void;
@@ -49,8 +54,7 @@ function devIO(ctx: CliContext | undefined): DevIO {
   };
 }
 
-function servedConfig(root: string, named: string | undefined): { path: string; config: WranglerConfig } {
-  if (named !== undefined) return { path: resolve(root, named), config: loadWranglerConfig(resolve(root, named)).config };
+function servedConfig(root: string): { path: string; config: WranglerConfig } {
   const located = locateWorkerConfig(root, undefined);
   if ("message" in located) throw new CliError("invalid-args", [located.message, ...located.detail].join("\n"));
   return { path: resolve(root, located.file), config: located.config };
@@ -65,17 +69,28 @@ async function declaration(configPath: string, module: string | undefined): Prom
   }
 }
 
-function refusePassthrough(envFiles: readonly string[], vars: readonly string[], declared: ReadonlySet<string>): void {
-  if (envFiles.length > 0) {
-    throw new CliError("invalid-args", "`--env-file` is forge cf dev's own: it passes an empty one, so no file beside the config supplies a value");
+function refuseOwnedVars(profile: DevProfile, owned: ReadonlySet<string>): void {
+  const named = Object.keys(profile.vars).filter((name) => owned.has(name));
+  if (named.length === 0) return;
+  throw new CliError(
+    "invalid-args",
+    `\`${DEV_SETTINGS_FILE}\` \`${profile.name}.vars\` names ${named.join(", ")}, which forge cf dev sets itself: SITE_ORIGIN to the served origin, and each secret, slot and selector from the secrets declaration and the wrangler config`,
+  );
+}
+
+function clearState(configDir: string, persistTo: string): void {
+  const parts = normalize(persistTo)
+    .split(/[\\/]/)
+    .filter((part) => part !== "" && part !== ".");
+  for (let depth = 1; depth <= parts.length; depth++) {
+    if (lstatSync(join(configDir, ...parts.slice(0, depth)), { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+      throw new CliError(
+        "invalid-args",
+        `\`${parts.slice(0, depth).join("/")}\` is a symbolic link; forge cf dev --tests clears its state directory only at its own path, so replace the link with a directory`,
+      );
+    }
   }
-  const named = vars.map((entry) => entry.split(":")[0]?.trim() ?? "").filter((name) => declared.has(name));
-  if (named.length > 0) {
-    throw new CliError(
-      "invalid-args",
-      `\`--var\` names ${named.join(", ")}, which the secrets declaration supplies — drop it from the passthrough`,
-    );
-  }
+  rmSync(join(configDir, ...parts), { recursive: true, force: true });
 }
 
 function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinitions, prefix: string): void {
@@ -135,35 +150,68 @@ function childEnv(values: Readonly<Record<string, string>>, withheld: ReadonlySe
   return { ...inherited, ...values, WRANGLER_BUILD_CONDITIONS: appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS) };
 }
 
-/** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition with `__FORGE_DEV__` defined, every declared secret passed in its env from `.forge/secrets` or, under `--fixtures`, the committed fixtures, and an empty `--env-file`; exits as wrangler exits. @public */
+/** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition with `__FORGE_DEV__` defined, serving the `dev` profile or, under `--tests`, the `tests` profile as `.forge/settings.json` overrides it, every declared secret passed in its env from `.forge/secrets` or, under `--tests`, the committed fixtures, and an empty `--env-file`; exits as wrangler exits. @public */
 export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "dev",
     description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --fixtures. Refuses to start while the wrangler config disagrees with the secrets declaration or a local value is missing, printing what `forge cf secret status` prints. With several -c configs the define reaches only the first, so put the app's config first. Pass wrangler's own flags after --, as in `forge cf dev -- --port 8788`",
+      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin. .forge/settings.json overrides either profile, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
     flags: DEV_FLAGS,
-    args: { kind: "min", min: 0 },
-    async run(args, flags, ctx) {
+    args: { kind: "none" },
+    async run(_args, flags, ctx) {
       const io = devIO(ctx);
       const root = cwd ?? process.cwd();
-      const parsed = parseDeployArgs(args);
-      const { path: configPath, config } = servedConfig(root, parsed.configs[0]);
-      const served = readDeployment(config, parsed.env ?? null);
-      if (!served.ok) throw new CliError("invalid-args", `\`${parsed.env}\` is not an environment the wrangler config declares`);
+      const { path: configPath, config } = servedConfig(root);
+      const configDir = dirname(configPath);
+      const settings = readDevSettings(configDir);
+      if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
+      const profile = buildDevProfile(flags.tests ? "tests" : "dev", settings.data);
+      const served = readDeployment(config, profile.env);
+      if (!served.ok) {
+        throw new CliError(
+          "invalid-args",
+          `\`${profile.env}\` is not an environment the wrangler config declares — declare \`env.${profile.env}\`, or name one it declares as \`${profile.name}.env\` in ${DEV_SETTINGS_FILE}`,
+        );
+      }
       const definitions = await declaration(configPath, flags.secrets);
       const names = definitions === undefined ? { required: [], selectors: [] } : secretBindingNames(definitions);
-      refusePassthrough(parsed.envFiles, parsed.vars, new Set([...names.required, ...names.selectors]));
+      refuseOwnedVars(profile, new Set([...names.required, ...names.selectors, ...(served.data.effective.secrets?.required ?? []), SITE_ORIGIN]));
       let values: Record<string, string> = {};
       if (definitions !== undefined) {
         // Under an `--env` the config states no `env` block for, wrangler serves the top level.
         refuseConfigDrift(config, definitions, config.env === undefined ? "" : served.data.prefix);
-        values = await secretValues(io, configPath, definitions, config, { secrets: flags.secrets, fixtures: Boolean(flags.fixtures) });
+        values = await secretValues(io, configPath, definitions, config, { secrets: flags.secrets, fixtures: profile.name === "tests" });
       }
-      const argv = ["dev", "--define", FORGE_DEV_DEFINE_ARG, "--env-file", emptyEnvFile(dirname(configPath)), ...args];
+      const envFile = emptyEnvFile(configDir);
+      if (profile.clearState) clearState(configDir, profile.persistTo);
+      const argv = [
+        "dev",
+        "--define",
+        FORGE_DEV_DEFINE_ARG,
+        "--env-file",
+        envFile,
+        `--config=${configPath}`,
+        ...profile.with.map((file) => `--config=${resolve(configDir, file)}`),
+        `--env=${profile.env}`,
+        `--ip=${profile.ip}`,
+        `--port=${profile.port}`,
+        `--local-protocol=${LOCAL_PROTOCOL}`,
+        `--live-reload=${profile.liveReload}`,
+        `--show-interactive-dev-session=${profile.interactive}`,
+        `--persist-to=${join(configDir, profile.persistTo)}`,
+        ...Object.entries(profile.vars).map(([name, value]) => `--var=${name}:${value}`),
+        `--var=${SITE_ORIGIN}:${profile.origin}`,
+      ];
       const outcome = runUnchecked(
         "wrangler",
         argv,
-        { cwd: root, env: childEnv(values, withheldNames(served.data.effective, [...names.required, ...names.selectors])) },
+        {
+          cwd: root,
+          env: childEnv(
+            { ...values, [SITE_ORIGIN]: profile.origin },
+            withheldNames(served.data.effective, [...names.required, ...names.selectors]),
+          ),
+        },
         spawn,
       );
       if (outcome.spawnError !== undefined) throw new CliError("external", `wrangler could not be started: ${outcome.spawnError}`);

@@ -394,11 +394,7 @@ describe("createEmailChangeFlow — delivery", () => {
   });
 
   const outage = new Error("SMTP relay refused the connection");
-  const expectedRecord = {
-    level: "error",
-    message: "auth.email-change.deliver.failed",
-    data: { thrown: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
-  };
+  const expectedRecord = { level: "error", message: "auth.email-change.deliver.failed", data: { thrown: { type: "Error" } } };
 
   for (const { name, seed } of [
     { name: "the approve link to a verified account's own address", seed: userRow() },
@@ -412,6 +408,23 @@ describe("createEmailChangeFlow — delivery", () => {
       expect(captured.records).toEqual([expectedRecord]);
     });
   }
+
+  it("logs a notifier error naming the recipient by event and type alone, the address nowhere in the record", async () => {
+    class ProviderError extends Error {}
+    const captured = capturingLogger();
+    const echoing = new ProviderError("550 5.1.1 <person@example.com>: recipient mailbox unavailable; new address new@example.com");
+    const built = scene([userRow()], {}, { notifier: { send: () => Promise.reject(echoing) }, logger: captured.logger });
+    await built.flow.request(USER_ID, "new@example.com", AT);
+    expect(await Promise.all(built.scheduled)).toEqual(["unavailable"]);
+    const serialized = JSON.stringify(captured.records);
+    expect({
+      records: captured.records,
+      addressed: ["person@example.com", "new@example.com"].filter((address) => serialized.includes(address)),
+    }).toEqual({
+      records: [{ level: "error", message: "auth.email-change.deliver.failed", data: { thrown: { type: "ProviderError" } } }],
+      addressed: [],
+    });
+  });
 
   it("settles to unavailable and logs the error when the notifier rejects the link a confirmed approval forwards", async () => {
     const captured = capturingLogger();
@@ -488,13 +501,7 @@ describe("createEmailChangeFlow — the notice a completed move sends", () => {
     await Promise.all(built.scheduled);
     expect({ moved: moved.ok && moved.data.status, records: captured.records }).toEqual({
       moved: "moved",
-      records: [
-        {
-          level: "error",
-          message: "auth.security-notice.failed",
-          data: { type: "email-changed", thrown: { type: "Error", detail: "SMTP relay refused the connection", stack: outage.stack } },
-        },
-      ],
+      records: [{ level: "error", message: "auth.security-notice.failed", data: { type: "email-changed", thrown: { type: "Error" } } }],
     });
   });
 });

@@ -231,6 +231,14 @@ export interface SecretInputStream extends AsyncIterable<Uint8Array | string> {
   resume(): unknown;
 }
 
+/** The process a terminal read hears SIGTERM and SIGHUP on, and re-raises the signal through once raw mode is off. @public */
+export interface SecretInputSignals {
+  readonly pid: number;
+  once(event: "SIGTERM" | "SIGHUP", listener: () => void): unknown;
+  off(event: "SIGTERM" | "SIGHUP", listener: () => void): unknown;
+  kill(pid: number, signal: "SIGTERM" | "SIGHUP"): unknown;
+}
+
 /** Where `readSecretInput` asks for a value and reads it. @public */
 export interface SecretInputOptions {
   /** Written before a terminal read; a piped read prints nothing. */
@@ -239,6 +247,8 @@ export interface SecretInputOptions {
   readonly input?: SecretInputStream;
   /** Stream the prompt is written to. Defaults to `process.stderr`. */
   readonly output?: { write(data: string): unknown };
+  /** Where SIGTERM and SIGHUP are heard and re-raised during a terminal read. Defaults to `process`. */
+  readonly signals?: SecretInputSignals;
 }
 
 /** The options this namespace's spawning helpers hand a spawner. */

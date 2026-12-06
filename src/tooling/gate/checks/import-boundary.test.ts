@@ -363,6 +363,114 @@ describe("checkImportBoundary — a `#` specifier through the `imports` map", ()
   });
 });
 
+describe("checkImportBoundary — a specifier through a tsconfig `paths` alias", () => {
+  const tsconfig = (paths: Record<string, string[]>): string => JSON.stringify({ compilerOptions: { paths } });
+
+  it("reports an alias whose target is guarded, with the file, line and resolved target", () => {
+    const result = checkImportBoundary(
+      project({
+        "tsconfig.json": tsconfig({ "~build/*": ["./src/tooling/*"] }),
+        "src/tooling/assets/mod.ts": "export const a = 1;\n",
+        "src/http/mod.ts": 'import { a } from "~build/assets/mod";\nexport const h = a;\n',
+      }),
+    );
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.line, finding.message])]).toEqual([
+      false,
+      [["src/http/mod.ts", 1, "import boundary crossed — `~build/assets/mod` resolves to `src/tooling/assets/mod.ts`"]],
+    ]);
+  });
+
+  it("reports a `.js`-suffixed alias whose target is guarded, resolved to the TypeScript source the bundler takes", () => {
+    const result = checkImportBoundary(
+      project({
+        "tsconfig.json": tsconfig({ "~build/*": ["./src/tooling/*"] }),
+        "src/tooling/assets/mod.ts": "export const a = 1;\n",
+        "src/http/mod.ts": 'export const h = 1;\nimport { a } from "~build/assets/mod.js";\n',
+      }),
+    );
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.line, finding.message])]).toEqual([
+      false,
+      [["src/http/mod.ts", 2, "import boundary crossed — `~build/assets/mod.js` resolves to `src/tooling/assets/mod.ts`"]],
+    ]);
+  });
+
+  it("reports a skeleton module reaching a one-way slice through an alias, naming the file its relative form names", () => {
+    const result = checkImportBoundary(
+      app({
+        ...SHOWCASE,
+        "tsconfig.json": tsconfig({ "~showcase/*": ["./src/showcase/*"] }),
+        "src/views/layout.tsx": 'import { registerShowcase } from "~showcase/mod";\nexport const l = registerShowcase;\n',
+      }),
+    );
+
+    expect(result.findings.map((finding) => [finding.file, finding.message])).toEqual([
+      ["src/views/layout.tsx", "import boundary crossed — `~showcase/mod` resolves to `src/showcase/mod.ts`"],
+    ]);
+  });
+
+  it("fails on a tsconfig.json that does not parse, since an alias it hides cannot be judged", () => {
+    const result = checkImportBoundary(project({ "tsconfig.json": '{ "compilerOptions": ', "src/http/mod.ts": "export const h = 1;\n" }));
+    const prefix = "`tsconfig.json` does not parse as JSONC";
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.message.slice(0, prefix.length), finding.detail])]).toEqual([
+      false,
+      [["tsconfig.json", prefix, ["an alias the gate cannot read may cross a guarded tree unseen"]]],
+    ]);
+  });
+
+  it("passes an alias whose target stays outside the guarded trees", () => {
+    const result = checkImportBoundary(
+      project({
+        "tsconfig.json": tsconfig({ "@http/*": ["./src/http/*"] }),
+        "src/http/html.ts": "export const html = 1;\n",
+        "src/views/page.ts": 'import { html } from "@http/html";\nexport const p = html;\n',
+      }),
+    );
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
+  it("passes a named crossing importing the slice through an alias", () => {
+    const result = checkImportBoundary(
+      app(
+        {
+          ...SHOWCASE,
+          "tsconfig.json": tsconfig({ "~showcase/*": ["./src/showcase/*"] }),
+          "src/router.tsx": 'import { registerShowcase } from "~showcase/mod";\nexport const r = registerShowcase;\n',
+        },
+        ["src/router.tsx"],
+      ),
+    );
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
+  it("allows a type-only import through an alias into a guarded tree, as it allows a relative one", () => {
+    const result = checkImportBoundary(
+      project({
+        "tsconfig.json": tsconfig({ "~build/*": ["./src/tooling/*"] }),
+        "src/tooling/assets/mod.ts": "export type A = string;\n",
+        "src/http/mod.ts": 'import type { A } from "~build/assets/mod";\nexport type H = A;\n',
+      }),
+    );
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+
+  it("passes an alias into a guarded tree whose target module does not exist", () => {
+    const result = checkImportBoundary(
+      project({
+        "tsconfig.json": tsconfig({ "~build/*": ["./src/tooling/*"] }),
+        "src/http/mod.ts": 'import { a } from "~build/assets/mod";\nexport const h = a;\n',
+      }),
+    );
+
+    expect([result.ok, result.findings]).toEqual([true, []]);
+  });
+});
+
 describe("checkImportBoundary — a one-way slice with a named crossing", () => {
   it("reports a skeleton view importing the slice, naming the `.tsx` target", () => {
     const result = checkImportBoundary(
@@ -816,6 +924,33 @@ describe("checkImportBoundary — feature slices under the feature graph", () =>
         "slice boundary crossed — `#x` resolves to `src/form/field.ts`, inside feature `form`, which `contact` does not require",
       ],
     ]);
+  });
+
+  it("reports a slice reaching a feature it does not require through a tsconfig `paths` alias", () => {
+    const files = {
+      ...EMAIL,
+      "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@email/*": ["./src/email/*"] } } }),
+      "src/contact/form.ts": 'import { send } from "@email/send";\nexport const form = send;\n',
+    };
+    const result = checkImportBoundary(sliced(files, { contact: slice("src/contact"), email: slice("src/email") }));
+
+    expect(result.findings.map((finding) => [finding.file, finding.line, finding.message])).toEqual([
+      [
+        "src/contact/form.ts",
+        1,
+        "slice boundary crossed — `@email/send` resolves to `src/email/send.ts`, inside feature `email`, which `contact` does not require",
+      ],
+    ]);
+  });
+
+  it("passes a slice importing a feature it requires through a tsconfig `paths` alias", () => {
+    const files = {
+      ...EMAIL,
+      "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@email/*": ["./src/email/*"] } } }),
+      "src/contact/form.ts": 'import { send } from "@email/send";\nexport const form = send;\n',
+    };
+
+    expect(checkImportBoundary(sliced(files, { contact: slice("src/contact", ["email"]), email: slice("src/email") })).findings).toEqual([]);
   });
 
   it("passes a slice importing only a type from a feature it does not require", () => {

@@ -51,7 +51,7 @@ import { defineEnvConfig } from "@y-core/forge/tooling/cf";
 
 export default defineEnvConfig({
   optional: new Set(["RATE_LIMITER"]),
-  refinements: { SESSION_SECRET: { minLength: 64 } },
+  refinements: { ANALYTICS_ID: { minLength: 8 } },
 });
 ```
 
@@ -250,9 +250,40 @@ Every environment in `wrangler.jsonc` lists the declared names under its own `se
 root's selector in `vars`. `forge cf sync --commit` writes both ([`src/tooling/cf/README.md`][cf-secrets]), and the forge gate fails a config that
 has drifted from the declaration ([`BUILD_TOOLING.md`][bt-2g] §2g).
 
+### Carrying a key from before the migration
+
+Values sealed, signed or pseudonymized under your old `*_KEY_RING` still open after the move to `{ROOT}_A`/`{ROOT}_B`, provided the same key sits
+in one of the slots: a key's id is derived from its bytes alone. `forge cf secret set {ROOT}_A --adopt` carries one key into a slot. Cloudflare
+never returns a secret's value, so you need your own copy of the old ring.
+
+**Adopt before the first `forge cf sync --commit` or `forge cf dev` fills the slot.** Either one generates a fresh key into an absent slot, and
+`--adopt` never overwrites one. In Workers Builds, adopt before you push the migration commit, because its deploy command runs `sync --commit`.
+
+1. Take the ring's first key, the active one, and adopt it into `_A`, which `sync --commit` names active when it writes the selector:
+
+   ```bash
+   printf %s "$KEY" | forge cf secret set APP_KEY_A --adopt --env staging   # the Worker of env.staging
+   printf %s "$KEY" | forge cf secret set APP_KEY_A --adopt                 # .forge/secrets/generated.json
+   ```
+
+   Expected result: `adopted APP_KEY_A on <worker>`, or `adopted APP_KEY_A into .forge/secrets/generated.json`.
+2. If the ring holds a second key, adopt it into `APP_KEY_B` the same way, in its own run. `--adopt` takes one key per run and refuses a
+   comma-joined ring.
+3. Run `forge cf sync --env staging --commit`, which generates any slot still absent, then deploy.
+4. Once the new Worker serves and nothing reads the old ring, delete it by name:
+   `forge cf sync --env staging --commit --prune-key APP_KEY_RING`.
+
+**A ring of three or more keys does not fit in two slots.** On the deployment that still reads the ring, re-seal every value sealed under a key
+after the second and re-index every pseudonym derived under one, drop those keys, and then adopt the first two.
+
+**`--adopt` refuses a slot the target already holds**, and writes nothing: a slot that holds a key is one something may still need, and
+`forge cf secret rotate` is the only way to replace it. If `sync --commit` or `forge cf dev` filled the slot first, the old key is not in it, and
+values sealed under the old key stay unreadable until that key is in a slot. It also refuses a value that is not one hex key of at least 64
+characters carrying at least eight distinct byte values, a value equal to a committed fixture, and a local value equal to the other slot.
+
 ### Giving tests a value for each secret
 
-Keep test values in a committed `secrets.fixtures.ts` beside the declaration. `serveWorker`, `fixtureEnv` and `forge cf dev --fixtures` serve
+Keep test values in a committed `secrets.fixtures.ts` beside the declaration. `serveWorker`, `fixtureEnv` and `forge cf dev --tests` serve
 them, so a test never reads a local value. Type the file from the declaration, so a missing name fails the type check:
 
 ```ts

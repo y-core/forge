@@ -53,12 +53,20 @@ export type DeployScope = "production" | "preview";
 /** A forge verb that uploads a Worker: `forge cf deploy`, `forge cf upload` or `forge cf preview`. @public */
 export type ForgeDeployVerb = "deploy" | "upload" | "preview";
 
+/** A forge deploy verb as a segment runs it: the verb, its command's words and the arguments the shell hands it. @internal */
+export interface ForgeDeployRun {
+  verb: ForgeDeployVerb;
+  command: readonly string[];
+  arguments: readonly string[];
+}
+
 /** Whether a deploy command runs its scope's forge verb, and the first reason it does not. @public */
 export type DeployCommandVerdict =
   | { kind: "forge" }
   | { kind: "wrangler"; segment: string; script?: string }
   | { kind: "missing-script"; script: string }
   | { kind: "wrong-verb"; verb: ForgeDeployVerb; script?: string }
+  | { kind: "wrong-arguments"; verb: ForgeDeployVerb; arguments: readonly string[]; script?: string }
   | { kind: "no-forge" };
 
 export type PrefixStrategy = { kind: "project-name" } | { kind: "custom"; prefix: string } | { kind: "none" };
@@ -80,6 +88,7 @@ export type SyncAction =
   | "missing"
   | "unverified"
   | "stale"
+  | "would-delete"
   | "deleted";
 
 /** How each action is spelled in a table cell. */
@@ -96,7 +105,8 @@ export const ACTION_LABELS: Record<SyncAction, string> = {
   error: "error",
   missing: "missing",
   unverified: "unverified",
-  stale: "stale — deleted on --commit",
+  stale: "stale — kept",
+  "would-delete": "delete on --commit",
   deleted: "deleted",
 };
 

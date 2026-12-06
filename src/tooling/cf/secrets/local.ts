@@ -1,21 +1,48 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 
 import { secretValueStates } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
+import { CliError } from "../../cli/errors";
+import { worktreeTracked, worktreeUnignored } from "../../cli/worktree";
 import { randomSecret } from "./random";
-import type { GeneratedSync, LocalSecretsProblem } from "./types";
+import type { GeneratedSync, LocalAdoptRefusal, LocalSecretsProblem } from "./types";
 
 const OWNER_ONLY_DIR = 0o700;
 const OWNER_ONLY_FILE = 0o600;
+const SECRETS_SEGMENTS = [".forge", "secrets"] as const;
 
 /** The fixed local secrets paths beside a wrangler config; nothing relocates them. @internal */
 export function localSecretPaths(configPath: string): { dir: string; generated: string; provided: string } {
-  const dir = join(dirname(resolve(configPath)), ".forge", "secrets");
+  const dir = join(dirname(resolve(configPath)), ...SECRETS_SEGMENTS);
   return { dir, generated: join(dir, "generated.json"), provided: join(dir, "provided.json") };
+}
+
+function refuseLink(path: string, kind: "folder" | "file"): void {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+    const fix =
+      kind === "folder" ? "in a real folder, so replace the link with a directory" : "as real files, so replace the link with the file itself";
+    throw new CliError("invalid-args", `${path} is a symbolic link; forge keeps its local files ${fix}`);
+  }
+}
+
+/** Refuses a symbolic link at each folder from `appDir` down through `segments`, naming the first, and returns the deepest folder's absolute path; creates nothing. @internal */
+export function localFolder(appDir: string, segments: readonly string[]): string {
+  const base = resolve(appDir);
+  for (let depth = 1; depth <= segments.length; depth++) refuseLink(join(base, ...segments.slice(0, depth)), "folder");
+  return join(base, ...segments);
+}
+
+/** `localSecretPaths`, refused while `.forge`, `.forge/secrets` or either value file is a symbolic link. @internal */
+export function guardedSecretPaths(configPath: string): ReturnType<typeof localSecretPaths> {
+  localFolder(dirname(resolve(configPath)), SECRETS_SEGMENTS);
+  const paths = localSecretPaths(configPath);
+  refuseLink(paths.generated, "file");
+  refuseLink(paths.provided, "file");
+  return paths;
 }
 
 function looseProblems(paths: readonly string[]): LocalSecretsProblem[] {
@@ -41,8 +68,40 @@ function readStrings(path: string): Result<Record<string, string> | undefined, L
   return ok(parsed as Record<string, string>);
 }
 
-/** Writes through an owner-only temp file renamed into place, so a value is never briefly readable by anyone else. */
-function writeAtomic(path: string, content: string): void {
+function processGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as { code?: string }).code === "ESRCH";
+  }
+}
+
+/** Removes each temp file a write to `path` by a process no longer running left beside it; best effort, so a failed sweep never fails the write. */
+function sweepStaleTemps(path: string): void {
+  const dir = dirname(path);
+  const prefix = `.${basename(path)}.forge-`;
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(prefix) || !entry.endsWith(".tmp")) continue;
+    const pid = entry.slice(prefix.length, -".tmp".length);
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid || !processGone(Number(pid))) continue;
+    try {
+      rmSync(join(dir, entry), { force: true });
+    } catch {
+      // Another sweep may hold or have removed it; the write goes ahead regardless.
+    }
+  }
+}
+
+/** Writes through an owner-only temp file renamed into place, so a value is never briefly readable by anyone else; first sweeps the temp files a crashed write left. @internal */
+export function writeAtomic(path: string, content: string): void {
+  sweepStaleTemps(path);
   const temp = join(dirname(path), `.${basename(path)}.forge-${process.pid}.tmp`);
   try {
     rmSync(temp, { force: true });
@@ -59,9 +118,23 @@ function writeJson(dir: string, path: string, values: Readonly<Record<string, st
   writeAtomic(path, `${JSON.stringify(values, null, 2)}\n`);
 }
 
+/** The files under `.forge/secrets` git tracks, then the value files it does not ignore; empty outside a git work tree or where git cannot run. @internal */
+export function localSecretsExposure(configPath: string): LocalSecretsProblem[] {
+  const appDir = dirname(resolve(configPath));
+  const { dir, generated, provided } = localSecretPaths(configPath);
+  const tracked = worktreeTracked(appDir, relative(appDir, dir));
+  if (tracked === undefined) return [];
+  const candidates = [relative(appDir, generated), relative(appDir, provided)];
+  const unignored = (worktreeUnignored(appDir, candidates) ?? []).filter((path) => !tracked.includes(path));
+  return [
+    ...tracked.map((path): LocalSecretsProblem => ({ kind: "tracked", path: resolve(appDir, path) })),
+    ...unignored.map((path): LocalSecretsProblem => ({ kind: "unignored", path: resolve(appDir, path) })),
+  ];
+}
+
 /** `generated.json`'s values, empty when absent; refused when it or its folder is readable by anyone but its owner, or malformed. @internal */
 export function readGenerated(configPath: string): Result<Readonly<Record<string, string>>, LocalSecretsProblem[]> {
-  const { dir, generated } = localSecretPaths(configPath);
+  const { dir, generated } = guardedSecretPaths(configPath);
   const loose = looseProblems([dir, generated]);
   if (loose.length > 0) return err(loose);
   const read = readStrings(generated);
@@ -70,21 +143,40 @@ export function readGenerated(configPath: string): Result<Readonly<Record<string
 
 /** Replaces `generated.json` with `values`, creating the folder 0700 and the file 0600. @internal */
 export function writeGenerated(configPath: string, values: Readonly<Record<string, string>>): void {
-  const { dir, generated } = localSecretPaths(configPath);
+  const { dir, generated } = guardedSecretPaths(configPath);
   writeJson(dir, generated, values);
+}
+
+/** Writes `value` into the absent `slot` of `generated.json`, refusing a slot that holds a key, a value equal to `sibling`'s, loose permissions, a file git could commit and a malformed file. @internal */
+export function adoptGeneratedSlot(configPath: string, slot: string, sibling: string, value: string): Result<void, LocalAdoptRefusal> {
+  const { dir, generated } = guardedSecretPaths(configPath);
+  const loose = looseProblems([dir, generated]);
+  if (loose.length > 0) return err({ kind: "problems", problems: loose });
+  const exposed = localSecretsExposure(configPath);
+  if (exposed.length > 0) return err({ kind: "problems", problems: exposed });
+  const read = readStrings(generated);
+  if (!read.ok) return err({ kind: "problems", problems: read.error });
+  const current = read.data ?? {};
+  if ((current[slot] ?? "") !== "") return err({ kind: "present", path: generated });
+  if (current[sibling]?.toLowerCase() === value.toLowerCase()) return err({ kind: "equals-sibling", sibling });
+  writeJson(dir, generated, { ...current, [slot]: value });
+  return ok();
 }
 
 function rootSlotNames(definitions: SecretDefinitions): string[] {
   return Object.entries(definitions).flatMap(([name, definition]) => (definition.kind === "root" ? [`${name}_A`, `${name}_B`] : []));
 }
 
-/** Brings `generated.json` in step with the declared roots: a missing or invalid slot is generated, an undeclared key pruned, a malformed file rewritten; refused only on loose permissions. @internal */
+/** Brings `generated.json` in step with the declared roots: a missing or invalid slot is generated, an undeclared key pruned; refused, writing nothing, on loose permissions, a malformed file, or while git could commit a file there. @internal */
 export function syncGenerated(configPath: string, definitions: SecretDefinitions): Result<GeneratedSync, LocalSecretsProblem[]> {
-  const { dir, generated: path } = localSecretPaths(configPath);
+  const { dir, generated: path } = guardedSecretPaths(configPath);
   const loose = looseProblems([dir, path]);
   if (loose.length > 0) return err(loose);
+  const exposed = localSecretsExposure(configPath);
+  if (exposed.length > 0) return err(exposed);
   const read = readStrings(path);
-  const current = read.ok ? (read.data ?? {}) : {};
+  if (!read.ok) return read;
+  const current = read.data ?? {};
   const slots = rootSlotNames(definitions);
   const roots = Object.fromEntries(Object.entries(definitions).filter(([, definition]) => definition.kind === "root"));
   const states = secretValueStates(roots, current);
@@ -99,7 +191,7 @@ export function syncGenerated(configPath: string, definitions: SecretDefinitions
     }
   }
   const pruned = Object.keys(current).filter((key) => !slots.includes(key));
-  if (!read.ok || generated.length > 0 || pruned.length > 0) writeJson(dir, path, values);
+  if (generated.length > 0 || pruned.length > 0) writeJson(dir, path, values);
   return ok({ values, generated, pruned });
 }
 
@@ -127,7 +219,7 @@ function undeclaredProblems(path: string, keys: readonly string[], definitions: 
 
 /** `provided.json`'s values, empty when absent; refused on loose permissions, a malformed file, or a key no provided declaration holds. @internal */
 export function readProvided(configPath: string, definitions: SecretDefinitions): Result<Readonly<Record<string, string>>, LocalSecretsProblem[]> {
-  const { dir, provided } = localSecretPaths(configPath);
+  const { dir, provided } = guardedSecretPaths(configPath);
   const loose = looseProblems([dir, provided]);
   if (loose.length > 0) return err(loose);
   const read = readStrings(provided);
@@ -139,7 +231,7 @@ export function readProvided(configPath: string, definitions: SecretDefinitions)
 
 /** The declared values `provided.json` holds, ignoring undeclared keys; empty when the file is absent, loose or malformed. For a report only: a run reads through `readProvided`, which refuses an undeclared key. @internal */
 export function readDeclaredProvided(configPath: string, definitions: SecretDefinitions): Readonly<Record<string, string>> {
-  const { dir, provided } = localSecretPaths(configPath);
+  const { dir, provided } = guardedSecretPaths(configPath);
   if (looseProblems([dir, provided]).length > 0) return {};
   const read = readStrings(provided);
   if (!read.ok) return {};
@@ -147,14 +239,18 @@ export function readDeclaredProvided(configPath: string, definitions: SecretDefi
   return Object.fromEntries(Object.entries(read.data ?? {}).filter(([key]) => declared.has(key)));
 }
 
-/** Replaces `provided.json` with `values`, refusing a key no provided declaration holds and a folder or file readable by anyone but its owner. @internal */
+/** Replaces `provided.json` with `values`, refusing a key no provided declaration holds, a folder or file readable by anyone but its owner, and a file git could commit. @internal */
 export function writeProvided(
   configPath: string,
   definitions: SecretDefinitions,
   values: Readonly<Record<string, string>>,
 ): Result<void, LocalSecretsProblem[]> {
-  const { dir, provided } = localSecretPaths(configPath);
-  const problems = [...looseProblems([dir, provided]), ...undeclaredProblems(provided, Object.keys(values), definitions)];
+  const { dir, provided } = guardedSecretPaths(configPath);
+  const problems = [
+    ...looseProblems([dir, provided]),
+    ...localSecretsExposure(configPath),
+    ...undeclaredProblems(provided, Object.keys(values), definitions),
+  ];
   if (problems.length > 0) return err(problems);
   writeJson(dir, provided, values);
   return ok();

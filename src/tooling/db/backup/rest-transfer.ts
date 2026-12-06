@@ -88,8 +88,24 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     }
   }
 
+  // The copy is created where the database it replaces lives, so promoting it never moves the data out of a jurisdiction.
+  async function sourceJurisdiction(): Promise<string | null> {
+    const read = await client.get(d1DatabasePath(auth.accountId, databaseId), CF_OPERATIONS.getD1Database);
+    if (read.ok) return read.data.jurisdiction ?? null;
+    if (classifyCfError(read.error) === "not-found") {
+      throw new CliError(
+        "external",
+        "the binding's database is gone, so its jurisdiction cannot be copied — create a database where it belongs and restore with --into standby:<id>",
+        { cause: read.error },
+      );
+    }
+    throw failed("database get", read.error);
+  }
+
   async function createDatabase(name: string): Promise<D1RestoredDatabase> {
-    const created = await client.post(d1Path(auth.accountId), { name }, CF_OPERATIONS.createD1Database);
+    const jurisdiction = await sourceJurisdiction();
+    const body = jurisdiction === null ? { name } : { name, jurisdiction };
+    const created = await client.post(d1Path(auth.accountId), body, CF_OPERATIONS.createD1Database);
     if (created.ok) return { databaseId: created.data.uuid, name: created.data.name };
     if (!isLostReply(created.error)) throw failed("database create", created.error);
     const listed = await client.list(`${d1Path(auth.accountId)}?name=${encodeURIComponent(name)}`, CF_OPERATIONS.listD1Databases);

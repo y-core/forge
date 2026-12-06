@@ -288,6 +288,10 @@ describe("selectSteps() — the paths a change touches", () => {
     expect(affected(["docs/NAMESPACES.md"])).toEqual(["docs", "everything"]);
   });
 
+  it("keeps an undeclared step when the only change is a config the root tsconfig extends from outside every gate input", () => {
+    expect(affected(["shared/ts/base.json"])).toEqual(["everything"]);
+  });
+
   it("publishes the default gate-wide inputs", () => {
     expect([...DEFAULT_GATE_INPUTS]).toEqual(["package.json", "bun.lock", "bunfig.toml", "tsconfig*.json", "config/**", "../**"]);
   });

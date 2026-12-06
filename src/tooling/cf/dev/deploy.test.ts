@@ -6,14 +6,7 @@ import { dirname, join } from "node:path";
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome, SpawnSync } from "../../cli/types";
 import { ARMED_BANNER, ARMED_MARKER } from "./armed";
-import {
-  createDeployCommand,
-  createPreviewCommand,
-  createUploadCommand,
-  parseDeployArgs,
-  withoutPreviewAlias,
-  withoutPreviewFlags,
-} from "./deploy";
+import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./deploy";
 import { UNARMED_DETAIL } from "./unarmed";
 
 class ExitSignal extends Error {}
@@ -60,7 +53,13 @@ function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOu
 // The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it.
 const spawn = mock(wranglerRun);
 
-const ambient = process.env.WRANGLER_BUILD_CONDITIONS;
+const ambient = {
+  WRANGLER_BUILD_CONDITIONS: process.env.WRANGLER_BUILD_CONDITIONS,
+  WRANGLER_CI_OVERRIDE_NAME: process.env.WRANGLER_CI_OVERRIDE_NAME,
+  CLOUDFLARE_ENV: process.env.CLOUDFLARE_ENV,
+  WORKERS_CI: process.env.WORKERS_CI,
+  CI: process.env.CI,
+};
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "forge-cf-deploy-test-"));
@@ -69,12 +68,16 @@ beforeEach(() => {
   bundle = { modules: { "index.js": "export default {};\n" }, inputs: { "src/index.ts": 10, "src/x.dev.ts": 0 }, status: 0 };
   spawn.mockClear();
   spawn.mockImplementation(wranglerRun);
-  delete process.env.WRANGLER_BUILD_CONDITIONS;
+  for (const name of Object.keys(ambient)) delete process.env[name];
+  // Every verb uploads only under Workers Builds, so each test runs as one unless it says otherwise.
+  process.env.WORKERS_CI = "1";
 });
 
 afterEach(() => {
-  if (ambient === undefined) delete process.env.WRANGLER_BUILD_CONDITIONS;
-  else process.env.WRANGLER_BUILD_CONDITIONS = ambient;
+  for (const [name, value] of Object.entries(ambient)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 });
 
 async function run(
@@ -115,17 +118,63 @@ const dryRunDir = (): string => calls()[0]?.[3] ?? "";
 const refusal = (n: number, verb = "deploy"): string =>
   `Error: refused to ${verb}: ${n} finding${n === 1 ? "" : "s"} above, so wrangler uploaded nothing`;
 const SUMMARY = "nothing armed in the bundle wrangler built from `wrangler.jsonc`";
+const dryRun = (): string[] => {
+  const tmp = dryRunDir();
+  return ["deploy", "--dry-run", "--outdir", tmp, "--metafile", join(tmp, "bundle-meta.json")];
+};
+
+const config = (extra: Record<string, unknown>): Record<string, string> => ({
+  "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...extra }),
+});
+
+describe("each deploy verb — only under Workers Builds", () => {
+  const verbs = [
+    ["deploy", createDeployCommand],
+    ["upload", createUploadCommand],
+    ["preview", createPreviewCommand],
+  ] as const;
+
+  for (const [verb, command] of verbs) {
+    for (const value of [undefined, "", "0", "true"]) {
+      it(`forge cf ${verb} refuses with WORKERS_CI ${JSON.stringify(value)}, spawning nothing and naming the build and --check`, async () => {
+        if (verb === "preview") write(config({ previews: {} }));
+        if (value === undefined) delete process.env.WORKERS_CI;
+        else process.env.WORKERS_CI = value;
+        process.env.CI = "true";
+        const { err } = await run([], command);
+        expect(calls()).toEqual([]);
+        expect(err[0]).toBe(`\`forge cf ${verb}\` uploads only as a Workers Builds command (WORKERS_CI=1), and this process is not one`);
+        expect(err.some((line) => line.includes("push the commit to the branch its Workers Builds connection deploys"))).toBe(true);
+        expect(err.some((line) => line.includes(`forge cf ${verb} --check\` judges the bundle here and uploads nothing`))).toBe(true);
+        expect(err.at(-1)).toBe(refusal(1, verb));
+      });
+    }
+
+    it(`forge cf ${verb} --help says it uploads only under Workers Builds, and names no other deploy command`, async () => {
+      const { out } = await run(["--help"], command);
+      const help = out.join("\n");
+      expect([help.includes("Workers Builds"), help.includes("wrangler versions deploy")]).toEqual([true, false]);
+    });
+
+    it(`forge cf ${verb} --check judges the bundle outside Workers Builds, uploading nothing`, async () => {
+      if (verb === "preview") write(config({ previews: {} }));
+      delete process.env.WORKERS_CI;
+      const { exits, out } = await run(["--check"], command);
+      expect([exits, out, calls()]).toEqual([[], [SUMMARY], [dryRun()]]);
+    });
+  }
+});
 
 describe("forge cf deploy — a clean deploy", () => {
   it("dry-runs into a temporary outdir, judges it, then deploys with the same arguments from the Worker's directory", async () => {
-    const { exits, out } = await run(["--", "-e", "prod"]);
+    const { exits, out } = await run(["--env", "prod"]);
     const tmp = dryRunDir();
     expect([exits, out, calls(), spawn.mock.calls.map((call) => call[2].cwd), existsSync(tmp)]).toEqual([
       [],
       [SUMMARY],
       [
-        ["deploy", "--dry-run", "--outdir", tmp, "--metafile", join(tmp, "bundle-meta.json"), "-e", "prod"],
-        ["deploy", "-e", "prod"],
+        ["deploy", "--dry-run", "--outdir", tmp, "--metafile", join(tmp, "bundle-meta.json"), "--env=prod"],
+        ["deploy", "--env=prod"],
       ],
       [root, root],
       false,
@@ -133,42 +182,94 @@ describe("forge cf deploy — a clean deploy", () => {
   });
 
   it("judges and stops under --check, deploying nothing", async () => {
-    const { exits, out } = await run(["--check", "--", "-e", "prod"]);
+    const { exits, out } = await run(["--check", "--env", "prod"]);
     expect([exits, out, calls().length]).toEqual([[], [SUMMARY], 1]);
   });
 
-  it("passes harmless arguments, a clean `.env` and a tree-shaken development module", async () => {
+  it("passes a clean `.env` and a tree-shaken development module", async () => {
     write({ ".env": "WRANGLER_BUILD_CONDITIONS=workerd\n" });
-    const { exits, err } = await run(["--", "--define", "A:1", "--var", "SITE_ORIGIN:x", "--bundle", "--minify"]);
+    const { exits, err } = await run([]);
     expect([exits, err, calls().length]).toEqual([[], [], 2]);
+  });
+
+  it("passes wrangler no --env for an empty --env=", async () => {
+    const { exits } = await run(["--env="]);
+    expect([exits, calls()]).toEqual([[], [dryRun(), ["deploy"]]]);
+  });
+
+  it("accepts a bare trailing `--`, passing wrangler nothing from it", async () => {
+    const { exits } = await run(["--"]);
+    expect([exits, calls()]).toEqual([[], [dryRun(), ["deploy"]]]);
+  });
+
+  it("passes a flag value as one token, so a value spelling a wrangler flag stays the value", async () => {
+    const { exits } = await run(["--env=--name=evil"]);
+    expect([exits, calls()[1]]).toEqual([[], ["deploy", "--env=--name=evil"]]);
   });
 });
 
 describe("forge cf upload", () => {
   for (const spelling of [["--preview-alias", "pr-1"], ["--preview-alias=pr-1"]]) {
     it(`dry-runs without \`${spelling.join(" ")}\`, then uploads a version with it`, async () => {
-      const { exits } = await run(["--", ...spelling], createUploadCommand);
-      expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], [], ["versions", "upload", ...spelling]]);
+      const { exits } = await run(spelling, createUploadCommand);
+      expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], [], ["versions", "upload", "--preview-alias=pr-1"]]);
     });
   }
 
+  it("judges, dry-runs and uploads the config --config names", async () => {
+    write({ "wrangler.preview.jsonc": JSON.stringify({ name: "p", main: "src/index.ts" }) });
+    const { exits, out } = await run(["--config", "wrangler.preview.jsonc"], createUploadCommand);
+    expect([exits, out, calls()[0]?.slice(6), calls()[1]]).toEqual([
+      [],
+      ["nothing armed in the bundle wrangler built from `wrangler.preview.jsonc`"],
+      ["--config=wrangler.preview.jsonc"],
+      ["versions", "upload", "--config=wrangler.preview.jsonc"],
+    ]);
+  });
+
+  it("passes --env and --config to both runs, and --preview-alias to the upload alone", async () => {
+    write({ "c.jsonc": JSON.stringify({ name: "c", main: "src/index.ts" }) });
+    const { exits } = await run(["--preview-alias", "a", "--config", "c.jsonc", "--env", "x"], createUploadCommand);
+    expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([
+      [],
+      ["--env=x", "--config=c.jsonc"],
+      ["versions", "upload", "--env=x", "--config=c.jsonc", "--preview-alias=a"],
+    ]);
+  });
+
+  it("refuses an armed config --config names, naming it", async () => {
+    write({ "other.jsonc": JSON.stringify({ name: "o", main: "src/index.ts", vars: { FORGE_DEV_ORIGINS: "x" } }) });
+    const { exits, err } = await run(["--config", "other.jsonc"], createUploadCommand);
+    expect([exits, err, calls()]).toEqual([
+      [1],
+      [
+        "other.jsonc: `vars.FORGE_DEV_ORIGINS` deploys the development-only binding `FORGE_DEV_ORIGINS`",
+        `  ${UNARMED_DETAIL}`,
+        refusal(1, "upload"),
+      ],
+      [],
+    ]);
+  });
+
+  it("refuses a config --config names that is missing, with nothing spawned", async () => {
+    const { exits, err } = await run(["--config", "nope.jsonc"], createUploadCommand);
+    expect([exits, err, calls()]).toEqual([[1], ["`nope.jsonc` not found", refusal(1, "upload")], []]);
+  });
+
   it("refuses as an upload", async () => {
-    const { err } = await run(["--", "--define", "__FORGE_DEV__:true"], createUploadCommand);
+    write(config({ define: { __FORGE_DEV__: "true" } }));
+    const { err } = await run([], createUploadCommand);
     expect([err.at(-1), calls().length]).toEqual([refusal(1, "upload"), 0]);
   });
-});
-
-const config = (extra: Record<string, unknown>): Record<string, string> => ({
-  "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...extra }),
 });
 
 describe("forge cf preview", () => {
   beforeEach(() => write(config({ previews: {} })));
 
-  it("dry-runs without the flags only `wrangler preview` reads, then creates the preview with every argument", async () => {
-    const argv = ["--name", "pr-1", "--worker-name=w", "--json", "--ignore-base-config", "false", "-e", "x"];
-    const { exits } = await run(["--", ...argv], createPreviewCommand);
-    expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], ["-e", "x"], ["preview", ...argv]]);
+  it("dry-runs with --env alone, then creates the preview named by --preview-name", async () => {
+    write(config({ env: { x: { previews: {} } } }));
+    const { exits } = await run(["--preview-name", "pr-1", "--env", "x"], createPreviewCommand);
+    expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], ["--env=x"], ["preview", "--env=x", "--name=pr-1"]]);
   });
 
   it("judges and stops under --check", async () => {
@@ -196,15 +297,6 @@ describe("forge cf preview — the `previews` block it requires", () => {
   const ADD_TOP = '  add a `previews` block, `"previews": {}` at the least, so the preview builds only with settings forge judges';
   const missing = (where = ""): string =>
     `wrangler.jsonc: no \`previews\` block${where}, so \`wrangler preview\` would build with the dashboard's Preview base config, which forge never judges`;
-  const cloudflareEnv = process.env.CLOUDFLARE_ENV;
-
-  beforeEach(() => {
-    delete process.env.CLOUDFLARE_ENV;
-  });
-  afterEach(() => {
-    if (cloudflareEnv === undefined) delete process.env.CLOUDFLARE_ENV;
-    else process.env.CLOUDFLARE_ENV = cloudflareEnv;
-  });
 
   for (const flags of [[], ["--check"]]) {
     it(`refuses a config with none${flags.length > 0 ? " under --check" : ""}, spawning nothing`, async () => {
@@ -213,9 +305,9 @@ describe("forge cf preview — the `previews` block it requires", () => {
     });
   }
 
-  it("refuses an `-e` environment with none of its own and none at the top level, naming the environment", async () => {
+  it("refuses an --env environment with none of its own and none at the top level, naming the environment", async () => {
     write(config({ env: { staging: {}, production: { previews: {} } } }));
-    const { err } = await run(["--", "-e", "staging"], createPreviewCommand);
+    const { err } = await run(["--env", "staging"], createPreviewCommand);
     expect([err.slice(0, 2), calls().length]).toEqual([
       [
         missing(" in `env.staging` or at the top level"),
@@ -226,9 +318,9 @@ describe("forge cf preview — the `previews` block it requires", () => {
   });
 
   const runs: { name: string; extra: Record<string, unknown>; argv: string[]; cloudflareEnv?: string }[] = [
-    { name: "an `-e` environment's own block", extra: { env: { staging: { previews: {} } } }, argv: ["-e", "staging"] },
+    { name: "an --env environment's own block", extra: { env: { staging: { previews: {} } } }, argv: ["--env", "staging"] },
     { name: "an `--env=` environment's own block", extra: { env: { staging: { previews: {} } } }, argv: ["--env=staging"] },
-    { name: "the top-level block an `-e` environment inherits", extra: { previews: {}, env: { staging: {} } }, argv: ["-e", "staging"] },
+    { name: "the top-level block an --env environment inherits", extra: { previews: {}, env: { staging: {} } }, argv: ["--env", "staging"] },
     {
       name: "the block of the environment `CLOUDFLARE_ENV` selects",
       extra: { env: { staging: { previews: {} } } },
@@ -240,14 +332,14 @@ describe("forge cf preview — the `previews` block it requires", () => {
     it(`runs as before with ${name}`, async () => {
       write(config(extra));
       if (selected !== undefined) process.env.CLOUDFLARE_ENV = selected;
-      const { exits, err } = await run(["--", ...argv], createPreviewCommand);
+      const { exits, err } = await run(argv, createPreviewCommand);
       expect([exits, err, calls().length]).toEqual([[], [], 2]);
     });
   }
 
-  it("judges the top level for an `-e` environment the config does not define, as wrangler does", async () => {
+  it("judges the top level for an --env environment the config does not define, as wrangler does", async () => {
     write(config({ env: { staging: { previews: {} } } }));
-    const { err } = await run(["--", "-e", "missing"], createPreviewCommand);
+    const { err } = await run(["--env", "missing"], createPreviewCommand);
     expect([err[0], calls().length]).toEqual([missing(), 0]);
   });
 
@@ -259,63 +351,9 @@ describe("forge cf preview — the `previews` block it requires", () => {
 });
 
 describe("forge cf deploy — refused before anything is spawned", () => {
-  const cases: { name: string; argv: string[]; files?: Record<string, string>; env?: string; lines: string[] }[] = [
-    ...["--dry-run", "--dryRun", "--outdir x", "--outfile x", "--metafile"].map((flag) => ({
-      name: flag,
-      argv: flag.split(" "),
-      lines: [
-        `\`${flag.split(" ")[0]}\` is forge cf deploy's own: it builds the bundle it judges with it`,
-        "  for a build alone run `wrangler deploy --dry-run`",
-      ],
-    })),
-    {
-      name: "--cwd x",
-      argv: ["--cwd", "x"],
-      lines: ["`--cwd` moves wrangler away from the directory forge judges", "  run forge cf deploy from the Worker's directory"],
-    },
-    ...[["--no-bundle"], ["--bundle", "false"], ["--bundle=false"]].map((argv) => ({
-      name: argv.join(" "),
-      argv,
-      lines: [`\`${argv.join(" ")}\` uploads a file wrangler never bundles, so forge cannot see what it holds`, `  ${UNARMED_DETAIL}`],
-    })),
-    ...[["--define", "__FORGE_DEV__:true"], ["--define=__FORGE_DEV__:false"], ["--define", "A:1", "__FORGE_DEV__:true"]].map((argv) => ({
-      name: argv.join(" "),
-      argv,
-      lines: ["`--define` sets `__FORGE_DEV__`, which arms every development module", `  ${UNARMED_DETAIL}`],
-    })),
-    {
-      name: "a development alias",
-      argv: ["--alias", "x:./src/a.dev.ts"],
-      lines: ["`--alias x:./src/a.dev.ts` substitutes a development module", `  ${UNARMED_DETAIL}`],
-    },
-    {
-      name: "a development-only var",
-      argv: ["--var", "FORGE_DEV_ORIGINS:x"],
-      lines: ["`--var FORGE_DEV_ORIGINS` deploys the development-only binding `FORGE_DEV_ORIGINS`", `  ${UNARMED_DETAIL}`],
-    },
-    {
-      name: "assets under `.forge/`",
-      argv: ["--assets", ".forge/p"],
-      lines: ["`--assets .forge/p` uploads an armed artifact", `  ${UNARMED_DETAIL}`],
-    },
-    {
-      name: "a marked site",
-      argv: ["--site", "public"],
-      files: { [`public/${ARMED_MARKER}`]: "" },
-      lines: ["`--site public` uploads an armed artifact", `  ${UNARMED_DETAIL}`],
-    },
-    ...[
-      { file: "s.json", text: '{"FORGE_DEV_ORIGINS":"x"}' },
-      { file: "s.env", text: "FORGE_DEV_ORIGINS=x\n" },
-    ].map(({ file, text }) => ({
-      name: `a secrets file ${file}`,
-      argv: ["--secrets-file", file],
-      files: { [file]: text },
-      lines: [`\`--secrets-file ${file}\` uploads the development-only binding \`FORGE_DEV_ORIGINS\``, `  ${UNARMED_DETAIL}`],
-    })),
+  const cases: { name: string; files?: Record<string, string>; env?: string; lines: string[] }[] = [
     {
       name: "`forge-dev` in the shell",
-      argv: [],
       env: "workerd,forge-dev",
       lines: [
         "`WRANGLER_BUILD_CONDITIONS` carries `forge-dev`, so a deploy from this shell bundles every development module",
@@ -325,44 +363,32 @@ describe("forge cf deploy — refused before anything is spawned", () => {
     },
     {
       name: "`forge-dev` in `.env`",
-      argv: [],
       files: { ".env": "A=1\nWRANGLER_BUILD_CONDITIONS=workerd,forge-dev\n" },
       lines: [
         ".env:2: `.env` sets `WRANGLER_BUILD_CONDITIONS` with `forge-dev`, and wrangler loads it into every deploy",
-        "  wrangler reads `.env`, `.env.local` and `.env.<env>[.local]`, or each `--env-file`, into its own environment, so a deploy inherits the condition as it would an exported one",
-        "  drop `forge-dev` from it",
-      ],
-    },
-    {
-      name: "`forge-dev` in an `--env-file`",
-      argv: ["--env-file", "conf/x.env"],
-      files: { "conf/x.env": "WRANGLER_BUILD_CONDITIONS=forge-dev\n" },
-      lines: [
-        "conf/x.env:1: `conf/x.env` sets `WRANGLER_BUILD_CONDITIONS` with `forge-dev`, and wrangler loads it into every deploy",
-        "  wrangler reads `.env`, `.env.local` and `.env.<env>[.local]`, or each `--env-file`, into its own environment, so a deploy inherits the condition as it would an exported one",
+        "  wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
         "  drop `forge-dev` from it",
       ],
     },
     {
       name: "`__FORGE_DEV__` in the config's `define`",
-      argv: [],
       files: { "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", define: { __FORGE_DEV__: "true" } }) },
       lines: ["wrangler.jsonc: `define` sets `__FORGE_DEV__`, which arms every development module", `  ${UNARMED_DETAIL}`],
     },
   ];
 
-  for (const { name, argv, files, env, lines } of cases) {
+  for (const { name, files, env, lines } of cases) {
     it(`refuses ${name}`, async () => {
       if (files !== undefined) write(files);
       if (env !== undefined) process.env.WRANGLER_BUILD_CONDITIONS = env;
-      const { exits, err } = await run(["--", ...argv]);
+      const { exits, err } = await run([]);
       expect([exits, err, calls().length]).toEqual([[1], [...lines, refusal(1)], 0]);
     });
   }
 });
 
 describe("forge cf deploy — the config it judges", () => {
-  const refused: { name: string; files: Record<string, string>; drop?: boolean; argv?: string[]; lines: string[] }[] = [
+  const refused: { name: string; files: Record<string, string>; drop?: boolean; lines: string[] }[] = [
     {
       name: "a TOML config alone",
       drop: true,
@@ -375,7 +401,7 @@ describe("forge cf deploy — the config it judges", () => {
       files: {},
       lines: [
         "no `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` here, so there is no deploy config to judge",
-        "  run forge cf deploy from the Worker's directory, or name the config with `-- -c <path>`",
+        "  run it from the Worker's directory, or name the config with `--config <path>` where the command takes one",
       ],
     },
     {
@@ -386,14 +412,13 @@ describe("forge cf deploy — the config it judges", () => {
         "  delete it, or deploy the Worker's own config",
       ],
     },
-    { name: "a named config that is missing", files: {}, argv: ["-c", "nope.jsonc"], lines: ["`nope.jsonc` not found"] },
   ];
 
-  for (const { name, files, drop, argv, lines } of refused) {
+  for (const { name, files, drop, lines } of refused) {
     it(`refuses ${name} with nothing spawned`, async () => {
       if (drop === true) rmSync(join(root, "wrangler.jsonc"));
       write(files);
-      const { err } = await run(["--", ...(argv ?? [])]);
+      const { err } = await run([]);
       expect([err, calls().length]).toEqual([[...lines, refusal(1)], 0]);
     });
   }
@@ -402,12 +427,6 @@ describe("forge cf deploy — the config it judges", () => {
     write({ "wrangler.jsonc": "{ not json" });
     const { err } = await run([]);
     expect([err[0]?.startsWith("`wrangler.jsonc` is not parseable: "), err.at(-1), calls().length]).toEqual([true, refusal(1), 0]);
-  });
-
-  it("judges the config `-c` names", async () => {
-    write({ "other.jsonc": JSON.stringify({ name: "o", main: "src/index.ts", vars: { FORGE_DEV_ORIGINS: "x" } }) });
-    const { err } = await run(["--", "-c", "other.jsonc"]);
-    expect(err[0]).toBe("other.jsonc: `vars.FORGE_DEV_ORIGINS` deploys the development-only binding `FORGE_DEV_ORIGINS`");
   });
 
   it("prefers `wrangler.json` over `wrangler.jsonc`", async () => {
@@ -530,11 +549,11 @@ const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-tok
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 
 describe("forge cf deploy — the deployed secrets pre-check", () => {
-  /** Declares one root and one provided secret beside a config whose top level and `staging` blocks are settled. */
-  function declare(): void {
+  /** Declares one root and one provided secret at `module` beside a config whose top level and `staging` blocks are settled. */
+  function declare(module = "src/app/secrets.ts"): void {
     write({
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
-      "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+      [module]: `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
 import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
@@ -560,7 +579,7 @@ export default defineSecrets({
   it("refuses before the dry run spawns while the Worker lacks a declared secret, printing the steps", async () => {
     declare();
     const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
-    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
     expect([exits, calls(), sent, err.at(-1), err[0]?.split("\n").slice(-3)]).toEqual([
       [1],
       [],
@@ -568,16 +587,30 @@ export default defineSecrets({
       "Error: refused to deploy: 1 secret row above not ready, so wrangler built and uploaded nothing",
       [
         "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
-        "2. deploy with `forge cf deploy -- --env staging`",
+        "2. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
         "1 row stands between t-staging and a deploy, 1 of them a provided value only a person can set",
       ],
+    ]);
+  });
+
+  it("refuses outside Workers Builds before the secrets pre-check sends any request, and before any spawn", async () => {
+    declare();
+    delete process.env.WORKERS_CI;
+    const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, sent, calls(), err[0], err.at(-1)]).toEqual([
+      [1],
+      [],
+      [],
+      "`forge cf deploy` uploads only as a Workers Builds command (WORKERS_CI=1), and this process is not one",
+      refusal(1),
     ]);
   });
 
   it("refuses on a missing slot too, which the chain's --check lets through to sync", async () => {
     declare();
     const { fetch } = cloudflare(["APP_KEY_A", "API_KEY"]);
-    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
     expect([exits, calls(), err.at(-1)]).toEqual([
       [1],
       [],
@@ -588,7 +621,14 @@ export default defineSecrets({
   it("deploys once every declared secret is set, a provided one counting though unverified", async () => {
     declare();
     const { fetch } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
-    const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, err, calls().map((args) => args[0] === "deploy" && !args.includes("--dry-run"))]).toEqual([[], [], [false, true]]);
+  });
+
+  it("deploys beside a stale name and a stale key ring no declaration holds, which it reports and never waits on", async () => {
+    declare();
+    const { fetch } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY", "OLD_KEY", "APP_KEY_RING"]);
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
     expect([exits, err, calls().map((args) => args[0] === "deploy" && !args.includes("--dry-run"))]).toEqual([[], [], [false, true]]);
   });
 
@@ -644,7 +684,7 @@ export default defineSecrets({
     it("checks the secrets in the one account the token reaches, then deploys", async () => {
       declare();
       const { fetch, sent } = oneAccount(READY);
-      const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
+      const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
       expect([exits, err, sent.toSorted(), calls().length]).toEqual([
         [],
         [],
@@ -669,7 +709,7 @@ export default defineSecrets({
         }),
       });
       const { fetch, sent } = oneAccount(READY);
-      const { exits } = await run(["--", "--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
+      const { exits } = await run(["--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
       expect([exits, sent]).toEqual([[], [`GET ${API}/accounts/acct-config/workers/scripts/t-staging/secrets`]]);
     });
   });
@@ -678,6 +718,36 @@ export default defineSecrets({
     const { fetch, sent } = cloudflare([]);
     const { exits } = await run([], deployWith({ fetch, env: {} }));
     expect([exits, sent, calls().length]).toEqual([[], [], 2]);
+  });
+
+  it("checks against the declaration --secrets names, which the default path never finds", async () => {
+    declare("src/secrets.ts");
+    const named = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
+    const refused = await run(["--secrets", "src/secrets.ts", "--env", "staging"], deployWith({ fetch: named.fetch, env: READ_ENV }));
+    const refusedSpawns = calls();
+    const unnamed = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
+    const deployed = await run(["--env", "staging"], deployWith({ fetch: unnamed.fetch, env: READ_ENV }));
+    expect([refused.exits, refusedSpawns, named.sent, refused.err.at(-1), deployed.exits, unnamed.sent, calls().length]).toEqual([
+      [1],
+      [],
+      [`GET ${SCRIPTS}/t-staging/secrets`],
+      "Error: refused to deploy: 1 secret row above not ready, so wrangler built and uploaded nothing",
+      [],
+      [],
+      2,
+    ]);
+  });
+
+  it("refuses a --secrets module that does not exist before any request or spawn, never falling back to the default declaration", async () => {
+    declare();
+    const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    const { exits, err } = await run(["--secrets", "src/missing.ts"], deployWith({ fetch, env: READ_ENV }));
+    expect([exits, calls(), sent, err]).toEqual([
+      [1],
+      [],
+      [],
+      ["Error: No secrets declaration at `src/missing.ts` — --secrets names a module that does not exist."],
+    ]);
   });
 });
 
@@ -690,11 +760,11 @@ describe("forge cf upload and forge cf preview — the same secrets pre-check", 
   const TOKEN = "read-token-never-printed";
   const PROVIDED_VALUE = "sk-live-never-printed";
 
-  /** Declares one root and one provided secret, with a local value for the provided one, beside a config every verb accepts. */
-  function declare(): void {
+  /** Declares one root and one provided secret at `module`, with a local value for the provided one, beside a config every verb accepts. */
+  function declare(module = "src/app/secrets.ts"): void {
     write({
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
-      "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+      [module]: `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
 import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
 export default defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
@@ -723,7 +793,7 @@ export default defineSecrets({
     it(`forge cf ${word} refuses before wrangler spawns while the Worker lacks a declared secret, printing no value`, async () => {
       declare();
       const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B"]);
-      const { exits, out, err } = await run(["--", "--env", "staging"], using({ fetch, env: ENV }));
+      const { exits, out, err } = await run(["--env", "staging"], using({ fetch, env: ENV }));
       const printed = [...out, ...err].join("\n");
       expect([exits, calls(), sent, err.at(-1), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
         [1],
@@ -738,7 +808,7 @@ export default defineSecrets({
     it(`forge cf ${word} spawns wrangler once every declared secret is set, printing no value`, async () => {
       declare();
       const { fetch, sent } = cloudflare(READY);
-      const { exits, out, err } = await run(["--", "--env", "staging"], using({ fetch, env: ENV }));
+      const { exits, out, err } = await run(["--env", "staging"], using({ fetch, env: ENV }));
       const printed = [...out, ...err].join("\n");
       expect([exits, err, sent, calls()[1]?.slice(0, published.length), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
         [],
@@ -750,6 +820,13 @@ export default defineSecrets({
       ]);
     });
 
+    it(`forge cf ${word} spawns wrangler beside a stale name and a stale key ring no declaration holds`, async () => {
+      declare();
+      const { fetch } = cloudflare([...READY, "OLD_KEY", "APP_KEY_RING"]);
+      const { exits, err } = await run(["--env", "staging"], using({ fetch, env: ENV }));
+      expect([exits, err, calls()[1]?.slice(0, published.length)]).toEqual([[], [], published]);
+    });
+
     it(`forge cf ${word} checks the Worker CLOUDFLARE_ENV selects when no --env is passed, and the top level when none is`, async () => {
       declare();
       const selected = cloudflare(READY);
@@ -759,10 +836,10 @@ export default defineSecrets({
       expect([selected.sent, top.sent]).toEqual([[`${SCRIPTS}/t-staging/secrets`], [`${SCRIPTS}/t/secrets`]]);
     });
 
-    it(`forge cf ${word} prefers -e over CLOUDFLARE_ENV`, async () => {
+    it(`forge cf ${word} prefers --env over CLOUDFLARE_ENV`, async () => {
       declare();
       const { fetch, sent } = cloudflare(READY);
-      await run(["--", "-e", "staging"], using({ fetch, env: { ...ENV, CLOUDFLARE_ENV: "production" } }));
+      await run(["--env", "staging"], using({ fetch, env: { ...ENV, CLOUDFLARE_ENV: "production" } }));
       expect(sent).toEqual([`${SCRIPTS}/t-staging/secrets`]);
     });
 
@@ -772,62 +849,212 @@ export default defineSecrets({
       const { exits } = await run([], using({ fetch, env: {} }));
       expect([exits, sent, calls().length]).toEqual([[], [], 2]);
     });
+
+    it(`forge cf ${word} checks against the declaration --secrets names`, async () => {
+      declare("src/secrets.ts");
+      const { fetch, sent } = cloudflare(READY);
+      const { exits } = await run(["--secrets", "src/secrets.ts"], using({ fetch, env: ENV }));
+      expect([exits, sent, calls().length]).toEqual([[], [`${SCRIPTS}/t/secrets`], 2]);
+    });
   }
 });
 
-describe("parseDeployArgs", () => {
-  it("reads array flags greedily, string flags once, and stops at a literal `--`", () => {
-    const parsed = parseDeployArgs([
-      "--define",
-      "A:1",
-      "B:2",
-      "--alias=x:y",
-      "-c",
-      "a.jsonc",
-      "--config=b.jsonc",
-      "-e",
-      "prod",
-      "--",
-      "--var",
-      "Z:1",
-    ]);
-    expect([parsed.defines, parsed.aliases, parsed.config, parsed.env, parsed.vars]).toEqual([["A:1", "B:2"], ["x:y"], "b.jsonc", "prod", []]);
+/** A config every verb accepts, declaring one root and one provided secret beside it, so a run that got as far as the pre-check would read Cloudflare. */
+function declareForEveryVerb(): void {
+  write({
+    "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
+    "src/app/secrets.ts": `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+export default defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.string() },
+});
+`,
   });
+}
 
-  it("reads camel-cased flags as wrangler does, and a boolean's explicit value", () => {
-    expect(parseDeployArgs(["--envFile", "a.env", "--secretsFile", "s.json", "--minify", "true", "--bundle", "true"])).toMatchObject({
-      envFiles: ["a.env"],
-      secretsFiles: ["s.json"],
-      owned: [],
+/** A Cloudflare holding every declared secret on every Worker, recording each request. */
+function readyCloudflare(): { fetch: typeof globalThis.fetch; sent: string[] } {
+  const sent: string[] = [];
+  const fetch = (async (input: string | URL | Request) => {
+    sent.push(String(input));
+    return Response.json({
+      success: true,
+      errors: [],
+      messages: [],
+      result: ["APP_KEY_A", "APP_KEY_B", "API_KEY"].map((name) => ({ name, type: "secret_text" })),
     });
-  });
+  }) as typeof globalThis.fetch;
+  return { fetch, sent };
+}
+
+const VERBS = [
+  { word: "deploy", create: createDeployCommand },
+  { word: "upload", create: createUploadCommand },
+  { word: "preview", create: createPreviewCommand },
+] as const;
+
+type Verb = (typeof VERBS)[number]["word"];
+
+const withRemote = (create: (typeof VERBS)[number]["create"], fetch: typeof globalThis.fetch) => (spawnFn?: SpawnSync, cwd?: string) =>
+  create(spawnFn, cwd, { fetch, env: READ_ENV });
+
+describe("each deploy verb — never reads `.forge/settings.json`", () => {
+  const planted = [
+    { name: "a settings file that is not JSON", text: "{ not json" },
+    { name: "a settings file naming an env and a secret var", text: JSON.stringify({ dev: { env: "x", vars: { APP_KEY_A: "v" } } }) },
+  ];
+  const published: Record<Verb, string[]> = { deploy: ["deploy"], upload: ["versions", "upload"], preview: ["preview"] };
+
+  for (const { word, create } of VERBS) {
+    for (const { name, text } of planted) {
+      it(`forge cf ${word} runs as without it beside ${name}`, async () => {
+        write({ ...config({ previews: {} }), ".forge/settings.json": text });
+        const { exits, err } = await run([], create);
+        expect([exits, err, calls()]).toEqual([[], [], [dryRun(), published[word]]]);
+      });
+    }
+  }
 });
 
-describe("withoutPreviewFlags", () => {
-  it("drops `--name`, `--worker-name`, `--json` and `--ignore-base-config` in every spelling, and keeps the rest", () => {
-    expect(
-      withoutPreviewFlags([
-        "--name",
-        "a",
-        "--name=b",
-        "--workerName",
-        "w",
-        "--json",
-        "--no-json",
-        "--ignoreBaseConfig",
-        "true",
-        "--ignore-base-config=false",
-        "-e",
-        "x",
-      ]),
-    ).toEqual(["-e", "x"]);
-  });
+describe("each deploy verb — the flags it takes", () => {
+  const everyVerb = [
+    "--name x",
+    "--worker-name x",
+    "--var A:1",
+    "--define A:1",
+    "--alias a:b",
+    "--assets d",
+    "--site d",
+    "--secrets-file s.json",
+    "--env-file e",
+    "--dry-run",
+    "--outdir x",
+    "--metafile x",
+    "--no-bundle",
+    "--bundle false",
+    "--cwd x",
+    "-e prod",
+    "-c x",
+    "--port 1",
+    "--with x",
+    "--fixtures",
+    "--tests",
+  ];
+  const rows: { word: Verb; argv: string }[] = [
+    ...VERBS.flatMap(({ word }) => everyVerb.map((argv) => ({ word, argv }))),
+    ...(["deploy", "preview"] as const).flatMap((word) => ["--config x", "--preview-alias x"].map((argv) => ({ word, argv }))),
+    ...(["deploy", "upload"] as const).map((word) => ({ word, argv: "--preview-name x" })),
+  ];
+
+  for (const { word, argv } of rows) {
+    it(`forge cf ${word} refuses \`${argv}\` before any request or spawn`, async () => {
+      declareForEveryVerb();
+      const { fetch, sent } = readyCloudflare();
+      const create = VERBS.find((verb) => verb.word === word)?.create ?? createDeployCommand;
+      const flag = argv.split(" ")[0] ?? "";
+      const { exits, err } = await run(argv.split(" "), withRemote(create, fetch));
+      expect([exits, err.length, err[0]?.startsWith(`Error: Unknown flag: ${flag}.`), calls(), sent]).toEqual([[1], 1, true, [], []]);
+    });
+  }
+
+  for (const { word, create } of VERBS) {
+    const cases = [
+      { argv: ["--", "--env", "prod"], got: 2 },
+      { argv: ["src/index.ts"], got: 1 },
+      { argv: ["--check", "--", "--var", "FORGE_DEV_ORIGINS:x"], got: 2 },
+    ];
+    for (const { argv, got } of cases) {
+      it(`forge cf ${word} refuses \`${argv.join(" ")}\` as arguments before any request or spawn`, async () => {
+        declareForEveryVerb();
+        const { fetch, sent } = readyCloudflare();
+        const { exits, err } = await run(argv, withRemote(create, fetch));
+        expect([exits, err, calls(), sent]).toEqual([[1], [`Error: Command "${word}" takes no arguments, got ${got}`], [], []]);
+      });
+    }
+  }
+
+  for (const { word, create } of VERBS) {
+    it(`forge cf ${word} runs with its own flags once the same app is ready`, async () => {
+      declareForEveryVerb();
+      const { fetch, sent } = readyCloudflare();
+      const { exits, err } = await run(["--env", "staging"], withRemote(create, fetch));
+      expect([exits, err, calls().length, sent]).toEqual([[], [], 2, [`${SCRIPTS}/t-staging/secrets`]]);
+    });
+  }
 });
 
-describe("withoutPreviewAlias", () => {
-  it("drops every spelling of `--preview-alias` and keeps the rest", () => {
-    expect(
-      withoutPreviewAlias(["-e", "x", "--preview-alias", "a", "--previewAlias=b", "--preview-alias=c", "--previewAlias", "d", "--minify"]),
-    ).toEqual(["-e", "x", "--minify"]);
+describe("each deploy verb — WRANGLER_CI_OVERRIDE_NAME", () => {
+  const DETAIL =
+    "  Workers Builds sets it to the Worker the build is connected to: rename the config's Worker or reconnect the build, so the Worker wrangler uploads is the one forge judged and checked";
+  const elsewhere = (override: string, worker: string): string =>
+    `wrangler.jsonc: \`WRANGLER_CI_OVERRIDE_NAME\` names the Worker \`${override}\`, but the config deploys \`${worker}\`, and wrangler would upload to \`${override}\` in its place`;
+
+  for (const override of ["t", ""]) {
+    it(`deploys under an override of ${JSON.stringify(override)}`, async () => {
+      process.env.WRANGLER_CI_OVERRIDE_NAME = override;
+      const { exits, err } = await run([]);
+      expect([exits, err, calls().length]).toEqual([[], [], 2]);
+    });
+  }
+
+  it("refuses an override naming another Worker before any request or spawn", async () => {
+    declareForEveryVerb();
+    process.env.WRANGLER_CI_OVERRIDE_NAME = "other";
+    const { fetch, sent } = readyCloudflare();
+    const { exits, err } = await run([], withRemote(createDeployCommand, fetch));
+    expect([exits, err, calls(), sent]).toEqual([[1], [elsewhere("other", "t"), DETAIL, refusal(1)], [], []]);
   });
+
+  it("matches the override against the selected environment's Worker", async () => {
+    write(config({ env: { staging: {} } }));
+    process.env.WRANGLER_CI_OVERRIDE_NAME = "t-staging";
+    const matched = await run(["--env", "staging"]);
+    const matchedSpawns = calls().length;
+    spawn.mockClear();
+    process.env.WRANGLER_CI_OVERRIDE_NAME = "t";
+    const refused = await run(["--env", "staging"]);
+    expect([matched.exits, matchedSpawns, refused.exits, refused.err, calls()]).toEqual([
+      [],
+      2,
+      [1],
+      [elsewhere("t", "t-staging"), DETAIL, refusal(1)],
+      [],
+    ]);
+  });
+
+  it("matches the override against the Worker CLOUDFLARE_ENV selects", async () => {
+    write(config({ env: { staging: {} } }));
+    process.env.CLOUDFLARE_ENV = "staging";
+    process.env.WRANGLER_CI_OVERRIDE_NAME = "t";
+    const { exits, err } = await run([]);
+    expect([exits, err, calls()]).toEqual([[1], [elsewhere("t", "t-staging"), DETAIL, refusal(1)], []]);
+  });
+
+  it("refuses an override it cannot match, since the config declares no such environment", async () => {
+    write(config({ env: { staging: {} } }));
+    process.env.WRANGLER_CI_OVERRIDE_NAME = "x";
+    const { exits, err } = await run(["--env", "nope"]);
+    expect([exits, err, calls()]).toEqual([
+      [1],
+      [
+        "wrangler.jsonc: `WRANGLER_CI_OVERRIDE_NAME` names the Worker `x`, but the config declares no environment `nope` to match it against",
+        DETAIL,
+        refusal(1),
+      ],
+      [],
+    ]);
+  });
+
+  for (const { word, create } of [
+    { word: "upload", create: createUploadCommand },
+    { word: "preview", create: createPreviewCommand },
+  ]) {
+    it(`forge cf ${word} refuses an override naming another Worker`, async () => {
+      write(config({ previews: {} }));
+      process.env.WRANGLER_CI_OVERRIDE_NAME = "other";
+      const { exits, err } = await run([], create);
+      expect([exits, err, calls()]).toEqual([[1], [elsewhere("other", "t"), DETAIL, refusal(1, word)], []]);
+    });
+  }
 });

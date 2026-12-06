@@ -50,7 +50,7 @@ describe("detectStraySecretFiles", () => {
     {
       name: "flags a .env line holding a root's slot",
       files: { ".env": "APP_KEY_B=slot-value\n" },
-      expected: [{ file: ".env", key: "APP_KEY_B", reason: "env-holds-secret" }],
+      expected: [{ file: ".env", key: "APP_KEY_B", reason: "env-holds-slot" }],
     },
     {
       name: "flags a .env.local line holding a provided secret",
@@ -71,14 +71,35 @@ describe("detectStraySecretFiles", () => {
       name: "flags each offending line of a .env and passes the rest",
       files: { ".env": "UNRELATED=1\nAPP_KEY_A=slot-value\nMODE=dev\n" },
       expected: [
-        { file: ".env", key: "APP_KEY_A", reason: "env-holds-secret" },
+        { file: ".env", key: "APP_KEY_A", reason: "env-holds-slot" },
         { file: ".env", key: "MODE", reason: "env-holds-var" },
       ],
     },
     { name: "passes a .env holding only keys neither declared nor a var", files: { ".env": "DATABASE_URL=postgres://x\nDEBUG=1\n" }, expected: [] },
     { name: "passes a .env line naming a selector the config does not set", files: { ".env": "APP_KEY_ACTIVE=B\n" }, expected: [] },
     { name: "passes a directory with no secret file", files: { "wrangler.jsonc": "{}", "README.md": "API_TOKEN=x\n" }, expected: [] },
-    { name: "passes a file merely named like .dev.vars", files: { ".dev.varsity": "API_TOKEN=x\n", "dev.vars": "API_TOKEN=x\n" }, expected: [] },
+    { name: "passes a file merely named like .dev.vars", files: { ".dev.varsity": "API_TOKEN=x\n" }, expected: [] },
+    { name: "passes an upper-case file merely named like .dev.vars", files: { ".DEV.VARSITY": "API_TOKEN=x\n" }, expected: [] },
+    { name: "passes dev.vars without its leading dot", files: { "dev.vars": "API_TOKEN=x\n" }, expected: [] },
+    { name: "flags an upper-case .DEV.VARS", files: { ".DEV.VARS": "" }, expected: [{ file: ".DEV.VARS", key: null, reason: "dev-vars" }] },
+    {
+      name: "flags a mixed-case environment's .Dev.Vars.Staging",
+      files: { ".Dev.Vars.Staging": "MODE=x\n" },
+      expected: [{ file: ".Dev.Vars.Staging", key: null, reason: "dev-vars" }],
+    },
+    {
+      name: "flags an upper-case .SECRETS.LOCAL.JSON",
+      files: { ".SECRETS.LOCAL.JSON": "{}" },
+      expected: [{ file: ".SECRETS.LOCAL.JSON", key: null, reason: "secrets-local-json" }],
+    },
+    {
+      name: "flags each declared line of an upper-case .ENV.LOCAL, a provided secret apart from a root's slot",
+      files: { ".ENV.LOCAL": "API_TOKEN=x\nAPP_KEY_B=y\n" },
+      expected: [
+        { file: ".ENV.LOCAL", key: "API_TOKEN", reason: "env-holds-secret" },
+        { file: ".ENV.LOCAL", key: "APP_KEY_B", reason: "env-holds-slot" },
+      ],
+    },
     {
       name: "reports every stray file in name order",
       files: { ".secrets.local.json": "{}", ".env": "API_TOKEN=x\n", ".dev.vars": "" },

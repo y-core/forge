@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
 import { WRANGLER_CONDITIONS } from "../../cf/dev/conditions";
-import type { PackageImports } from "./types";
+import type { ExportsMap, PackageImports } from "./types";
 
 const DEPLOY_CONDITIONS: ReadonlySet<string> = new Set([...WRANGLER_CONDITIONS, "import", "default"]);
 
@@ -23,6 +23,38 @@ export function readPackageImports(root: string): PackageImports {
     const manifest: unknown = JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8"));
     if (!isConditions(manifest)) return {};
     return isConditions(manifest.imports) ? manifest.imports : {};
+  } catch {
+    return {};
+  }
+}
+
+function exportsEntry(value: unknown): ExportsMap[string] | undefined {
+  if (typeof value === "string") return value;
+  if (!isConditions(value)) return undefined;
+  const entry: Exclude<ExportsMap[string], string> = {};
+  for (const condition of ["import", "types", "workerd", "bun", "node"] as const) {
+    const target = value[condition];
+    if (typeof target === "string") entry[condition] = target;
+  }
+  return entry;
+}
+
+/** The `name` and string-valued `exports` of `<root>/package.json`, each absent when the manifest is absent, unreadable or lacks it; a bare string `exports` is the `.` subpath. @internal */
+export function readPackageSelf(root: string): { name?: string; exports?: ExportsMap } {
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8"));
+    if (!isConditions(manifest)) return {};
+    const name = typeof manifest.name === "string" ? manifest.name : undefined;
+    const raw = typeof manifest.exports === "string" ? { ".": manifest.exports } : manifest.exports;
+    const exports = isConditions(raw)
+      ? Object.fromEntries(
+          Object.entries(raw).flatMap(([key, value]) => {
+            const entry = exportsEntry(value);
+            return key.startsWith(".") && entry !== undefined ? [[key, entry]] : [];
+          }),
+        )
+      : undefined;
+    return { ...(name === undefined ? {} : { name }), ...(exports === undefined ? {} : { exports }) };
   } catch {
     return {};
   }

@@ -209,37 +209,80 @@ describe("restTransfer() — the target", () => {
   });
 
   const LISTED = () => Response.json({ success: true, errors: [], result: [{ uuid: "uuid-existing", name: "app-db-restore" }] });
+  const SOURCE_URL = "https://api.cloudflare.com/client/v4/accounts/acct/d1/database/db%2F1";
+  const source = (jurisdiction?: string | null) =>
+    exportReply({ uuid: "db/1", name: "app-db", ...(jurisdiction === undefined ? {} : { jurisdiction }) });
+  const isSource = (url: string) => url === SOURCE_URL;
 
   it("refuses a 4xx create without listing, even where one database of that name exists", async () => {
-    const { transfer, calls } = wire((_url, init) => (init?.method === "POST" ? new Response("{}", { status: 409 }) : LISTED()));
+    const { transfer, calls } = wire((url, init) =>
+      isSource(url) ? source() : init?.method === "POST" ? new Response("{}", { status: 409 }) : LISTED(),
+    );
     const error = await failure(transfer.openTarget({ fresh: "app-db-restore" }));
 
-    expect([error.message.includes("HTTP 409"), calls.map((call) => call.init?.method)]).toEqual([true, ["POST"]]);
+    expect([error.message.includes("HTTP 409"), calls.map((call) => call.init?.method)]).toEqual([true, ["GET", "POST"]]);
   });
 
   it("adopts the one database of that name a create whose reply was lost already made", async () => {
     for (const create of [() => Promise.reject(new Error("reset")), () => new Response("{}", { status: 502 })]) {
-      const { transfer, calls } = wire((_url, init) => (init?.method === "POST" ? create() : LISTED()));
+      const { transfer, calls } = wire((url, init) => (isSource(url) ? source() : init?.method === "POST" ? create() : LISTED()));
       expect(await transfer.openTarget({ fresh: "app-db-restore" })).toEqual({ databaseId: "uuid-existing", name: "app-db-restore" });
-      expect(calls.map((call) => call.init?.method)).toEqual(["POST", "GET"]);
+      expect(calls.map((call) => call.init?.method)).toEqual(["GET", "POST", "GET"]);
     }
   });
 
   it("creates a fresh target by posting its name to the account's databases, answering the id D1 assigns", async () => {
-    const { transfer, calls } = wire(() => exportReply({ uuid: "uuid-new", name: "app-db-restore" }));
-    expect(await transfer.openTarget({ fresh: "app-db-restore" })).toEqual({ databaseId: "uuid-new", name: "app-db-restore" });
-    expect([calls[0]?.url, calls[0]?.init?.method, JSON.parse(String(calls[0]?.init?.body))]).toEqual([
-      "https://api.cloudflare.com/client/v4/accounts/acct/d1/database",
-      "POST",
-      { name: "app-db-restore" },
+    for (const jurisdiction of [undefined, null]) {
+      const { transfer, calls } = wire((url) => (isSource(url) ? source(jurisdiction) : exportReply({ uuid: "uuid-new", name: "app-db-restore" })));
+      expect(await transfer.openTarget({ fresh: "app-db-restore" })).toEqual({ databaseId: "uuid-new", name: "app-db-restore" });
+      expect([calls[1]?.url, calls[1]?.init?.method, JSON.parse(String(calls[1]?.init?.body))]).toEqual([
+        "https://api.cloudflare.com/client/v4/accounts/acct/d1/database",
+        "POST",
+        { name: "app-db-restore" },
+      ]);
+    }
+  });
+
+  it("creates a fresh target in the jurisdiction of the binding's database, passing one D1 adds later through as read", async () => {
+    for (const jurisdiction of ["eu", "fedramp", "apac"]) {
+      const { transfer, calls } = wire((url) => (isSource(url) ? source(jurisdiction) : exportReply({ uuid: "uuid-new", name: "app-db-restore" })));
+      await transfer.openTarget({ fresh: "app-db-restore" });
+      expect([calls[0]?.url, calls[0]?.init?.method]).toEqual([SOURCE_URL, "GET"]);
+      expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ name: "app-db-restore", jurisdiction });
+    }
+  });
+
+  it("refuses a fresh target, creating nothing, when the binding's database is gone, naming the standby route", async () => {
+    const { transfer, calls } = wire(() => new Response("{}", { status: 404 }));
+    const error = await failure(transfer.openTarget({ fresh: "app-db-restore" }));
+
+    expect([error.kind, error.message.includes("--into standby:<id>"), calls.map((call) => call.init?.method)]).toEqual([
+      "external",
+      true,
+      ["GET"],
     ]);
+  });
+
+  it("refuses a fresh target, creating nothing, when the binding's database cannot be read, naming the token's permission", async () => {
+    const { transfer, calls } = wire(() => new Response("{}", { status: 403 }));
+    const error = await failure(transfer.openTarget({ fresh: "app-db-restore" }));
+
+    expect([error.message.startsWith("the D1 database get request failed: HTTP 403"), error.message.includes(D1_WRITE_PERMISSION)]).toEqual([
+      true,
+      true,
+    ]);
+    expect(calls.map((call) => call.init?.method)).toEqual(["GET"]);
   });
 
   it("looks a lost create up by its encoded name, and refuses it unless exactly one database answers to that name", async () => {
     const one = { uuid: "uuid-1", name: "app&db" };
     for (const listed of [[], [one, { uuid: "uuid-2", name: "app&db" }], [{ uuid: "uuid-3", name: "app&db-other" }]]) {
-      const { transfer, calls } = wire((_url, init) =>
-        init?.method === "POST" ? new Response("{}", { status: 502 }) : Response.json({ success: true, errors: [], result: listed }),
+      const { transfer, calls } = wire((url, init) =>
+        isSource(url)
+          ? source()
+          : init?.method === "POST"
+            ? new Response("{}", { status: 502 })
+            : Response.json({ success: true, errors: [], result: listed }),
       );
       const error = await failure(transfer.openTarget({ fresh: "app&db" }));
       expect([error.kind, error.message.startsWith("the D1 database create request failed: "), error.message.includes("HTTP 502")]).toEqual([
@@ -247,7 +290,7 @@ describe("restTransfer() — the target", () => {
         true,
         true,
       ]);
-      expect(new URL(calls[1]?.url ?? "").searchParams.get("name")).toBe("app&db");
+      expect(new URL(calls[2]?.url ?? "").searchParams.get("name")).toBe("app&db");
     }
   });
 });

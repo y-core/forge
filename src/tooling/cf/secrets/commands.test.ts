@@ -299,7 +299,9 @@ describe("forge cf secret status --env — a deployed Worker", () => {
     { case: "a provided value missing", names: ["APP_KEY_A", "APP_KEY_B"], argv: [], exits: [1] },
     { case: "no Worker yet", names: null, argv: [], exits: [1] },
     { case: "--check with only slots missing, which sync fixes", names: ["TURNSTILE_SECRET_KEY"], argv: ["--check"], exits: [] },
-    { case: "--check with a stale name, which sync fixes", names: [...ALL, "OLD_KEY"], argv: ["--check"], exits: [] },
+    { case: "a stale name, kept and blocking nothing", names: [...ALL, "OLD_KEY"], argv: [], exits: [] },
+    { case: "a stale key ring, kept and blocking nothing", names: [...ALL, "APP_KEY_RING"], argv: [], exits: [] },
+    { case: "--check with a stale name, which blocks nothing", names: [...ALL, "OLD_KEY"], argv: ["--check"], exits: [] },
     { case: "--check with a provided value missing", names: ["APP_KEY_A", "APP_KEY_B"], argv: ["--check"], exits: [1] },
     { case: "--check on a Worker that does not exist yet", names: null, argv: ["--check"], exits: [1] },
   ];
@@ -316,7 +318,10 @@ describe("forge cf secret status --env — a deployed Worker", () => {
     const { exits, out } = await runStatus(deployedApp(), ["--env", "staging"], { fetch, env: READ_ENV });
     expect([exits, out.join("\n").split("\n").slice(-2)]).toEqual([
       [],
-      ["1. deploy with `forge cf deploy -- --env staging`", "ready: every declared secret is set on app-staging"],
+      [
+        "1. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
+        "ready: every declared secret is set on app-staging",
+      ],
     ]);
   });
 
@@ -327,10 +332,22 @@ describe("forge cf secret status --env — a deployed Worker", () => {
       [
         "1. TURNSTILE_SECRET_KEY — source: the Turnstile widget's settings page; then run `forge cf secret set TURNSTILE_SECRET_KEY --env staging` on the host or in the dashboard, never in a workspace; this drafts the Worker, which does not exist yet",
         "2. run `forge cf sync --env staging --commit`",
-        "3. deploy with `forge cf deploy -- --env staging`",
+        "3. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
         "3 rows stand between app-staging and a deploy, 1 of them a provided value only a person can set",
       ],
       [],
+    ]);
+  });
+
+  it("prints the ready verdict on a Worker holding a stale name, naming the deploy step alone", async () => {
+    const { fetch } = cloudflare([...ALL, "OLD_KEY"]);
+    const { exits, out } = await runStatus(deployedApp(), ["--env", "staging"], { fetch, env: READ_ENV });
+    expect([exits, out.join("\n").split("\n").slice(-2)]).toEqual([
+      [],
+      [
+        "1. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
+        "ready: every declared secret is set on app-staging",
+      ],
     ]);
   });
 
@@ -350,7 +367,7 @@ describe("forge cf secret status --env — a deployed Worker", () => {
     ]);
   });
 
-  it("--json prints the same rows the table renders, with no value or token", async () => {
+  it("--json prints the same rows the table renders, a stale name not counted remaining, with no value or token", async () => {
     const { fetch } = cloudflare(["APP_KEY_A", "OLD_KEY"]);
     const app = deployedApp();
     const json = await runStatus(app, ["--env", "staging", "--json"], { fetch, env: READ_ENV });
@@ -372,7 +389,7 @@ describe("forge cf secret status --env — a deployed Worker", () => {
         ["TURNSTILE_SECRET_KEY", "provided", "missing"],
         ["OLD_KEY", "deployed", "stale"],
       ],
-      [3, 1],
+      [2, 1],
       [renderSecretStatus(parsed, { style: PLAIN, width: terminalWidth() })],
       [],
     ]);

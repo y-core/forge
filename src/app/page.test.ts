@@ -144,6 +144,57 @@ describe("definePage", () => {
     expect(res.headers.get("cache-control")).toBe("private, max-age=10");
   });
 
+  // One URL answers both a full page and an htmx fragment, so a cached answer must be keyed on the
+  // two request headers that choose between them. The http namespace's Vary lowercases each name.
+  for (const { name, own, expected } of [
+    { name: "a response stating no Vary", own: {}, expected: "hx-request, hx-request-type" },
+    {
+      name: "a response's own Vary, merged rather than replaced",
+      own: { vary: "Accept-Encoding" },
+      expected: "accept-encoding, hx-request, hx-request-type",
+    },
+    {
+      name: "a response that already names one of them, without repeating it",
+      own: { vary: "HX-Request" },
+      expected: "hx-request, hx-request-type",
+    },
+    { name: "a response that varies on everything, left as it is", own: { vary: "*" }, expected: "*" },
+  ]) {
+    it(`keys a cached page on the htmx request headers for ${name}`, async () => {
+      const app = makeApp(definePage(PAGE_ROUTE, { cache: { maxAge: 300 }, view: () => new Response("ok", { headers: own }) }));
+
+      const res = await app.request("/test");
+      expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
+        cacheControl: "private, max-age=300",
+        vary: expected,
+      });
+    });
+  }
+
+  it("adds no Vary to a page that states no cache", async () => {
+    const app = makeApp(definePage(PAGE_ROUTE, { view: () => new Response("ok") }));
+
+    const res = await app.request("/test");
+    expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({ cacheControl: null, vary: null });
+  });
+
+  it("adds no Vary to a response that states its own cache-control, since it owns its caching", async () => {
+    const app = makeApp(
+      definePage(PAGE_ROUTE, {
+        cache: { maxAge: 300 },
+        loader: () => new Response("refused", { status: 403, headers: { "cache-control": "no-store" } }),
+        view: () => new Response("ok"),
+      }),
+    );
+
+    const res = await app.request("/test");
+    expect({ status: res.status, cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
+      status: 403,
+      cacheControl: "no-store",
+      vary: null,
+    });
+  });
+
   it("refuses a pipeline option stated without a schema", () => {
     expect(() => definePage(PAGE_ROUTE, { turnstile: TURNSTILE_OPTIONS, view: () => new Response("ok") } as never)).toThrow(
       "definePage: `turnstile` requires `schema` — a submission-pipeline option without a schema is ignored.",

@@ -14,3 +14,16 @@ export class AuthStoreError extends Error {
     this.constraint = options?.constraint;
   }
 }
+
+// A provider's message routinely echoes the recipient address, and a stack can carry it too, so a failure
+// from a consumer-supplied notifier or store is logged by its kind alone.
+/** Reduces any thrown or returned failure to `{ type }` — its constructor name, or `typeof` for a non-`Error` — never throwing. @internal */
+export function summarizeAuthFailure(error: unknown): { type: string } {
+  if (!(error instanceof Error)) return { type: typeof error };
+  try {
+    const name: unknown = error.constructor?.name;
+    return { type: typeof name === "string" && name.length > 0 ? name : "Error" };
+  } catch {
+    return { type: "Error" };
+  }
+}

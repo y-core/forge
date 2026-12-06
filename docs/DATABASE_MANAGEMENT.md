@@ -568,7 +568,8 @@ which no analysis could make for them.
 ### 9c. Recovering from a torn deploy
 
 **A failed apply** stops the command at the migrate, so nothing was deployed (§9a). **A `forge cf deploy` that fails after the migrate
-succeeded** leaves the new schema under the previous Worker, which §9b keeps safe, so the same command finishes the deploy unchanged. The recovery
+succeeded** leaves the new schema under the previous Worker, which §9b keeps safe, so the next Workers Builds run of the same command finishes
+the deploy unchanged. The recovery
 steps for each case are in the README's [Wiring it into scripts and CI][db-readme-ci].
 
 [bt-1c]: ./BUILD_TOOLING.md#1c-errors-carry-a-kind-not-an-exit-code

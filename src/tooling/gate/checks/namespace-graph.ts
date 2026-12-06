@@ -6,6 +6,7 @@ import type { CheckResult, Finding } from "../types";
 import { buildGraph, diffEdgeModules, diffGraph, findEnumerations, publishedSubpaths } from "./namespace-graph-parse";
 import { readPackageImports } from "./package-imports";
 import { collectFiles, isTestSource } from "./source-scan";
+import { readTsconfigPaths } from "./tsconfig-paths";
 import type { ExportsMap } from "./types";
 import type { DeclaredGraph, GraphFinding, SourceFile } from "./types";
 import type { NamespaceGraphCheckConfig } from "./types";
@@ -125,13 +126,19 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckConfig): CheckRes
 
   const sources = resolveSources(config.root, sourceDir);
   if (sources.length === 0) return scannedNothing(`\`${sourceDir}\` matched no source`, "namespace-graph");
+  const aliases = readTsconfigPaths(config.root);
+  if (!aliases.ok)
+    return checkResult(
+      [fail(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may hide a cross-namespace edge"] })],
+      "",
+    );
   const imports = readPackageImports(config.root);
   const published = publishedSubpaths(config.packageName, config.exports);
-  const observed = buildGraph(sources, namespaces, imports, published);
+  const observed = buildGraph(sources, namespaces, imports, published, aliases.data);
 
   const findings: Finding[] = [
     ...diffGraph(observed, config.graph, namespaces),
-    ...diffEdgeModules(sources, config.graph, namespaces, imports, published),
+    ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases.data),
   ].map(graphFindingToFailure);
 
   findings.push(...validateNoValueCycles(config.graph.edges));

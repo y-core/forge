@@ -35,9 +35,9 @@ const appKey = secret("APP_KEY");
 const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
 ```
 
-`appKeys.get(env).appKey` answers the two keys, the active one first. A missing slot, a short or non-hex key, two equal slots, or a selector other
-than `"A"` or `"B"` throws `Invalid environment:` naming the binding and never its value. Build the resolver at module scope, and call it inside
-the handler:
+`appKeys.get(env).appKey` answers the two keys, the active one first. A missing slot, a short, non-hex or uniform key, two equal slots, or a
+selector other than `"A"` or `"B"` throws `Invalid environment:` naming the binding and never its value. Build the resolver at module scope, and
+call it inside the handler:
 
 ```ts
 import { createKeyRingResolver, importKeyRing } from "@y-core/forge/crypto/keyring";
@@ -203,8 +203,8 @@ workspace:
    Expected result: forge writes a fresh value to the slot the deployed `APP_KEY_ACTIVE` does not name, and flips `APP_KEY_ACTIVE` in
    `env.staging.vars` in `wrangler.jsonc`. It never reads or prints a value. If a guard has not passed, it names each one and writes nothing.
 2. Commit `wrangler.jsonc`.
-3. Deploy with `forge cf deploy -- --env staging`.
-   Expected result: the fresh key seals and signs.
+3. Push it to the branch the staging Worker's Workers Builds connection deploys.
+   Expected result: once that build deploys, the fresh key seals and signs.
 
 Pass `--remote` in place of `--env` for the top-level Worker. With no target, the command rotates your local values instead
 ([`src/tooling/cf/README.md`][cf-rotate]).

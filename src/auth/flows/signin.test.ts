@@ -365,13 +365,7 @@ describe("createSigninFlow — a store failure returned inside the deferred work
     expect({ challenged: world.primary.challenged, decoyed: world.decoyed, records: captured.records }).toEqual({
       challenged: [],
       decoyed: [],
-      records: [
-        {
-          level: "error",
-          message: "auth.signin.issue.failed",
-          data: { thrown: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
-        },
-      ],
+      records: [{ level: "error", message: "auth.signin.issue.failed", data: { thrown: { type: "AuthStoreError" } } }],
     });
   });
 
@@ -386,6 +380,43 @@ describe("createSigninFlow — a store failure returned inside the deferred work
     expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
     expect({ challenged: world.primary.challenged, records: captured.records }).toEqual({ challenged: [], records: [] });
   });
+});
+
+describe("createSigninFlow — a failure whose message names the address", () => {
+  // A store's or a factor's message can echo the address it was asked about, and a stack repeats the message.
+  const echoing = () => new Error(`D1_ERROR: lookup of ${EMAIL_KEY} (${EMAIL}) timed out`);
+
+  for (const { name, type, overrides } of [
+    {
+      name: "the user store rejects",
+      type: "Error",
+      overrides: (world: Scene): Partial<AuthSigninOptions> => ({
+        users: { ...world.users.store, findByEmailKey: () => Promise.reject(echoing()) },
+      }),
+    },
+    {
+      name: "the user store refuses",
+      type: "AuthStoreError",
+      overrides: (world: Scene): Partial<AuthSigninOptions> => ({
+        users: {
+          ...world.users.store,
+          findByEmailKey: () => Promise.resolve(err(new AuthStoreError("unavailable", "users.findByEmailKey", { cause: echoing() }))),
+        },
+      }),
+    },
+  ]) {
+    it(`logs the event and the error's type alone when ${name}, the address nowhere in the record`, async () => {
+      const world = scene();
+      const captured = capturingLogger();
+      flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(EMAIL, AT, fakeFactorCaller());
+      expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
+      const serialized = JSON.stringify(captured.records).toLowerCase();
+      expect({ records: captured.records, addressed: serialized.includes(EMAIL_KEY) }).toEqual({
+        records: [{ level: "error", message: "auth.signin.issue.failed", data: { thrown: { type } } }],
+        addressed: false,
+      });
+    });
+  }
 });
 
 describe("createSigninFlow — a throw inside the deferred work", () => {
@@ -421,13 +452,7 @@ describe("createSigninFlow — a throw inside the deferred work", () => {
       const answered = flow(world, "none", [], undefined, { ...overrides(world), logger: captured.logger }).request(email, AT, fakeFactorCaller());
       expect(answered).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
       expect(await Promise.all(world.deferral.scheduled)).toEqual(["unavailable"]);
-      expect(captured.records).toEqual([
-        {
-          level: "error",
-          message: "auth.signin.issue.failed",
-          data: { thrown: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
-        },
-      ]);
+      expect(captured.records).toEqual([{ level: "error", message: "auth.signin.issue.failed", data: { thrown: { type: "Error" } } }]);
     });
   }
 });

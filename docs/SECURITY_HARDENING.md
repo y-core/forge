@@ -358,13 +358,15 @@ not reliably prevent storage: the header is ignored only while the certificate i
 how to clear a stored policy, are in [Shaping Strict-Transport-Security][security-hsts].
 
 **`SITE_ORIGIN` is the derivation source.** `deriveAllowedOrigins` (`src/security/url.ts`) builds the allowed-origin set from it, and
-`BaseUrlConfigSchema` validates it at boot. In dev that value is the canonical proxy origin — the same URL the browser is pointed at, https and all.
+`BaseUrlConfigSchema` validates it at boot. Under `forge cf dev` it is the served origin, `https://127.0.0.1:8787` by default, which forge sets
+itself.
 
 **The `FORGE_DEV_ORIGINS` binding is the only escape hatch, and only an armed Worker ([armed builds][cf-armed]) reads it.** It exists for the
-proxy-less fallback — the dev server on a bare machine with the browser at `https://localhost:8787`. The binding is a comma-separated list that the
-app's `dev` script passes as a wrangler `--var` after `forge cf dev --`, and each entry shall be a normalized origin, https or loopback. A bad entry
-throws on the guarded request that reads it, with no partial list applied. `validate-deploy-unarmed` refuses it as a deployed var, and the deploy
-commands refuse it in a `--var`.
+proxy-less fallback — the dev server on a bare machine with the browser at `https://localhost:8787` — and for a browser that reaches the app
+through a proxy, whose origin it admits. The binding is a comma-separated list the developer sets in `dev.vars` in `.forge/settings.json`, which
+`forge cf dev` passes as a wrangler `--var`, and each entry shall be a normalized origin, https or loopback. A bad entry throws on the guarded
+request that reads it, with no partial list applied. `validate-deploy-unarmed` refuses it as a deployed var, and the deploy commands take no
+`--var`.
 
 **The origin guards apply them, per request:** `originProtection` and `originGuard` admit them beside their own allowlist. `deriveAllowedOrigins`
 does not — it runs at config parse, with no request whose bindings it could read. There is no `extraOrigins` option. The reader is the
@@ -552,9 +554,10 @@ root ([`BUILD_TOOLING.md`][bt-4i] §4i). `forge cf sync --commit` generates each
 straight to Cloudflare ([`BUILD_TOOLING.md`][bt-4d] §4d). `forge cf secret rotate` generates the fresh value for a slot that holds a key in
 the same way ([Rotating the root's keys][keyring-rotate]), and generating a webhook secret is [Signing and verifying webhooks][security-webhooks]'s.
 
-**`secret()` checks a key root's length half earlier**, when the app resolves its config ([`INPUT_VALIDATION.md`][iv-5a] §5a). It refuses a slot
-that is not one even-length hex key of at least 64 characters, as `isHexKey` in `src/crypto/primitives/strength.ts` decides; the variety check
-runs when the ring is imported.
+**`secret()` checks a key root's slots earlier**, when the app resolves its config ([`INPUT_VALIDATION.md`][iv-5a] §5a). It refuses a slot
+that is not one even-length hex key of at least 64 characters carrying at least eight distinct byte values, as `isHexKey` in
+`src/crypto/primitives/strength.ts` decides. It shares its variety check with `assertSecretStrength`, so `forge cf secret set --adopt`,
+`forge cf secret status` and the fixtures check refuse what importing the ring would.
 
 ---
 

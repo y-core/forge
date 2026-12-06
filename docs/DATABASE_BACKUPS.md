@@ -150,6 +150,12 @@ database, so locally only a standby binding is accepted. `forge db standby reset
 a database name (`D1_NAME_LIMIT` in `src/tooling/db/backup/commands.ts`), and promotion refuses a name past it. So restore builds the name first and
 refuses it while nothing has been created; the standby route has no such limit.
 
+**A fresh database takes the jurisdiction of the database it would replace.** Restore reads the binding's database first and creates the fresh one
+in its jurisdiction, or in none, so promoting it never moves the data out of where the app put it. Forge chooses no jurisdiction of its own: the
+app chose one when it created the database ([`src/tooling/cf/README.md`][cf-d1] "Setting up a D1 database"). A location hint is not copied,
+because D1 does not report one and a hint does not hold the data in place. A binding whose database is gone, or cannot be read, is refused
+before anything is created; a standby the app created where it wants is the route then. A standby is never checked, because the app chose it.
+
 **A restore is never retried in place** (§3b). D1 begins importing at `init` when it already holds a file with the dump's md5, so a second start
 against the same target could import the dump twice. The target is disposable, so the remedy for a failed restore is a new run into a new or
 empty database.
@@ -197,6 +203,7 @@ These stay on an operator's machine too, where the CLI asks first and prints its
 
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
 [backup-readme]: ../src/storage/backup/README.md#listing-backups-from-an-admin-page
+[cf-d1]: ../src/tooling/cf/README.md#setting-up-a-d1-database
 [db-readme]: ../src/tooling/db/README.md#backing-up-and-restoring
 [dm-3]: ./DATABASE_MANAGEMENT.md#3-the-undo-per-place
 [dm-6f]: ./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows

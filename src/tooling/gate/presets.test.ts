@@ -1666,9 +1666,6 @@ describe("cloudflareWorkerSteps() — watches", () => {
     expect(watches["validate-class-tokens"]).toEqual(["src", "src/**", "**/*.css"]);
     expect(watches["validate-css-coverage"]).toEqual(["src", "src/**", "**/*.css"]);
     expect(watches["validate-css-tokens"]).toEqual(["**/*.css"]);
-    expect(watches["validate-ssr-boundary"]).toEqual(["src", "src/**"]);
-    expect(watches["validate-client-boundary"]).toEqual(["src/ui/client", "src/ui/client/**", "src/app", "src/app/**"]);
-    expect(watches["validate-vendor-boundary"]).toEqual(["src", "src/**"]);
     expect(watches["validate-exposure"]).toEqual(["wrangler.jsonc"]);
     expect(watches["validate-compatibility"]).toEqual(["wrangler.jsonc"]);
     expect(watches["validate-dev-boundary"]).toEqual(["src", "src/**", "wrangler.jsonc", "package.json"]);
@@ -1687,9 +1684,14 @@ describe("cloudflareWorkerSteps() — watches", () => {
       "validate-env-schema",
       "validate-secrets-config",
       "validate-stray-secret-files",
+      "validate-secrets-boundary",
       "typecheck",
       "typecheck:node",
       "lint:types",
+      "validate-ssr-boundary",
+      "validate-client-boundary",
+      "validate-import-boundary",
+      "validate-vendor-boundary",
       "validate-contrast",
       "validate-consumer-css-sources",
       "validate-asset-root",
@@ -1742,8 +1744,8 @@ describe("cloudflareWorkerSteps() — watches", () => {
     ]);
   });
 
-  it("watches the whole root for a vendor tree directly under it", () => {
-    expect(watchesOf(workerRows({ vendorDir: "vendor" }))["validate-vendor-boundary"]).toEqual(["**"]);
+  it("leaves the vendor row undeclared for a vendor tree directly under the root too, since it reads the tsconfig extends chain", () => {
+    expect(workerRows({ vendorDir: "vendor" }).find((step) => step.label === "validate-vendor-boundary")?.watches).toBeUndefined();
   });
 
   it("gives the features import-boundary row the watches the plain row derives for the same config", () => {

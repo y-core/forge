@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { gitWorkTree } from "../../cli/worktree.fixture";
 import { gateFixtureRoot } from "./gate.fixture";
 import { checkStraySecretFiles } from "./stray-secret-files";
 
@@ -12,8 +13,10 @@ afterAll(() => {
 });
 
 const DEFINE_SECRETS = resolve(import.meta.dir, "../../../config/secrets.ts");
+const VALIDATION = resolve(import.meta.dir, "../../../validation/validation.ts");
 const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};
-export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+import { v } from ${JSON.stringify(VALIDATION)};
+export default defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] }, API_TOKEN: { kind: "provided", source: "the provider's dashboard", schema: v.string() } });
 `;
 const WRANGLER = '{ "name": "app", "vars": { "MODE": "prod" } }';
 const RULE = "forge-secrets-no-stray-file";
@@ -69,14 +72,21 @@ describe("checkStraySecretFiles", () => {
       ],
     },
     {
-      name: "a .env holding a declared name",
+      name: "a .env holding a root's slot",
       files: { ".env": "APP_KEY_A=hunter2-env\n" },
+      expected: [
+        [".env", RULE, "`.env` holds `APP_KEY_A`, a slot of a declared key root", ["delete the `APP_KEY_A` line: `forge cf dev` generates it"]],
+      ],
+    },
+    {
+      name: "a .env holding a provided secret",
+      files: { ".env": "API_TOKEN=hunter2-env\n" },
       expected: [
         [
           ".env",
           RULE,
-          "`.env` holds `APP_KEY_A`, a declared secret",
-          ["move the value to `.forge/secrets/provided.json`, then delete the `APP_KEY_A` line"],
+          "`.env` holds `API_TOKEN`, a declared secret",
+          ["move the value to `.forge/secrets/provided.json`, then delete the `API_TOKEN` line"],
         ],
       ],
     },
@@ -88,7 +98,19 @@ describe("checkStraySecretFiles", () => {
           ".env.local",
           RULE,
           "`.env.local` holds `MODE`, a var the wrangler config sets",
-          ["move the value to `.forge/secrets/provided.json`, then delete the `MODE` line"],
+          ["delete the `MODE` line: `vars` in the wrangler config supplies it"],
+        ],
+      ],
+    },
+    {
+      name: "an upper-case .DEV.VARS",
+      files: { ".DEV.VARS": "TOKEN=hunter2-devvars\n" },
+      expected: [
+        [
+          ".DEV.VARS",
+          RULE,
+          "`.DEV.VARS` is a second source of secret values — `wrangler dev` reads it in place of the environment",
+          ["move any value it holds to `.forge/secrets/provided.json`, then delete the file or link"],
         ],
       ],
     },
@@ -127,7 +149,11 @@ describe("checkStraySecretFiles", () => {
 
   it("passes a directory holding no secret file", async () => {
     const result = await checkStraySecretFiles({ root: root({ "src/app/secrets.ts": DECLARATION, "wrangler.jsonc": WRANGLER }) });
-    expect(result).toEqual({ ok: true, findings: [], summary: "no file beside `wrangler.jsonc` holds a secret value" });
+    expect(result).toEqual({
+      ok: true,
+      findings: [],
+      summary: "no file beside `wrangler.jsonc` holds a secret value, and none under `.forge/secrets` can be committed",
+    });
   });
 
   it("still refuses .dev.vars when no declaration exists at the default path", async () => {
@@ -152,5 +178,65 @@ describe("checkStraySecretFiles", () => {
     const broken = `export default { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`;
     const result = await checkStraySecretFiles({ root: root({ "src/app/secrets.ts": broken, "wrangler.jsonc": WRANGLER }) });
     expect(rows(result)).toEqual([["src/app/secrets.ts", undefined, "defineSecrets: APP_KEY declares no rotation guard", undefined]]);
+  });
+});
+
+describe("checkStraySecretFiles — a `.forge/secrets` file git could commit", () => {
+  const GITIGNORED = "forge-local-secrets-gitignored";
+  const PROVIDED = { ".forge/secrets/provided.json": '{ "TOKEN": "hunter2-provided" }\n' };
+  const unignored = (file: string): Row => [
+    file,
+    GITIGNORED,
+    `\`${file}\` is not ignored by git, so \`git add -A\` would commit the secret values forge writes there`,
+    ["add `.forge/` to `.gitignore`"],
+  ];
+
+  function repo(files: Record<string, string>, options: Parameters<typeof gitWorkTree>[1]): string {
+    const dir = root({ "src/app/secrets.ts": DECLARATION, "wrangler.jsonc": WRANGLER, ...files });
+    gitWorkTree(dir, options);
+    return dir;
+  }
+
+  it("fails a tracked provided.json, naming the untrack step and no value", async () => {
+    const result = await checkStraySecretFiles({ root: repo(PROVIDED, { ignore: ".forge/\n", track: [".forge/secrets/provided.json"] }) });
+    expect([result.ok, rows(result), JSON.stringify(result).includes("hunter2")]).toEqual([
+      false,
+      [
+        [
+          ".forge/secrets/provided.json",
+          GITIGNORED,
+          "`.forge/secrets/provided.json` is tracked by git, so the secret values in it are committed",
+          ["run `git rm --cached .forge/secrets/provided.json`, then add `.forge/` to `.gitignore`"],
+        ],
+      ],
+      false,
+    ]);
+  });
+
+  it("fails each value file git does not ignore, existing or not", async () => {
+    const result = await checkStraySecretFiles({ root: repo(PROVIDED, { ignore: "node_modules/\n" }) });
+    expect([result.ok, rows(result)]).toEqual([false, [unignored(".forge/secrets/generated.json"), unignored(".forge/secrets/provided.json")]]);
+  });
+
+  it("names the files from the root when the worker config sits in a subdirectory", async () => {
+    const dir = root({ "deploy/wrangler.jsonc": WRANGLER });
+    gitWorkTree(dir, { ignore: "node_modules/\n" });
+    const result = await checkStraySecretFiles({ root: dir, workerConfig: "deploy/wrangler.jsonc" });
+    expect(rows(result)).toEqual([unignored("deploy/.forge/secrets/generated.json"), unignored("deploy/.forge/secrets/provided.json")]);
+  });
+
+  it("passes when `.forge/` is ignored and nothing under it is tracked", async () => {
+    expect(await checkStraySecretFiles({ root: repo(PROVIDED, { ignore: ".forge/\n" }) })).toEqual({
+      ok: true,
+      findings: [],
+      summary: "no file beside `wrangler.jsonc` holds a secret value, and none under `.forge/secrets` can be committed",
+    });
+  });
+
+  it("passes a subdirectory app under a `.forge/` rule at the repository root", async () => {
+    const dir = root({ "deploy/wrangler.jsonc": WRANGLER });
+    gitWorkTree(dir, { ignore: ".forge/\n" });
+    const result = await checkStraySecretFiles({ root: dir, workerConfig: "deploy/wrangler.jsonc" });
+    expect([result.ok, result.findings]).toEqual([true, []]);
   });
 });

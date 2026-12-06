@@ -61,9 +61,15 @@ export function stubDatabase(results: Record<string, unknown>[], dump: unknown[]
   return { prepare: () => ({ all: async () => ({ results }), bind: () => ({ raw: async () => dump }) }), batch: async () => [] };
 }
 
-/** D1's REST API over one in-memory SQLite target per database id, `id` naming a created one: create, get, query, and the import's init → PUT → ingest → poll. */
+/** D1's REST API over in-memory SQLite targets: create, get, query and the import; `sources` maps each pre-existing database id to its jurisdiction. */
 export function fakeD1Rest(
-  options: { uploaded?: boolean; importError?: string; etag?: (md5: string) => string; id?: (name: string) => string } = {},
+  options: {
+    uploaded?: boolean;
+    importError?: string;
+    etag?: (md5: string) => string;
+    id?: (name: string) => string;
+    sources?: Readonly<Record<string, string | null>>;
+  } = {},
 ) {
   const databases = new Map<string, ReturnType<typeof fakeDatabase>>();
   const calls: { method: string; url: string; body: unknown }[] = [];
@@ -87,6 +93,10 @@ export function fakeD1Rest(
       return envelope({ uuid, name });
     }
     const [, id = "", action] = path.split("/");
+    const sourced = options.sources?.[id];
+    if (sourced !== undefined && action === undefined && method === "GET") {
+      return envelope({ uuid: id, name: id, ...(sourced === null ? {} : { jurisdiction: sourced }) });
+    }
     const target = databases.get(id);
     if (target === undefined) return new Response("{}", { status: 404 });
     if (action === undefined && method === "GET") return envelope({ uuid: id, name: id });

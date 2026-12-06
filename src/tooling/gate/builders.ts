@@ -500,16 +500,14 @@ export function packagingStep(config: PackagingCheckConfig, options: StepOptions
   return checkStep("validate-packaging", () => checkPackaging(config), options);
 }
 
-/** Checks that no server-rendered file imports the browser-only runtime. @public */
+/** Checks that no server-rendered file imports the browser-only runtime. It declares no `watches`, since the tsconfig `extends` chain it reads has no bounding path list, so it runs on every change. @public */
 export function ssrBoundaryStep(config: SsrBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-ssr-boundary", () => checkSsrBoundary(config), options, { watches: sourceWatches(config.sources) });
+  return checkStep("validate-ssr-boundary", () => checkSsrBoundary(config), options);
 }
 
-/** Checks that nothing outside a guarded tree, save a named crossing, imports it at value. @public */
+/** Checks that nothing outside a guarded tree, save a named crossing, imports it at value. It declares no `watches`, since the tsconfig `extends` chain it reads has no bounding path list, so it runs on every change. @public */
 export function importBoundaryStep(config: ImportBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-import-boundary", () => checkImportBoundary(config), options, {
-    watches: sourceWatches([...(config.sources ?? ["src"]), ...config.guarded]),
-  });
+  return checkStep("validate-import-boundary", () => checkImportBoundary(config), options);
 }
 
 /** Checks that no deployable module names a development entry or a dev-only module. @public */
@@ -535,14 +533,14 @@ export function secretsConfigStep(config: SecretsCheckConfig, options: StepOptio
   return checkStep("validate-secrets-config", () => checkSecretsConfig(config), options);
 }
 
-/** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`. It declares no `watches`: the files it hunts are gitignored. @public */
+/** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`, and a `.forge/secrets` file git tracks or does not ignore. @public */
 export function straySecretFilesStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
   return checkStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options);
 }
 
-/** Refuses Worker-reachable source that imports secret fixtures or tooling, or names `.forge/secrets`. @public */
+/** Refuses Worker-reachable source that imports or requires secret fixtures or tooling, directly, through `#imports` or tsconfig `paths`, or by package name, or names `.forge/secrets`. It declares no `watches`, so it runs on every change. @public */
 export function secretsBoundaryStep(config: SecretsBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
+  return checkStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options);
 }
 
 /** Holds every `config/*.config.ts` to one default export that calls an imported `define*` helper. @public */

@@ -186,17 +186,9 @@ describe("createSignupFlow — a store failure returned inside the deferred work
   const readFailure = new AuthStoreError("unavailable", "users.findByEmailKey");
   const writeFailure = new AuthStoreError("unavailable", "users.create");
 
-  for (const { name, failure, users } of [
-    {
-      name: "the address lookup",
-      failure: readFailure,
-      users: (store: UserStore): UserStore => ({ ...store, findByEmailKey: () => Promise.resolve(err(readFailure)) }),
-    },
-    {
-      name: "the account insert",
-      failure: writeFailure,
-      users: (store: UserStore): UserStore => ({ ...store, create: () => Promise.resolve(err(writeFailure)) }),
-    },
+  for (const { name, users } of [
+    { name: "the address lookup", users: (store: UserStore): UserStore => ({ ...store, findByEmailKey: () => Promise.resolve(err(readFailure)) }) },
+    { name: "the account insert", users: (store: UserStore): UserStore => ({ ...store, create: () => Promise.resolve(err(writeFailure)) }) },
   ]) {
     it(`logs the outage and creates no account when ${name} fails`, async () => {
       const captured = capturingLogger();
@@ -207,13 +199,7 @@ describe("createSignupFlow — a store failure returned inside the deferred work
       expect({ rows: backing.rows, challenged: built.challenged, records: captured.records }).toEqual({
         rows: [],
         challenged: [],
-        records: [
-          {
-            level: "error",
-            message: "auth.signup.issue.failed",
-            data: { thrown: { type: "AuthStoreError", detail: failure.message, stack: failure.stack } },
-          },
-        ],
+        records: [{ level: "error", message: "auth.signup.issue.failed", data: { thrown: { type: "AuthStoreError" } } }],
       });
     });
   }
@@ -245,13 +231,7 @@ describe("createSignupFlow — an insert that loses a race for the address", () 
       lookups: 2,
       inserts: 1,
       challenged: [],
-      records: [
-        {
-          level: "error",
-          message: "auth.signup.issue.failed",
-          data: { thrown: { type: "AuthStoreError", detail: reread.message, stack: reread.stack } },
-        },
-      ],
+      records: [{ level: "error", message: "auth.signup.issue.failed", data: { thrown: { type: "AuthStoreError" } } }],
     });
   });
 
@@ -264,15 +244,42 @@ describe("createSignupFlow — an insert that loses a race for the address", () 
     expect(await settle(built.deferral.scheduled)).toEqual(["unavailable"]);
     expect({ challenged: built.challenged, records: captured.records }).toEqual({
       challenged: [],
-      records: [
-        {
-          level: "error",
-          message: "auth.signup.issue.failed",
-          data: { thrown: { type: "AuthStoreError", detail: conflict.message, stack: conflict.stack } },
-        },
-      ],
+      records: [{ level: "error", message: "auth.signup.issue.failed", data: { thrown: { type: "AuthStoreError" } } }],
     });
   });
+});
+
+describe("createSignupFlow — a failure whose message names the address", () => {
+  // A store's message can echo the address it was asked about, and a stack repeats the message.
+  const echoing = () => new Error(`D1_ERROR: UNIQUE constraint failed: auth_users.email_key = ${EMAIL_KEY}`);
+
+  for (const { name, type, users } of [
+    {
+      name: "the address lookup rejects",
+      type: "Error",
+      users: (store: UserStore): UserStore => ({ ...store, findByEmailKey: () => Promise.reject(echoing()) }),
+    },
+    {
+      name: "the account insert refuses",
+      type: "AuthStoreError",
+      users: (store: UserStore): UserStore => ({
+        ...store,
+        create: () => Promise.resolve(err(new AuthStoreError("unavailable", "users.create", { cause: echoing() }))),
+      }),
+    },
+  ]) {
+    it(`logs the event and the error's type alone when ${name}, the address nowhere in the record`, async () => {
+      const captured = capturingLogger();
+      const backing = fakeUsers([]);
+      const built = scene([], {}, { users: users(backing.store), logger: captured.logger });
+      built.flow.request(EMAIL, AT, fakeFactorCaller());
+      expect(await settle(built.deferral.scheduled)).toEqual(["unavailable"]);
+      expect({ records: captured.records, addressed: JSON.stringify(captured.records).toLowerCase().includes(EMAIL_KEY) }).toEqual({
+        records: [{ level: "error", message: "auth.signup.issue.failed", data: { thrown: { type } } }],
+        addressed: false,
+      });
+    });
+  }
 });
 
 describe("createSignupFlow — a throw inside the deferred work", () => {
@@ -300,13 +307,7 @@ describe("createSignupFlow — a throw inside the deferred work", () => {
       const built = scene([], {}, { ...overrides, logger: captured.logger });
       expect(built.flow.request(EMAIL, AT, fakeFactorCaller())).toEqual({ kind: "email-otp", expiresAt: AT + OTP_TTL_MS });
       expect(await settle(built.deferral.scheduled)).toEqual(["unavailable"]);
-      expect(captured.records).toEqual([
-        {
-          level: "error",
-          message: "auth.signup.issue.failed",
-          data: { thrown: { type: "Error", detail: "D1 connection reset", stack: outage.stack } },
-        },
-      ]);
+      expect(captured.records).toEqual([{ level: "error", message: "auth.signup.issue.failed", data: { thrown: { type: "Error" } } }]);
     });
   }
 });

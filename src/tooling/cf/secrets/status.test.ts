@@ -1,13 +1,15 @@
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { SecretDefinitions } from "../../../config/types";
 import { v } from "../../../validation/validation";
+import { CliError } from "../../cli/errors";
+import { gitWorkTree } from "../../cli/worktree.fixture";
 import type { WranglerConfig } from "../types";
 import { planSecrets } from "./remote";
-import { localSecretStatus, remoteSecretStatus, renderSecretStatus } from "./status";
+import { localSecretStatus, pruneFlag, remoteSecretStatus, renderSecretStatus } from "./status";
 import type { SecretStatusReport, SecretStatusRow } from "./types";
 
 const DEFINITIONS: SecretDefinitions = { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } };
@@ -332,17 +334,132 @@ describe("localSecretStatus — the files", () => {
     ]);
   });
 
-  it("treats a malformed generated.json as generated on first run, no step of the developer's, and quotes none of it", () => {
+  it("names a malformed generated.json as a step, since `forge cf dev` refuses it, quoting none of it", () => {
     const app = freshApp();
     plant(join(app.secrets, "generated.json"), `{"APP_KEY_A": "${KEY_A}", `);
     plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
     const report = status(app);
+    const name = ".forge/secrets/generated.json";
     expect([report.rows.slice(0, 2), report.rows.filter((row) => row.kind === "file"), report.remaining, leaked(report)]).toEqual([
       [firstRun("APP_KEY_A"), firstRun("APP_KEY_B")],
-      [],
-      0,
+      [{ name, kind: "file", root: null, state: "invalid", next: [`fix ${name}: it is not one JSON object`] }],
+      1,
       [],
     ]);
+  });
+  const linked: { name: string; link: (app: { app: string; secrets: string }, elsewhere: string) => [string, string]; reason: string }[] = [
+    {
+      name: "`.forge`",
+      link: ({ app }, elsewhere) => {
+        plant(join(elsewhere, "secrets", "generated.json"), JSON.stringify(ALL_SET));
+        plant(join(elsewhere, "secrets", "provided.json"), JSON.stringify(ALL_PROVIDED));
+        symlinkSync(elsewhere, join(app, ".forge"));
+        return [join(app, ".forge"), join(elsewhere, "secrets", "provided.json")];
+      },
+      reason: "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory",
+    },
+    {
+      name: "`.forge/secrets`",
+      link: ({ app, secrets }, elsewhere) => {
+        plant(join(elsewhere, "generated.json"), JSON.stringify(ALL_SET));
+        plant(join(elsewhere, "provided.json"), JSON.stringify(ALL_PROVIDED));
+        mkdirSync(join(app, ".forge"), { mode: 0o700 });
+        symlinkSync(elsewhere, secrets);
+        return [secrets, join(elsewhere, "provided.json")];
+      },
+      reason: "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory",
+    },
+    {
+      name: "provided.json",
+      link: ({ secrets }, elsewhere) => {
+        plant(join(secrets, "generated.json"), JSON.stringify(ALL_SET));
+        plant(join(elsewhere, "provided.json"), JSON.stringify(ALL_PROVIDED));
+        symlinkSync(join(elsewhere, "provided.json"), join(secrets, "provided.json"));
+        return [join(secrets, "provided.json"), join(elsewhere, "provided.json")];
+      },
+      reason: "is a symbolic link; forge keeps its local files as real files, so replace the link with the file itself",
+    },
+  ];
+
+  for (const { name, link, reason } of linked) {
+    it(`refuses a linked ${name} with an error naming it and no value, leaving the provided values it points at`, () => {
+      const app = freshApp();
+      const elsewhere = mkdtempSync(join(tmpdir(), "forge-secret-status-elsewhere-"));
+      parents.push(elsewhere);
+      const [path, target] = link(app, elsewhere);
+      const error = (() => {
+        try {
+          return status(app);
+        } catch (caught: unknown) {
+          return caught;
+        }
+      })();
+      const message = error instanceof Error ? error.message : "";
+      expect([
+        error instanceof CliError && error.kind,
+        message,
+        VALUES.filter((value) => message.includes(value)),
+        readFileSync(target, "utf-8"),
+      ]).toEqual(["invalid-args", `${path} ${reason}`, [], JSON.stringify(ALL_PROVIDED)]);
+    });
+  }
+});
+
+describe("localSecretStatus — a file git could commit", () => {
+  const UNIGNORED = (name: string): SecretStatusRow => ({
+    name,
+    kind: "file",
+    root: null,
+    state: "unignored",
+    next: ["add `.forge/` to .gitignore: git would commit this file"],
+  });
+
+  it("names both value files unignored, and counts them, in a work tree that does not ignore `.forge/`", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    gitWorkTree(app.app, { ignore: "node_modules/\n" });
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), report.remaining, report.blocking, leaked(report)]).toEqual([
+      [UNIGNORED(".forge/secrets/generated.json"), UNIGNORED(PROVIDED_FILE)],
+      2,
+      2,
+      [],
+    ]);
+  });
+
+  it("names a tracked provided.json with the untrack step, the ignore rule and the leak warning", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    gitWorkTree(app.app, { ignore: ".forge/\n", track: [PROVIDED_FILE] });
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), report.remaining, leaked(report)]).toEqual([
+      [
+        {
+          name: PROVIDED_FILE,
+          kind: "file",
+          root: null,
+          state: "tracked",
+          next: [
+            `untrack it: \`git rm --cached ${PROVIDED_FILE}\``,
+            "add `.forge/` to .gitignore",
+            "if a commit holds it, treat each value in it as leaked",
+          ],
+        },
+      ],
+      1,
+      [],
+    ]);
+  });
+
+  it("is ready in a work tree that ignores `.forge/`", () => {
+    const app = freshApp();
+    plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
+    plant(join(app.secrets, "provided.json"), JSON.stringify(ALL_PROVIDED));
+    gitWorkTree(app.app, { ignore: ".forge/\n" });
+    const report = status(app);
+    expect([report.rows.filter((row) => row.kind === "file"), report.remaining]).toEqual([[], 0]);
   });
 });
 
@@ -405,6 +522,18 @@ describe("localSecretStatus — stray secret files", () => {
       file: ".env.local",
       content: `MODE=${DEV_VARS_VALUE}\n`,
       next: ["delete the MODE line from .env.local: `vars` in the wrangler config supplies it"],
+    },
+    {
+      name: "a .env line holding a root's slot",
+      file: ".env",
+      content: `APP_KEY_A=${KEY_A}\n`,
+      next: ["delete the APP_KEY_A line from .env: `forge cf dev` generates it"],
+    },
+    {
+      name: "an upper-case .DEV.VARS",
+      file: ".DEV.VARS",
+      content: `OTHER=${DEV_VARS_VALUE}\n`,
+      next: [`move each provided value it holds to ${PROVIDED_FILE}`, "delete .DEV.VARS: forge never reads it"],
     },
   ];
 
@@ -508,7 +637,7 @@ const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-stagi
 const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
 
 const SYNC_STAGING = "run `forge cf sync --env staging --commit`";
-const DEPLOY_STAGING = "deploy with `forge cf deploy -- --env staging`";
+const DEPLOY_STAGING = "deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard";
 const SET_STAGING = "run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace";
 const SOURCE = "source: the provider's dashboard";
 
@@ -575,17 +704,57 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
       },
     },
     {
-      case: "a stale name: sync deletes it",
+      case: "a stale name: kept, and named for --prune",
       remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY", "OLD_KEY"],
       expected: {
         rows: [
           slot("APP_KEY_A", false),
           slot("APP_KEY_B", false),
           PROVIDED_UNVERIFIED,
-          { name: "OLD_KEY", kind: "deployed", root: null, state: "stale", next: [`${SYNC_STAGING}, which deletes it: no declaration holds it`] },
+          {
+            name: "OLD_KEY",
+            kind: "deployed",
+            root: null,
+            state: "stale",
+            next: [
+              "kept: no declaration holds it; once nothing reads it, run `forge cf sync --env staging --commit --prune OLD_KEY`, which deletes it",
+            ],
+          },
         ],
-        steps: [SYNC_STAGING, DEPLOY_STAGING],
-        remaining: 1,
+        steps: [DEPLOY_STAGING],
+        remaining: 0,
+        blocking: 0,
+      },
+    },
+    {
+      case: "stale key material: kept, and named for --prune-key",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY", "OLD_ROOT_A", "APP_KEY_RING"],
+      expected: {
+        rows: [
+          slot("APP_KEY_A", false),
+          slot("APP_KEY_B", false),
+          PROVIDED_UNVERIFIED,
+          {
+            name: "OLD_ROOT_A",
+            kind: "deployed",
+            root: null,
+            state: "stale",
+            next: [
+              "kept: no declaration holds it; once nothing reads it, run `forge cf sync --env staging --commit --prune-key OLD_ROOT_A`, which deletes it",
+            ],
+          },
+          {
+            name: "APP_KEY_RING",
+            kind: "deployed",
+            root: null,
+            state: "stale",
+            next: [
+              "kept: no declaration holds it; once nothing reads it, run `forge cf sync --env staging --commit --prune-key APP_KEY_RING`, which deletes it",
+            ],
+          },
+        ],
+        steps: [DEPLOY_STAGING],
+        remaining: 0,
         blocking: 0,
       },
     },
@@ -658,7 +827,7 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
     });
   }
 
-  it("names the top-level Worker with --remote and the bare sync and deploy commands", () => {
+  it("names the top-level Worker with --remote and the bare sync command and the Workers Builds deploy", () => {
     const config: WranglerConfig = { name: "app", ...SETTLED_BLOCK };
     const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: TOP, remote: ["APP_KEY_A"] });
     const report = remoteSecretStatus({ plan, definitions: REMOTE_DEFINITIONS, config });
@@ -666,7 +835,7 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
       [
         `API_KEY — ${SOURCE}; then run \`forge cf secret set API_KEY --remote\` on the host or in the dashboard, never in a workspace`,
         "run `forge cf sync --commit`",
-        "deploy with `forge cf deploy`",
+        "deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
       ],
       [
         [],
@@ -674,6 +843,25 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
         [SOURCE, "run `forge cf secret set API_KEY --remote` on the host or in the dashboard, never in a workspace"],
       ],
     ]);
+  });
+});
+
+describe("pruneFlag", () => {
+  it.each([
+    { name: "OLD_KEY", expected: "--prune" },
+    { name: "TURNSTILE_SECRET_KEY", expected: "--prune" },
+    { name: "OLD_ROOT_C", expected: "--prune" },
+    { name: "old_root_a", expected: "--prune" },
+    { name: "_A", expected: "--prune" },
+    { name: "KEY_RING", expected: "--prune" },
+    { name: "APP_KEY_RINGS", expected: "--prune" },
+    { name: "OLD_ROOT_A", expected: "--prune-key" },
+    { name: "OLD_ROOT_B", expected: "--prune-key" },
+    { name: "X_A", expected: "--prune-key" },
+    { name: "APP_KEY_RING", expected: "--prune-key" },
+    { name: "SESSION2_KEY_RING", expected: "--prune-key" },
+  ])("names $expected for $name", ({ name, expected }) => {
+    expect(pruneFlag(name)).toBe(expected);
   });
 });
 
@@ -700,7 +888,7 @@ describe("renderSecretStatus — a deployed Worker", () => {
         "└───────────┴──────────────┴─────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘",
         "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
         "2. run `forge cf sync --env staging --commit`",
-        "3. deploy with `forge cf deploy -- --env staging`",
+        "3. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
         "2 rows stand between app-staging and a deploy, 1 of them a provided value only a person can set",
       ].join("\n"),
     );
@@ -708,7 +896,7 @@ describe("renderSecretStatus — a deployed Worker", () => {
 
   it("says ready, naming the Worker, under the one deploy step", () => {
     expect(render(["APP_KEY_A", "APP_KEY_B", "API_KEY"]).split("\n").slice(-2)).toEqual([
-      "1. deploy with `forge cf deploy -- --env staging`",
+      "1. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
       "ready: every declared secret is set on app-staging",
     ]);
   });

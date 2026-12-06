@@ -42,7 +42,7 @@ const fileMessage = (rel: string): string =>
 describe("environmentHazards — the deploying shell", () => {
   for (const conditions of ["forge-dev", "workerd,worker,browser,forge-dev", " workerd , forge-dev "]) {
     it(`refuses a shell whose \`WRANGLER_BUILD_CONDITIONS\` is \`${conditions}\`, naming the variable`, () => {
-      expect(environmentHazards(fixture(), { WRANGLER_BUILD_CONDITIONS: conditions }, [])).toEqual([
+      expect(environmentHazards(fixture(), { WRANGLER_BUILD_CONDITIONS: conditions })).toEqual([
         {
           message: SHELL,
           rule: "forge-cf-no-ambient-dev-condition",
@@ -57,7 +57,7 @@ describe("environmentHazards — the deploying shell", () => {
 
   for (const env of [{}, { WRANGLER_BUILD_CONDITIONS: "workerd,worker" }, { WRANGLER_BUILD_CONDITIONS: "workerd,forge-devtools" }]) {
     it(`passes a shell with ${JSON.stringify(env)}`, () => {
-      expect(environmentHazards(fixture(), env, [])).toEqual([]);
+      expect(environmentHazards(fixture(), env)).toEqual([]);
     });
   }
 });
@@ -65,14 +65,14 @@ describe("environmentHazards — the deploying shell", () => {
 describe("environmentHazards — the env files wrangler loads", () => {
   it("refuses a root `.env` carrying `forge-dev`, naming the file and the line", () => {
     const root = fixture({ ".env": "A=1\nWRANGLER_BUILD_CONDITIONS=workerd,forge-dev\n" });
-    expect(environmentHazards(root, {}, [])).toEqual([
+    expect(environmentHazards(root, {})).toEqual([
       {
         message: fileMessage(".env"),
         file: ".env",
         line: 2,
         rule: "forge-cf-no-ambient-dev-condition",
         detail: [
-          "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]`, or each `--env-file`, into its own environment, so a deploy inherits the condition as it would an exported one",
+          "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
           "drop `forge-dev` from it",
         ],
       },
@@ -84,24 +84,19 @@ describe("environmentHazards — the env files wrangler loads", () => {
       ".env.production.local": "export WRANGLER_BUILD_CONDITIONS=forge-dev\n",
       ".env": 'WRANGLER_BUILD_CONDITIONS="workerd,forge-dev"\n',
     });
-    expect(environmentHazards(root, {}, []).map((hazard) => [hazard.file, hazard.line])).toEqual([
+    expect(environmentHazards(root, {}).map((hazard) => [hazard.file, hazard.line])).toEqual([
       [".env", 1],
       [".env.production.local", 1],
     ]);
   });
 
-  it("reads an explicit env file first, and a root one it names only once", () => {
-    const root = fixture({ "conf/x.env": "WRANGLER_BUILD_CONDITIONS=forge-dev\n", ".env": "WRANGLER_BUILD_CONDITIONS=forge-dev\n" });
-    expect(messages(environmentHazards(root, {}, ["conf/x.env", ".env"]))).toEqual([fileMessage("conf/x.env"), fileMessage(".env")]);
-  });
-
-  it("passes an env file without `forge-dev`, and skips a missing or unreadable one", () => {
+  it("passes an env file without `forge-dev`, and skips an unreadable one", () => {
     const root = fixture({ ".env": "WRANGLER_BUILD_CONDITIONS=workerd,forge-devtools\n", ".env.local": "WRANGLER_BUILD_CONDITIONS=forge-dev\n" });
     chmodSync(join(root, ".env.local"), 0o000);
     mkdirSync(join(root, ".env.d"));
     // A superuser reads a file whatever its mode, so the expectation follows what this process can read.
     const unreadable = readable(join(root, ".env.local")) ? [fileMessage(".env.local")] : [];
-    expect(messages(environmentHazards(root, {}, ["missing.env"]))).toEqual(unreadable);
+    expect(messages(environmentHazards(root, {}))).toEqual(unreadable);
   });
 });
 

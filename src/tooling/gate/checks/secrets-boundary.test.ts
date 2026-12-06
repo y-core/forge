@@ -12,6 +12,15 @@ afterAll(() => {
 
 const RULE = "forge-secrets-dev-boundary";
 const FIXTURES = { "src/app/secrets.fixtures.ts": "export default {};\n" };
+const TOOLING = { "src/tooling/cli/mod.ts": "export const cli = 1;\n" };
+const crossing = (file: string, line: number, specifier: string): Row => [
+  file,
+  line,
+  RULE,
+  `\`${file}\` imports \`${specifier}\`, which Worker code may never reach`,
+];
+
+const tsconfigPaths = (paths: Record<string, string[]>): string => JSON.stringify({ compilerOptions: { paths } });
 
 function root(files: Record<string, string>): string {
   const dir = gateFixtureRoot(files, "forge-secrets-boundary-");
@@ -73,6 +82,104 @@ describe("checkSecretsBoundary — what it fails", () => {
         ["src/app/keys.ts", 2, RULE, "`src/app/keys.ts` names `.forge/secrets`, the dev secrets store"],
       ],
     },
+    {
+      name: "a require() of the fixtures module",
+      files: { ...FIXTURES, "src/app/keys.ts": 'const f = require("./secrets.fixtures");\n' },
+      expected: [crossing("src/app/keys.ts", 1, "./secrets.fixtures")],
+    },
+    {
+      name: "a require() with single quotes into src/tooling/",
+      files: { ...TOOLING, "src/app/keys.ts": "export const a = 1;\nconst cli = require('../tooling/cli/mod');\n" },
+      expected: [crossing("src/app/keys.ts", 2, "../tooling/cli/mod")],
+    },
+    {
+      name: "a #imports alias that reaches the fixtures under any condition",
+      files: {
+        ...FIXTURES,
+        "package.json": JSON.stringify({
+          name: "app",
+          imports: { "#fx": { "forge-dev": "./src/app/secrets.fixtures.ts", default: "./src/app/none.ts" } },
+        }),
+        "src/app/none.ts": "export default {};\n",
+        "src/app/keys.ts": 'import fx from "#fx";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "#fx")],
+    },
+    {
+      name: "an import of @y-core/forge/tooling, each subpath and the root at its own line",
+      files: { "src/app/keys.ts": 'import { cf } from "@y-core/forge/tooling/cf";\nimport t from "@y-core/forge/tooling";\n' },
+      expected: [crossing("src/app/keys.ts", 1, "@y-core/forge/tooling/cf"), crossing("src/app/keys.ts", 2, "@y-core/forge/tooling")],
+    },
+    {
+      name: "an import and a require in one module, in line order",
+      files: { ...FIXTURES, ...TOOLING, "src/app/keys.ts": 'const f = require("./secrets.fixtures");\nimport "../tooling/cli/mod";\n' },
+      expected: [crossing("src/app/keys.ts", 1, "./secrets.fixtures"), crossing("src/app/keys.ts", 2, "../tooling/cli/mod")],
+    },
+    {
+      name: "a tsconfig `paths` wildcard alias into src/tooling/, declared in JSONC",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": '{\n  // aliases\n  "compilerOptions": { "paths": { "~tooling/*": ["./src/tooling/*"], }, },\n}\n',
+        "src/app/keys.ts": 'import { cli } from "~tooling/cli/mod";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "~tooling/cli/mod")],
+    },
+    {
+      name: "a `.js`-suffixed tsconfig `paths` alias into src/tooling/, which the bundler resolves to the .ts source",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": tsconfigPaths({ "~tooling/*": ["./src/tooling/*"] }),
+        "src/app/keys.ts": 'export const k = 1;\nimport { cli } from "~tooling/cli/mod.js";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 2, "~tooling/cli/mod.js")],
+    },
+    {
+      name: "a tsconfig `paths` exact alias to the fixtures module",
+      files: {
+        ...FIXTURES,
+        "tsconfig.json": tsconfigPaths({ "@fx": ["./src/app/secrets.fixtures.ts"] }),
+        "src/app/keys.ts": 'import f from "@fx";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "@fx")],
+    },
+    {
+      name: "a tsconfig `paths` alias one of whose existing targets is in src/tooling/",
+      files: {
+        ...TOOLING,
+        "src/lib/cli/mod.ts": "export const cli = 0;\n",
+        "tsconfig.json": tsconfigPaths({ "@lib/*": ["./src/lib/*", "./src/tooling/*"] }),
+        "src/app/keys.ts": 'import { cli } from "@lib/cli/mod";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "@lib/cli/mod")],
+    },
+    {
+      name: "a tsconfig `paths` alias inherited through `extends`",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": JSON.stringify({ extends: "./config/base.json" }),
+        "config/base.json": tsconfigPaths({ "~tooling/*": ["../src/tooling/*"] }),
+        "src/app/keys.ts": 'import { cli } from "~tooling/cli/mod";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "~tooling/cli/mod")],
+    },
+    {
+      name: "a bare specifier resolved through tsconfig `baseUrl` alone",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: "./src" } }),
+        "src/app/keys.ts": 'import "tooling/cli/mod";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "tooling/cli/mod")],
+    },
+    {
+      name: "a require() through a tsconfig `paths` alias",
+      files: {
+        ...FIXTURES,
+        "tsconfig.json": tsconfigPaths({ "@fx": ["./src/app/secrets.fixtures.ts"] }),
+        "src/app/keys.ts": 'const f = require("@fx");\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "@fx")],
+    },
   ];
 
   for (const { name, files, expected } of cases) {
@@ -81,6 +188,41 @@ describe("checkSecretsBoundary — what it fails", () => {
       expect([result.ok, rows(result)]).toEqual([false, expected]);
     });
   }
+
+  it("fails a self-import by the package's own name that reaches the fixtures", () => {
+    const result = checkSecretsBoundary({
+      root: root({ ...FIXTURES, "src/app/keys.ts": 'import f from "app/fixtures";\n' }),
+      packageName: "app",
+      exports: { "./fixtures": "./src/app/secrets.fixtures.ts" },
+    });
+    expect([result.ok, rows(result)]).toEqual([false, [crossing("src/app/keys.ts", 1, "app/fixtures")]]);
+  });
+
+  it("fails a self-import read from the root's own package.json when the config names no package", () => {
+    const manifest = {
+      name: "app",
+      exports: { "./fixtures": { types: "./src/app/secrets.fixtures.ts", import: "./src/app/secrets.fixtures.ts" } },
+    };
+    const result = checkSecretsBoundary({
+      root: root({ ...FIXTURES, "package.json": JSON.stringify(manifest), "src/app/keys.ts": 'import f from "app/fixtures";\n' }),
+    });
+    expect([result.ok, rows(result)]).toEqual([false, [crossing("src/app/keys.ts", 1, "app/fixtures")]]);
+  });
+
+  it("fails a self-import through a bare string `exports`, the `.` subpath", () => {
+    const manifest = { name: "app", exports: "./src/app/secrets.fixtures.ts" };
+    const result = checkSecretsBoundary({
+      root: root({ ...FIXTURES, "package.json": JSON.stringify(manifest), "src/app/keys.ts": 'import f from "app";\n' }),
+    });
+    expect([result.ok, rows(result)]).toEqual([false, [crossing("src/app/keys.ts", 1, "app")]]);
+  });
+
+  it("prefers the config's package name and exports over the manifest's", () => {
+    const manifest = { name: "app", exports: { "./fixtures": "./src/app/secrets.fixtures.ts" } };
+    const files = { ...FIXTURES, "package.json": JSON.stringify(manifest), "src/app/keys.ts": 'import f from "app/fixtures";\n' };
+    const result = checkSecretsBoundary({ root: root(files), packageName: "other", exports: {} });
+    expect([result.ok, rows(result)]).toEqual([true, []]);
+  });
 });
 
 describe("checkSecretsBoundary — what it passes", () => {
@@ -107,8 +249,66 @@ describe("checkSecretsBoundary — what it passes", () => {
       files: { "src/app/secrets.fixtures.ts": 'import { cli } from "../tooling/cli/mod";\nexport default { at: ".forge/secrets" };\n' },
     },
     {
+      name: "a require() named in a comment",
+      files: { ...FIXTURES, "src/app/keys.ts": '// const f = require("./secrets.fixtures");\nexport const ok = 1;\n' },
+    },
+    {
+      name: "a #imports alias whose every target is clean",
+      files: {
+        "package.json": JSON.stringify({ name: "app", imports: { "#ok": "./src/app/none.ts" } }),
+        "src/app/none.ts": "export default {};\n",
+        "src/app/keys.ts": 'import ok from "#ok";\nexport const k = ok;\n',
+      },
+    },
+    {
+      name: "a package merely prefixed like forge's tooling",
+      files: { "src/app/keys.ts": 'import x from "@y-core/forge/toolingx";\nexport const k = x;\n' },
+    },
+    {
+      name: "a type-only import of @y-core/forge/tooling, which erases",
+      files: { "src/app/keys.ts": 'import type { X } from "@y-core/forge/tooling/cf";\nexport type K = X;\n' },
+    },
+    {
       name: "tooling naming the store",
       files: { "src/app/keys.ts": "export const ok = 1;\n", "src/tooling/dev.ts": 'export const store = ".forge/secrets";\n' },
+    },
+    {
+      name: "a tsconfig `paths` alias to an allowed module",
+      files: {
+        "tsconfig.json": tsconfigPaths({ "@lib/*": ["./src/lib/*"] }),
+        "src/lib/util.ts": "export const u = 1;\n",
+        "src/app/keys.ts": 'import { u } from "@lib/util";\nexport const k = u;\n',
+      },
+    },
+    { name: "a package import with no tsconfig.json", files: { "src/app/keys.ts": 'import { v } from "valibot";\nexport const k = v;\n' } },
+    {
+      name: "an import no declared tsconfig `paths` key matches",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": tsconfigPaths({ "~tooling/*": ["./src/tooling/*"] }),
+        "src/lib/util.ts": "export const u = 1;\n",
+        "src/app/keys.ts": 'import { u } from "@lib/util";\nexport const k = u;\n',
+      },
+    },
+    {
+      name: "a type-only import through a tsconfig `paths` alias into src/tooling/, which erases",
+      files: {
+        ...TOOLING,
+        "tsconfig.json": tsconfigPaths({ "~tooling/*": ["./src/tooling/*"] }),
+        "src/app/keys.ts": 'import type { cli } from "~tooling/cli/mod";\nexport type K = typeof cli;\n',
+      },
+    },
+    {
+      name: "a package import under a bare `*` tsconfig `paths` key, which reaches no module",
+      files: { "tsconfig.json": tsconfigPaths({ "*": ["./src/*"] }), "src/app/keys.ts": 'import { v } from "valibot";\nexport const k = v;\n' },
+    },
+    { name: "an empty tsconfig.json", files: { "tsconfig.json": "{}", "src/app/keys.ts": "export const ok = 1;\n" } },
+    {
+      name: "a tsconfig `paths` alias into src/tooling/ whose target module does not exist",
+      files: {
+        "tsconfig.json": tsconfigPaths({ "~tooling/*": ["./src/tooling/*"] }),
+        "src/app/keys.ts": 'import { cli } from "~tooling/cli/mod";\nexport const k = cli;\n',
+      },
     },
   ];
 
@@ -130,6 +330,16 @@ describe("checkSecretsBoundary — what it passes", () => {
       sources: ["src", "!src/tooling", "!src/relax", "!src/testing"],
     });
     expect(result.findings).toEqual([]);
+  });
+
+  it("fails on a tsconfig.json that does not parse, since an alias it hides cannot be judged", () => {
+    const result = checkSecretsBoundary({ root: root({ "tsconfig.json": '{ "compilerOptions": ', "src/app/keys.ts": "export const ok = 1;\n" }) });
+    const prefix = "`tsconfig.json` does not parse as JSONC";
+
+    expect([
+      result.ok,
+      result.findings.map((finding) => [finding.file, finding.rule, finding.message.slice(0, prefix.length), finding.detail]),
+    ]).toEqual([false, [["tsconfig.json", RULE, prefix, ["an alias the gate cannot read may reach a secret fixture or tooling unseen"]]]]);
   });
 
   it("refuses to pass when its sources match no file", () => {

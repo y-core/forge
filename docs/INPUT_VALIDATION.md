@@ -337,10 +337,10 @@ is unchanged; only the server-side record is.
 ### 5a. The CSRF key is checked where config resolves
 
 The CSRF key ring's keys come from the `APP_KEY` root through `secret("APP_KEY")` in a config store, and `Config.get` checks them when the app
-resolves that config: each slot shall hold one hex key of at least 64 characters, and the selector shall name a slot. A short or mistyped key
-therefore fails where the app resolves its config, with `Invalid environment:` naming the slot, rather than inside `importKeyRing` as a `500` on
-the first request that mints or verifies a token. The length half of [`SECURITY_HARDENING.md`][sh-8] §8 is checked there; the variety half runs
-when the ring is imported.
+resolves that config: each slot shall hold one hex key of at least 64 characters carrying at least eight distinct byte values, and the selector
+shall name a slot. A short, mistyped or uniform key therefore fails where the app resolves its config, with `Invalid environment:` naming the
+slot, rather than inside `importKeyRing` as a `500` on the first request that mints or verifies a token. Both halves of
+[`SECURITY_HARDENING.md`][sh-8] §8 are checked there, and again when the ring is imported.
 
 ### 5b. `TurnstileConfigSchema` — Turnstile credentials validation
 

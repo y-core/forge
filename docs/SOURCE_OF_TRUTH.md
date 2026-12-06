@@ -136,10 +136,13 @@ restates a naming rule or a handler's plan.
 | The shape every reader of a worker config is given, and the one error a malformed one raises | `validateWranglerConfig` in `src/tooling/cf/config/parse.ts` |
 | How an `env.<name>` block inherits each deployment key forge reads | `ENVIRONMENT_INHERITANCE` in `src/tooling/cf/config/environment.ts`, held against the installed wrangler by `environment.test.ts` |
 | Where `cf sync` and the gate read an app's secrets declaration | `SECRETS_MODULE_DEFAULT` in `src/tooling/cf/secrets/fixtures.ts` and `loadSecretDeclaration` in `src/tooling/cf/secrets/declaration.ts` |
-| Where an app's committed secret fixtures are read from, for `serveWorker`, `fixtureEnv` and `forge cf dev --fixtures` | `loadSecretFixtures` in `src/tooling/cf/secrets/fixtures.ts` |
+| Where an app's committed secret fixtures are read from, for `serveWorker`, `fixtureEnv` and `forge cf dev --tests` | `loadSecretFixtures` in `src/tooling/cf/secrets/fixtures.ts` |
 | Where local secret values live, which file forge writes and which it only reads, and the permissions it refuses | `src/tooling/cf/secrets/local.ts` |
 | What `forge cf secret status` reports for each declared secret and file, and the next step it names | `localSecretStatus` in `src/tooling/cf/secrets/status.ts` |
-| What `forge cf dev` refuses before wrangler starts, and how it passes secret values to wrangler | `createDevCommand` in `src/tooling/cf/dev/command.ts` |
+| What `forge cf dev` refuses before wrangler starts, the arguments it builds from its profile, and how it passes secret values and local vars to wrangler | `createDevCommand` in `src/tooling/cf/dev/command.ts` |
+| The flags `forge cf deploy`, `upload` and `preview` take, and the wrangler arguments each builds from them | `DEPLOY_VERB_FLAGS` and the builders in `src/tooling/cf/dev/deploy.ts` |
+| `forge cf dev`'s two profiles, and what `.forge/settings.json` may override | `buildDevProfile` and `readDevSettings` in `src/tooling/cf/dev/settings.ts` |
+| The test server a Playwright config starts | `readTestServer` in `src/tooling/playwright/config.ts` |
 | What each deployment's `secrets.required` and root selectors shall hold, and what `--commit` writes | `judgeSecretsConfig` and `fixSecretsConfig` in `src/tooling/cf/secrets/config.ts` |
 | Which files beside a wrangler config are a stray source of secret values | `detectStraySecretFiles` in `src/tooling/cf/secrets/stray.ts` |
 | Which slot `forge cf secret rotate` writes, when the deployed selector last flipped, each guard's verdict, and what `--check` reports | `src/tooling/cf/secrets/rotate.ts` |

@@ -2,6 +2,7 @@ import { posix } from "node:path";
 
 import { importTargets } from "./package-imports";
 import { isTestSource, lineAt } from "./source-scan";
+import { NO_PATH_ALIASES, pathAliasTargets } from "./tsconfig-paths";
 import type {
   DeclaredGraph,
   EdgeKind,
@@ -12,6 +13,7 @@ import type {
   ObservedEdge,
   PackageImports,
   SourceFile,
+  TsconfigPaths,
 } from "./types";
 
 /** Filler for masked comment and literal interiors: same length, never a quote, never whitespace. */
@@ -239,10 +241,16 @@ export function publishedSubpaths(packageName: string | undefined, exports: Expo
   return found;
 }
 
-function specifierTargets(fromFile: string, specifier: string, imports: PackageImports, published: ReadonlyMap<string, string>): string[] {
+function specifierTargets(
+  fromFile: string,
+  specifier: string,
+  imports: PackageImports,
+  published: ReadonlyMap<string, string>,
+  aliases: TsconfigPaths,
+): string[] {
   const resolved = resolveSpecifier(fromFile, specifier);
   if (resolved !== null) return [resolved];
-  const mapped = importTargets(imports, specifier);
+  const mapped = [...importTargets(imports, specifier), ...pathAliasTargets(aliases, specifier)];
   if (mapped.length > 0) return mapped;
   const self = published.get(specifier);
   return self === undefined ? [] : [self];
@@ -254,6 +262,7 @@ export function buildGraph(
   dirs: readonly string[],
   imports: PackageImports = {},
   published: ReadonlyMap<string, string> = new Map(),
+  aliases: TsconfigPaths = NO_PATH_ALIASES,
 ): Map<string, Map<string, ObservedEdge>> {
   const graph = new Map<string, Map<string, ObservedEdge>>();
 
@@ -263,7 +272,7 @@ export function buildGraph(
     if (from === null) continue;
 
     for (const ref of parseImports(file.source)) {
-      for (const path of specifierTargets(file.path, ref.specifier, imports, published)) {
+      for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
         const to = namespaceOf(path, dirs);
         if (to === null || to === from) continue;
         recordEdge(graph, from, to, { kind: ref.kind, file: file.path, line: ref.line });
@@ -416,6 +425,7 @@ export function diffEdgeModules(
   namespaces: readonly string[],
   imports: PackageImports = {},
   published: ReadonlyMap<string, string> = new Map(),
+  aliases: TsconfigPaths = NO_PATH_ALIASES,
 ): GraphFinding[] {
   const modules = declared.modules ?? {};
   const sources = new Set(files.filter((file) => !isTestSource(file.path)).map((file) => file.path));
@@ -451,7 +461,7 @@ export function diffEdgeModules(
     if (from === null || targets === undefined) continue;
 
     for (const ref of parseImports(file.source)) {
-      for (const path of specifierTargets(file.path, ref.specifier, imports, published)) {
+      for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
         const to = namespaceOf(path, namespaces);
         const admitted = to === null || to === from ? undefined : targets[to];
         if (to === null || admitted === undefined) continue;

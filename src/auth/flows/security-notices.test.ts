@@ -41,8 +41,9 @@ describe("createSecurityNotices", () => {
   });
 
   it("logs a notifier that refuses, rejects or throws as `auth.security-notice.failed`, never naming the address and never throwing", async () => {
-    const refusal = new AuthStoreError("unavailable", "notifier.send");
-    const outage = new Error("SMTP relay refused the connection");
+    // Each failure echoes the recipient, as a provider's message routinely does, so the record proves it is dropped.
+    const refusal = new AuthStoreError("unavailable", "notifier.send", { cause: new Error("550 <ada@example.com>: mailbox unavailable") });
+    const outage = new Error("SMTP relay refused ada@example.com");
     const senders: AuthNotifier["send"][] = [
       async () => err(refusal),
       () => Promise.reject(outage),
@@ -57,14 +58,11 @@ describe("createSecurityNotices", () => {
       await Promise.all(built.deferred);
       records.push(...built.records);
     }
-    expect({
-      messages: records.map((record) => [record.level, record.message, record.data?.type]),
-      addressed: JSON.stringify(records).includes("ada@example.com"),
-    }).toEqual({
-      messages: [
-        ["error", "auth.security-notice.failed", "factor-added"],
-        ["error", "auth.security-notice.failed", "factor-added"],
-        ["error", "auth.security-notice.failed", "factor-added"],
+    expect({ records, addressed: JSON.stringify(records).includes("ada@example.com") }).toEqual({
+      records: [
+        { level: "error", message: "auth.security-notice.failed", data: { type: "factor-added", thrown: { type: "AuthStoreError" } } },
+        { level: "error", message: "auth.security-notice.failed", data: { type: "factor-added", thrown: { type: "Error" } } },
+        { level: "error", message: "auth.security-notice.failed", data: { type: "factor-added", thrown: { type: "Error" } } },
       ],
       addressed: false,
     });

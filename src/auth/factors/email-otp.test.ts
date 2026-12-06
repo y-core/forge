@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
-import { serializeError } from "../../logging/serialize-error";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { uuidv7 } from "../../storage/db/uuid";
@@ -653,8 +652,8 @@ describe("createEmailOtpFactor — failure logs", () => {
     return { ...memoryOtpState(), [failing]: () => Promise.resolve(err(outage)) } as OtpStateStore;
   }
 
-  function logged(event: string, error: unknown) {
-    return [{ level: "error", message: event, data: { thrown: serializeError(error) } }];
+  function logged(event: string, error: Error) {
+    return [{ level: "error", message: event, data: { thrown: { type: error.name } } }];
   }
 
   it("logs the store error when the address read fails", async () => {
@@ -682,6 +681,41 @@ describe("createEmailOtpFactor — failure logs", () => {
     await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
     expect(records).toEqual(logged("auth.email-otp.deliver.failed", thrown));
   });
+
+  // A mail provider's message routinely echoes the recipient, and a stack repeats the message.
+  class ProviderError extends Error {}
+  const RECIPIENT = "aurora@example.test";
+  const echoing = () => new ProviderError(`550 5.1.1 <${RECIPIENT}>: recipient mailbox unavailable`);
+
+  for (const { name, overrides, event, type } of [
+    {
+      name: "a notifier rejecting",
+      overrides: { notifier: { send: () => Promise.reject(echoing()) } },
+      event: "auth.email-otp.deliver.failed",
+      type: "ProviderError",
+    },
+    {
+      name: "a notifier refusing",
+      overrides: { notifier: { send: () => Promise.resolve(err(new AuthStoreError("unavailable", "notify.send", { cause: echoing() }))) } },
+      event: "auth.email-otp.deliver.failed",
+      type: "AuthStoreError",
+    },
+    {
+      name: "an address lookup failing",
+      overrides: { address: () => err(new AuthStoreError("unavailable", "users.findById", { cause: echoing() })) },
+      event: "auth.email-otp.address.failed",
+      type: "AuthStoreError",
+    },
+  ] satisfies { name: string; overrides: Partial<Parameters<typeof createEmailOtpFactor>[0]>; event: string; type: string }[]) {
+    it(`logs ${name} with an error naming the recipient by event and type alone, the address nowhere in the record`, async () => {
+      const { factor, records } = await harness(overrides);
+      expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+      expect({ records, addressed: JSON.stringify(records).includes(RECIPIENT) }).toEqual({
+        records: [{ level: "error", message: event, data: { thrown: { type } } }],
+        addressed: false,
+      });
+    });
+  }
 
   it("logs the delivery failure, then the store error, when rolling back an undelivered code fails", async () => {
     const refused = new AuthStoreError("unavailable", "notify.send");

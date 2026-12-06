@@ -51,6 +51,11 @@ const SET_FLAGS = {
     description: "Set it on the deployed Worker of this wrangler environment instead of in .forge/secrets/provided.json; refused in a workspace",
   },
   remote: { type: "boolean" as const, description: "Set it on the top-level deployed Worker; refused in a workspace" },
+  adopt: {
+    type: "boolean" as const,
+    description:
+      "Fill an absent {ROOT}_A or {ROOT}_B slot with an existing key read from stdin, so values sealed before the migration still open; never overwrites a slot, and takes one key, not a ring",
+  },
 };
 
 const ROTATE_FLAGS = {
@@ -137,15 +142,15 @@ export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
   const set = createCommand({
     name: "set",
     description:
-      "Set a provided secret from stdin — typed with no echo at a terminal, or piped — after checking it against its declaration and its fixture: in .forge/secrets/provided.json, or with --env X or --remote on that deployed Worker, drafting it first when it does not exist. Never takes the value as an argument",
+      "Set a provided secret from stdin — typed with no echo at a terminal, or piped — after checking it against its declaration and its fixture: in .forge/secrets/provided.json, or with --env X or --remote on that deployed Worker, drafting it first when it does not exist. Never takes the value as an argument. With --adopt, carries one existing key into an absent root slot instead",
     flags: SET_FLAGS,
     args: { kind: "min", min: 1 },
-    run: (args, flags, ctx) => runSecretSet(args, flags, deps, ctx),
+    run: (args, flags, ctx) => runSecretSet(args, { ...flags, remote: Boolean(flags.remote), adopt: Boolean(flags.adopt) }, deps, ctx),
   });
   const rotate = createCommand({
     name: "rotate",
     description:
-      "Rotate a key root without reading a value: with --env X or --remote, write a fresh value to the slot the deployed {ROOT}_ACTIVE does not name in one write and flip the selector in the wrangler config for the next deploy, once its guards are met; with no target, regenerate the local inactive slot in .forge/secrets/generated.json and flip the top-level selector, guards skipped. With --check, report each root's age since its deployed flip instead",
+      "Rotate a key root without reading a value: with --env X or --remote, write a fresh value to the slot the deployed {ROOT}_ACTIVE does not name in one write and flip the selector in the wrangler config for the next deploy, once its guards are met; with no target, regenerate the local inactive slot in .forge/secrets/generated.json and flip env.dev's selector alone, guards skipped. With --check, report each root's age since its deployed flip instead",
     flags: ROTATE_FLAGS,
     args: { kind: "max", max: 1 },
     run: (args, flags, ctx) =>

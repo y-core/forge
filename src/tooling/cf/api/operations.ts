@@ -32,6 +32,9 @@ const kvNamespace = v.object({ id: v.string(), title: v.string() });
 
 const d1Database = v.object({ uuid: v.string(), name: v.string() });
 
+// A jurisdiction is read as text, so one D1 adds later still reaches a restore rather than failing the read.
+const d1DatabaseDetail = v.object({ ...d1Database.entries, jurisdiction: v.exactOptional(v.nullable(v.string())) });
+
 const queue = v.object({ queue_id: v.string(), queue_name: v.string() });
 
 const binding = v.object({
@@ -106,7 +109,7 @@ export const CF_OPERATIONS = {
   createKvNamespace: { name: "POST /accounts/{account_id}/storage/kv/namespaces", result: kvNamespace },
   listD1Databases: { name: "GET /accounts/{account_id}/d1/database", paging: "page", result: v.array(d1Database) },
   createD1Database: { name: "POST /accounts/{account_id}/d1/database", result: d1Database },
-  getD1Database: { name: `GET ${D1_DATABASE}`, result: d1Database, idempotent: true },
+  getD1Database: { name: `GET ${D1_DATABASE}`, result: d1DatabaseDetail, idempotent: true },
   startD1Export: { name: `POST ${D1_DATABASE}/export`, result: d1Export },
   pollD1Export: { name: `POST ${D1_DATABASE}/export`, result: d1Export, idempotent: true },
   importD1Database: { name: `POST ${D1_DATABASE}/import`, result: d1Import },

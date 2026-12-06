@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { fail } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
 import { boundaryViolation, checkSsrBoundary, clientSubpaths, validateSsrBoundary } from "./ssr-boundary";
-import type { PackageImports } from "./types";
+import type { PackageImports, TsconfigPaths } from "./types";
 
 const CONFIG = { clientDirs: ["src/ui/client", "src/auth/client"], entryPoints: ["client.ts"] } as const;
 
@@ -250,5 +250,116 @@ describe("checkSsrBoundary() — the walk and its vacuity refusal", () => {
     });
 
     expect(checkSsrBoundary(config(root)).findings).toEqual([]);
+  });
+});
+
+describe("validateSsrBoundary — a tsconfig `paths` alias", () => {
+  const roots: string[] = [];
+
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  const fixtureRoot = (files: Record<string, string>): string => {
+    const root = gateFixtureRoot(files, "forge-ssr-alias-");
+    roots.push(root);
+    return root;
+  };
+
+  const root = fixtureRoot({ "src/ui/client/signal.ts": "export const signal = 1;\n", "src/ui/core/format.ts": "export const format = 1;\n" });
+  const aliases: TsconfigPaths = {
+    root,
+    paths: { "@client/*": ["./src/ui/client/*"], "@core/*": ["./src/ui/core/*"] },
+    pathsBase: root,
+    baseUrl: null,
+  };
+  const judge = (file: string, source: string) => validateSsrBoundary(file, source, CONFIG, {}, aliases);
+
+  it("reports a component reaching the browser runtime through an alias exactly as through its relative form", () => {
+    const finding = (specifier: string) =>
+      fail("SSR boundary crossed", {
+        file: "src/ui/core/button.tsx",
+        detail: ["a `.tsx` file renders on the server, so it may never import the browser runtime", `line 1: \`${specifier}\``],
+      });
+
+    expect([
+      judge("src/ui/core/button.tsx", 'import { signal } from "@client/signal";\n'),
+      judge("src/ui/core/button.tsx", 'import { signal } from "../client/signal";\n'),
+    ]).toEqual([[finding("@client/signal")], [finding("../client/signal")]]);
+  });
+
+  it("reports a component reaching the browser runtime through a `.js`-suffixed alias exactly as through its relative form", () => {
+    const finding = (specifier: string) =>
+      fail("SSR boundary crossed", {
+        file: "src/ui/core/button.tsx",
+        detail: ["a `.tsx` file renders on the server, so it may never import the browser runtime", `line 1: \`${specifier}\``],
+      });
+
+    expect([
+      judge("src/ui/core/button.tsx", 'import { signal } from "@client/signal.js";\n'),
+      judge("src/ui/core/button.tsx", 'import { signal } from "../client/signal.js";\n'),
+    ]).toEqual([[finding("@client/signal.js")], [finding("../client/signal.js")]]);
+  });
+
+  it("reports a non-entry `.ts` module reaching the browser runtime through an alias, with the entry-point reason", () => {
+    expect(judge("src/ui/core/util.ts", 'import { signal } from "@client/signal";\n')).toEqual([
+      fail("SSR boundary crossed", {
+        file: "src/ui/core/util.ts",
+        detail: ["only `client.ts` may import the browser runtime from outside `src/ui/client` / `src/auth/client`", "line 1: `@client/signal`"],
+      }),
+    ]);
+  });
+
+  const passes: { name: string; file: string; source: string }[] = [
+    {
+      name: "the registration entry point importing through the alias",
+      file: "src/ui/core/client.ts",
+      source: 'import { signal } from "@client/signal";\n',
+    },
+    {
+      name: "a file inside the client directory importing through the alias",
+      file: "src/ui/client/dom.ts",
+      source: 'import { signal } from "@client/signal";\n',
+    },
+    { name: "a type-only import through the alias", file: "src/ui/core/button.tsx", source: 'import type { Signal } from "@client/signal";\n' },
+    { name: "an alias to a server module", file: "src/ui/core/button.tsx", source: 'import { format } from "@core/format";\n' },
+    { name: "an alias whose client target does not exist", file: "src/ui/core/button.tsx", source: 'import { gone } from "@client/missing";\n' },
+  ];
+
+  for (const { name, file, source } of passes) {
+    it(`passes ${name}`, () => {
+      expect(judge(file, source)).toEqual([]);
+    });
+  }
+
+  const config = (dir: string) => ({ root: dir, sources: ["src/ui"], clientDirs: ["src/ui/client"], entryPoints: ["client.ts"] });
+
+  it("reads the root's tsconfig.json, so checkSsrBoundary reports a component importing through its alias", () => {
+    const result = checkSsrBoundary(
+      config(
+        fixtureRoot({
+          "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@client/*": ["./src/ui/client/*"] } } }),
+          "src/ui/client/signal.ts": "export const signal = 1;\n",
+          "src/ui/core/button.tsx": 'import { signal } from "@client/signal";\nexport const b = signal;\n',
+        }),
+      ),
+    );
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.detail?.at(-1)])]).toEqual([
+      false,
+      [["src/ui/core/button.tsx", "line 1: `@client/signal`"]],
+    ]);
+  });
+
+  it("fails checkSsrBoundary on a tsconfig.json that does not parse, since an alias it hides cannot be judged", () => {
+    const result = checkSsrBoundary(
+      config(fixtureRoot({ "tsconfig.json": '{ "compilerOptions": ', "src/ui/core/button.tsx": "export const b = 1;\n" })),
+    );
+    const prefix = "`tsconfig.json` does not parse as JSONC";
+
+    expect([result.ok, result.findings.map((finding) => [finding.file, finding.message.slice(0, prefix.length), finding.detail])]).toEqual([
+      false,
+      [["tsconfig.json", prefix, ["an alias the gate cannot read may reach the browser runtime unseen"]]],
+    ]);
   });
 });

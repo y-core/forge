@@ -1,4 +1,5 @@
 import { err, ok } from "../../result/result";
+import { inflate } from "./inflate";
 import { MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfNode, PdfPage, PdfResult } from "./types";
 
@@ -31,11 +32,6 @@ function hex(bytes: Uint8Array): string {
 
 function be32(bytes: Uint8Array, at: number): number {
   return (((bytes[at] ?? 0) << 24) | ((bytes[at + 1] ?? 0) << 16) | ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0)) >>> 0;
-}
-
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
@@ -91,25 +87,32 @@ function parms(colors: number, depth: number, width: number): string {
 }
 
 async function withAlpha(
-  idat: Uint8Array,
+  idat: Uint8Array<ArrayBuffer>,
   head: { width: number; height: number; depth: number; color: number; alpha: number; space: string },
 ): Promise<PdfResult<PdfImage>> {
   const { width, height, depth, color, alpha, space } = head;
   const bytes = depth / 8;
   const sample = (color + alpha) * bytes;
+  // Each row is its filter byte and its samples, so the header fixes the inflated size exactly: a
+  // few compressed bytes can expand without bound, and the inflate is canceled once it passes this.
+  const declared = height * (1 + width * sample);
+  const bomb = `png: the IDAT data inflates past the ${declared} bytes the header declares, so it is refused rather than inflated in full`;
   // A truncated or corrupt IDAT fails inside the runtime's own decompressor, so the throw is caught
   // here and answered as this namespace's refusal rather than escaping past the `PdfResult`.
   let pixels: Uint8Array;
   try {
-    pixels = unfilter(await inflate(idat), width * sample, height, sample);
-  } catch {
+    pixels = unfilter(await inflate(idat, declared, bomb), width * sample, height, sample);
+  } catch (error) {
+    if (error instanceof Error && error.message === bomb) return refuse(bomb);
     return refuse("png: the IDAT data does not inflate to the rows the header declares — the file is truncated or corrupt");
   }
-  const colorBytes = new Uint8Array(width * height * color * bytes);
-  const alphaBytes = new Uint8Array(width * height * alpha * bytes);
+  const [colorWidth, alphaWidth] = [color * bytes, alpha * bytes];
+  const colorBytes = new Uint8Array(width * height * colorWidth);
+  const alphaBytes = new Uint8Array(width * height * alphaWidth);
   for (let pixel = 0; pixel < width * height; pixel += 1) {
-    colorBytes.set(pixels.subarray(pixel * sample, pixel * sample + color * bytes), pixel * color * bytes);
-    alphaBytes.set(pixels.subarray(pixel * sample + color * bytes, (pixel + 1) * sample), pixel * alpha * bytes);
+    const from = pixel * sample;
+    for (let at = 0; at < colorWidth; at += 1) colorBytes[pixel * colorWidth + at] = pixels[from + at] ?? 0;
+    for (let at = 0; at < alphaWidth; at += 1) alphaBytes[pixel * alphaWidth + at] = pixels[from + colorWidth + at] ?? 0;
   }
   return ok({
     width,

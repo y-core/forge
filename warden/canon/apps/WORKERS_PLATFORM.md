@@ -32,9 +32,9 @@ description: "The V8 isolate model and what module scope may hold, post-response
 - §3b An absent limiter fails closed: the 503 everywhere but `forge cf dev`
 - §3c Choosing the rate-limit key: client IP by default, identity after auth
 - §4 Deploying secrets and config safely: secrets, parity, and the pre-deploy gate
-- §4a Secrets are provisioned, never committed: the CLI path
-- §4b Local development variables: the gitignored file
-- §4c The pre-deploy gate: what shall pass, and what shall not be skipped
+- §4a Secrets are provisioned, never committed: declared in code, provisioned through forge
+- §4b Local secret values: the gitignored `.forge/` directory
+- §4c The pre-deploy gate: the gate, then a forge deploy verb
 - §4d Environments validate config on first access: schema validation surfaces misconfiguration early
 - §4e Development transport posture: https at every hop, so origins survive the round trip
 - §5 Serving static assets from the edge: serving files without spending Worker CPU
@@ -165,29 +165,37 @@ once a request has an authenticated subject, that subject is the honest key.
 
 ### 4a. Secrets are provisioned, never committed
 
-<!-- rule:workers-platform-no-hardcoded-secret --> Provision secrets through the platform CLI, which encrypts them at rest and injects them into the
-environment at runtime, where they appear alongside ordinary bindings.
+<!-- rule:workers-platform-no-hardcoded-secret --> A secret is declared in code by name, with `defineSecrets`, and its value lives only on the
+platform, which encrypts it at rest and injects it into the environment at runtime beside the ordinary bindings. `forge cf sync --commit`
+generates a key root's deployed slots, and `forge cf secret set` reads a provided value from stdin, each run from the deploy pipeline or the
+host, never a workspace. The `@y-core/forge/tooling/cf` README teaches both.
 
 A secret in git is compromised the moment it is pushed and stays compromised after it is deleted, because history retains it. Rotation is the only
 remedy, and it is not a code change.
 
-### 4b. Local development variables
+### 4b. Local secret values
 
-Local development reads secrets from a variables file, with obviously non-production values.
+**Local development reads secrets from `.forge/secrets/`, and from no variables file.** `forge cf dev` generates each key root's local slots
+there, reads the provided values a developer stored with `forge cf secret set`, and hands every value to the dev server through its
+environment. A `.dev.vars` or `.env` supplies nothing under it, and the gate refuses a `.dev.vars` beside the wrangler config, because a plain
+`wrangler dev` reads one in place of the environment.
 
-<!-- rule:workers-platform-dev-vars-ignored --> A value written there before the ignore entry exists is one `git add` from history, where §4a's
-rotation is the only remedy.
+<!-- rule:workers-platform-local-secrets-ignored --> A value written there before the ignore entry exists is one `git add` from history, where
+§4a's rotation is the only remedy.
 
-**Commit an example file** that lists the required keys with placeholder values, so that a new checkout fails with a missing-key error rather than
-a mysterious one.
+**The secrets declaration is the list of required keys**, so a checkout needs no example file. `forge cf dev` refuses a missing provided value
+by name, and `forge cf dev --tests` serves the committed fixtures with no setup at all.
 
 ### 4c. The pre-deploy gate
 
 <!-- rule:workers-platform-gate-before-deploy --> A deploy ships whatever tree it is handed, and the gate ([`TESTING.md`][t-6] §6) is the one
-run that proves that tree whole. Asset builds run before the deploy, not as part of it.
-
-<!-- rule:workers-platform-no-force-deploy --> The build and asset validation exists because a deploy that half-succeeds leaves markup
-pointing at assets that were never uploaded, and the symptom is an unstyled production site.
+run that proves that tree whole. Only forge's deploy verbs judge the bundle wrangler uploads, refusing a development module or an armed build
+in it, and they build wrangler's arguments themselves; wrangler run directly, its GitHub action, or a flag passed through after `--` uploads a
+bundle nothing judged. A forge deploy verb uploads only as a Workers Builds command, so a deploy script runs there, from a pushed commit or a
+build retried in the dashboard, and never from a developer's machine or another CI. There the gate runs as the build command, or at the head of
+the deploy script, before the forge deploy verb. Asset builds run before the deploy, not as part of it, and no
+force flag skips the build or asset validation: a deploy that half-succeeds leaves markup pointing at assets that were never uploaded, and the
+symptom is an unstyled production site.
 
 ### 4d. Environments validate config on first access
 
@@ -207,10 +215,9 @@ origin-bearing header. An app that serves http behind a TLS-terminating proxy th
 The ruling:
 
 - **The dev server's local protocol is set to https.** This is what makes the scheme survive the round trip; it is not optional tuning.
-- **The configured site origin is whatever URL the browser is pointed at**, https and all. It is one variable with one meaning and three
-  values, each supplied by the surface that owns the environment: the deployed origin in production; the TLS-terminating proxy's origin in the local
-  variables file, for ordinary development in a container (§4b); and the loopback https port on the dev server's own command line, for a browser
-  suite that reaches the app without the proxy. It is the single source of truth from which the allowed-origin set is derived. It is validated on
+- **The configured site origin is the origin the app is served at**, https and all. It is one variable with one meaning, supplied by the surface
+  that owns the environment: the deployed origin in production, and under `forge cf dev` the origin it serves, which it sets over any other
+  value, its browser-suite profile included. It is the single source of truth from which the allowed-origin set is derived. It is validated on
   first access like every other environment value (§4d).
 - <!-- rule:workers-platform-no-scheme-rewrite --> A guard whose input the app rewrites launders an attacker-supplied origin into a trusted one,
   and is a dev-only path in the production chain. Fix the transport, not the evidence.
@@ -218,9 +225,9 @@ The ruling:
 - <!-- rule:workers-platform-transport-headers-unconditional --> Under this posture all three are correct in development by construction, so a
   switch on them can only ever weaken production.
 
-An origin that the site origin cannot express comes from a development entry point that the production bundle never imports. Each such origin is
-a normalized https-or-loopback origin, and any other throws at boot. If an extra-origins list is carried as an ordinary environment variable
-instead, it is a production allowlist that a typo can widen.
+An origin that the site origin cannot express, such as a TLS-terminating proxy's in a container, comes from a development entry point that the
+production bundle never imports. Each such origin is a normalized https-or-loopback origin, and any other throws at boot. If an extra-origins
+list is carried as an ordinary environment variable instead, it is a production allowlist that a typo can widen.
 
 ---
 

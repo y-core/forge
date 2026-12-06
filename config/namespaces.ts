@@ -74,7 +74,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   "render/markdown/editor/client": { "render/markdown": "value" },
   "render/markdown/editor/textarea/client": { "render/markdown": "value", "ui/client": "value" },
   "render/pdf": { "render/jsx": "value" },
-  "render/pdf/attachments": { "render/pdf": "type" },
+  "render/pdf/attachments": { "render/pdf": "value" },
   "render/pdf/audit": { "render/pdf": "value" },
   "render/pdf/build": { "render/pdf": "value" },
   "render/pdf/fonts": { "render/pdf": "type" },

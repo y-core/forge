@@ -17,10 +17,14 @@ export interface ZoneRuleRow {
   owner: "forge" | "foreign";
   action: ZoneRuleAction;
   description: string;
+  warning?: string;
 }
 
-/** Per forge `ref`, whether an unmarked remote description is forge's own rule from before rules carried a `ref`. @internal */
-export type AdoptableDescriptions = Readonly<Record<string, (description: string) => boolean>>;
+/** Per forge `ref`, whether an unmarked remote rule is forge's own from before rules carried a `ref`. @internal */
+export type AdoptableRules = Readonly<Record<string, (rule: RemoteZoneRule) => boolean>>;
+
+/** Per forge `ref`, whether a foreign remote rule looks like forge's own from before rules carried a `ref`. @internal */
+export type LookalikeRules = Readonly<Record<string, (rule: RemoteZoneRule) => boolean>>;
 
 /** A phase's merge: the rule list to write, one row per rule, and whether forge's rules already match. @internal */
 export type PhaseRulesPlan = Result<{ rules: RemoteZoneRule[]; rows: ZoneRuleRow[]; inSync: boolean }, string>;

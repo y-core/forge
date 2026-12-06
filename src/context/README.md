@@ -29,14 +29,14 @@ import type { RequestContext } from "@y-core/forge/context";
 import type { KVNamespace } from "@y-core/forge/storage/kv";
 
 interface Bindings {
-  CSRF_SECRET: string;
+  SITE_ORIGIN: string;
   SESSIONS: KVNamespace;
 }
 
 async function handler(context: RequestContext) {
   const c = getAppContext<Bindings>(context);
 
-  c.env.CSRF_SECRET; // typed binding
+  c.env.SITE_ORIGIN; // typed binding
   c.executionCtx.waitUntil(auditLog(c.request)); // work that outlives the response
   c.config; // the app config `createApp` resolved
   return new Response(c.url.pathname);

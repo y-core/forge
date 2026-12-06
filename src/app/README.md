@@ -34,7 +34,7 @@ import { EnvSchema } from "./env.schema";
 import { registerRoutes } from "./register";
 
 export interface Bindings {
-  CSRF_SECRET: string;
+  SITE_ORIGIN: string;
   TASKS: KVNamespace;
   ASSETS: AssetsFetcher;
 }

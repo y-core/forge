@@ -783,6 +783,42 @@ describe("Forge — a cookie-setting response is never shared-cacheable", () => 
     const res = await app.request("/");
     expect(res.headers.get("cache-control")).toBe("private, max-age=300");
   });
+
+  // `s-maxage` alone makes a response storable by a shared cache (RFC 9111 §5.2.2.10), so it is as
+  // shared-cacheable as `public` and is dropped with it.
+  for (const { name, cacheControl, setCookie, expected } of [
+    { name: "an s-maxage beside a Set-Cookie", cacheControl: "max-age=60, s-maxage=600", setCookie: "a=1", expected: "private, max-age=60" },
+    { name: "an s-maxage alone beside a Set-Cookie", cacheControl: "s-maxage=600", setCookie: "a=1", expected: "private" },
+    {
+      name: "public and s-maxage together beside a Set-Cookie",
+      cacheControl: "public, max-age=60, s-maxage=600",
+      setCookie: "a=1",
+      expected: "private, max-age=60",
+    },
+    {
+      name: "an s-maxage with no Set-Cookie, left as it is",
+      cacheControl: "max-age=60, s-maxage=600",
+      setCookie: undefined,
+      expected: "max-age=60, s-maxage=600",
+    },
+    {
+      name: "a private directive beside a Set-Cookie, left as it is",
+      cacheControl: "private, max-age=60",
+      setCookie: "a=1",
+      expected: "private, max-age=60",
+    },
+  ]) {
+    it(`answers ${name}`, async () => {
+      const app = new Forge();
+      const headers: Record<string, string> = { "cache-control": cacheControl, ...(setCookie === undefined ? {} : { "set-cookie": setCookie }) };
+      mapHandler(app, "GET", "/", () => new Response("ok", { headers }));
+      const res = await app.request("/");
+      expect({ cacheControl: res.headers.get("cache-control"), setCookie: res.headers.getSetCookie() }).toEqual({
+        cacheControl: expected,
+        setCookie: setCookie === undefined ? [] : [setCookie],
+      });
+    });
+  }
 });
 
 describe("Forge — the matched route pattern", () => {

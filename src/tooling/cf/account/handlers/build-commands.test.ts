@@ -206,6 +206,56 @@ describe("createBuildCommandsHandler — a forge verb wrong for its scope", () =
   });
 });
 
+describe("createBuildCommandsHandler — a forge verb given arguments it refuses", () => {
+  const scoped = (productionCommand: string, previewsCommand: string): BuildSettings => ({
+    production_settings: { deploy_command: productionCommand },
+    previews_base_config: { deploy_command: previewsCommand },
+    previews_enabled: true,
+  });
+
+  it("reports a production forge cf deploy passing wrangler flags after -- as drift, so it is pending", async () => {
+    const { results } = await reconcile(withScripts({}), { settings: production("npx forge cf deploy -- --env staging") });
+    expect(results).toEqual([
+      row(
+        "drift",
+        'production · "npx forge cf deploy -- --env staging" passes "-- --env staging" to `forge cf deploy`, which refuses them before deploying anything — it takes only --env, --check, --secrets; drop them',
+      ),
+    ]);
+    expect(pendingRows(results)).toEqual(results);
+  });
+
+  it("reports a previews forge cf preview given a flag it does not take, naming the preview verb's flags", async () => {
+    const { results } = await reconcile(withScripts({}), { settings: scoped("forge cf deploy", "forge cf preview --name pr-1") });
+    expect(results).toEqual([
+      row("in-sync", 'production · "forge cf deploy"'),
+      row(
+        "drift",
+        'previews · "forge cf preview --name pr-1" passes "--name pr-1" to `forge cf preview`, which refuses them before deploying anything — it takes only --env, --check, --secrets, --preview-name; drop them',
+      ),
+    ]);
+  });
+
+  it("names the script that passes the arguments", async () => {
+    const { results } = await reconcile(withScripts({ deploy: "forge cf deploy -- -e production" }), { settings: production("bun run deploy") });
+    expect(results).toEqual([
+      row(
+        "drift",
+        'production · "bun run deploy" passes "-- -e production" to `forge cf deploy` through script "deploy", which refuses them before deploying anything — it takes only --env, --check, --secrets; drop them',
+      ),
+    ]);
+  });
+
+  it("keeps a production forge cf deploy --env and a previews forge cf upload --preview-alias in sync", async () => {
+    const { results } = await reconcile(withScripts({}), {
+      settings: scoped("forge cf deploy --env production", "forge cf upload --preview-alias pr"),
+    });
+    expect(results).toEqual([
+      row("in-sync", 'production · "forge cf deploy --env production"'),
+      row("in-sync", 'previews · "forge cf upload --preview-alias pr"'),
+    ]);
+  });
+});
+
 describe("createBuildCommandsHandler — a command that runs forge", () => {
   it("reports a script running forge cf deploy as in sync, and sends only GETs", async () => {
     const { results, sent } = await reconcile(withScripts({ deploy: "forge cf deploy" }), { settings: production("bun run deploy") });

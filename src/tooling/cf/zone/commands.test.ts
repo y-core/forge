@@ -115,23 +115,104 @@ describe("planZoneRules", () => {
     });
     const adopts = firewall?.adoptable["forge:firewall:allow"];
     expect(
-      ["Allow-list: example.com served surface", "Mine", "Allow-list: other.com served surface", "AI Crawl Control"].map((d) => adopts?.(d)),
+      ["Allow-list: example.com served surface", "Mine", "Allow-list: other.com served surface", "AI Crawl Control"].map((d) =>
+        adopts?.({ action: "block", expression: "(x)", enabled: true, description: d }),
+      ),
     ).toEqual([true, true, false, false]);
   });
 
-  it("adopts an unmarked redirect only from hosts under this apex, never a dashboard path redirect", () => {
+  it("adopts an unmarked redirect only when its description, expression and target are the builder's own", () => {
     const [, redirect] = plan(base);
     const adopts = redirect?.adoptable["forge:redirect:apex"];
-    expect(
-      [
-        "Redirect www.example.com to example.com",
-        "Redirect old.example.com, www.example.com to example.com",
-        "Redirect /old-shop to example.com",
-        "Redirect shop to example.com",
-        "Redirect www.other.com to example.com",
-        "Redirect www to other.com",
-      ].map((d) => adopts?.(d)),
-    ).toEqual([true, true, false, false, false, false]);
+    const { ref: _ref, ...built } = desired().redirect;
+    const fromValue = {
+      status_code: 301,
+      target_url: { expression: 'concat("https://example.com", http.request.uri.path)' },
+      preserve_query_string: true,
+    };
+    const cases: Array<{ rule: RemoteZoneRule; expected: boolean }> = [
+      { rule: built, expected: true },
+      { rule: { ...built, action_parameters: { from_value: { ...fromValue, status_code: 302 } } }, expected: true },
+      { rule: { ...built, description: "Redirect blog.example.com to example.com" }, expected: false },
+      { rule: { ...built, description: "Redirect old.example.com, www.example.com to example.com" }, expected: false },
+      { rule: { ...built, expression: '(http.host in {"blog.example.com"})' }, expected: false },
+      {
+        rule: {
+          ...built,
+          action_parameters: { from_value: { ...fromValue, target_url: { expression: 'concat("https://other.com", http.request.uri.path)' } } },
+        },
+        expected: false,
+      },
+      { rule: { ...built, action_parameters: { from_value: { ...fromValue, target_url: { value: "https://example.com/" } } } }, expected: false },
+      { rule: { action: built.action, expression: built.expression, description: built.description, enabled: true }, expected: false },
+      {
+        rule: {
+          action: "redirect",
+          expression: '(http.request.uri.path eq "/old-shop")',
+          description: "Redirect /old-shop to example.com",
+          enabled: true,
+          action_parameters: { from_value: { status_code: 301, target_url: { value: "https://example.com/shop" } } },
+        },
+        expected: false,
+      },
+    ];
+    expect(cases.map(({ rule }) => adopts?.(rule))).toEqual(cases.map(({ expected }) => expected));
+  });
+
+  it("adopts no redirect when the config declares none", () => {
+    const [, redirect] = plan({ ...base, zone: { apex: "example.com" } });
+    const { ref: _ref, ...built } = desired().redirect;
+    expect(redirect?.adoptable["forge:redirect:apex"]?.(built)).toBe(false);
+  });
+
+  it("flags a firewall rule as a look-alike by the Allow-list description, the configured description or forge's apex-host expression", () => {
+    const [firewall] = plan({
+      ...base,
+      zone: { ...base.zone, apex: "example.com", allow: { action: "block", paths: ["/"], description: "Mine" } },
+    });
+    const looksLike = firewall?.lookalike["forge:firewall:allow"];
+    const cases: Array<{ description: string; expression: string; expected: boolean }> = [
+      { description: "Allow-list: old.example.com served surface", expression: "(x)", expected: true },
+      { description: "Mine", expression: "(x)", expected: true },
+      { description: "Edge", expression: '(http.host eq "example.com" and not (http.request.uri.path in {"/"}))', expected: true },
+      { description: "Edge", expression: '(http.host eq "other.com" and not (http.request.uri.path in {"/"}))', expected: false },
+      { description: "AI Crawl Control - Block AI bots by User Agent", expression: '(cf.verified_bot_category eq "AI Crawler")', expected: false },
+    ];
+    expect(cases.map(({ description, expression }) => looksLike?.({ action: "block", enabled: true, description, expression }))).toEqual(
+      cases.map(({ expected }) => expected),
+    );
+  });
+
+  it("flags a look-alike allow-list even when the config declares no allow block", () => {
+    const [firewall] = plan({ ...base, zone: { apex: "example.com" } });
+    const rule = { action: "block", enabled: true, description: "Allow-list: example.com served surface", expression: "(x)" };
+    expect(firewall?.lookalike["forge:firewall:allow"]?.(rule)).toBe(true);
+  });
+
+  it("flags a redirect as a look-alike when its target is forge's", () => {
+    const [, redirect] = plan(base);
+    const looksLike = redirect?.lookalike["forge:redirect:apex"];
+    const { ref: _ref, ...built } = desired().redirect;
+    const fromValue = { status_code: 301, preserve_query_string: true };
+    const cases: Array<{ rule: RemoteZoneRule; expected: boolean }> = [
+      { rule: built, expected: true },
+      { rule: blog, expected: true },
+      {
+        rule: { ...built, action_parameters: { from_value: { ...fromValue, target_url: { value: "https://example.com/shop" } } } },
+        expected: false,
+      },
+      {
+        rule: {
+          ...built,
+          action_parameters: { from_value: { ...fromValue, target_url: { expression: 'concat("https://other.com", http.request.uri.path)' } } },
+        },
+        expected: false,
+      },
+    ];
+    expect(cases.map(({ rule }) => looksLike?.(rule))).toEqual(cases.map(({ expected }) => expected));
+
+    const [, undeclared] = plan({ ...base, zone: { apex: "example.com" } });
+    expect(undeclared?.lookalike["forge:redirect:apex"]?.(built)).toBe(false);
   });
 });
 
@@ -210,6 +291,33 @@ const desired = (config: SiteConfig = base) => {
   return { allow: firewall?.desired[0] as RemoteZoneRule, redirect: redirect?.desired[0] as RemoteZoneRule };
 };
 const { version: _v, last_updated: _l, ...crawlControlWritten } = crawlControl;
+
+const blog: RemoteZoneRule = {
+  id: "b1",
+  ref: "b1",
+  version: "1",
+  action: "redirect",
+  expression: '(http.host in {"blog.example.com"})',
+  description: "Redirect blog.example.com to example.com",
+  enabled: true,
+  action_parameters: {
+    from_value: {
+      status_code: 301,
+      target_url: { expression: 'concat("https://example.com", http.request.uri.path)' },
+      preserve_query_string: true,
+    },
+  },
+};
+
+/** Shaped like the allow-list rule forge wrote before its rules carried a `ref`. */
+const oldAllow: RemoteZoneRule = {
+  id: "old",
+  ref: "old",
+  action: "block",
+  expression: '(http.host eq "example.com" and not (http.request.uri.path in {"/"}))',
+  description: "Allow-list: example.com served surface",
+  enabled: true,
+};
 
 describe("sync zone --commit", () => {
   it("describes a ruleset it creates as managed by `forge cf sync zone`, naming the config", async () => {
@@ -329,20 +437,60 @@ describe("sync zone --commit", () => {
       ["forge", "created"],
     ]);
   });
+
+  it("keeps a hand-made subdomain redirect to the apex and appends forge's rule rather than adopting it", async () => {
+    const { version: _version, ...blogWritten } = blog;
+    const { puts, lines, exitCode } = await runZone(
+      { http_request_firewall_custom: { rules: [desired().allow] }, http_request_dynamic_redirect: { rules: [blog] } },
+      { commit: true, json: true },
+    );
+    expect(puts).toEqual([{ phase: "http_request_dynamic_redirect", body: { rules: [blogWritten, desired().redirect] } }]);
+    const [, redirect] = JSON.parse(lines.join("\n")).phases;
+    expect(redirect.rules).toEqual([
+      {
+        ref: "b1",
+        owner: "foreign",
+        action: "keep",
+        description: "Redirect blog.example.com to example.com",
+        warning: "looks like forge:redirect:apex from before forge marked its rules; if forge wrote it, delete it in the dashboard",
+      },
+      { ref: "forge:redirect:apex", owner: "forge", action: "created", description: "Redirect www.example.com to example.com" },
+    ]);
+    expect(exitCode).toBe(0);
+  });
+
+  it("adopts an unmarked redirect that is exactly the builder's, in place", async () => {
+    const { ref: _ref, ...unmarked } = desired().redirect;
+    const { puts, lines } = await runZone(
+      {
+        http_request_firewall_custom: { rules: [desired().allow] },
+        http_request_dynamic_redirect: { rules: [{ ...unmarked, id: "old1", version: "2" }] },
+      },
+      { commit: true, json: true },
+    );
+    expect(puts).toEqual([{ phase: "http_request_dynamic_redirect", body: { rules: [{ ...desired().redirect, id: "old1" }] } }]);
+    const [, redirect] = JSON.parse(lines.join("\n")).phases;
+    expect(redirect.rules.map((rule: { action: string }) => rule.action)).toEqual(["adopted"]);
+  });
 });
 
 describe("sync zone --check and the report", () => {
   it("names the claimed rule's own description on an adopt row", async () => {
-    const { allow, redirect } = desired();
-    const { ref: _ref, ...unmarked } = redirect;
-    const claimed = { ...unmarked, id: "old", description: "Redirect old.example.com to example.com" };
+    const config: SiteConfig = {
+      ...base,
+      zone: { ...base.zone, apex: "example.com", allow: { action: "managed_challenge", paths: ["/", "/fica"], description: "Mine" } },
+    };
+    const { allow, redirect } = desired(config);
+    const { ref: _ref, ...unmarked } = allow;
+    const claimed = { ...unmarked, id: "old", description: "Allow-list: example.com served surface" };
     const { lines } = await runZone(
-      { http_request_firewall_custom: { rules: [allow] }, http_request_dynamic_redirect: { rules: [claimed] } },
+      { http_request_firewall_custom: { rules: [claimed] }, http_request_dynamic_redirect: { rules: [redirect] } },
       { json: true },
+      config,
     );
-    const [, phase] = JSON.parse(lines.join("\n")).phases;
+    const [phase] = JSON.parse(lines.join("\n")).phases;
     expect(phase.rules).toEqual([
-      { ref: "forge:redirect:apex", owner: "forge", action: "adopt", description: "Redirect old.example.com to example.com" },
+      { ref: "forge:firewall:allow", owner: "forge", action: "adopt", description: "Allow-list: example.com served surface" },
     ]);
   });
 
@@ -389,6 +537,74 @@ describe("sync zone --check and the report", () => {
     expect(table).toContain("kept");
     expect(table).toContain("adopt on --commit");
     expect(table).toContain("1 foreign rule kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.");
+  });
+
+  it("reports the hand-made subdomain redirect as a kept foreign rule in the table", async () => {
+    const { lines } = await runZone(
+      { http_request_firewall_custom: { rules: [desired().allow] }, http_request_dynamic_redirect: { rules: [blog] } },
+      {},
+    );
+    const table = lines.join("\n");
+    expect(table).toContain("kept");
+    expect(table).toContain("create on --commit");
+    expect(table).toContain("1 foreign rule kept in place.");
+    expect(table).toContain(
+      "ref b1; looks like forge:redirect:apex from before forge marked its rules; if forge wrote it, delete it in the dashboard",
+    );
+    expect(table).toContain(
+      "1 kept rule looks like one forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote it, delete it in the dashboard.",
+    );
+  });
+
+  it("warns on an old-style allow-list rule beside forge's own, and --check still passes", async () => {
+    const { allow, redirect } = desired();
+    const { exitCode, puts, lines } = await runZone(
+      { http_request_firewall_custom: { rules: [allow, oldAllow] }, http_request_dynamic_redirect: { rules: [redirect] } },
+      { check: true, json: true },
+    );
+    expect([exitCode, puts]).toEqual([0, []]);
+    const [firewall] = JSON.parse(lines.join("\n")).phases;
+    expect(firewall.rules[1]).toEqual({
+      ref: "old",
+      owner: "foreign",
+      action: "keep",
+      description: "Allow-list: example.com served surface",
+      warning: "looks like forge:firewall:allow from before forge marked its rules; if forge wrote it, delete it in the dashboard",
+    });
+  });
+
+  it("--commit writes a look-alike back unchanged, in place, and keeps its warning", async () => {
+    const staleAllow: RemoteZoneRule = { ...oldAllow, id: "stale", ref: "stale", description: "Allow-list: old.example.com served surface" };
+    const { exitCode, puts, lines } = await runZone(
+      { http_request_firewall_custom: { rules: [staleAllow] }, http_request_dynamic_redirect: { rules: [desired().redirect] } },
+      { commit: true, json: true },
+    );
+    expect(puts).toEqual([{ phase: "http_request_firewall_custom", body: { rules: [staleAllow, desired().allow] } }]);
+    const [firewall] = JSON.parse(lines.join("\n")).phases;
+    expect(firewall.rules.map((rule: { owner: string; action: string }) => [rule.owner, rule.action])).toEqual([
+      ["foreign", "keep"],
+      ["forge", "created"],
+    ]);
+    expect(firewall.rules[0].warning).toBe(
+      "looks like forge:firewall:allow from before forge marked its rules; if forge wrote it, delete it in the dashboard",
+    );
+    expect(exitCode).toBe(0);
+  });
+
+  it("counts look-alikes across phases in one plural footer", async () => {
+    const { allow, redirect } = desired();
+    const { lines } = await runZone(
+      { http_request_firewall_custom: { rules: [allow, oldAllow, crawlControl] }, http_request_dynamic_redirect: { rules: [redirect, blog] } },
+      {},
+    );
+    const table = lines.join("\n");
+    expect(table).toContain(
+      "2 kept rules look like ones forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote them, delete them in the dashboard.",
+    );
+    expect(table).not.toContain("1 kept rule looks like");
+    const crawlRow = table.split("\n").find((line) => line.includes(crawlControl.description));
+    expect(crawlRow).toContain("ref 9f1c0d");
+    expect(crawlRow).not.toContain(";");
   });
 });
 

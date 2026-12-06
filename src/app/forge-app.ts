@@ -27,12 +27,13 @@ import { shellCtx } from "./shell";
 import type { PageShell } from "./types";
 import type { GlobalMiddlewareEntry, MethodMismatch, RequestState } from "./types";
 
-/** Downgrades a `public` `Cache-Control` to `private` on a response that sets a cookie. */
+/** Downgrades a shared-cacheable (`public` or `s-maxage`) `Cache-Control` to `private` on a response that sets a cookie. */
 function privatizeCookieResponse(res: Response): Response {
   if (res.headers.getSetCookie().length === 0) return res;
   const cacheControl = new CacheControl(res.headers.get("cache-control") ?? "");
-  if (!cacheControl.public) return res;
+  if (!cacheControl.public && cacheControl.sMaxage === undefined) return res;
   delete cacheControl.public;
+  delete cacheControl.sMaxage;
   cacheControl.private = true;
   const headers = new Headers(res.headers);
   headers.set("cache-control", cacheControl.toString());

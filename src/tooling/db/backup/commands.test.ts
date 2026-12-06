@@ -525,7 +525,9 @@ async function dumpBucket(rows?: Record<string, number>): Promise<FakeBackupBuck
 }
 
 /** A deployed account whose D1 REST API `rest` serves, and whose R2 holds `DUMP` at `DUMP_KEY`. */
-async function deployedTarget(rest = fakeD1Rest()): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; rest: ReturnType<typeof fakeD1Rest> }> {
+async function deployedTarget(
+  rest = fakeD1Rest({ sources: { [REMOTE_ID]: null } }),
+): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; rest: ReturnType<typeof fakeD1Rest> }> {
   const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
   const bucket = await dumpBucket();
   io.restRules.push(...r2RestRules(bucket), {
@@ -716,7 +718,7 @@ describe("forge db restore --from", () => {
 
   it("says to run the restore again into a new or empty database when the import fails, writing no report", async () => {
     const root = appRoot();
-    const { io, bucket } = await deployedTarget(fakeD1Rest({ importError: "UNIQUE constraint failed" }));
+    const { io, bucket } = await deployedTarget(fakeD1Rest({ importError: "UNIQUE constraint failed", sources: { [REMOTE_ID]: null } }));
     const buffer = await runCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY]);
 
     expect([buffer.err, buffer.code, reportKeys(bucket)]).toEqual([
@@ -769,7 +771,7 @@ describe("forge db restore → promote", () => {
   it("round-trips the restore report into promote --restored", async () => {
     const restored = "9f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
     const root = appRoot();
-    const { io } = await deployedTarget(fakeD1Rest({ id: () => restored }));
+    const { io } = await deployedTarget(fakeD1Rest({ id: () => restored, sources: { [REMOTE_ID]: null } }));
     const configPath = join(root, "wrangler.jsonc");
     io.writeText(configPath, minimalWranglerConfig(root, { r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }] }).text);
 

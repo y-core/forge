@@ -1,7 +1,141 @@
 // Generated from src/tooling/playwright/config.ts by `bun run gen:bundles` — do not edit.
 
 // src/tooling/playwright/config.ts
+import process from "node:process";
 import { devices } from "@playwright/test";
+
+// src/tooling/cf/dev/settings.ts
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, normalize } from "node:path";
+
+// src/result/result.ts
+function ok(data) {
+  return { ok: true, data };
+}
+function err(error) {
+  return { ok: false, error };
+}
+
+// src/validation/validation.ts
+import * as v from "valibot";
+
+// src/tooling/cf/dev/settings.ts
+var DEV_SETTINGS_FILE = ".forge/settings.json";
+var LOCAL_PROTOCOL = "https";
+var BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+var ANY_ADDRESS = "0.0.0.0";
+var LOOPBACK = "127.0.0.1";
+var DEFAULTS = {
+  dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
+  tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true }
+};
+function pathSegments(path) {
+  return normalize(path).split(/[\\/]/).filter((part) => part !== "" && part !== ".");
+}
+function isStateDirectory(path) {
+  if (isAbsolute(path)) return false;
+  const parts = pathSegments(path);
+  return parts.length >= 2 && parts[0] === ".wrangler" && !parts.includes("..");
+}
+function sharesDirectory(a, b) {
+  const [shorter, longer] = [pathSegments(a), pathSegments(b)].sort((x, y) => x.length - y.length);
+  return shorter.every((part, at) => longer[at] === part);
+}
+var notArray = (schema) => v.pipe(
+  v.unknown(),
+  v.check((value) => !Array.isArray(value)),
+  schema
+);
+var SectionSchema = notArray(
+  v.strictObject({
+    env: v.optional(v.pipe(v.string(), v.minLength(1))),
+    port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535))),
+    ip: v.optional(
+      v.pipe(
+        v.string(),
+        v.check((ip) => ip === "localhost" || IPV4.test(ip))
+      )
+    ),
+    liveReload: v.optional(v.boolean()),
+    persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
+    with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
+    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string())))
+  })
+);
+var DevSettingsSchema = notArray(
+  v.strictObject({ dev: v.optional(SectionSchema), tests: v.optional(SectionSchema) })
+);
+var PHRASES = {
+  env: "must be a non-empty string naming a wrangler environment",
+  port: "must be a whole number from 1 to 65535",
+  ip: "must be an IPv4 address or `localhost`",
+  liveReload: "must be `true` or `false`",
+  persistTo: "must be a relative path inside `.wrangler/`",
+  with: "must be a list of paths to wrangler configs",
+  vars: "must be an object of var names to string values"
+};
+function describeIssue(issue) {
+  const path = issue.path ?? [];
+  const keys = path.map((item) => String(item.key));
+  const at = `\`${keys.join(".")}\``;
+  if (path.at(-1)?.origin === "key")
+    return issue.type === "strict_object" ? `${at} is not a setting forge cf dev reads` : `${at} is not a binding name`;
+  if (keys.length === 0) return "the file must be a JSON object whose keys are `dev` and `tests`";
+  if (keys.length === 1) return `${at} must be an object of settings`;
+  if (keys[1] === "vars" && keys.length === 3) return `${at} must be a string`;
+  return `${at} ${PHRASES[keys[1] ?? ""] ?? "is not valid"}`;
+}
+function readDevSettings(configDir) {
+  const path = join(configDir, DEV_SETTINGS_FILE);
+  if (!existsSync(path)) return ok({});
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return err({ kind: "unreadable" });
+  }
+  const result = v.safeParse(DevSettingsSchema, parsed);
+  if (!result.success) return err({ kind: "invalid", issues: result.issues.map(describeIssue) });
+  const devState = result.output.dev?.persistTo ?? DEFAULTS.dev.persistTo;
+  const testsState = result.output.tests?.persistTo ?? DEFAULTS.tests.persistTo;
+  if (sharesDirectory(devState, testsState)) {
+    return err({
+      kind: "invalid",
+      issues: ["`tests.persistTo` shares a directory with `dev`'s state, which `forge cf dev --tests` clears at start"]
+    });
+  }
+  return ok(result.output);
+}
+function describeDevSettingsProblem(problem) {
+  if (problem.kind === "unreadable") return `\`${DEV_SETTINGS_FILE}\` cannot be read as JSON: fix it, or delete it to serve forge's defaults`;
+  return [
+    `\`${DEV_SETTINGS_FILE}\` holds settings forge cf dev cannot use:`,
+    ...problem.issues.map((issue) => `  ${issue}`),
+    "fix them, or delete the file to serve forge's defaults"
+  ].join("\n");
+}
+function buildDevProfile(name, settings) {
+  const section = settings[name] ?? {};
+  const base = DEFAULTS[name];
+  const ip = section.ip ?? base.ip;
+  const port = section.port ?? base.port;
+  return {
+    name,
+    env: section.env ?? base.env,
+    ip,
+    port,
+    liveReload: section.liveReload ?? base.liveReload,
+    interactive: base.interactive,
+    persistTo: section.persistTo ?? base.persistTo,
+    clearState: base.clearState,
+    with: section.with ?? [],
+    vars: section.vars ?? {},
+    origin: `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
+  };
+}
+
+// src/tooling/playwright/config.ts
 var PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" };
 function parseHeaders(raw) {
   const parsed = JSON.parse(raw);
@@ -44,11 +178,19 @@ function runsOnlyWorkerd(argv) {
   });
   return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
 }
+var TEST_SERVER_COMMAND = "forge cf dev --tests";
+function readTestServer(root = process.cwd()) {
+  const settings = readDevSettings(root);
+  if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
+  const profile = buildDevProfile("tests", settings.data);
+  return { command: TEST_SERVER_COMMAND, port: profile.port, baseURL: profile.origin, ignoreHTTPSErrors: true };
+}
 export {
   PROJECTS,
   chromiumProject,
   crossEngineProjects,
   playwrightServers,
+  readTestServer,
   runsOnlyWorkerd,
   workerdProject
 };

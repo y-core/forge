@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { inflate } from "../attachments/parse";
+import { inflate } from "../inflate";
 import { deflate } from "./deflate";
 import { PDF_ENCODER } from "./objects";
 

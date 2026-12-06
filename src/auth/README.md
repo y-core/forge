@@ -1267,10 +1267,11 @@ under any other build every local submission is refused. Declare `TURNSTILE_SECR
 { "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA" }
 ```
 
-The site key is not a secret, so pass the testing one as a wrangler `--var` in your `dev` script. Nothing changes in `turnstile`:
+The site key is not a secret, so set the testing one in `.forge/settings.json`, which `forge cf dev` passes to wrangler as a `--var`. Your `dev`
+script stays `forge assets build && forge cf dev`, and nothing changes in `turnstile`:
 
 ```json
-{ "scripts": { "dev": "forge assets build && forge cf dev -- --var TURNSTILE_SITE_KEY:1x00000000000000000000AA" } }
+{ "dev": { "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" } } }
 ```
 
 A test reads the same keys from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them.

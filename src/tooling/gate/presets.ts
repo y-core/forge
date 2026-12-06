@@ -40,7 +40,6 @@ import {
   secretsBoundaryStep,
   secretsConfigStep,
   serviceWorkerStep,
-  sourceWatches,
   ssrBoundaryStep,
   straySecretFilesStep,
   testStep,
@@ -297,7 +296,7 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
                 return checkResult([fail(error.message)], "");
               }
             },
-            { watches: sourceWatches([...(importBoundary.sources ?? ["src"]), ...importBoundary.guarded]) },
+            {},
           )
         : importBoundaryStep({ root, ...importBoundary }),
     );
@@ -306,12 +305,7 @@ export function cloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {})
   if (options.vendorDir !== undefined) {
     const vendorDir = options.vendorDir.replace(/\/+$/, "");
     steps.push(
-      checkStep(
-        "validate-vendor-boundary",
-        () => checkImportBoundary({ root, guarded: besideVendor(root, vendorDir), sources: [vendorDir] }),
-        {},
-        { watches: sourceWatches([posix.dirname(vendorDir)]) },
-      ),
+      checkStep("validate-vendor-boundary", () => checkImportBoundary({ root, guarded: besideVendor(root, vendorDir), sources: [vendorDir] }), {}),
     );
   }
 

@@ -246,7 +246,7 @@ describe("printResults()", () => {
       .map((title) => noteUnder(lines, title));
     expect(notes).toEqual([
       "wrangler.jsonc declared keys; `deploy` writes them, sync only reports",
-      "Root slots generated remotely if missing; stale names deleted; nothing overwritten, nothing provided pushed",
+      "Root slots generated remotely if missing; a stale name deleted only when --prune or --prune-key names it; nothing overwritten, nothing provided pushed",
       "Bindings created as COMMANDS_<BINDING> with the id written back into wrangler.jsonc",
     ]);
   });
@@ -355,6 +355,16 @@ describe("summariseCommit()", () => {
     );
   });
 
+  it("counts a pruned name as a delete and leaves a stale name kept out of the count", () => {
+    expect(summariseCommit([row("would-delete"), row("would-delete"), row("stale"), row("would-create")])).toBe(
+      "(status only — nothing was written. --commit would create 1 and delete 2. Re-run with --commit to apply.)",
+    );
+  });
+
+  it("says nothing would change when only stale names remain", () => {
+    expect(summariseCommit([row("stale"), row("in-sync")])).toBe("(status only — nothing was written, and --commit would change nothing here.)");
+  });
+
   it("counts only the pending work, not what a deploy owns", () => {
     expect(summariseCommit([row("would-create"), row("deploy-pushes"), row("drift"), row("remote-only")])).toBe(
       "(status only — nothing was written. --commit would create 1. Re-run with --commit to apply.)",
@@ -408,6 +418,10 @@ describe("pendingRows()", () => {
   it("settles a row verified equal or already written", () => {
     const settled = [row("in-sync", { remote: true }), row("created", { remote: true }), row("updated", { remote: true })];
     expect(pendingRows(settled)).toEqual([]);
+  });
+
+  it("settles a stale name nobody pruned, and counts one a prune named", () => {
+    expect(pendingRows([row("stale", { remote: true }), row("would-delete", { remote: true })]).map((r) => r.action)).toEqual(["would-delete"]);
   });
 
   it("settles a row whose remote was never queried", () => {
@@ -503,6 +517,10 @@ describe("printResults() — color and width", () => {
 
   it("cyans work that is waiting on --commit", () => {
     expect(capture([row("would-create")], { style })).toContain(style.cyan("create on --commit"));
+  });
+
+  it("cyans a delete waiting on --commit", () => {
+    expect(capture([row("would-delete")], { style })).toContain(style.cyan("delete on --commit"));
   });
 
   it("yellows an outcome that wants a look", () => {
@@ -811,14 +829,14 @@ export default defineSecrets({
 });
 `;
 
-  /** An app under `sub/` of a fresh directory: a wrangler config with `dev` and `staging` environments, the declaration, and a provided.json. */
-  function makeApp(): string {
+  /** An app under `sub/` of a fresh directory: a wrangler config with `dev` and `staging` environments, the declaration unless `declared` is false, and a provided.json. */
+  function makeApp(declared = true): string {
     const sub = join(mkdtempSync(join(tmpdir(), "forge-cli-")), "sub");
     roots.push(join(sub, ".."));
     mkdirSync(join(sub, "src", "app"), { recursive: true });
     mkdirSync(join(sub, ".forge", "secrets"), { recursive: true, mode: 0o700 });
     writeFileSync(join(sub, "wrangler.jsonc"), JSON.stringify({ name: "app", env: { dev: {}, staging: {} } }), "utf-8");
-    writeFileSync(join(sub, "src", "app", "secrets.ts"), DECLARATION, "utf-8");
+    if (declared) writeFileSync(join(sub, "src", "app", "secrets.ts"), DECLARATION, "utf-8");
     writeFileSync(join(sub, ".forge", "secrets", "provided.json"), JSON.stringify({ API_KEY: LOCAL_PROVIDED }), { encoding: "utf-8", mode: 0o600 });
     return join(sub, "wrangler.jsonc");
   }
@@ -831,19 +849,28 @@ export default defineSecrets({
 
   class ExitSignal extends Error {}
 
-  /** Runs `forge cf sync account` through `execute` from the repository root, outside a workspace, each Worker holding no secret yet. */
-  async function runSync(argv: readonly string[]): Promise<{ exits: number[]; err: string[]; sent: Sent[] }> {
+  /** Runs `forge cf sync account --resources <resources>` through `execute` from the repository root, outside a workspace, each Worker holding the names `deployed` gives it, none by default. */
+  async function runSync(
+    argv: readonly string[],
+    options: { deployed?: Record<string, readonly string[]>; resources?: string } = {},
+  ): Promise<{ exits: number[]; err: string[]; sent: Sent[]; exitCode: number; printed: string[] }> {
     const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, sandbox: process.env.IS_SANDBOX };
     delete process.env.IS_SANDBOX;
+    process.exitCode = 0;
     const sent: Sent[] = [];
+    const printed: string[] = [];
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      sent.push({ method, path: new URL(String(input)).pathname, body: typeof init?.body === "string" ? init.body : "" });
-      return Response.json({ success: true, errors: [], messages: [], result: method === "GET" ? [] : null });
+      const path = new URL(String(input)).pathname;
+      sent.push({ method, path, body: typeof init?.body === "string" ? init.body : "" });
+      const script = /\/workers\/scripts\/([^/]+)\/secrets$/.exec(path)?.[1] ?? "";
+      const names = (options.deployed?.[script] ?? []).map((name) => ({ name, type: "secret_text" }));
+      return Response.json({ success: true, errors: [], messages: [], result: method === "GET" ? names : null });
     }) as unknown as typeof globalThis.fetch;
-    console.log = () => {};
+    console.log = (message: string) => void printed.push(message);
     const exits: number[] = [];
     const err: string[] = [];
+    let exitCode = 0;
     let exited = false;
     const io = {
       stdout: () => {},
@@ -857,16 +884,19 @@ export default defineSecrets({
       },
     };
     try {
-      await withCredentials(async () => execute(createSyncAccountCommand(), ["--resources", "secrets", "--json", ...argv], io));
+      await withCredentials(async () =>
+        execute(createSyncAccountCommand(), ["--resources", options.resources ?? "secrets", "--json", ...argv], io),
+      );
     } catch (thrown) {
       if (!(thrown instanceof ExitSignal)) throw thrown;
     } finally {
+      exitCode = Number(process.exitCode ?? 0);
       globalThis.fetch = saved.fetch;
       console.log = saved.log;
       process.exitCode = saved.exitCode ?? 0;
       if (saved.sandbox !== undefined) process.env.IS_SANDBOX = saved.sandbox;
     }
-    return { exits, err, sent };
+    return { exits, err, sent, exitCode, printed };
   }
 
   const SCRIPTS = "/client/v4/accounts/acc/workers/scripts";
@@ -909,5 +939,113 @@ export default defineSecrets({
       written.flatMap((secrets) => Object.values(secrets)).every((entry) => /^[0-9a-f]{64}$/.test(entry.text) && entry.type === "secret_text"),
       sent.filter((request) => `${request.path}${request.body}`.includes(LOCAL_PROVIDED)),
     ]).toEqual([[], [`${SCRIPTS}/app-staging/secrets-bulk`], [["APP_KEY_A", "APP_KEY_B"]], true, []]);
+  });
+
+  const SETTLED = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
+  const patchBodies = (sent: readonly Sent[]) =>
+    sent.filter((request) => request.method === "PATCH").map((request) => [request.path, JSON.parse(request.body)]);
+  const reportOf = (printed: readonly string[]) =>
+    JSON.parse(printed.at(-1) ?? "null") as { pending: number; results: { binding: string; action: string }[] };
+
+  it.each([
+    {
+      case: "a slot-shaped name under --prune, naming --prune-key",
+      argv: ["--prune", "OLD_ROOT_A"],
+      message:
+        "Error: OLD_ROOT_A is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key OLD_ROOT_A once nothing sealed under it remains",
+    },
+    {
+      case: "a key ring under --prune, naming --prune-key",
+      argv: ["--prune", "APP_KEY_RING"],
+      message:
+        "Error: APP_KEY_RING is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key APP_KEY_RING once nothing sealed under it remains",
+    },
+    {
+      case: "a plain name under --prune-key",
+      argv: ["--prune-key", "OLD_TOKEN"],
+      message: "Error: OLD_TOKEN is not a key slot or key ring; name it with --prune",
+    },
+    {
+      case: "a declared name",
+      argv: ["--prune", "API_KEY"],
+      message: "Error: API_KEY is declared, and --prune deletes only a name no declaration holds",
+    },
+  ])("refuses $case under --commit before any request", async ({ argv, message }) => {
+    const { exits, err, sent } = await runSync(["-c", makeApp(), "--env", "staging", "--commit", ...argv], {
+      deployed: { "app-staging": [...SETTLED, "OLD_ROOT_A", "APP_KEY_RING", "OLD_TOKEN"] },
+    });
+    expect([exits, err, sent]).toEqual([[1], [message], []]);
+  });
+
+  it("refuses --prune without a declaration beside the config, before any request", async () => {
+    const { exits, err, sent } = await runSync(["-c", makeApp(false), "--prune", "OLD_KEY", "--commit"]);
+    expect([exits, err, sent]).toEqual([
+      [1],
+      ["Error: no secrets declaration beside the config, so --prune has no declaration to judge a name against"],
+      [],
+    ]);
+  });
+
+  it("refuses --prune when --resources leaves the secrets section out, before any request", async () => {
+    const { exits, err, sent } = await runSync(["-c", makeApp(), "--prune", "OLD_KEY", "--commit"], { resources: "provision" });
+    expect([exits, err, sent]).toEqual([[1], ["Error: --prune deletes deployed secrets, and --resources leaves the secrets section out"], []]);
+  });
+
+  it("under --commit without --prune deletes no stale name, sending no write", async () => {
+    const { exits, sent, printed } = await runSync(["-c", makeApp(), "--env", "staging", "--commit"], {
+      deployed: { "app-staging": [...SETTLED, "OLD_KEY", "APP_KEY_RING"] },
+    });
+    expect([exits, patchBodies(sent), reportOf(printed).results.map((row) => [row.binding, row.action])]).toEqual([
+      [],
+      [],
+      [
+        ["APP_KEY", "in-sync"],
+        ["API_KEY", "unverified"],
+        ["OLD_KEY", "stale"],
+        ["APP_KEY_RING", "stale"],
+      ],
+    ]);
+  });
+
+  it.each([
+    { case: "a comma list", argv: ["--prune", "OLD_KEY,OTHER"] },
+    { case: "a repeated flag", argv: ["--prune", "OLD_KEY", "--prune", "OTHER"] },
+  ])("under --commit deletes each name --prune gives as $case, and only those", async ({ argv }) => {
+    const { exits, sent } = await runSync(["-c", makeApp(), "--env", "staging", "--commit", ...argv], {
+      deployed: { "app-staging": [...SETTLED, "OLD_KEY", "OTHER", "KEPT"] },
+    });
+    expect([exits, patchBodies(sent)]).toEqual([[], [[`${SCRIPTS}/app-staging/secrets-bulk`, { secrets: { OLD_KEY: null, OTHER: null } }]]]);
+  });
+
+  it("under --commit deletes a stale key ring --prune-key names", async () => {
+    const { exits, sent, printed } = await runSync(["-c", makeApp(), "--env", "staging", "--commit", "--prune-key", "APP_KEY_RING"], {
+      deployed: { "app-staging": [...SETTLED, "APP_KEY_RING"] },
+    });
+    expect([exits, patchBodies(sent), reportOf(printed).results.find((row) => row.binding === "APP_KEY_RING")?.action]).toEqual([
+      [],
+      [[`${SCRIPTS}/app-staging/secrets-bulk`, { secrets: { APP_KEY_RING: null } }]],
+      "deleted",
+    ]);
+  });
+
+  it("under --check passes with only an unnamed stale name pending nothing", async () => {
+    const { exits, exitCode, printed } = await runSync(["-c", makeApp(), "--env", "staging", "--check"], {
+      deployed: { "app-staging": [...SETTLED, "OLD_KEY"] },
+    });
+    expect([exits, exitCode, reportOf(printed).pending]).toEqual([[], 0, 0]);
+  });
+
+  it("under --check fails on a stale name --prune names, shown as would-delete and counted pending", async () => {
+    const { exits, exitCode, sent, printed } = await runSync(["-c", makeApp(), "--env", "staging", "--check", "--prune", "OLD_KEY"], {
+      deployed: { "app-staging": [...SETTLED, "OLD_KEY"] },
+    });
+    const report = reportOf(printed);
+    expect([exits, exitCode, patchBodies(sent), report.pending, report.results.find((row) => row.binding === "OLD_KEY")?.action]).toEqual([
+      [],
+      1,
+      [],
+      1,
+      "would-delete",
+    ]);
   });
 });

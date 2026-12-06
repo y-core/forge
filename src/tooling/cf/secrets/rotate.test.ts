@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { RootSecretDefinition } from "../../../config/types";
+import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import type { CliContext, CliIO } from "../../cli/types";
+import { gitWorkTree } from "../../cli/worktree.fixture";
 import { PLAIN } from "../../term/color";
 import { createSecretCommand } from "./commands";
 import { judgeRootGuards, rootAge, runSecretRotate, selectorFlip } from "./rotate";
@@ -241,7 +243,7 @@ async function rotateStaging(app: string, worker: FakeWorker, now: number, extra
 
 const ROTATED_STAGING_OUT = [
   "wrote a fresh APP_KEY_B to app-staging in one write; it verifies and opens now, and signs once the flip deploys",
-  'flipped APP_KEY_ACTIVE to "B" for env.staging in wrangler.jsonc: commit it; `forge cf deploy -- --env staging` activates it',
+  'flipped APP_KEY_ACTIVE to "B" for env.staging in wrangler.jsonc: commit it; the Workers Builds deploy of that commit activates it',
 ];
 
 const STAGING_READS = [
@@ -303,7 +305,7 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
       ["APP_KEY_A"],
       [
         "wrote a fresh APP_KEY_A to app-staging in one write; it verifies and opens now, and signs once the flip deploys",
-        'flipped APP_KEY_ACTIVE to "A" for env.staging in wrangler.jsonc: commit it; `forge cf deploy -- --env staging` activates it',
+        'flipped APP_KEY_ACTIVE to "A" for env.staging in wrangler.jsonc: commit it; the Workers Builds deploy of that commit activates it',
       ],
       wranglerSource(selectors("A", "A", "A")),
     ]);
@@ -317,7 +319,7 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
       [],
       [
         "wrote a fresh APP_KEY_B to app in one write; it verifies and opens now, and signs once the flip deploys",
-        'flipped APP_KEY_ACTIVE to "B" for the top level in wrangler.jsonc: commit it; `forge cf deploy` activates it',
+        'flipped APP_KEY_ACTIVE to "B" for the top level in wrangler.jsonc: commit it; the Workers Builds deploy of that commit activates it',
       ],
       [
         `GET ${SCRIPTS}/app/deployments?per_page=100&page=1`,
@@ -373,6 +375,51 @@ describe("forge cf secret rotate --env — the secret is written before the conf
     ]);
   });
 
+  // A write cut off in transport may have landed before its answer was lost, so it cannot be reported as
+  // not written; one Cloudflare refused outright was not.
+  const MAY_HAVE_LANDED =
+    "Error: APP_KEY_B may have been written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: network error. Re-run the rotation: it writes APP_KEY_B afresh and flips the selector";
+  const NOT_WRITTEN = "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: ";
+
+  for (const { name, reported, patch, expected } of [
+    {
+      name: "a connection reset during the write",
+      reported: "possibly written, naming the re-run",
+      patch: (): Response => {
+        throw new TypeError("connection reset by peer");
+      },
+      expected: MAY_HAVE_LANDED,
+    },
+    {
+      name: "a timeout during the write",
+      reported: "possibly written, naming the re-run",
+      patch: (): Response => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+      expected: MAY_HAVE_LANDED,
+    },
+    {
+      name: "a 502 from Cloudflare's edge during the write",
+      reported: "possibly written, naming the re-run",
+      patch: () => failure(10013, 502),
+      expected:
+        "Error: APP_KEY_B may have been written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: request failed — Cloudflare error 10013 — HTTP 502 (message withheld: it can echo the request body). Re-run the rotation: it writes APP_KEY_B afresh and flips the selector",
+    },
+    {
+      name: "a write Cloudflare answered with a refusal",
+      reported: "not written",
+      patch: () => failure(10021),
+      expected: `${NOT_WRITTEN}request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)`,
+    },
+  ]) {
+    it(`reports ${name} as ${reported}, the config unchanged`, async () => {
+      const app = freshApp();
+      const before = wranglerOf(app);
+      const run = await rotateStaging(app, { ...DEPLOYED_A, patch }, SETTLED);
+      expect([run.exits, run.out, run.err, patches(run.sent).length, wranglerOf(app)]).toEqual([[1], [], [expected], 1, before]);
+    });
+  }
+
   it("never drafts a Worker that vanished before the write: one PATCH, no upload, the config unchanged", async () => {
     const app = freshApp();
     const before = wranglerOf(app);
@@ -391,7 +438,7 @@ describe("forge cf secret rotate --env — the secret is written before the conf
     expect([run.exits, run.err, wranglerOf(app)]).toEqual([
       [1],
       [
-        "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: app-staging has a version not fully deployed (Cloudflare error 10215), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+        "Error: APP_KEY_B was not written to app-staging; wrangler.jsonc is unchanged: app-staging's latest uploaded version is not the one deployed (Cloudflare error 10215): it may be a preview build's upload, and promoting the latest upload would put it in production. Nothing was written; deploy the production commit: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard, then run again",
       ],
       before,
     ]);
@@ -866,37 +913,37 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
       case: "a Worker Cloudflare does not hold",
       worker: { deployments: () => failure(10007, 404), versions: {} },
       message:
-        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit` and `forge cf deploy -- --env staging` first",
+        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit`, then deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
     },
     {
       case: "a Worker with no deployment",
       worker: { deployments: [], versions: {} },
       message:
-        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit` and `forge cf deploy -- --env staging` first",
+        "Error: APP_KEY cannot be rotated on app-staging: it is not deployed; run `forge cf sync --env staging --commit`, then deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
     },
     {
       case: "a gradual deployment in progress",
       worker: { ...DEPLOYED_A, deployments: [deployment(LATEST_AT, ["v3", 90], ["v2", 10]), deployment(FLIP_AT, ["v2", 100])] },
       message:
-        "Error: APP_KEY cannot be rotated on app-staging: a gradual deployment is in progress across 2 versions; settle it with `wrangler versions deploy`",
+        "Error: APP_KEY cannot be rotated on app-staging: a gradual deployment is in progress across 2 versions; finish it in the dashboard by sending 100% of traffic to the version that should serve",
     },
     {
       case: "a serving version binding no selector",
       worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({ LOG_LEVEL: "info" }) } },
       message:
-        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard',
     },
     {
       case: "a serving version binding a selector that is neither A nor B",
       worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: bound("C") } },
       message:
-        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard',
     },
     {
       case: "a serving version holding the selector as a secret, not a var",
       worker: { ...DEPLOYED_A, versions: { ...DEPLOYED_A.versions, v3: version({}, ["APP_KEY_A", "APP_KEY_B", "APP_KEY_ACTIVE"]) } },
       message:
-        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first with `forge cf deploy -- --env staging`',
+        'Error: APP_KEY cannot be rotated on app-staging: its serving version does not bind APP_KEY_ACTIVE to "A" or "B"; deploy the selector first: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard',
     },
     {
       case: "a serving version missing a slot",
@@ -936,6 +983,61 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
       ]);
     });
   }
+
+  const undatedRefusal = (id: string, createdOn: string) =>
+    `Error: APP_KEY cannot be rotated on app-staging: Cloudflare lists its deployment ${JSON.stringify(id)} as created on ${JSON.stringify(createdOn)}, which is not a time, so no guard or age can be judged from its history`;
+
+  const undated: { case: string; roots?: string; worker: FakeWorker; message: string }[] = [
+    {
+      case: "an undated serving deployment",
+      worker: {
+        ...DEPLOYED_A,
+        deployments: [deployment("not-a-date", ["v3", 100]), deployment(FLIP_AT, ["v2", 100]), deployment(FIRST_AT, ["v1", 100])],
+      },
+      message: undatedRefusal("d0", "not-a-date"),
+    },
+    {
+      case: "an undated deployment deep in the history, past where the walk to the flip stops",
+      worker: { deployments: [...HISTORY, deployment("", ["v0", 100])], versions: { ...DEPLOYED_A.versions, v0: bound("A") } },
+      message: undatedRefusal("d3", ""),
+    },
+    {
+      case: "an undated flip under an at-rest guard swept before it, which would otherwise read as met",
+      roots: `APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest", swept: { "app-staging": "2027-02-20T00:00:00Z" } }] },`,
+      worker: {
+        ...DEPLOYED_A,
+        deployments: [deployment(LATEST_AT, ["v3", 100]), deployment("yesterday", ["v2", 100]), deployment(FIRST_AT, ["v1", 100])],
+      },
+      message: undatedRefusal("d1", "yesterday"),
+    },
+  ];
+  for (const { case: name, roots, worker, message } of undated) {
+    it(`refuses ${name}, reading no version and writing nothing`, async () => {
+      const app = freshApp(roots === undefined ? {} : { roots });
+      const run = await rotateStaging(app, worker, SETTLED);
+      expect([run.exits, run.out, run.err, requests(run.sent), wranglerOf(app)]).toEqual([
+        [1],
+        [],
+        [message],
+        [STAGING_READS[0]],
+        wranglerSource(selectors("A", "A", "A")),
+      ]);
+    });
+  }
+
+  it("refuses an undated deployment as an external failure, not a usage error", async () => {
+    const app = freshApp();
+    const { fetch } = cloudflare({ ...DEPLOYED_A, deployments: [deployment("not-a-date", ["v3", 100])] });
+    const error = await runSecretRotate(
+      ["APP_KEY"],
+      { env: "staging", remote: false, force: false, check: false },
+      { cwd: app, fetch, env: EDIT_ENV, now: () => SETTLED },
+    ).catch((caught: unknown) => caught);
+    expect([error instanceof CliError && error.kind, (error as Error).message]).toEqual([
+      "external",
+      undatedRefusal("d0", "not-a-date").slice("Error: ".length),
+    ]);
+  });
 });
 
 describe("forge cf secret rotate — local", () => {
@@ -952,7 +1054,7 @@ describe("forge cf secret rotate — local", () => {
   const generatedOf = (app: string) =>
     JSON.parse(readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8")) as Record<string, string>;
 
-  it("regenerates the inactive slot, flips the top-level and env.dev selectors and says the guards were skipped, inside a workspace and with no request", async () => {
+  it("regenerates the inactive slot, flips only env.dev's selector and says the guards were skipped, inside a workspace and with no request", async () => {
     const app = seededApp();
     const { fetch, sent } = cloudflare(DEPLOYED_A);
     const run = await runRotate(app, ["APP_KEY"], { fetch, env: { IS_SANDBOX: "1" } });
@@ -973,7 +1075,7 @@ describe("forge cf secret rotate — local", () => {
       [],
       [
         "regenerated APP_KEY_B in .forge/secrets/generated.json",
-        'flipped APP_KEY_ACTIVE to "B" at the top level and in env.dev in wrangler.jsonc',
+        'flipped APP_KEY_ACTIVE to "B" in env.dev in wrangler.jsonc',
         "guards skipped: local values are throwaway",
       ],
       [],
@@ -982,12 +1084,12 @@ describe("forge cf secret rotate — local", () => {
       true,
       false,
       0o600,
-      wranglerSource(selectors("B", "B", "A")),
+      wranglerSource(selectors("A", "B", "A")),
       [],
     ]);
   });
 
-  it('regenerates APP_KEY_A and flips to "A" when the top level names "B"', async () => {
+  it('regenerates APP_KEY_A and flips env.dev to "A" when env.dev names "B", leaving the top level as it was', async () => {
     const app = seededApp(wranglerSource(selectors("B", "B", "A")));
     const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
     const generated = generatedOf(app);
@@ -996,18 +1098,32 @@ describe("forge cf secret rotate — local", () => {
       LOCAL_B,
       true,
       false,
-      wranglerSource(selectors("A", "A", "A")),
+      wranglerSource(selectors("B", "A", "A")),
     ]);
   });
 
-  it("flips only the top level when env.dev declares no selector of its own", async () => {
-    const app = seededApp(wranglerSource(selectors("A", null, "A")));
+  it("reads the inactive slot from env.dev, not the top level", async () => {
+    const app = seededApp(wranglerSource(selectors("B", "A", "A")));
     const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
-    expect([run.exits, run.out[1], wranglerOf(app)]).toEqual([
+    const generated = generatedOf(app);
+    expect([run.exits, generated.APP_KEY_A, HEX_SECRET.test(generated.APP_KEY_B ?? ""), generated.APP_KEY_B === LOCAL_B]).toEqual([
       [],
-      'flipped APP_KEY_ACTIVE to "B" at the top level in wrangler.jsonc',
-      wranglerSource(selectors("B", null, "A")),
+      LOCAL_A,
+      true,
+      false,
     ]);
+  });
+
+  it("leaves a rotation waiting for its deploy in place, the top level still naming its committed slot", async () => {
+    const app = seededApp(wranglerSource(selectors("B", "A", "A")));
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, wranglerOf(app)]).toEqual([[], wranglerSource(selectors("B", "B", "A"))]);
+  });
+
+  it("rotates with no top-level selector, since it reads only env.dev", async () => {
+    const app = seededApp(wranglerSource(selectors(null, "A", "A")));
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.err, wranglerOf(app)]).toEqual([[], [], wranglerSource(selectors(null, "B", "A"))]);
   });
 
   it("generates both slots when generated.json does not exist yet", async () => {
@@ -1036,6 +1152,68 @@ describe("forge cf secret rotate — local", () => {
     ]);
   });
 
+  it("refuses in a work tree that does not ignore `.forge/`, leaving generated.json and wrangler.jsonc as they were", async () => {
+    const app = seededApp();
+    gitWorkTree(app, { ignore: "node_modules/\n" });
+    const before = readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8");
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.out, run.err, readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8"), wranglerOf(app)]).toEqual([
+      [1],
+      [],
+      [
+        "Error: nothing was written: .forge/secrets/generated.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore; .forge/secrets/provided.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore",
+      ],
+      before,
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  it("refuses while git tracks generated.json, naming the untrack step, leaving it as it was", async () => {
+    const app = seededApp();
+    gitWorkTree(app, { ignore: ".forge/\n", track: [".forge/secrets/generated.json"] });
+    const before = readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8");
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.err, readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8"), wranglerOf(app)]).toEqual([
+      [1],
+      [
+        "Error: nothing was written: .forge/secrets/generated.json is tracked by git, so its values would be committed: `git rm --cached .forge/secrets/generated.json`, then add `.forge/` to .gitignore",
+      ],
+      before,
+      wranglerSource(selectors("A", "A", "A")),
+    ]);
+  });
+
+  it("rotates in a work tree that ignores `.forge/`", async () => {
+    const app = seededApp();
+    gitWorkTree(app, { ignore: ".forge/\n" });
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    expect([run.exits, run.out[0], generatedOf(app).APP_KEY_B === LOCAL_B]).toEqual([
+      [],
+      "regenerated APP_KEY_B in .forge/secrets/generated.json",
+      false,
+    ]);
+  });
+
+  it("names the env.dev selector edit to make by hand when the slot was regenerated but the config could not be written", async () => {
+    const app = seededApp();
+    const before = wranglerOf(app);
+    chmodSync(app, 0o555);
+    const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
+    chmodSync(app, 0o755);
+    expect([run.exits, run.out, run.err, generatedOf(app).APP_KEY_B === LOCAL_B, wranglerOf(app)]).toEqual([
+      [1],
+      [],
+      ['Error: APP_KEY_B was regenerated, but wrangler.jsonc was not written: set `env.dev.vars.APP_KEY_ACTIVE` to "B" in wrangler.jsonc by hand'],
+      false,
+      before,
+    ]);
+  });
+
+  const BAD_DEV_SELECTOR = 'Error: `env.dev` does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`';
+  const NO_DEV_BLOCK =
+    "Error: wrangler.jsonc declares no `env.dev`, the block a local rotation flips: declare `env.dev` in wrangler.jsonc, then run `forge cf sync --commit` to set its `APP_KEY_ACTIVE`";
+  const required = JSON.stringify({ required: APP_SLOTS });
+
   const refusals: { case: string; argv: string[]; wrangler?: string; message: string }[] = [
     {
       case: "--force, which means nothing without guards",
@@ -1047,21 +1225,118 @@ describe("forge cf secret rotate — local", () => {
       argv: ["APP_KEY", "--check"],
       message: "Error: --check judges a deployed Worker; pass --env X, or --remote for the top level",
     },
-    {
-      case: "a top level with no selector",
-      argv: ["APP_KEY"],
-      wrangler: wranglerSource(selectors(null, "A", "A")),
-      message: 'Error: the top level does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`',
-    },
     { case: "an undeclared root", argv: ["NOPE"], message: "Error: NOPE is not a key root the declaration holds; it declares APP_KEY" },
+    { case: "an env.dev with no selector", argv: ["APP_KEY"], wrangler: wranglerSource(selectors("A", null, "A")), message: BAD_DEV_SELECTOR },
+    {
+      case: "an env.dev selector that is neither A nor B",
+      argv: ["APP_KEY"],
+      wrangler: wranglerSource(selectors("A", "C", "A")),
+      message: BAD_DEV_SELECTOR,
+    },
+    {
+      case: "a config with no env.dev block",
+      argv: ["APP_KEY"],
+      wrangler: `{
+  "name": "app",
+  "compatibility_date": "2026-01-01",
+  "vars": {"APP_KEY_ACTIVE":"A"},
+  "secrets": ${required},
+  "env": {
+    "staging": { "vars": {"APP_KEY_ACTIVE":"A"}, "secrets": ${required} }
+  }
+}
+`,
+      message: NO_DEV_BLOCK,
+    },
+    {
+      case: "a config with no env block at all",
+      argv: ["APP_KEY"],
+      wrangler: `{
+  "name": "app",
+  "compatibility_date": "2026-01-01",
+  "vars": {"APP_KEY_ACTIVE":"A"},
+  "secrets": ${required}
+}
+`,
+      message: NO_DEV_BLOCK,
+    },
   ];
   for (const { case: name, argv, wrangler, message } of refusals) {
     it(`refuses ${name}, writing nothing`, async () => {
-      const app = freshApp(wrangler === undefined ? {} : { wrangler });
+      const app = seededApp(wrangler);
       const before = tree(app);
       const source = wranglerOf(app);
       const run = await runRotate(app, argv, { env: { IS_SANDBOX: "1" } });
-      expect([run.exits, run.out, run.err, tree(app), wranglerOf(app)]).toEqual([[1], [], [message], before, source]);
+      expect([run.exits, run.out, run.err, tree(app), wranglerOf(app), generatedOf(app)]).toEqual([
+        [1],
+        [],
+        [message],
+        before,
+        source,
+        { APP_KEY_A: LOCAL_A, APP_KEY_B: LOCAL_B },
+      ]);
+    });
+  }
+  const SEEDED = `${JSON.stringify({ APP_KEY_A: LOCAL_A, APP_KEY_B: LOCAL_B }, null, 2)}\n`;
+
+  /** Writes the seeded owner-only generated.json at `path`, creating its owner-only folder. */
+  function seed(path: string): void {
+    mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
+    writeFileSync(path, SEEDED, { encoding: "utf-8", mode: 0o600 });
+  }
+
+  const linked: { name: string; link: (app: string, elsewhere: string) => string; reason: string }[] = [
+    {
+      name: "`.forge`",
+      link: (app, elsewhere) => {
+        seed(join(elsewhere, "secrets", "generated.json"));
+        symlinkSync(elsewhere, join(app, ".forge"));
+        return join(app, ".forge");
+      },
+      reason: "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory",
+    },
+    {
+      name: "`.forge/secrets`",
+      link: (app, elsewhere) => {
+        seed(join(elsewhere, "generated.json"));
+        mkdirSync(join(app, ".forge"), { mode: 0o700 });
+        symlinkSync(elsewhere, join(app, ".forge", "secrets"));
+        return join(app, ".forge", "secrets");
+      },
+      reason: "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory",
+    },
+    {
+      name: "generated.json",
+      link: (app, elsewhere) => {
+        seed(join(elsewhere, "generated.json"));
+        mkdirSync(join(app, ".forge", "secrets"), { recursive: true, mode: 0o700 });
+        symlinkSync(join(elsewhere, "generated.json"), join(app, ".forge", "secrets", "generated.json"));
+        return join(app, ".forge", "secrets", "generated.json");
+      },
+      reason: "is a symbolic link; forge keeps its local files as real files, so replace the link with the file itself",
+    },
+  ];
+
+  for (const { name, link, reason } of linked) {
+    it(`refuses a linked ${name}, naming it, flipping no selector and leaving the link's target byte-identical`, async () => {
+      const app = freshApp();
+      const elsewhere = mkdtempSync(join(tmpdir(), "forge-secret-rotate-elsewhere-"));
+      apps.push(elsewhere);
+      const path = link(app, elsewhere);
+      const before = tree(elsewhere).map((entry) => [entry, statSync(join(elsewhere, entry)).mode & 0o777]);
+      const { fetch, sent } = cloudflare(DEPLOYED_A);
+      const run = await runRotate(app, ["APP_KEY"], { fetch, env: { IS_SANDBOX: "1" } });
+      const generated = name === "`.forge`" ? join(elsewhere, "secrets", "generated.json") : join(elsewhere, "generated.json");
+      expect([
+        run.exits,
+        run.out,
+        run.err,
+        wranglerOf(app),
+        tree(elsewhere).map((entry) => [entry, statSync(join(elsewhere, entry)).mode & 0o777]),
+        readFileSync(generated, "utf-8"),
+        sent,
+        [...run.out, ...run.err].filter((line) => line.includes(LOCAL_A) || line.includes(LOCAL_B)),
+      ]).toEqual([[1], [], [`Error: ${path} ${reason}`], wranglerSource(selectors("A", "A", "A")), before, SEEDED, [], []]);
     });
   }
 });
@@ -1194,6 +1469,21 @@ describe("forge cf secret rotate --check", () => {
     expect([run.exits, run.rows]).toEqual([
       [1],
       [HEADER, ["APP_KEY", "A", "A", "no", "30d 0h 0m", "365d 0h 0m", "ok"], ["AUTH_KEY", "B", "B", "no", "30d 0h 0m", "10d 0h 0m", "overdue"]],
+    ]);
+  });
+
+  it("fails on a worker whose newest deployment is undated, printing no table", async () => {
+    const worker: FakeWorker = {
+      ...DEPLOYED_A,
+      deployments: [deployment("not-a-date", ["v3", 100]), deployment(FLIP_AT, ["v2", 100]), deployment(FIRST_AT, ["v1", 100])],
+    };
+    const run = await check(freshApp(), worker, SETTLED);
+    expect([run.exits, run.out, run.err]).toEqual([
+      [1],
+      [],
+      [
+        'Error: APP_KEY cannot be rotated on app-staging: Cloudflare lists its deployment "d0" as created on "not-a-date", which is not a time, so no guard or age can be judged from its history',
+      ],
     ]);
   });
 

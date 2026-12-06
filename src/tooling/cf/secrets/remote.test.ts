@@ -11,9 +11,12 @@ import { CfApiClientError } from "../api/types";
 import {
   applySecretsPlan,
   describeSecretsWriteFailure,
+  loadDeclaredSecrets,
   loadRemoteSecretStatus,
   planSecrets,
   readRemoteSecretNames,
+  readRemoteSecretStatus,
+  resolvePruneNames,
   secretsTargets,
   writeSecrets,
 } from "./remote";
@@ -177,6 +180,7 @@ describe("planSecrets", () => {
     {
       case: "a Worker that does not exist yet: both slots missing, the provided secret absent, nothing stale",
       remote: null,
+      prune: undefined,
       expected: {
         workerExists: false,
         rows: [
@@ -188,8 +192,9 @@ describe("planSecrets", () => {
       },
     },
     {
-      case: "a Worker holding one slot and an undeclared name",
+      case: "a Worker holding one slot and an undeclared name: the name is listed stale and kept, as no prune names it",
       remote: ["APP_KEY_A", "OLD_KEY"],
+      prune: undefined,
       expected: {
         workerExists: true,
         rows: [
@@ -198,12 +203,44 @@ describe("planSecrets", () => {
           { kind: "stale", name: "OLD_KEY" },
         ],
         generate: ["APP_KEY_B"],
+        remove: [],
+      },
+    },
+    {
+      case: "two undeclared names with one pruned: only the pruned name is removed, both listed stale",
+      remote: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "OTHER"],
+      prune: ["OLD_KEY"],
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: [] },
+          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "stale", name: "OLD_KEY" },
+          { kind: "stale", name: "OTHER" },
+        ],
+        generate: [],
         remove: ["OLD_KEY"],
       },
     },
     {
-      case: "a Worker holding every declared name: nothing to generate and no declared slot removed",
+      case: "a pruned name the Worker does not hold: nothing is removed",
+      remote: ["APP_KEY_A", "APP_KEY_B", "OTHER"],
+      prune: ["OLD_KEY"],
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: [] },
+          { kind: "provided", name: "API_KEY", present: false },
+          { kind: "stale", name: "OTHER" },
+        ],
+        generate: [],
+        remove: [],
+      },
+    },
+    {
+      case: "a Worker holding every declared name: nothing to generate and no declared slot removed, even when pruned",
       remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      prune: ["APP_KEY_A", "API_KEY"],
       expected: {
         workerExists: true,
         rows: [
@@ -215,8 +252,25 @@ describe("planSecrets", () => {
       },
     },
     {
-      case: "a renamed root: the old root's slots are stale, the new root's missing",
+      case: "a renamed root: the old root's slots are stale and kept, the new root's missing",
       remote: ["OLD_ROOT_A", "OLD_ROOT_B", "API_KEY"],
+      prune: undefined,
+      expected: {
+        workerExists: true,
+        rows: [
+          { kind: "root", name: "APP_KEY", missing: ["APP_KEY_A", "APP_KEY_B"] },
+          { kind: "provided", name: "API_KEY", present: true },
+          { kind: "stale", name: "OLD_ROOT_A" },
+          { kind: "stale", name: "OLD_ROOT_B" },
+        ],
+        generate: ["APP_KEY_A", "APP_KEY_B"],
+        remove: [],
+      },
+    },
+    {
+      case: "a renamed root with both old slots pruned: both are removed",
+      remote: ["OLD_ROOT_A", "OLD_ROOT_B", "API_KEY"],
+      prune: ["OLD_ROOT_A", "OLD_ROOT_B"],
       expected: {
         workerExists: true,
         rows: [
@@ -229,8 +283,99 @@ describe("planSecrets", () => {
         remove: ["OLD_ROOT_A", "OLD_ROOT_B"],
       },
     },
-  ])("plans $case", ({ remote, expected }) => {
-    expect(planSecrets({ definitions, target: STAGING, remote })).toEqual({ target: STAGING, ...expected } as SecretsPlan);
+  ])("plans $case", ({ remote, prune, expected }) => {
+    expect(planSecrets({ definitions, target: STAGING, remote, ...(prune ? { prune } : {}) })).toEqual({
+      target: STAGING,
+      ...expected,
+    } as SecretsPlan);
+  });
+});
+
+describe("resolvePruneNames", () => {
+  it.each([
+    { case: "no name at all, with no declaration", definitions: undefined, prune: [], pruneKeys: [], expected: { ok: true, data: [] } },
+    { case: "a plain stale name under --prune", definitions, prune: ["OLD_KEY"], pruneKeys: [], expected: { ok: true, data: ["OLD_KEY"] } },
+    {
+      case: "a name given twice, deduplicated",
+      definitions,
+      prune: ["OLD_KEY", "OLD_KEY"],
+      pruneKeys: [],
+      expected: { ok: true, data: ["OLD_KEY"] },
+    },
+    { case: "a slot-shaped name under --prune-key", definitions, prune: [], pruneKeys: ["OLD_A"], expected: { ok: true, data: ["OLD_A"] } },
+    {
+      case: "a key ring under --prune-key, alongside a plain name under --prune",
+      definitions,
+      prune: ["OLD_KEY"],
+      pruneKeys: ["APP_KEY_RING"],
+      expected: { ok: true, data: ["OLD_KEY", "APP_KEY_RING"] },
+    },
+    {
+      case: "any name with no declaration",
+      definitions: undefined,
+      prune: ["OLD_KEY"],
+      pruneKeys: [],
+      expected: { ok: false, error: ["no secrets declaration beside the config, so --prune has no declaration to judge a name against"] },
+    },
+    {
+      case: "a declared provided name and a declared slot",
+      definitions,
+      prune: ["API_KEY"],
+      pruneKeys: ["APP_KEY_B"],
+      expected: {
+        ok: false,
+        error: [
+          "API_KEY is declared, and --prune deletes only a name no declaration holds",
+          "APP_KEY_B is declared, and --prune deletes only a name no declaration holds",
+        ],
+      },
+    },
+    {
+      case: "a slot-shaped name under --prune",
+      definitions,
+      prune: ["OLD_ROOT_A"],
+      pruneKeys: [],
+      expected: {
+        ok: false,
+        error: [
+          "OLD_ROOT_A is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key OLD_ROOT_A once nothing sealed under it remains",
+        ],
+      },
+    },
+    {
+      case: "a key ring under --prune",
+      definitions,
+      prune: ["APP_KEY_RING"],
+      pruneKeys: [],
+      expected: {
+        ok: false,
+        error: [
+          "APP_KEY_RING is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key APP_KEY_RING once nothing sealed under it remains",
+        ],
+      },
+    },
+    {
+      case: "a plain name under --prune-key",
+      definitions,
+      prune: [],
+      pruneKeys: ["OLD_TOKEN"],
+      expected: { ok: false, error: ["OLD_TOKEN is not a key slot or key ring; name it with --prune"] },
+    },
+    {
+      case: "several faults at once, each reported",
+      definitions,
+      prune: ["OLD_KEY", "OLD_ROOT_B"],
+      pruneKeys: ["OLD_TOKEN"],
+      expected: {
+        ok: false,
+        error: [
+          "OLD_ROOT_B is key material (a key root's slot or a key ring): deleting it leaves every value sealed or signed under it unreadable. Name it with --prune-key OLD_ROOT_B once nothing sealed under it remains",
+          "OLD_TOKEN is not a key slot or key ring; name it with --prune",
+        ],
+      },
+    },
+  ])("answers $case", ({ definitions: declared, prune, pruneKeys, expected }) => {
+    expect(resolvePruneNames(declared, { prune, pruneKeys })).toEqual(expected);
   });
 });
 
@@ -385,7 +530,8 @@ describe("writeSecrets without drafting", () => {
 });
 
 describe("applySecretsPlan", () => {
-  const plan = (remote: readonly string[] | null) => planSecrets({ definitions, target: STAGING, remote });
+  const plan = (remote: readonly string[] | null, prune?: readonly string[]) =>
+    planSecrets({ definitions, target: STAGING, remote, ...(prune ? { prune } : {}) });
 
   it("sends nothing when no slot is missing and nothing is stale", async () => {
     const { fetch, sent } = fakeCloudflare();
@@ -395,10 +541,23 @@ describe("applySecretsPlan", () => {
     ]);
   });
 
-  it("generates each missing slot and deletes each stale name in one write, leaving declared slots and the provided secret out", async () => {
+  it("sends nothing when every slot is set and the stale names are not pruned", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    expect([await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "APP_KEY_B", "OLD_KEY", "APP_KEY_RING"])), sent]).toEqual([
+      { ok: true, data: { drafted: false, generated: [], removed: [] } },
+      [],
+    ]);
+  });
+
+  it("generates each missing slot and deletes each pruned stale name in one write, leaving declared slots, the provided secret and an unpruned stale name out", async () => {
     const { fetch, sent } = fakeCloudflare();
     const values = ["generated-one", "generated-two"];
-    const applied = await applySecretsPlan(clientFor(fetch), "acc", plan(["APP_KEY_A", "API_KEY", "OLD_KEY"]), () => values.shift() ?? "");
+    const applied = await applySecretsPlan(
+      clientFor(fetch),
+      "acc",
+      plan(["APP_KEY_A", "API_KEY", "OLD_KEY", "OTHER"], ["OLD_KEY"]),
+      () => values.shift() ?? "",
+    );
     expect([applied, sent.map((s) => [s.method, s.body])]).toEqual([
       { ok: true, data: { drafted: false, generated: ["APP_KEY_B"], removed: ["OLD_KEY"] } },
       [["PATCH", { secrets: { APP_KEY_B: { name: "APP_KEY_B", text: "generated-one", type: "secret_text" }, OLD_KEY: null } }]],
@@ -438,12 +597,12 @@ describe("describeSecretsWriteFailure", () => {
     {
       failure: { kind: "version-not-deployed", code: 10214 } as const,
       expected:
-        "app has a version not fully deployed (Cloudflare error 10214), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+        "app is part-way through a gradual deployment (Cloudflare error 10214), and a secret write would deploy over the split. Nothing was written; finish it in the dashboard by sending 100% of traffic to the version that should serve, never to the latest upload by default, then run again",
     },
     {
       failure: { kind: "version-not-deployed", code: 10215 } as const,
       expected:
-        "app has a version not fully deployed (Cloudflare error 10215), and a secret write would deploy over it; settle it with `wrangler versions deploy`, then run again",
+        "app's latest uploaded version is not the one deployed (Cloudflare error 10215): it may be a preview build's upload, and promoting the latest upload would put it in production. Nothing was written; deploy the production commit: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard, then run again",
     },
     {
       failure: {
@@ -467,7 +626,12 @@ describe("describeSecretsWriteFailure", () => {
         "turning off the stub's workers.dev route and preview URLs failed: request failed — Cloudflare error 10013 — HTTP 500 (message withheld: it can echo the request body)",
     },
   ])("describes $failure.kind without the upstream message", ({ failure: writeFailure, expected }) => {
-    expect(describeSecretsWriteFailure(writeFailure, "app")).toBe(expected);
+    expect(describeSecretsWriteFailure(writeFailure, { scriptName: "app", env: null })).toBe(expected);
+  });
+  it("names the Workers Builds deploy, never a local command, for 10215 on an environment's Worker", () => {
+    expect(describeSecretsWriteFailure({ kind: "version-not-deployed", code: 10215 }, { scriptName: "app-staging", env: "staging" })).toBe(
+      "app-staging's latest uploaded version is not the one deployed (Cloudflare error 10215): it may be a preview build's upload, and promoting the latest upload would put it in production. Nothing was written; deploy the production commit: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard, then run again",
+    );
   });
 });
 
@@ -482,10 +646,10 @@ export default defineSecrets({
 });
 `;
 
-describe("loadRemoteSecretStatus", () => {
-  const CONFIG = { name: "app", env: { staging: {} } };
-  const READ_CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-only-token" };
+const CONFIG = { name: "app", env: { staging: {} } };
+const READ_CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-only-token" };
 
+describe("loadRemoteSecretStatus", () => {
   function app(declared: boolean): string {
     const dir = tempDir("forge-remote-status-");
     writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(CONFIG));
@@ -549,5 +713,61 @@ describe("loadRemoteSecretStatus", () => {
       "external",
       "reading the secret names of app-staging failed: request failed — Cloudflare error 10021 — HTTP 400 (message withheld: it can echo the request body)",
     ]);
+  });
+});
+
+describe("readRemoteSecretStatus", () => {
+  const sentLines = (sent: Sent[]) => sent.map((s) => `${s.method} ${s.url}`);
+
+  it("reads the Worker the config's environment names", async () => {
+    const { fetch, sent } = fakeCloudflare(() => success([]));
+    const report = await readRemoteSecretStatus({ definitions, config: CONFIG, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    expect([report.target, sentLines(sent)]).toEqual([
+      { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: true },
+      [`GET ${BASE}/app-staging/secrets`],
+    ]);
+  });
+
+  it("addresses the config's account_id", async () => {
+    const config = { name: "app", account_id: "acct-config", env: { staging: {} } };
+    const { fetch, sent } = fakeCloudflare(() => success([]));
+    await readRemoteSecretStatus({ definitions, config, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    expect(sentLines(sent)).toEqual(["GET https://api.cloudflare.com/client/v4/accounts/acct-config/workers/scripts/app-staging/secrets"]);
+  });
+
+  it("refuses an environment the config does not declare, before any request", async () => {
+    const { fetch, sent } = fakeCloudflare();
+    const read = readRemoteSecretStatus({ definitions, config: CONFIG, env: "nope", fetch, credentials: READ_CREDENTIALS });
+    await expect(read).rejects.toThrow("`nope` is not an environment the wrangler config declares");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("loadDeclaredSecrets", () => {
+  function app(module?: string): string {
+    const dir = tempDir("forge-declared-secrets-");
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(CONFIG));
+    if (module !== undefined) {
+      mkdirSync(join(dir, module, ".."), { recursive: true });
+      writeFileSync(join(dir, module), DECLARATION);
+    }
+    return join(dir, "wrangler.jsonc");
+  }
+
+  it("answers undefined when the default module is absent", async () => {
+    expect(await loadDeclaredSecrets(app(), undefined)).toBeUndefined();
+  });
+
+  it("refuses a named module that does not exist as invalid arguments", async () => {
+    const error = await loadDeclaredSecrets(app(), "src/missing.ts").catch((caught: unknown) => caught);
+    expect([error instanceof CliError && error.kind, (error as Error).message]).toEqual([
+      "invalid-args",
+      "No secrets declaration at `src/missing.ts` — --secrets names a module that does not exist.",
+    ]);
+  });
+
+  it("loads the definitions of the module it names", async () => {
+    const loaded = await loadDeclaredSecrets(app("src/secrets.ts"), "src/secrets.ts");
+    expect(Object.keys(loaded ?? {})).toEqual(["APP_KEY", "API_KEY"]);
   });
 });

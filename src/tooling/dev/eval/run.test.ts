@@ -344,13 +344,14 @@ describe("checkTask()", () => {
     expect(checkTask(w.env, task(), HEAD)).toEqual(["reference.patch does not apply"]);
   });
 
-  it("reports a trap that fires on the reference and a failing base tree, running no warden command", () => {
+  it("reports a trap that fires on the reference and a failing base tree, running no warden command past the tree's sync", () => {
     const w = world();
     w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
     const problems = checkTask(w.env, task(), HEAD);
     expect(problems).toContain("the base tree fails verify:unit");
     expect(problems).toContain("trap node-import fires on the reference");
-    expect(callsTo(w.spawn, "bun").filter((args) => args.some((arg) => arg.includes("warden")))).toEqual([]);
+    const warden = callsTo(w.spawn, "bun").filter((args) => args.some((arg) => arg.includes("warden")));
+    expect(warden).toEqual([["warden/src/bin.ts", "sync"]]);
     expect(existsSync(join(w.env.treesDir, "check", "sample-task"))).toBe(false);
   });
 });

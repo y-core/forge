@@ -138,6 +138,12 @@ describe("checkGit()", () => {
     );
   });
 
+  it("names .forge/, where local secret values live, when only it is left unignored", () => {
+    const repo = gitRepo({ ".gitignore": `${MUST_IGNORE.filter((path) => path !== ".forge/").join("\n")}\n` }, "warden-git-forge-");
+
+    expect(checkGit(repo, SYNCED)).toEqual([{ code: "unignored", detail: ".forge/ — add it to .gitignore" }]);
+  });
+
   it("names a synced file a .gitignore pattern swallows — settings.json, as cornellaw, crucible and starter ignored it", () => {
     const repo = gitRepo({ ".gitignore": `${MUST_IGNORE.join("\n")}\n.claude/settings.json\n.codex\n` }, "warden-git-ignored-");
 

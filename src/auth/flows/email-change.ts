@@ -1,9 +1,9 @@
 import { createLogger } from "../../logging/logger";
-import { serializeError } from "../../logging/serialize-error";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS, AUTH_NOTIFY_TIMEOUT_MS } from "../config";
 import type { AuthStoreError } from "../errors";
+import { summarizeAuthFailure } from "../errors";
 import { authNonceKey, authNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import { authLimit } from "../limits";
 import { normalizeEmail } from "../stores/email";
@@ -64,7 +64,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
 
   function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
     return work.catch((error: unknown) => {
-      logger.error("auth.email-change.deliver.failed", { thrown: serializeError(error) });
+      logger.error("auth.email-change.deliver.failed", { thrown: summarizeAuthFailure(error) });
       return "unavailable";
     });
   }

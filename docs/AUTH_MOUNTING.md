@@ -476,13 +476,18 @@ in flight and every row sealed under it, which is the early drop this section pr
 tell whether a write keeps a key that something still needs. Sync therefore fills only an empty slot, and refreshing a slot that holds a key is
 `forge cf secret rotate`'s ([`BUILD_TOOLING.md`][bt-4d] §4d), behind the root's guards ([`CRYPTOGRAPHY.md`][c-7c] §7c).
 
+<!-- rule:forge-cf-adopt-absent-slot-only --> **A key from before the migration moves into an empty slot, never over one.** A key's id is
+derived from its bytes, so the same key in `{ROOT}_A` opens everything sealed under it. `--adopt` fills only an absent slot and takes one key,
+so a ring of three or more keys is re-sealed down to two first.
+
 <!-- rule:forge-cf-rotate-writes-inactive-slot --> **The deployed Worker, not `wrangler.jsonc`, says which slot is safe to overwrite.** The slot
 its selector names holds the key that seals and signs now, and a committed file can name a flip that never deployed. The fresh value is made in
 memory and sent straight to Cloudflare, so no key passes through a file, a terminal or the disk of the machine that rotates. One write deploys
 one version, so the fresh key verifies and opens at once, and signs only once the flip deploys.
 
-<!-- rule:forge-cf-sync-deletes-only-undeclared --> **An emptied slot is a key dropped too**, so the one name `sync --commit` deletes is a deployed
-one that no declaration holds: a renamed or removed secret. A declared slot is never deleted.
+<!-- rule:forge-cf-sync-deletes-only-undeclared --> **An emptied slot is a key dropped too**, so `sync --commit` deletes a stale name only when
+the operator types it: `--prune NAME`, or `--prune-key NAME` for a `{ROOT}_A`/`_B` slot or a `*_KEY_RING`, which `--prune` refuses. A
+declared slot is never deleted, and no pipeline deletes one unattended.
 
 ---
 

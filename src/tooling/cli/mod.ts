@@ -3,7 +3,7 @@ export { addCommand, createCommand, defineCommands } from "./command";
 export type { ConfirmOptions } from "./types";
 export { confirm } from "./confirm";
 export { CliError, formatError } from "./errors";
-export type { SecretInputOptions } from "./types";
+export type { SecretInputOptions, SecretInputSignals } from "./types";
 export { readSecretInput } from "./secret-input";
 export { execute } from "./execute";
 export type { JsoncEdit, JsoncEditError } from "./types";

@@ -118,19 +118,21 @@ async function hmacSign(key, data) {
 // src/crypto/primitives/strength.ts
 var SECRET_MIN_BYTES = 32;
 var SECRET_MIN_DISTINCT_BYTES = 8;
+function hasSecretVariety(secret) {
+  return new Set(secret).size >= SECRET_MIN_DISTINCT_BYTES;
+}
 function assertSecretStrength(operation, secret) {
   if (secret.byteLength < SECRET_MIN_BYTES) {
     throw new Error(`${operation}: each secret must be at least ${SECRET_MIN_BYTES} bytes (got ${secret.byteLength})`);
   }
+  if (hasSecretVariety(secret)) return;
   const distinct = new Set(secret).size;
   if (distinct === 1) {
     throw new Error(`${operation}: a secret whose bytes are all the same value is not a secret \u2014 generate one with a CSPRNG`);
   }
-  if (distinct < SECRET_MIN_DISTINCT_BYTES) {
-    throw new Error(
-      `${operation}: a secret carrying only ${distinct} distinct byte values is not one a CSPRNG produced \u2014 at least ${SECRET_MIN_DISTINCT_BYTES} are required`
-    );
-  }
+  throw new Error(
+    `${operation}: a secret carrying only ${distinct} distinct byte values is not one a CSPRNG produced \u2014 at least ${SECRET_MIN_DISTINCT_BYTES} are required`
+  );
 }
 
 // src/crypto/keyring/ring.ts

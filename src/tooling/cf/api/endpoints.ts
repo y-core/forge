@@ -85,7 +85,7 @@ export const CF_ERROR_CODES = {
   auth: [9106, 9107, 9109, 10000] as const,
   /** The addressed Worker script does not exist yet. */
   workerMissing: [10007] as const,
-  /** A secret write would deploy a version over a gradual deployment, which `wrangler versions deploy` settles first. */
+  /** A secret write refused because the Worker's latest version is not the one fully deployed: a gradual deployment (10214) or an undeployed upload (10215). */
   versionNotDeployed: [10214, 10215] as const,
   /** The token cannot list memberships, as an account-scoped one cannot, so its accounts are read from `/accounts` alone. */
   membershipsInaccessible: [9106, 10000] as const,

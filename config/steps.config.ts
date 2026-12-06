@@ -248,7 +248,7 @@ const TIERS: StepTiers = {
       crossings: TOOLING_CROSSINGS,
     }),
     devBoundaryStep({ root: ROOT, sources: ["src"], workerConfig: null, devOnlyDirs: ["src/relax", "src/testing"] }),
-    secretsBoundaryStep({ root: ROOT, sources: ["src", "!src/tooling", "!src/relax", "!src/testing"] }),
+    secretsBoundaryStep({ root: ROOT, sources: ["src", "!src/tooling", "!src/relax", "!src/testing"], packageName: pkg.name, exports: EXPORTS }),
     stubGlobalsStep({
       root: ROOT,
       stubs: [".types"],

@@ -15,7 +15,7 @@ import {
   workerDeployments,
   workerVersion,
 } from "../api/endpoints";
-import { describeCfFailure } from "../api/errors";
+import { classifyCfError, describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient, CfWorkerBinding, CfWorkerDeployment } from "../api/types";
 import { resolveCfAuth } from "../auth";
@@ -32,6 +32,7 @@ import { localSecretPaths, rotateGeneratedSlot } from "./local";
 import { randomSecret } from "./random";
 import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, secretsTargets, writeSecrets } from "./remote";
 import { describeLocalSecretsProblem } from "./set";
+import { BUILD_DEPLOY_STEP } from "./status";
 import type {
   DeployedRootRefusal,
   DeployedRootState,
@@ -41,6 +42,7 @@ import type {
   SecretCommandDeps,
   SecretsConfigProblem,
   SecretsTarget,
+  SecretsWriteFailure,
   SelectorFlip,
   SelectorSample,
 } from "./types";
@@ -141,6 +143,8 @@ export async function readDeployedRoots(
 ): Promise<Result<ReadonlyMap<string, DeployedRootState>, DeployedRootRefusal>> {
   const listed = await client.list(workerDeployments(accountId, scriptName), CF_OPERATIONS.listWorkerDeployments);
   if (!listed.ok) return err(hasCode(listed.error, CF_ERROR_CODES.workerMissing) ? { kind: "not-deployed" } : { kind: "api", error: listed.error });
+  const undated = listed.data.find((deployment) => !Number.isFinite(Date.parse(deployment.created_on)));
+  if (undated !== undefined) return err({ kind: "undated", deployment: undated.id, createdOn: undated.created_on });
   const deployments = [...listed.data].sort((a, b) => Date.parse(b.created_on) - Date.parse(a.created_on));
   const serving = deployments[0]?.versions;
   if (serving === undefined || serving[0] === undefined) return err({ kind: "not-deployed" });
@@ -286,26 +290,26 @@ export function judgeRootGuards(input: {
   });
 }
 
-function envArgs(target: SecretsTarget): { sync: string; deploy: string } {
-  return target.env === null
-    ? { sync: "forge cf sync --commit", deploy: "forge cf deploy" }
-    : { sync: `forge cf sync --env ${target.env} --commit`, deploy: `forge cf deploy -- --env ${target.env}` };
+function syncArg(target: SecretsTarget): string {
+  return target.env === null ? "forge cf sync --commit" : `forge cf sync --env ${target.env} --commit`;
 }
 
 /** One line naming why `root` cannot be rotated on the target's deployed Worker and what settles it, never a value. @internal */
 export function describeDeployedRefusal(refusal: DeployedRootRefusal, root: string, target: SecretsTarget): string {
   const { scriptName } = target;
-  const steps = envArgs(target);
+  const sync = syncArg(target);
   const head = `${root} cannot be rotated on ${scriptName}`;
   switch (refusal.kind) {
     case "not-deployed":
-      return `${head}: it is not deployed; run \`${steps.sync}\` and \`${steps.deploy}\` first`;
+      return `${head}: it is not deployed; run \`${sync}\`, then deploy it: ${BUILD_DEPLOY_STEP}`;
     case "gradual":
-      return `${head}: a gradual deployment is in progress across ${refusal.versions} versions; settle it with \`wrangler versions deploy\``;
+      return `${head}: a gradual deployment is in progress across ${refusal.versions} versions; finish it in the dashboard by sending 100% of traffic to the version that should serve`;
     case "no-selector":
-      return `${head}: its serving version does not bind ${refusal.selector} to "A" or "B"; deploy the selector first with \`${steps.deploy}\``;
+      return `${head}: its serving version does not bind ${refusal.selector} to "A" or "B"; deploy the selector first: ${BUILD_DEPLOY_STEP}`;
     case "missing-slot":
-      return `${head}: its serving version holds no secret ${refusal.slot}; run \`${steps.sync}\``;
+      return `${head}: its serving version holds no secret ${refusal.slot}; run \`${sync}\``;
+    case "undated":
+      return `${head}: Cloudflare lists its deployment ${JSON.stringify(refusal.deployment)} as created on ${JSON.stringify(refusal.createdOn)}, which is not a time, so no guard or age can be judged from its history`;
     case "api":
       return `${head}: reading its deployments failed: ${describeCfFailure(refusal.error, scriptName, { redactMessage: true })}`;
   }
@@ -397,7 +401,7 @@ async function readDeployedOrRefuse(
   const deployed = await readDeployedRoots(client, accountId, target.scriptName, roots);
   if (deployed.ok) return deployed.data;
   const message = describeDeployedRefusal(deployed.error, roots.length === 1 ? (roots[0] as string) : roots.join(", "), target);
-  throw new CliError(deployed.error.kind === "api" ? "external" : "invalid-args", message);
+  throw new CliError(deployed.error.kind === "api" || deployed.error.kind === "undated" ? "external" : "invalid-args", message);
 }
 
 function outputs(ctx: CliContext | undefined): { stdout: (message: string) => void; stderr: (message: string) => void } {
@@ -424,6 +428,13 @@ function prepareOrRefuse(loaded: LoadedWranglerConfig, updated: WranglerConfig):
 
 function blockName(prefix: string): string {
   return prefix === "" ? "the top level" : prefix.slice(0, -1);
+}
+
+/** A secrets write cut off by a timeout, a reset or a 5xx (an edge 502/524 included) may have landed before the answer was lost. */
+function mayHaveLanded(failure: SecretsWriteFailure): boolean {
+  if (failure.kind !== "api" || failure.step !== "write") return false;
+  const status = failure.error.statusCode;
+  return classifyCfError(failure.error) === "network" || (status !== undefined && status >= 500);
 }
 
 async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCommandDeps, ctx: CliContext | undefined): Promise<void> {
@@ -455,10 +466,11 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [target.prefix], selector, to));
   const written = await writeSecrets(client, auth.accountId, target, { [slot]: randomSecret() }, { draft: false });
   if (!written.ok) {
-    throw new CliError(
-      "external",
-      `${slot} was not written to ${target.scriptName}; ${file} is unchanged: ${describeSecretsWriteFailure(written.error, target.scriptName)}`,
-    );
+    const detail = describeSecretsWriteFailure(written.error, target);
+    const message = mayHaveLanded(written.error)
+      ? `${slot} may have been written to ${target.scriptName}; ${file} is unchanged: ${detail}. Re-run the rotation: it writes ${slot} afresh and flips the selector`
+      : `${slot} was not written to ${target.scriptName}; ${file} is unchanged: ${detail}`;
+    throw new CliError("external", message);
   }
   try {
     commitWranglerConfigWrite(prepared);
@@ -470,7 +482,9 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
   }
   const { stdout, stderr } = outputs(ctx);
   stdout(`wrote a fresh ${slot} to ${target.scriptName} in one write; it verifies and opens now, and signs once the flip deploys`);
-  stdout(`flipped ${selector} to "${to}" for ${blockName(target.prefix)} in ${file}: commit it; \`${envArgs(target).deploy}\` activates it`);
+  stdout(
+    `flipped ${selector} to "${to}" for ${blockName(target.prefix)} in ${file}: commit it; the Workers Builds deploy of that commit activates it`,
+  );
   if (verdicts.some((verdict) => verdict.met && verdict.waived)) {
     stderr(`--force waived the ttl guard: every token still in flight under the key ${slot} held dies now`);
   }
@@ -480,27 +494,34 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
   const { configPath, loaded, definitions } = await loadRotation(deps, flags);
   declaredRoot(name, definitions);
   const selector = selectorOf(name);
+  const prefix = `env.${LOCAL_ENVIRONMENT}.`;
+  const file = basename(loaded.path);
+  const environments = loaded.config.env;
+  if (environments === undefined || !Object.hasOwn(environments, LOCAL_ENVIRONMENT)) {
+    refuse(
+      `${file} declares no \`env.${LOCAL_ENVIRONMENT}\`, the block a local rotation flips: declare \`env.${LOCAL_ENVIRONMENT}\` in ${file}, then run \`forge cf sync --commit\` to set its \`${selector}\``,
+    );
+  }
   const current =
-    committedSelector(loaded.config, "", name) ??
-    refuse(`the top level does not set the var \`${selector}\` to "A" or "B"; run \`forge cf sync --commit\``);
+    committedSelector(loaded.config, prefix, name) ??
+    refuse(`${describeSecretsProblem({ kind: "bad-selector", prefix, selector })}; run \`forge cf sync --commit\``);
   const to = other(current);
   const slot = `${name}_${to}`;
-  const devVars = loaded.config.env?.[LOCAL_ENVIRONMENT]?.vars;
-  const withDev = devVars !== undefined && devVars !== null && Object.hasOwn(devVars, selector);
-  const prefixes = withDev ? ["", `env.${LOCAL_ENVIRONMENT}.`] : [""];
-  const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, prefixes, selector, to));
+  const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [prefix], selector, to));
   const appDir = dirname(configPath);
   const rotated = rotateGeneratedSlot(configPath, definitions, slot);
   if (!rotated.ok) refuse(`nothing was written: ${rotated.error.map((problem) => describeLocalSecretsProblem(problem, appDir)).join("; ")}`);
-  const file = basename(loaded.path);
   try {
     commitWranglerConfigWrite(prepared);
   } catch {
-    throw new CliError("external", `${slot} was regenerated, but ${file} was not written: set \`vars.${selector}\` to "${to}" in ${file} by hand`);
+    throw new CliError(
+      "external",
+      `${slot} was regenerated, but ${file} was not written: set \`${prefix}vars.${selector}\` to "${to}" in ${file} by hand`,
+    );
   }
   const { stdout } = outputs(ctx);
   stdout(`regenerated ${slot} in ${relative(appDir, localSecretPaths(configPath).generated)}`);
-  stdout(`flipped ${selector} to "${to}" at the top level${withDev ? ` and in env.${LOCAL_ENVIRONMENT}` : ""} in ${file}`);
+  stdout(`flipped ${selector} to "${to}" in env.${LOCAL_ENVIRONMENT} in ${file}`);
   stdout("guards skipped: local values are throwaway");
 }
 

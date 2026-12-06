@@ -503,6 +503,14 @@ export interface PackageImports {
   readonly [key: string]: string | PackageImports;
 }
 
+/** A root tsconfig's effective `paths`, the absolute directory its targets resolve against, its absolute `baseUrl` or `null`, and the absolute root reported paths are relative to. @public */
+export interface TsconfigPaths {
+  readonly root: string;
+  readonly paths: Readonly<Record<string, readonly string[]>>;
+  readonly pathsBase: string;
+  readonly baseUrl: string | null;
+}
+
 /** What the exports check needs to know about the project. @public */
 export interface ExportsCheckConfig {
   /** Application root. Every path is resolved against it, and reported relative to it. */
@@ -960,12 +968,16 @@ export interface SecretsCheckConfig {
   module?: string;
 }
 
-/** What the static secrets-boundary row scans: Worker-reachable source, with `!`-prefixed exclusions. @public */
+/** What the static secrets-boundary row scans: Worker-reachable source, with `!`-prefixed exclusions, and the manifest a bare specifier is read against. @public */
 export interface SecretsBoundaryCheckConfig {
   /** Repository root; every reported path is relative to it. */
   root: string;
   /** Directories walked, relative to `root`, a `!` entry excluding one. Defaults to `["src", "!src/tooling"]`. */
   sources?: readonly string[];
+  /** This package's own name, so a self-import by published subpath is recognized as one. Defaults to `<root>/package.json`'s `name`. */
+  packageName?: string;
+  /** The manifest's `exports` map, read for the subpaths that reach a secret fixture or tooling. Defaults to `<root>/package.json`'s `exports`. */
+  exports?: ExportsMap;
 }
 
 /** Bundles a Worker entry, given relative to `root`, as wrangler would, and returns its metafile. @public */

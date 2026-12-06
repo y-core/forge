@@ -1,7 +1,28 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 
+import { buildDevProfile, readDevSettings } from "../cf/dev/settings";
 import { browserStep, crossEngineStep, workerdStep } from "../gate/builders";
-import { chromiumProject, crossEngineProjects, playwrightServers, runsOnlyWorkerd, workerdProject } from "./config";
+import { chromiumProject, crossEngineProjects, playwrightServers, readTestServer, runsOnlyWorkerd, workerdProject } from "./config";
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function appRoot(settings?: unknown): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "forge-test-server-")));
+  roots.push(dir);
+  if (settings !== undefined) {
+    mkdirSync(join(dir, ".forge"));
+    writeFileSync(join(dir, ".forge", "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings));
+  }
+  return dir;
+}
 
 const ENDPOINT = "ws://playwright.test:3000/";
 const COMPAT = "ws://compat.test:3000/";
@@ -132,4 +153,75 @@ describe("runsOnlyWorkerd", () => {
       expect(runsOnlyWorkerd(argv)).toBe(expected);
     });
   }
+});
+
+describe("readTestServer", () => {
+  it("reports forge's tests profile when no settings file exists", () => {
+    expect(readTestServer(appRoot())).toEqual({
+      command: "forge cf dev --tests",
+      port: 8788,
+      baseURL: "https://127.0.0.1:8788",
+      ignoreHTTPSErrors: true,
+    });
+  });
+
+  it("reports the port and host a tests section sets", () => {
+    expect(readTestServer(appRoot({ tests: { port: 9100, ip: "localhost" } }))).toEqual({
+      command: "forge cf dev --tests",
+      port: 9100,
+      baseURL: "https://localhost:9100",
+      ignoreHTTPSErrors: true,
+    });
+  });
+
+  it("ignores a dev section", () => {
+    expect(readTestServer(appRoot({ dev: { port: 9100, ip: "localhost" } }))).toEqual({
+      command: "forge cf dev --tests",
+      port: 8788,
+      baseURL: "https://127.0.0.1:8788",
+      ignoreHTTPSErrors: true,
+    });
+  });
+
+  it("reports the loopback origin for a server listening on 0.0.0.0", () => {
+    expect(readTestServer(appRoot({ tests: { ip: "0.0.0.0" } })).baseURL).toBe("https://127.0.0.1:8788");
+  });
+
+  it("reports the origin `forge cf dev --tests` passes as SITE_ORIGIN from the same file", () => {
+    const dir = appRoot({ tests: { port: 9200, ip: "10.1.2.3" } });
+    const settings = readDevSettings(dir);
+    expect([readTestServer(dir).baseURL, settings.ok && buildDevProfile("tests", settings.data).origin]).toEqual([
+      "https://10.1.2.3:9200",
+      "https://10.1.2.3:9200",
+    ]);
+  });
+
+  it("throws forge cf dev's refusal on a settings file that is not JSON", () => {
+    expect(() => readTestServer(appRoot("{ not json"))).toThrow(
+      new Error("`.forge/settings.json` cannot be read as JSON: fix it, or delete it to serve forge's defaults"),
+    );
+  });
+
+  it("throws naming the refused key and never its value", () => {
+    expect(() => readTestServer(appRoot({ tests: { port: "secret-sentinel" } }))).toThrow(
+      new Error(
+        [
+          "`.forge/settings.json` holds settings forge cf dev cannot use:",
+          "  `tests.port` must be a whole number from 1 to 65535",
+          "fix them, or delete the file to serve forge's defaults",
+        ].join("\n"),
+      ),
+    );
+  });
+
+  it("reads under the working directory when given no root", () => {
+    const dir = appRoot({ tests: { port: 9300 } });
+    const before = process.cwd();
+    try {
+      process.chdir(dir);
+      expect(readTestServer().port).toBe(9300);
+    } finally {
+      process.chdir(before);
+    }
+  });
 });

@@ -1,8 +1,11 @@
+import process from "node:process";
+
 import { devices } from "@playwright/test";
 
-import type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, ProjectFields, ProjectUse } from "./types";
+import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
+import type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, ProjectFields, ProjectUse, TestServer } from "./types";
 
-export type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, ProjectFields, ProjectUse } from "./types";
+export type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, ProjectFields, ProjectUse, TestServer } from "./types";
 
 /** The project names `browserStep`, `crossEngineStep` and `workerdStep` pass to `--project`. @public */
 export const PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" } as const;
@@ -60,4 +63,14 @@ export function runsOnlyWorkerd(argv: readonly string[]): boolean {
     return arg === "--project" ? [argv[index + 1] ?? ""] : [];
   });
   return named.length > 0 && named.every((name) => name === PROJECTS.workerd);
+}
+
+const TEST_SERVER_COMMAND = "forge cf dev --tests";
+
+/** Reads the server `forge cf dev --tests` starts, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse. @public */
+export function readTestServer(root: string = process.cwd()): TestServer {
+  const settings = readDevSettings(root);
+  if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
+  const profile = buildDevProfile("tests", settings.data);
+  return { command: TEST_SERVER_COMMAND, port: profile.port, baseURL: profile.origin, ignoreHTTPSErrors: true };
 }

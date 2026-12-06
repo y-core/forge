@@ -239,16 +239,17 @@ logger.error("contact: process failed", { requestId, error: error.message })
 
 ### 5a. Fail closed on missing critical context
 
-**When a security-critical dependency is absent, return an error response immediately**, never continue with degraded behavior.
+**When a security-critical dependency is absent, refuse immediately**, with an error response or a throw, never continue with degraded behavior.
 
 ```ts
-// BAD — silently skips CSRF when the key is absent
-if (csrfKey) await verifyCsrf(c);
+// BAD — reads a raw binding, and silently skips CSRF when the key is absent
+const key = c.env.APP_KEY_A;
+if (key) await verifyCsrf(c, await importKeyRing([key]));
 
-// GOOD — fail closed
-const csrfKey = configStore.get(c.env).security.csrf.secret;
-if (!csrfKey) return new Response("Service Unavailable", { status: 503 });
-await verifyCsrf(c, csrfKey);
+// GOOD — fail closed: APP_KEY is a declared key root read through `secret()`, so config access throws when it is absent
+const appKey = secret("APP_KEY");
+const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
+applyMiddlewareChain(app, { csrf: { ring: (bindings) => importKeyRing(appKeys.get(bindings).appKey), subject: "session" } });
 ```
 
 **Every guard shall reject on any check it cannot confirm** — no fallback, no retry, no skip path.

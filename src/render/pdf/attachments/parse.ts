@@ -1,7 +1,7 @@
+import { inflate } from "../inflate";
 import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue } from "./types";
 
 const TEXT_CHUNK = 0x8000;
-const INFLATE_FLOOR = 64 * 1024;
 
 const HEADER = /(?<!\d)(\d+) (\d+) obj\r?\n/g;
 const ENDOBJ = "\nendobj";
@@ -65,39 +65,6 @@ const ESCAPES = new Map([
   ["b", 0x08],
   ["f", 0x0c],
 ]);
-
-/** One `/FlateDecode` payload back as the bytes it was deflated from, cancelled once it passes `limit`. @internal */
-export async function inflate(
-  deflated: Uint8Array<ArrayBuffer>,
-  limit = Number.POSITIVE_INFINITY,
-  refusal = `a stream inflates past the ${limit}-byte limit`,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const stream = new DecompressionStream("deflate");
-  const writer = stream.writable.getWriter();
-  writer
-    .write(deflated)
-    .then(() => writer.close())
-    .catch(() => undefined);
-  const reader = stream.readable.getReader();
-  let out = new Uint8Array(Math.min(limit, Math.max(INFLATE_FLOOR, deflated.length)));
-  let at = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return out.subarray(0, at);
-    const end = at + value.length;
-    if (end > limit) {
-      await reader.cancel();
-      throw new Error(refusal);
-    }
-    if (end > out.length) {
-      const grown = new Uint8Array(Math.min(limit, Math.max(end, out.length * 2)));
-      grown.set(out.subarray(0, at));
-      out = grown;
-    }
-    out.set(value, at);
-    at = end;
-  }
-}
 
 /** A stream's payload inflated where its dictionary declares `/FlateDecode`, its decoded size charged to the read's budget either way. @internal */
 export async function decodedPayloadOf(dict: string, raw: Uint8Array<ArrayBuffer>, budget: PdfDecodeBudget): Promise<Uint8Array<ArrayBuffer>> {

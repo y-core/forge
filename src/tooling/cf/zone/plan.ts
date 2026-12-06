@@ -1,20 +1,23 @@
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import type { ZoneRule } from "../../../site/types";
-import type { AdoptableDescriptions, OwnedZoneRule, PhaseRulesPlan, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
-
-/** The `ref` prefix that marks a zone rule as forge's; every other rule is foreign and is never changed. */
-const FORGE_REF_PREFIX = "forge:";
+import type { AdoptableRules, LookalikeRules, OwnedZoneRule, PhaseRulesPlan, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
 
 /** The `ref` of each rule `cf sync zone` owns, one per slot. @internal */
 export const ZONE_RULE_REFS = { allow: "forge:firewall:allow", redirect: "forge:redirect:apex" } as const;
 
+const FORGE_REFS: ReadonlySet<string> = new Set<string>(Object.values(ZONE_RULE_REFS));
+
 /** Fields Cloudflare sets on every write and refuses or ignores on the way back in. */
 const READ_ONLY_FIELDS = new Set(["version", "last_updated"]);
 
-/** Whether a `ref` marks a rule as forge's. @internal */
+/** Whether a `ref` is one of `ZONE_RULE_REFS`. @internal */
 export function isForgeRef(ref: string | undefined | null): ref is string {
-  return typeof ref === "string" && ref.startsWith(FORGE_REF_PREFIX);
+  return typeof ref === "string" && FORGE_REFS.has(ref);
+}
+
+function lookalikeWarning(forgeRef: string): string {
+  return `looks like ${forgeRef} from before forge marked its rules; if forge wrote it, delete it in the dashboard`;
 }
 
 /** Recursively sorts object keys, leaving array order intact, so a comparison is about values. */
@@ -51,15 +54,13 @@ function writeBack(rule: RemoteZoneRule): RemoteZoneRule {
 function planAdoption(
   desired: readonly OwnedZoneRule[],
   remote: readonly RemoteZoneRule[],
-  adoptable: AdoptableDescriptions,
+  adoptable: AdoptableRules,
 ): Result<Map<number, string>, string> {
   const adopted = new Map<number, string>();
   for (const rule of desired) {
     const matches = adoptable[rule.ref];
     if (matches === undefined || remote.some((existing) => existing.ref === rule.ref)) continue;
-    const candidates = remote.flatMap((existing, at) =>
-      !isForgeRef(existing.ref) && !adopted.has(at) && matches(existing.description) ? [at] : [],
-    );
+    const candidates = remote.flatMap((existing, at) => (!isForgeRef(existing.ref) && !adopted.has(at) && matches(existing) ? [at] : []));
     if (candidates.length > 1) {
       const named = candidates.map((at) => JSON.stringify(remote[at]?.description)).join(" and ");
       return err(
@@ -76,7 +77,8 @@ function planAdoption(
 export function planPhaseRules(
   desired: readonly OwnedZoneRule[],
   remote: readonly RemoteZoneRule[],
-  adoptable: AdoptableDescriptions = {},
+  adoptable: AdoptableRules = {},
+  lookalike: LookalikeRules = {},
 ): PhaseRulesPlan {
   const adoption = planAdoption(desired, remote, adoptable);
   if (!adoption.ok) return adoption;
@@ -91,7 +93,14 @@ export function planPhaseRules(
     const ref = claimed ?? existing.ref;
     if (!isForgeRef(ref)) {
       rules.push(writeBack(existing));
-      rows.push({ ref: existing.ref ?? null, owner: "foreign", action: "keep", description: existing.description });
+      const resembles = Object.keys(lookalike).find((forgeRef) => lookalike[forgeRef]?.(existing) === true);
+      rows.push({
+        ref: existing.ref ?? null,
+        owner: "foreign",
+        action: "keep",
+        description: existing.description,
+        ...(resembles === undefined ? {} : { warning: lookalikeWarning(resembles) }),
+      });
       return;
     }
     const rule = wanted.get(ref);

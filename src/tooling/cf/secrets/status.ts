@@ -5,7 +5,7 @@ import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../confi
 import { renderTable } from "../table";
 import type { TableOptions, WranglerConfig } from "../types";
 import { describeSecretsProblem, judgeSecretsConfig } from "./config";
-import { localSecretPaths, readDeclaredProvided, readGenerated, readProvided } from "./local";
+import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
 import type {
   LocalSecretsProblem,
@@ -20,7 +20,7 @@ import type {
 
 const SANDBOX_NOTE = "use a sandbox or least-scope key: any agent in this workspace can read a dev value";
 const SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "generated-on-first-run"]);
-const REMOTE_SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "unverified"]);
+const REMOTE_SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "unverified", "stale"]);
 const HOST_ONLY = "on the host or in the dashboard, never in a workspace";
 
 /** The flag a `forge cf secret` verb names a deployed target by: `--env X`, or `--remote` for the top level. */
@@ -37,8 +37,12 @@ function syncCommand(env: string | null): string {
   return env === null ? "forge cf sync --commit" : `forge cf sync --env ${env} --commit`;
 }
 
-function deployCommand(env: string | null): string {
-  return env === null ? "forge cf deploy" : `forge cf deploy -- --env ${env}`;
+/** How the app's current commit is deployed: only by Workers Builds, from a push to the branch the Worker's build is connected to. @internal */
+export const BUILD_DEPLOY_STEP = "push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard";
+
+/** The flag that deletes the stale deployed name `name`: `--prune-key` for key material, a `{ROOT}_A`/`{ROOT}_B` slot or a `*_KEY_RING`, else `--prune`. @internal */
+export function pruneFlag(name: string): "--prune" | "--prune-key" {
+  return /^[A-Z][A-Z0-9_]*_[AB]$/.test(name) || /^[A-Z][A-Z0-9_]*_KEY_RING$/.test(name) ? "--prune-key" : "--prune";
 }
 
 /** The app's directory, and the provided-values file as a path relative to it. */
@@ -76,6 +80,16 @@ function problemRow(problem: LocalSecretsProblem, appDir: string): SecretStatusR
       const what = problem.key === null ? "it is not one JSON object" : `${problem.key} is not a string`;
       return { name, kind: "file", root: null, state: "invalid", next: [`fix ${name}: ${what}`] };
     }
+    case "tracked":
+      return {
+        name,
+        kind: "file",
+        root: null,
+        state: "tracked",
+        next: [`untrack it: \`git rm --cached ${name}\``, "add `.forge/` to .gitignore", "if a commit holds it, treat each value in it as leaked"],
+      };
+    case "unignored":
+      return { name, kind: "file", root: null, state: "unignored", next: ["add `.forge/` to .gitignore: git would commit this file"] };
   }
 }
 
@@ -84,6 +98,8 @@ function strayNext(stray: StraySecretFile, name: string, providedPath: string): 
     case "dev-vars":
     case "secrets-local-json":
       return [`move each provided value it holds to ${providedPath}`, `delete ${name}: forge never reads it`];
+    case "env-holds-slot":
+      return [`delete the ${stray.key} line from ${name}: \`forge cf dev\` generates it`];
     case "env-holds-secret":
       return [`move ${stray.key} to ${providedPath}`, `delete the ${stray.key} line from ${name}`];
     case "env-holds-var":
@@ -123,9 +139,11 @@ export function localSecretStatus(input: { configPath: string; definitions: Secr
     if (definition.kind === "provided") return [providedRow(name, definition, states.get(name) ?? "missing", at)];
     return [`${name}_A`, `${name}_B`].map((slot) => slotRow(slot, name, states.get(slot) ?? "missing"));
   });
-  // A malformed `generated.json` is no step of the developer's: `forge cf dev` rewrites it, so its slots read as generated on first run.
-  const generatedProblems = generated.ok ? [] : generated.error.filter((problem) => problem.kind !== "malformed");
-  const problems = uniqueProblems([...generatedProblems, ...(provided.ok ? [] : provided.error)]);
+  const problems = uniqueProblems([
+    ...localSecretsExposure(configPath),
+    ...(generated.ok ? [] : generated.error),
+    ...(provided.ok ? [] : provided.error),
+  ]);
   const fileRows = [
     ...problems.map((problem) => problemRow(problem, appDir)),
     ...detectStraySecretFiles(appDir, definitions, config).map((stray) => strayRow(stray, at)),
@@ -156,7 +174,17 @@ function planRows(row: SecretsPlanRow, definitions: SecretDefinitions, env: stri
       return [{ name: row.name, kind: "provided", root: null, state: "missing", next }];
     }
     case "stale":
-      return [{ name: row.name, kind: "deployed", root: null, state: "stale", next: [`${sync}, which deletes it: no declaration holds it`] }];
+      return [
+        {
+          name: row.name,
+          kind: "deployed",
+          root: null,
+          state: "stale",
+          next: [
+            `kept: no declaration holds it; once nothing reads it, run \`${syncCommand(env)} ${pruneFlag(row.name)} ${row.name}\`, which deletes it`,
+          ],
+        },
+      ];
   }
 }
 
@@ -189,7 +217,7 @@ function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], 
     return [`${row.name} — source: ${source}; then run \`${secretSetCommand(row.name, env)}\` ${HOST_ONLY}${drafts}`];
   });
   const syncs = plan.generate.length > 0 || plan.remove.length > 0 || drift.some((problem) => problem.kind !== "var-shadows-secret");
-  return [...provided, ...(syncs ? [`run \`${syncCommand(env)}\``] : []), `deploy with \`${deployCommand(env)}\``];
+  return [...provided, ...(syncs ? [`run \`${syncCommand(env)}\``] : []), `deploy it: ${BUILD_DEPLOY_STEP}`];
 }
 
 /** One row per declared slot and provided secret of a deployed Worker, each stale name and each config drift in its block, and the ordered steps that make it ready to deploy; never a value. @public */

@@ -161,11 +161,16 @@ describe("applyPatch()", () => {
 });
 
 describe("createTree() and removeTree()", () => {
-  it("adds a detached forge worktree with node_modules linked to the checkout's, and removes it", () => {
+  it("adds a detached forge worktree with node_modules linked to the checkout's, re-renders its synced corpus for its directory, and removes it", () => {
     const w = world();
     const at = join(w.env.treesDir, "r1", "t-1");
     createTree(w.env, "forge", HEAD, at);
     expect(callsTo(w.spawn, "git")).toContainEqual(["worktree", "add", "-q", "--detach", at, "abc"]);
+    expect(
+      w.spawn.mock.calls
+        .filter(([command, args]) => command === "bun" && args.join(" ") === "warden/src/bin.ts sync")
+        .map(([, , options]) => options?.cwd),
+    ).toEqual([at]);
     expect(lstatSync(join(at, "node_modules"), { throwIfNoEntry: false })?.isSymbolicLink()).toBe(true);
     removeTree(w.env, "forge", at);
     expect(existsSync(at)).toBe(false);

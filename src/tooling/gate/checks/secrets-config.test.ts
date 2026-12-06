@@ -114,12 +114,14 @@ describe("checkSecretsConfig — passes", () => {
     expect([result.ok, result.findings]).toEqual([true, []]);
   });
 
-  it("passes when no declaration exists at the default path, saying what it skipped", async () => {
-    const result = await checkSecretsConfig({ root: root({ "wrangler.jsonc": '{ "name": "app" }' }) });
+  it("passes when no declaration exists and no deployment lists `secrets.required`", async () => {
+    const result = await checkSecretsConfig({
+      root: root({ "wrangler.jsonc": '{ "name": "app", "secrets": { "required": [] }, "env": { "staging": {} } }' }),
+    });
     expect(result).toEqual({
       ok: true,
       findings: [],
-      summary: "no secrets declaration at `src/app/secrets.ts`, so no `secrets.required` is held to one",
+      summary: "no secrets declaration at `src/app/secrets.ts`, and no deployment in `wrangler.jsonc` lists `secrets.required`",
     });
   });
 
@@ -135,6 +137,64 @@ describe("checkSecretsConfig — passes", () => {
       ["deploy/wrangler.jsonc", "forge-secrets-required-match"],
       ["deploy/wrangler.jsonc", "forge-secrets-selector-var"],
     ]);
+  });
+});
+
+describe("checkSecretsConfig — no declaration", () => {
+  const UNDECLARED = "export a `defineSecrets` declaration from `src/app/secrets.ts`, or point the row at the module that holds it";
+
+  it("fails the top level listing `secrets.required`", async () => {
+    const result = await checkSecretsConfig({ root: root({ "wrangler.jsonc": '{ "name": "app", "secrets": { "required": ["API_TOKEN"] } }' }) });
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          "wrangler.jsonc",
+          "forge-secrets-required-match",
+          "the top level lists `secrets.required`, but no secrets declaration exists at `src/app/secrets.ts`",
+          [UNDECLARED],
+        ],
+      ],
+    ]);
+  });
+
+  it("fails only the environment that lists it", async () => {
+    const wrangler = '{ "name": "app", "env": { "staging": { "secrets": { "required": ["APP_KEY_A"] } } } }';
+    const result = await checkSecretsConfig({ root: root({ "wrangler.jsonc": wrangler }) });
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          "wrangler.jsonc",
+          "forge-secrets-required-match",
+          "`env.staging` lists `secrets.required`, but no secrets declaration exists at `src/app/secrets.ts`",
+          [UNDECLARED],
+        ],
+      ],
+    ]);
+  });
+
+  it("fails a module it was pointed at that does not exist on that module, not as a missing declaration", async () => {
+    const result = await checkSecretsConfig({
+      root: root({ "wrangler.jsonc": '{ "name": "app", "secrets": { "required": ["API_TOKEN"] } }' }),
+      module: "config/secrets.ts",
+    });
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          "config/secrets.ts",
+          undefined,
+          "No secrets declaration at `config/secrets.ts` — --secrets names a module that does not exist.",
+          undefined,
+        ],
+      ],
+    ]);
+  });
+
+  it("fails a missing worker config before reading the declaration", async () => {
+    const result = await checkSecretsConfig({ root: root({}) });
+    expect([result.ok, result.findings.map((finding) => finding.message)]).toEqual([false, ["`wrangler.jsonc` not found"]]);
   });
 });
 

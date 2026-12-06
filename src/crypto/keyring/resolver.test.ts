@@ -3,14 +3,18 @@ import { describe, expect, it } from "bun:test";
 import { RequestContext } from "@remix-run/fetch-router";
 
 import { Forge } from "../../app/forge-app";
+import { createConfig } from "../../config/config";
+import { defineSecrets } from "../../config/secrets";
 import { EnvKey } from "../../context/types";
 import { mapHandler } from "../../testing/route";
+import { v } from "../../validation/validation";
 import { createKeyRingResolver } from "./resolver";
 import { importKeyRing, KEY_RING_DOMAIN } from "./ring";
 import { resolveKeyRingKey } from "./subkey";
 import type { KeyRing, KeyRingResolver } from "./types";
 
 const SECRET_A = "a70bf50e531ce1a817561f2f5d5b6645d4e806becf58ccc5e8cf6b8045a090a8";
+const SECRET_B = "3d8e2f91c4b7a6055e1fd2c09b8a7364f5e4d3c2b1a09f8e7d6c5b4a39281706";
 
 interface Env {
   readonly SECRET: string;
@@ -116,19 +120,25 @@ describe("createKeyRingResolver()", () => {
 });
 
 describe("createKeyRingResolver() — the README's in-handler use", () => {
+  const { secret } = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+  const appKey = secret("APP_KEY");
+  const appKeys = createConfig({ appKey }, v.object({ appKey: appKey.schema }));
+
   interface AppEnv {
-    readonly APP_SEAL_KEY_RING: string;
+    readonly APP_KEY_A: string;
+    readonly APP_KEY_B: string;
+    readonly APP_KEY_ACTIVE: "A" | "B";
   }
 
-  it("type-checks against a handler's context and answers the env's ring", async () => {
-    const appRing = createKeyRingResolver<AppEnv>((env) => importKeyRing(env.APP_SEAL_KEY_RING.split(",") as [string, ...string[]]));
+  it("type-checks against a handler's context and answers the ring of the env's active key first", async () => {
+    const appRing = createKeyRingResolver<AppEnv>((env) => importKeyRing(appKeys.get(env).appKey));
     const app = new Forge<AppEnv>();
     mapHandler(app, "GET", "/", async (c) => {
       const ring = await appRing(c);
       return new Response(ring.activeKeyId);
     });
-    const res = await app.request("/", {}, { APP_SEAL_KEY_RING: SECRET_A });
-    expect(await res.text()).toBe((await importKeyRing([SECRET_A])).activeKeyId);
+    const res = await app.request("/", {}, { APP_KEY_A: SECRET_A, APP_KEY_B: SECRET_B, APP_KEY_ACTIVE: "B" });
+    expect(await res.text()).toBe((await importKeyRing([SECRET_B, SECRET_A])).activeKeyId);
   });
 });
 

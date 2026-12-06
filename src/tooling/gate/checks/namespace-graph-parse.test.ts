@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { rmSync } from "node:fs";
 
+import { gateFixtureRoot } from "./gate.fixture";
 import {
   buildGraph,
   diffEdgeModules,
@@ -10,7 +12,7 @@ import {
   publishedSubpaths,
   resolveSpecifier,
 } from "./namespace-graph-parse";
-import type { DeclaredGraph, EdgeKind, PackageImports, SourceFile } from "./types";
+import type { DeclaredGraph, EdgeKind, PackageImports, SourceFile, TsconfigPaths } from "./types";
 
 describe("parseStaticImports", () => {
   it("reads static imports and re-exports, and leaves out a dynamic `import()`", () => {
@@ -36,9 +38,10 @@ function edges(
   dirs: readonly string[],
   imports: PackageImports = {},
   published: ReadonlyMap<string, string> = new Map(),
+  aliases?: TsconfigPaths,
 ) {
   const rows: { from: string; to: string; kind: EdgeKind; file: string; line: number }[] = [];
-  for (const [from, targets] of buildGraph(files, dirs, imports, published)) {
+  for (const [from, targets] of buildGraph(files, dirs, imports, published, aliases)) {
     for (const [to, edge] of targets) rows.push({ from, to, kind: edge.kind, file: edge.file, line: edge.line });
   }
   return rows;
@@ -286,6 +289,95 @@ describe("buildGraph() — a `#` specifier through the `imports` map", () => {
     const files: SourceFile[] = [{ path: "src/alpha/a.ts", source: 'import { b } from "#beta/b";' }];
 
     expect(edges(files, ["alpha", "beta"])).toEqual([]);
+  });
+});
+
+describe("buildGraph() and diffEdgeModules() — a specifier through a tsconfig `paths` alias", () => {
+  const root = gateFixtureRoot(
+    { "src/alpha/a.ts": "", "src/beta/b.ts": "", "src/markdown/editing.ts": "", "src/markdown/types.ts": "" },
+    "forge-graph-alias-",
+  );
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const aliases = (paths: TsconfigPaths["paths"]): TsconfigPaths => ({ root, paths, pathsBase: root, baseUrl: null });
+  const BETA = aliases({ "@beta/*": ["./src/beta/*"] });
+
+  it("records an edge through an alias, the same row its relative form records", () => {
+    const through = (specifier: string): SourceFile[] => [{ path: "src/alpha/a.ts", source: `import { b } from "${specifier}";` }];
+    const row = { from: "alpha", to: "beta", kind: "value", file: "src/alpha/a.ts", line: 1 };
+
+    expect([edges(through("@beta/b"), ["alpha", "beta"], {}, new Map(), BETA), edges(through("../beta/b"), ["alpha", "beta"])]).toEqual([
+      [row],
+      [row],
+    ]);
+  });
+
+  it("records an edge through a `.js`-suffixed alias, the same row its relative form records", () => {
+    const through = (specifier: string): SourceFile[] => [{ path: "src/alpha/a.ts", source: `import { b } from "${specifier}";` }];
+    const row = { from: "alpha", to: "beta", kind: "value", file: "src/alpha/a.ts", line: 1 };
+
+    expect([edges(through("@beta/b.js"), ["alpha", "beta"], {}, new Map(), BETA), edges(through("../beta/b.js"), ["alpha", "beta"])]).toEqual([
+      [row],
+      [row],
+    ]);
+  });
+
+  it("keeps a type-only aliased import a type edge", () => {
+    const files: SourceFile[] = [{ path: "src/alpha/a.ts", source: 'import type { B } from "@beta/b";' }];
+
+    expect(edges(files, ["alpha", "beta"], {}, new Map(), BETA)).toEqual([
+      { from: "alpha", to: "beta", kind: "type", file: "src/alpha/a.ts", line: 1 },
+    ]);
+  });
+
+  it("records nothing for an alias whose target names no module", () => {
+    const files: SourceFile[] = [{ path: "src/alpha/a.ts", source: 'import { c } from "@beta/missing";' }];
+
+    expect(edges(files, ["alpha", "beta"], {}, new Map(), BETA)).toEqual([]);
+  });
+
+  it("does not turn a package import into an edge under a bare `*` key", () => {
+    const files: SourceFile[] = [{ path: "src/alpha/a.ts", source: 'import "valibot";' }];
+
+    expect(edges(files, ["alpha", "beta", "valibot"], {}, new Map(), aliases({ "*": ["./src/*"] }))).toEqual([]);
+  });
+
+  const dirs = ["editor", "markdown"];
+  const declared: DeclaredGraph = {
+    primitives: [],
+    leaf: [],
+    edges: { editor: { markdown: "value" } },
+    modules: { editor: { markdown: ["src/markdown/editing.ts"] } },
+  };
+  const target: SourceFile[] = [
+    { path: "src/markdown/editing.ts", source: "" },
+    { path: "src/markdown/types.ts", source: "" },
+  ];
+  const MARKDOWN = aliases({ "@markdown/*": ["./src/markdown/*"] });
+
+  it("fails an aliased import of a file the narrowing does not admit, naming the file it resolves to", () => {
+    const files = [...target, { path: "src/editor/keys.ts", source: 'import { scan } from "@markdown/types";' }];
+
+    expect(diffEdgeModules(files, declared, dirs, {}, new Map(), MARKDOWN)).toEqual([
+      {
+        kind: "module-edge",
+        from: "editor",
+        to: "markdown",
+        file: "src/editor/keys.ts",
+        line: 1,
+        detail:
+          "`editor` imports `src/markdown/types.ts`, but `EDGE_MODULES` admits `editor` into `markdown` only through `src/markdown/editing.ts` — import from it, or name the module there",
+      },
+    ]);
+  });
+
+  it("passes an aliased import of the admitted file", () => {
+    const files = [...target, { path: "src/editor/keys.ts", source: 'import { continueList } from "@markdown/editing";' }];
+
+    expect(diffEdgeModules(files, declared, dirs, {}, new Map(), MARKDOWN)).toEqual([]);
   });
 });
 

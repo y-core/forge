@@ -1,9 +1,22 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import process from "node:process";
 
+import { CliError } from "../../cli/errors";
 import { emptyEnvFile, envFileKeys } from "./env-file";
 
 const dir = mkdtempSync(join(tmpdir(), "forge-env-file-"));
@@ -70,5 +83,73 @@ describe("emptyEnvFile", () => {
     chmodSync(join(app, ".forge"), 0o755);
     emptyEnvFile(app);
     expect(statSync(join(app, ".forge")).mode & 0o777).toBe(0o755);
+  });
+
+  it("replaces a symlinked empty.env rather than truncating its target", () => {
+    const app = mkdtempSync(join(dir, "linked-file-"));
+    const victim = join(app, "victim.env");
+    writeFileSync(victim, "TOKEN=keep\n");
+    mkdirSync(join(app, ".forge"), { mode: 0o700 });
+    symlinkSync(victim, join(app, ".forge", "empty.env"));
+    const path = emptyEnvFile(app);
+    expect([
+      readFileSync(victim, "utf-8"),
+      lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink(),
+      readFileSync(path, "utf-8"),
+      statSync(path).mode & 0o777,
+    ]).toEqual(["TOKEN=keep\n", false, "", 0o600]);
+  });
+
+  it("replaces a dangling empty.env link without creating its target", () => {
+    const app = mkdtempSync(join(dir, "dangling-"));
+    const target = join(app, "never-created.env");
+    mkdirSync(join(app, ".forge"), { mode: 0o700 });
+    symlinkSync(target, join(app, ".forge", "empty.env"));
+    const path = emptyEnvFile(app);
+    expect([existsSync(target), lstatSync(path, { throwIfNoEntry: false })?.isFile(), readFileSync(path, "utf-8")]).toEqual([false, true, ""]);
+  });
+
+  it("refuses a symlinked .forge, writing nothing through it", () => {
+    const app = mkdtempSync(join(dir, "linked-dir-"));
+    const elsewhere = mkdtempSync(join(dir, "elsewhere-"));
+    symlinkSync(elsewhere, join(app, ".forge"));
+    const error = (() => {
+      try {
+        return emptyEnvFile(app);
+      } catch (caught: unknown) {
+        return caught;
+      }
+    })();
+    expect([error instanceof CliError && error.kind, (error as Error).message, readdirSync(elsewhere)]).toEqual([
+      "invalid-args",
+      `${join(app, ".forge")} is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory`,
+      [],
+    ]);
+  });
+
+  it("refuses a dangling .forge link without creating its target", () => {
+    const app = mkdtempSync(join(dir, "dangling-dir-"));
+    const target = join(dir, `never-created-${app.split("/").at(-1)}`);
+    symlinkSync(target, join(app, ".forge"));
+    const error = (() => {
+      try {
+        return emptyEnvFile(app);
+      } catch (caught: unknown) {
+        return caught;
+      }
+    })();
+    expect([error instanceof CliError && error.kind, (error as Error).message, existsSync(target)]).toEqual([
+      "invalid-args",
+      `${join(app, ".forge")} is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory`,
+      false,
+    ]);
+  });
+
+  it("is not blocked by a linked .forge/secrets, a folder it never writes through", () => {
+    const app = mkdtempSync(join(dir, "linked-secrets-"));
+    const elsewhere = mkdtempSync(join(dir, "elsewhere-"));
+    mkdirSync(join(app, ".forge"), { mode: 0o700 });
+    symlinkSync(elsewhere, join(app, ".forge", "secrets"));
+    expect([emptyEnvFile(app), readdirSync(elsewhere)]).toEqual([join(app, ".forge", "empty.env"), []]);
   });
 });

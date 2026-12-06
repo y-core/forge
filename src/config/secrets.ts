@@ -26,7 +26,7 @@ export const SECRET_ROOT_MAX_AGE_MS = 31_536_000_000;
 const SECRET_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const SLOT_SUFFIXES = ["_A", "_B"] as const;
 const SELECTOR_SUFFIX = "_ACTIVE";
-const SLOT_REFUSAL = "must be one hex key of an even number of hex characters, at least 64";
+const SLOT_REFUSAL = "must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values";
 
 function isPositiveFinite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value) && value > 0;

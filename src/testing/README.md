@@ -333,14 +333,14 @@ It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first
 ## Posting through CSRF protection
 
 `mintTestCsrfToken` mints a token with the production minter, so a POST test needs no prior GET and nothing is mocked
-([`TESTING.md`][t-5c] §5c). The secret is a hex string — the same one the app under test is configured with.
+([`TESTING.md`][t-5c] §5c). The secret is the hex key in the app's active `APP_KEY` slot — the same one the app under test is configured with.
 
 ```ts
 import { mintTestCsrfToken } from "@y-core/forge/testing";
 
-const TEST_CSRF_SECRET = "8550c394c93600988d55fda7027f24b3e0dc61e81530df3b9ba5c0e0f3012059";
+const TEST_APP_KEY_A = "8550c394c93600988d55fda7027f24b3e0dc61e81530df3b9ba5c0e0f3012059";
 
-const token = await mintTestCsrfToken(TEST_CSRF_SECRET, "/api/contact");
+const token = await mintTestCsrfToken(TEST_APP_KEY_A, "/api/contact");
 const res = await app.request(
   "/api/contact",
   { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: token, name: "Jane" }) },
@@ -450,7 +450,7 @@ off the `./testing` barrel, so import it by name ([`TEST_RUNNERS.md`][tr-7f] §7
 ```ts
 import { serveWorker } from "@y-core/forge/testing/harness";
 
-const { harness, origin } = await serveWorker({ config: "./wrangler.jsonc", secrets: { SESSION_SECRET: "…" } });
+const { harness, origin } = await serveWorker({ config: "./wrangler.jsonc", secrets: { APP_KEY_A: "…" } });
 const res = await fetch(`${origin}/api/health`);
 await harness.close();
 ```
@@ -501,12 +501,15 @@ test sends. Pass `siteHost: "localhost"` for a WebAuthn test, because WebAuthn r
 Storage is empty at every start. To run the config's D1 migrations, call `await harness.getWorker().applyD1Migrations("DB")` before the first
 request. `harness.getLogs()` returns what the Worker logged, and `harness.close()` stops the runtime.
 
-**Submitting a form** needs a CSRF token. `@y-core/forge/testing/form` carries `mintTestCsrfToken` with the form defaults that a spec posts against:
+**Submitting a form** needs a CSRF token. `@y-core/forge/testing/form` carries `mintTestCsrfToken` with the form defaults that a spec posts against;
+mint the token under the fixture of the slot `APP_KEY_ACTIVE` names, here `A`:
 
 ```ts
 import { CSRF_HEADER_DEFAULT, mintTestCsrfToken } from "@y-core/forge/testing/form";
 
-const token = await mintTestCsrfToken(CSRF_SECRET, "/api/contact");
+import fixtures from "./src/app/secrets.fixtures";
+
+const token = await mintTestCsrfToken(fixtures.APP_KEY_A, "/api/contact");
 const res = await fetch(`${origin}/api/contact`, { method: "POST", headers: { [CSRF_HEADER_DEFAULT]: token }, body: new FormData() });
 ```
 

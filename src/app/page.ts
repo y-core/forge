@@ -2,7 +2,7 @@ import type { RequestMethod, Route } from "@remix-run/fetch-router/routes";
 
 import { ConfigKey, getAppContext } from "../context/types";
 import { formToObject } from "../form/to-object";
-import { CacheControl } from "../http/headers";
+import { CacheControl, Vary } from "../http/headers";
 import { isSafeHttpMethod } from "../http/method";
 import { rebuildResponse } from "../http/rebuild";
 import { fragmentResponse } from "../http/response";
@@ -39,12 +39,24 @@ function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): strin
   return undefined;
 }
 
+/** Keys a cached page on the htmx request headers, since one URL answers both a page and a fragment. */
+function varyOnHtmx(headers: Headers): void {
+  const vary = new Vary(headers.get("vary") ?? "");
+  if (vary.has("*")) return;
+  vary.add("HX-Request");
+  vary.add("HX-Request-Type");
+  headers.set("vary", vary.toString());
+}
+
 function applyResponseHeaders(res: Response, cacheHeader: string | undefined, extra: Record<string, string> | undefined): Response {
   if (!cacheHeader && !extra) return res;
   const headers = new Headers(res.headers);
-  // A response that states its own caching — a redirect, or a refusal that must not be stored —
-  // keeps it; `def.cache` is the page's default, not an override.
-  if (cacheHeader && !headers.has("cache-control")) headers.set("cache-control", cacheHeader);
+  // A response that states its own caching keeps it, and owns its Vary too: `def.cache` is the
+  // page's default, not an override, so the htmx Vary rides only with that default.
+  if (cacheHeader && !headers.has("cache-control")) {
+    headers.set("cache-control", cacheHeader);
+    varyOnHtmx(headers);
+  }
   if (extra) {
     for (const [key, value] of Object.entries(extra)) {
       headers.set(key, value);

@@ -36,14 +36,13 @@ function readText(file: string): string | undefined {
   }
 }
 
-/** The env files wrangler may load: each named one, then every root `.env*`, sorted, each once. */
-function envFilePaths(root: string, envFiles: readonly string[]): string[] {
-  const rootEntries = existsSync(root)
-    ? readdirSync(root)
-        .filter((name) => ENV_FILE.test(name))
-        .sort()
-    : [];
-  return [...new Set([...envFiles, ...rootEntries].map((file) => resolve(root, file)))];
+/** The env files wrangler may load: every root `.env*`, sorted. */
+function envFilePaths(root: string): string[] {
+  if (!existsSync(root)) return [];
+  return readdirSync(root)
+    .filter((name) => ENV_FILE.test(name))
+    .sort()
+    .map((file) => resolve(root, file));
 }
 
 function envFileHazards(root: string, file: string): DeployHazard[] {
@@ -60,7 +59,7 @@ function envFileHazards(root: string, file: string): DeployHazard[] {
         line: at + 1,
         rule: AMBIENT_RULE,
         detail: [
-          "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]`, or each `--env-file`, into its own environment, so a deploy inherits the condition as it would an exported one",
+          "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
           `drop \`${DEV_CONDITION}\` from it`,
         ],
       },
@@ -69,7 +68,7 @@ function envFileHazards(root: string, file: string): DeployHazard[] {
 }
 
 /** Rule E: `forge-dev` in `WRANGLER_BUILD_CONDITIONS`, from the shell or from any env file wrangler loads into a deploy. @internal */
-export function environmentHazards(root: string, env: Readonly<Record<string, string | undefined>>, envFiles: readonly string[]): DeployHazard[] {
+export function environmentHazards(root: string, env: Readonly<Record<string, string | undefined>>): DeployHazard[] {
   const shell: DeployHazard[] = listsDevCondition(env.WRANGLER_BUILD_CONDITIONS ?? "")
     ? [
         {
@@ -82,7 +81,7 @@ export function environmentHazards(root: string, env: Readonly<Record<string, st
         },
       ]
     : [];
-  return [...shell, ...envFilePaths(root, envFiles).flatMap((file) => envFileHazards(root, file))];
+  return [...shell, ...envFilePaths(root).flatMap((file) => envFileHazards(root, file))];
 }
 
 /** Rules F, G, J and H for one deployment's keys, each message opening with the key it names. */

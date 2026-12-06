@@ -9,7 +9,8 @@ import type { CheckResult, Finding } from "../types";
 import { parseImports, publishedSubpaths, resolveSpecifier } from "./namespace-graph-parse";
 import { importTargets, readPackageImports } from "./package-imports";
 import { collectFiles, isTestSource, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
-import type { ImportBoundaryCheckConfig, PackageImports } from "./types";
+import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
+import type { ImportBoundaryCheckConfig, PackageImports, TsconfigPaths } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
@@ -43,11 +44,12 @@ function checkGuardedEntry(root: string, entry: string): Finding | null {
   });
 }
 
-/** What a source's specifier reaches: the guarded paths, the guarded subpaths a self-import names, and the `imports` map a `#` specifier goes through. */
+/** What a source's specifier reaches: the guarded paths, the guarded subpaths a self-import names, and the `imports` map and tsconfig `paths` a bare specifier goes through. */
 interface CrossingScope {
   guarded: readonly string[];
   published: Map<string, string>;
   imports: PackageImports;
+  aliases: TsconfigPaths;
 }
 
 /** Every guarded module a source's specifier resolves to, empty when it stays outside every guarded tree. */
@@ -57,7 +59,9 @@ function crossingTargets(root: string, scope: CrossingScope, file: string, speci
     const target = resolveModuleFile(root, module) ?? module;
     return isGuarded(target, scope.guarded) ? [target] : [];
   }
-  const mapped = importTargets(scope.imports, specifier).filter((target) => isGuarded(target, scope.guarded));
+  const mapped = [...importTargets(scope.imports, specifier), ...pathAliasTargets(scope.aliases, specifier)].filter((target) =>
+    isGuarded(target, scope.guarded),
+  );
   if (mapped.length > 0) return mapped;
   const published = scope.published.get(specifier);
   return published === undefined ? [] : [published];
@@ -138,8 +142,19 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
         ]
       : guarded.flatMap((entry) => checkGuardedEntry(config.root, entry) ?? []);
   if (misconfigured.length > 0) return checkResult(misconfigured, "");
+  const aliases = readTsconfigPaths(config.root);
+  if (!aliases.ok)
+    return checkResult(
+      [fail(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may cross a guarded tree unseen"] })],
+      "",
+    );
 
-  const scope: CrossingScope = { guarded, published: guardedSubpaths({ ...config, guarded }), imports: readPackageImports(config.root) };
+  const scope: CrossingScope = {
+    guarded,
+    published: guardedSubpaths({ ...config, guarded }),
+    imports: readPackageImports(config.root),
+    aliases: aliases.data,
+  };
   const dirs = guarded.map((dir) => `\`${dir}\``).join(", ");
   const named = crossings.map((crossing) => `\`${crossing}\``).join(", ");
   const findings: Finding[] = [];

@@ -2,7 +2,7 @@ import process, { env } from "node:process";
 
 import { resolveSiteConfig } from "../../../site/config";
 import { SITE_FILES } from "../../../site/robots";
-import type { SiteConfig } from "../../../site/types";
+import type { SiteConfig, ZoneRule } from "../../../site/types";
 import { buildAllowRule, buildRedirectRule } from "../../../site/zone";
 import { createCommand } from "../../cli/command";
 import { loadConfigModule } from "../../cli/config-module";
@@ -19,7 +19,7 @@ import { readCfApiToken } from "../auth";
 import { renderSections } from "../table";
 import type { TableRow, TableSection } from "../types";
 import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
-import type { AdoptableDescriptions, OwnedZoneRule, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
+import type { AdoptableRules, LookalikeRules, OwnedZoneRule, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
 
 /** The API-token permission each phase needs, named in the failure row. @internal */
 const PHASE_PERMISSIONS: Record<string, string> = {
@@ -33,8 +33,9 @@ interface PhasePlan {
   name: string;
   phase: string;
   desired: OwnedZoneRule[];
-  /** Unmarked remote descriptions forge claims as its own, per `ref`. */
-  adoptable: AdoptableDescriptions;
+  /** Unmarked remote rules forge claims as its own, per `ref`. */
+  adoptable: AdoptableRules;
+  lookalike: LookalikeRules;
   remote: RemoteZoneRule[] | null;
   remoteDescription?: string | undefined;
   /** Whether the entry point ruleset exists, so a write knows whether it is creating it. */
@@ -74,7 +75,9 @@ async function loadSiteConfigModule(root: string, configPath: string): Promise<R
 }
 
 /** The rules each phase should hold, derived from the config alone, each carrying forge's `ref`. @public */
-export function planZoneRules(config: ReturnType<typeof resolveSiteConfig>): Array<Pick<PhasePlan, "name" | "phase" | "desired" | "adoptable">> {
+export function planZoneRules(
+  config: ReturnType<typeof resolveSiteConfig>,
+): Array<Pick<PhasePlan, "name" | "phase" | "desired" | "adoptable" | "lookalike">> {
   const { zone } = config;
   if (zone === null) throw new CliError("invalid-args", "The site config declares no `zone` block — nothing to reconcile.");
 
@@ -91,31 +94,43 @@ export function planZoneRules(config: ReturnType<typeof resolveSiteConfig>): Arr
     : null;
 
   const defaultAllow = `Allow-list: ${zone.apex} served surface`;
+  const apexAllowList = `(http.host eq ${JSON.stringify(zone.apex)} and not (`;
+  const builtTarget = redirectRule === null ? undefined : redirectTarget(redirectRule);
 
   return [
     {
       name: "firewall",
       phase: ZONE_PHASES.firewall,
       desired: allowRule ? [{ ...allowRule, ref: ZONE_RULE_REFS.allow }] : [],
-      adoptable: { [ZONE_RULE_REFS.allow]: (description) => description === defaultAllow || description === allowRule?.description },
+      adoptable: { [ZONE_RULE_REFS.allow]: (rule) => rule.description === defaultAllow || rule.description === allowRule?.description },
+      lookalike: {
+        [ZONE_RULE_REFS.allow]: (rule) =>
+          rule.description === allowRule?.description || rule.description.startsWith("Allow-list:") || rule.expression.startsWith(apexAllowList),
+      },
     },
     {
       name: "redirect",
       phase: ZONE_PHASES.redirect,
       desired: redirectRule ? [{ ...redirectRule, ref: ZONE_RULE_REFS.redirect }] : [],
-      adoptable: {
-        [ZONE_RULE_REFS.redirect]: (description) => description === redirectRule?.description || redirectFromSubdomains(description, zone.apex),
-      },
+      adoptable: { [ZONE_RULE_REFS.redirect]: (rule) => redirectRule !== null && isBuilderRedirect(rule, redirectRule) },
+      lookalike: { [ZONE_RULE_REFS.redirect]: (rule) => builtTarget !== undefined && redirectTarget(rule) === builtTarget },
     },
   ];
 }
 
-/** Whether a description is the builder's `Redirect <hosts> to <apex>` with every host under the apex, as only forge could have written. @internal */
-function redirectFromSubdomains(description: string, apex: string): boolean {
-  const suffix = ` to ${apex}`;
-  if (!description.startsWith("Redirect ") || !description.endsWith(suffix)) return false;
-  const hosts = description.slice("Redirect ".length, -suffix.length).split(", ");
-  return hosts.every((host) => host.endsWith(`.${apex}`) && /^[a-z0-9.-]+$/i.test(host) && !host.startsWith("."));
+function field(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null && key in value ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+function redirectTarget(rule: ZoneRule): unknown {
+  return field(field(rule.action_parameters?.["from_value"], "target_url"), "expression");
+}
+
+function isBuilderRedirect(rule: RemoteZoneRule, built: ZoneRule): boolean {
+  const target = redirectTarget(built);
+  return (
+    rule.description === built.description && rule.expression === built.expression && typeof target === "string" && redirectTarget(rule) === target
+  );
 }
 
 /** The label each rule action reads as in the table. @internal */
@@ -167,7 +182,10 @@ function phaseRows(plan: PhasePlan, style: Colorize): TableRow[] {
     Rule: row.owner === "forge" ? (row.ref ?? "") : row.description,
     Owner: row.owner,
     Action: styleRuleAction(row.action, style),
-    Detail: row.owner === "forge" ? row.description : row.ref === null ? "" : `ref ${row.ref}`,
+    Detail:
+      row.owner === "forge"
+        ? row.description
+        : [row.ref === null ? "" : `ref ${row.ref}`, row.warning ?? ""].filter((part) => part !== "").join("; "),
   }));
 }
 
@@ -224,6 +242,10 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     (count, plan) => count + (plan.error === undefined ? (plan.rows ?? []).filter((row) => row.owner === "foreign").length : 0),
     0,
   );
+  const lookalikes = plans.reduce(
+    (count, plan) => count + (plan.error === undefined ? (plan.rows ?? []).filter((row) => row.warning !== undefined).length : 0),
+    0,
+  );
   const failed = plans.filter((plan) => plan.error !== undefined);
 
   if (flags.json === true) {
@@ -237,7 +259,13 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
             inSync: plan.error === undefined && plan.inSync === true,
             desired: plan.desired,
             remote: plan.remote,
-            rules: (plan.rows ?? []).map(({ ref, owner, action, description }) => ({ ref, owner, action, description })),
+            rules: (plan.rows ?? []).map(({ ref, owner, action, description, warning }) => ({
+              ref,
+              owner,
+              action,
+              description,
+              ...(warning === undefined ? {} : { warning }),
+            })),
             ...(plan.error !== undefined ? { error: plan.error, errorDetail: plan.errorDetail } : {}),
           })),
         },
@@ -259,6 +287,13 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
               `${foreign} foreign ${foreign === 1 ? "rule" : "rules"} kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.`,
             ]
           : []),
+        ...(lookalikes > 0
+          ? [
+              lookalikes === 1
+                ? "1 kept rule looks like one forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote it, delete it in the dashboard."
+                : `${lookalikes} kept rules look like ones forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote them, delete them in the dashboard.`,
+            ]
+          : []),
         ...(drifted.length > 0 && failed.length === 0 && flags.commit !== true
           ? ["Sync before you push: allowing a path that does not exist yet is harmless, deploying one that is not yet allowed is an outage."]
           : []),
@@ -276,7 +311,7 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
 
 /** Merges the phase's desired rules into what was read, or records why forge refuses to. @internal */
 function merge(plan: PhasePlan): PhasePlan {
-  const merged = planPhaseRules(plan.desired, plan.remote ?? [], plan.adoptable);
+  const merged = planPhaseRules(plan.desired, plan.remote ?? [], plan.adoptable, plan.lookalike);
   if (!merged.ok) return { ...plan, error: "adoption refused — more than one candidate", errorDetail: `${plan.phase}: ${merged.error}` };
   return { ...plan, ...merged.data };
 }

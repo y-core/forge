@@ -4,8 +4,17 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { basename, dirname, join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
-import { worktreeChanges, worktreeFiles, worktreeGitEnv, worktreeGitPath, worktreeHash, worktreeHead } from "./worktree";
-import { cloneWorktree, worktreeFixture } from "./worktree.fixture";
+import {
+  worktreeChanges,
+  worktreeFiles,
+  worktreeGitEnv,
+  worktreeGitPath,
+  worktreeHash,
+  worktreeHead,
+  worktreeTracked,
+  worktreeUnignored,
+} from "./worktree";
+import { cloneWorktree, gitWorkTree, worktreeFixture } from "./worktree.fixture";
 
 const roots: string[] = [];
 
@@ -231,6 +240,67 @@ describe("worktreeHead()", () => {
   });
 });
 
+const SECRETS = [".forge/secrets/generated.json", ".forge/secrets/provided.json"];
+
+/** A git work tree with `.forge/secrets/provided.json` on disk, `.gitignore` holding `ignore` when given, and `track` added to the index. */
+function secretsRepo(options: { ignore?: string; track?: readonly string[] } = {}): string {
+  const root = fixtureRoot({ ".forge/secrets/provided.json": "{}\n" });
+  gitWorkTree(root, options);
+  return root;
+}
+
+describe("worktreeTracked()", () => {
+  it("lists a tracked file under the pathspec, relative to cwd", () => {
+    expect(worktreeTracked(secretsRepo({ track: [".forge/secrets/provided.json"] }), ".forge/secrets")).toEqual([".forge/secrets/provided.json"]);
+  });
+
+  it("lists nothing when the file under the pathspec is untracked", () => {
+    expect(worktreeTracked(secretsRepo(), ".forge/secrets")).toEqual([]);
+  });
+
+  it("answers undefined outside a work tree", () => {
+    expect(worktreeTracked(fixtureRoot({ ".forge/secrets/provided.json": "{}\n" }), ".forge/secrets")).toBeUndefined();
+  });
+
+  it("answers undefined where git cannot run", () => {
+    const root = secretsRepo({ track: [".forge/secrets/provided.json"] });
+    expect(withGitEnv({ PATH: fixtureRoot() }, () => worktreeTracked(root, ".forge/secrets"))).toBeUndefined();
+  });
+});
+
+describe("worktreeUnignored()", () => {
+  it("answers no candidate when `.forge/` is ignored", () => {
+    expect(worktreeUnignored(secretsRepo({ ignore: ".forge/\n" }), SECRETS)).toEqual([]);
+  });
+
+  it("answers every candidate, in input order, existing or not, when no rule matches", () => {
+    expect(worktreeUnignored(secretsRepo({ ignore: "node_modules/\n" }), SECRETS)).toEqual(SECRETS);
+  });
+
+  it("answers only the candidate no rule matches", () => {
+    expect(worktreeUnignored(secretsRepo({ ignore: ".forge/secrets/generated.json\n" }), SECRETS)).toEqual([".forge/secrets/provided.json"]);
+  });
+
+  it("judges a tracked file by its ignore rule alone, so a tracked file under `.forge/` is not reported", () => {
+    expect(worktreeUnignored(secretsRepo({ ignore: ".forge/\n", track: [".forge/secrets/provided.json"] }), SECRETS)).toEqual([]);
+  });
+
+  it("matches an app in a subdirectory against a `.forge/` rule at the repository root", () => {
+    const root = fixtureRoot({ "apps/web/.forge/secrets/provided.json": "{}\n" });
+    gitWorkTree(root, { ignore: ".forge/\n" });
+    expect(worktreeUnignored(join(root, "apps/web"), SECRETS)).toEqual([]);
+  });
+
+  it("answers undefined outside a work tree", () => {
+    expect(worktreeUnignored(fixtureRoot(), SECRETS)).toBeUndefined();
+  });
+
+  it("answers undefined where git cannot run", () => {
+    const root = secretsRepo({ ignore: ".forge/\n" });
+    expect(withGitEnv({ PATH: fixtureRoot() }, () => worktreeUnignored(root, SECRETS))).toBeUndefined();
+  });
+});
+
 describe("worktreeGitEnv()", () => {
   it("drops git's repository-location variables and keeps the rest of the environment", () => {
     const env = withGitEnv({ GIT_DIR: "/elsewhere/.git", GIT_INDEX_FILE: "/elsewhere/index", GIT_WORK_TREE: "/elsewhere" }, worktreeGitEnv);
@@ -267,5 +337,15 @@ describe("under a hook's GIT_DIR and GIT_INDEX_FILE", () => {
     const hooked = { GIT_DIR: join(other, ".git"), GIT_INDEX_FILE: join(other, ".git/index") };
 
     expect(withGitEnv(hooked, () => worktreeFiles(root))).toEqual([".gitignore", "a.txt", "src/b.txt"]);
+  });
+  it("judges tracked and ignored files by the cwd's repository rather than the named one", () => {
+    const root = secretsRepo({ ignore: "node_modules/\n", track: [".forge/secrets/provided.json"] });
+    const other = worktreeRoot({ ".gitignore": ".forge/\n", "z.txt": "zeta\n" });
+    const hooked = { GIT_DIR: join(other, ".git"), GIT_INDEX_FILE: join(other, ".git/index") };
+
+    expect(withGitEnv(hooked, () => [worktreeTracked(root, ".forge/secrets"), worktreeUnignored(root, SECRETS)])).toEqual([
+      [".forge/secrets/provided.json"],
+      SECRETS,
+    ]);
   });
 });

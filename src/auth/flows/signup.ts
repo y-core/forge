@@ -1,6 +1,6 @@
 import { createLogger } from "../../logging/logger";
-import { serializeError } from "../../logging/serialize-error";
 import { err, ok } from "../../result/result";
+import { summarizeAuthFailure } from "../errors";
 import type { AuthFactorCaller } from "../factors/types";
 import { normalizeEmail } from "../stores/email";
 import type { AuthStoreResult, AuthUser } from "../types";
@@ -13,7 +13,7 @@ export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
 
   function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
     return work.catch((error: unknown) => {
-      logger.error("auth.signup.issue.failed", { thrown: serializeError(error) });
+      logger.error("auth.signup.issue.failed", { thrown: summarizeAuthFailure(error) });
       return "unavailable";
     });
   }
@@ -35,7 +35,7 @@ export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
   async function issue(email: string, at: number, caller: AuthFactorCaller): Promise<AuthIssueOutcome> {
     const account = await accountFor(email, at);
     if (!account.ok) {
-      logger.error("auth.signup.issue.failed", { thrown: serializeError(account.error) });
+      logger.error("auth.signup.issue.failed", { thrown: summarizeAuthFailure(account.error) });
       return "unavailable";
     }
     const challenge = await options.factors.primary.createChallenge(account.data.id, at, caller);

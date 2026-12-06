@@ -143,7 +143,7 @@ export { checkSecretsConfig } from "./checks/secrets-config";
 export { checkStraySecretFiles } from "./checks/stray-secret-files";
 export type { DeployUnarmedCheckConfig } from "./checks/types";
 export { checkDeployUnarmed } from "./checks/deploy-unarmed";
-export type { ExportsCheckConfig, ExportsMap, PackageImports } from "./checks/types";
+export type { ExportsCheckConfig, ExportsMap, PackageImports, TsconfigPaths } from "./checks/types";
 export { checkExports, isBrowserSubpath, isPublished, parseSubpathPatterns } from "./checks/exports";
 export type { ExposureCheckConfig, ExposurePosture } from "./checks/types";
 export { checkExposure } from "./checks/exposure";

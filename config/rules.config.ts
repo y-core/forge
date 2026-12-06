@@ -2640,6 +2640,28 @@ export default defineRules([
     detectors: [{ kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" }],
   },
   {
+    id: "forge-cf-deploys-only-in-workers-builds",
+    statement:
+      "`forge cf deploy`, `forge cf upload` and `forge cf preview` shall upload only where Workers Builds runs them (`WORKERS_CI=1`), refusing elsewhere before any request or spawn; `--check` judges the bundle anywhere and uploads nothing, and no forge message shall name a deploy run from anywhere but Workers Builds or the dashboard.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/dev/deploy.test.ts" },
+      { kind: "test", path: "src/tooling/cf/secrets/status.test.ts" },
+      { kind: "test", path: "src/tooling/cf/secrets/rotate.test.ts" },
+      { kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" },
+    ],
+  },
+  {
+    id: "forge-cf-wrangler-args-forge-owned",
+    statement:
+      "`forge cf deploy`, `forge cf upload` and `forge cf preview` shall pass wrangler only the arguments their own flags build, and `forge cf dev` only those its profile and `.forge/settings.json` build, each refusing every other argument before any request or spawn; a deploy verb shall never read `.forge/settings.json`, and shall refuse a `WRANGLER_CI_OVERRIDE_NAME` that names a Worker other than the one its config resolves.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/dev/deploy.test.ts" },
+      { kind: "test", path: "src/tooling/cf/dev/command.test.ts" },
+      { kind: "test", path: "src/tooling/cf/dev/settings.test.ts" },
+      { kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" },
+    ],
+  },
+  {
     id: "forge-ratelimit-one-period",
     statement: "A rate-limit binding shall keep one `period` across every environment.",
     detectors: [{ kind: "test", path: "src/tooling/cf/gen/cf-env-command.test.ts" }],
@@ -2690,8 +2712,28 @@ export default defineRules([
   },
   {
     id: "forge-cf-sync-deletes-only-undeclared",
-    statement: "`forge cf sync --commit` shall delete only a deployed secret name that no declaration holds.",
-    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/remote.test.ts" }],
+    statement:
+      "`forge cf sync --commit` shall delete only a deployed secret name that no declaration holds and that `--prune` names, or `--prune-key` for a `{ROOT}_A`/`{ROOT}_B` slot or a name ending `_KEY_RING`, and `--prune` shall refuse such a name.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/secrets/remote.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/handlers/secrets.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/commands.test.ts" },
+    ],
+  },
+  {
+    id: "forge-local-secrets-gitignored",
+    statement:
+      "Forge shall write no local secret value, and the gate shall fail, while git tracks a file under `.forge/secrets/` beside the wrangler config or does not ignore `generated.json` or `provided.json` there.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/secrets/local.test.ts" },
+      { kind: "test", path: "src/tooling/gate/checks/stray-secret-files.test.ts" },
+    ],
+  },
+  {
+    id: "forge-cf-adopt-absent-slot-only",
+    statement:
+      "`forge cf secret set` with `--adopt` shall write one key read from stdin only to a `{ROOT}_A` or `{ROOT}_B` slot the target does not hold, and shall refuse a key ring.",
+    detectors: [{ kind: "test", path: "src/tooling/cf/secrets/set.test.ts" }],
   },
   {
     id: "forge-lint-plugin-ts-extensions",

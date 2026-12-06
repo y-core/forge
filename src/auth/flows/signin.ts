@@ -1,7 +1,7 @@
 import { createLogger } from "../../logging/logger";
-import { serializeError } from "../../logging/serialize-error";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { summarizeAuthFailure } from "../errors";
 import type { AuthFactorCaller, AuthFactorService } from "../factors/types";
 import { normalizeEmail } from "../stores/email";
 import type { AuthFactorKind, AuthUser } from "../types";
@@ -30,7 +30,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
 
   function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
     return work.catch((error: unknown) => {
-      logger.error("auth.signin.issue.failed", { thrown: serializeError(error) });
+      logger.error("auth.signin.issue.failed", { thrown: summarizeAuthFailure(error) });
       return "unavailable";
     });
   }
@@ -38,7 +38,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
   async function issue(email: string, at: number, caller: AuthFactorCaller): Promise<AuthIssueOutcome> {
     const found = await options.users.findByEmailKey(normalizeEmail(email));
     if (!found.ok) {
-      logger.error("auth.signin.issue.failed", { thrown: serializeError(found.error) });
+      logger.error("auth.signin.issue.failed", { thrown: summarizeAuthFailure(found.error) });
       return "unavailable";
     }
     if (!found.data) return issueAuthDecoy(decoy, at);

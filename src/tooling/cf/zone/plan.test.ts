@@ -25,8 +25,8 @@ const crawlControl = {
 } as RemoteZoneRule;
 const crawlControlWritten = Object.fromEntries(Object.entries(crawlControl).filter(([key]) => key !== "version" && key !== "last_updated"));
 
-const plan = (desired: OwnedZoneRule[], remote: RemoteZoneRule[], adoptable = {}) => {
-  const result = planPhaseRules(desired, remote, adoptable);
+const plan = (desired: OwnedZoneRule[], remote: RemoteZoneRule[], adoptable = {}, lookalike = {}) => {
+  const result = planPhaseRules(desired, remote, adoptable, lookalike);
   if (!result.ok) throw new Error(result.error);
   return result.data;
 };
@@ -75,6 +75,25 @@ describe("planPhaseRules — foreign rules", () => {
     const result = plan([], [unmarked as RemoteZoneRule]);
     expect(result.rows).toEqual([{ ref: null, owner: "foreign", action: "keep", description: crawlControl.description }]);
   });
+
+  it("keeps a forge:other rule as foreign and writes it back", () => {
+    const result = plan([allow], [{ ...crawlControl, ref: "forge:other" }]);
+    expect(result.rows.map((row) => [row.owner, row.action])).toEqual([
+      ["foreign", "keep"],
+      ["forge", "create"],
+    ]);
+    expect(result.rows[0]?.ref).toBe("forge:other");
+    expect(result.rules[0]).toEqual({ ...crawlControlWritten, ref: "forge:other" } as RemoteZoneRule);
+  });
+
+  it("deletes a forge ref from the other phase", () => {
+    const result = plan([allow], [allow, { ...allow, id: "r1", ref: "forge:redirect:apex" }]);
+    expect(result.rows.map((row) => [row.ref, row.action])).toEqual([
+      ["forge:firewall:allow", "in-sync"],
+      ["forge:redirect:apex", "delete"],
+    ]);
+    expect(result.rules).toEqual([allow]);
+  });
 });
 
 describe("planPhaseRules — matching forge's rule", () => {
@@ -109,7 +128,7 @@ describe("planPhaseRules — matching forge's rule", () => {
 });
 
 describe("planPhaseRules — adoption", () => {
-  const adoptable = { [allow.ref]: (description: string) => description === allow.description };
+  const adoptable = { [allow.ref]: (rule: RemoteZoneRule) => rule.description === allow.description };
   const unmarked: RemoteZoneRule = {
     id: "old1",
     ref: "old1",
@@ -139,22 +158,76 @@ describe("planPhaseRules — adoption", () => {
   });
 
   it("refuses the phase when two rules could be forge's, naming both descriptions", () => {
-    const loose = { [allow.ref]: (description: string) => description.startsWith("Allow-list") };
+    const loose = { [allow.ref]: (rule: RemoteZoneRule) => rule.description.startsWith("Allow-list") };
     const other = { ...unmarked, id: "old2", ref: "old2", description: "Allow-list: old.example.com served surface" };
     const result = planPhaseRules([allow], [unmarked, other], loose);
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.error).toContain(`"${unmarked.description}" and "${other.description}"`);
   });
+
+  it("hands the predicate the whole remote rule, so it can match on more than the description", () => {
+    const byExpression = { [allow.ref]: (rule: RemoteZoneRule) => rule.expression === "(x)" };
+    const rows = (expression: string) =>
+      plan([allow], [{ ...unmarked, expression, description: "anything" }], byExpression).rows.map((row) => [row.owner, row.action]);
+    expect(rows("(x)")).toEqual([["forge", "adopt"]]);
+    expect(rows("(y)")).toEqual([
+      ["foreign", "keep"],
+      ["forge", "create"],
+    ]);
+  });
+});
+
+describe("planPhaseRules — look-alike rules", () => {
+  const lookalike = { [allow.ref]: (rule: RemoteZoneRule) => rule.description.startsWith("Allow-list") };
+  const unmarked: RemoteZoneRule = {
+    id: "old1",
+    ref: "old1",
+    version: "3",
+    action: "managed_challenge",
+    expression: "(x)",
+    description: allow.description,
+    enabled: true,
+  };
+  const warning = "looks like forge:firewall:allow from before forge marked its rules; if forge wrote it, delete it in the dashboard";
+
+  it("warns on a kept foreign rule that looks like forge's, without changing the plan", () => {
+    const result = plan([allow], [allow, unmarked], {}, lookalike);
+    expect(result.rows.map((row) => row.action)).toEqual(["in-sync", "keep"]);
+    expect(result.rows[1]?.warning).toBe(warning);
+    expect(result.inSync).toBe(true);
+  });
+
+  it("never warns on an adopted rule", () => {
+    const result = plan([allow], [unmarked], lookalike, lookalike);
+    expect(result.rows.map((row) => [row.owner, row.action])).toEqual([["forge", "adopt"]]);
+    expect(result.rows[0] !== undefined && "warning" in result.rows[0]).toBe(false);
+  });
+
+  it("leaves a rule that does not look like forge's without a warning key", () => {
+    const result = plan([], [crawlControl], {}, lookalike);
+    expect(result.rows[0]).toEqual({ ref: "9f1c0d", owner: "foreign", action: "keep", description: crawlControl.description });
+    expect(result.rows[0] !== undefined && "warning" in result.rows[0]).toBe(false);
+  });
+
+  it("does not count a look-alike as drift", () => {
+    const result = plan([], [unmarked], {}, lookalike);
+    expect(result.inSync).toBe(true);
+    expect(result.rows.map((row) => row.warning)).toEqual([warning]);
+  });
 });
 
 describe("isForgeRef and committedAction", () => {
-  it("marks only refs starting forge:", () => {
-    expect([isForgeRef("forge:firewall:allow"), isForgeRef("9f1c0d"), isForgeRef(undefined), isForgeRef("xforge:")]).toEqual([
-      true,
-      false,
-      false,
-      false,
-    ]);
+  it("marks exactly the refs ZONE_RULE_REFS names", () => {
+    const cases: Array<{ ref: string | undefined | null; expected: boolean }> = [
+      { ref: "forge:firewall:allow", expected: true },
+      { ref: "forge:redirect:apex", expected: true },
+      { ref: "forge:other", expected: false },
+      { ref: "forge:", expected: false },
+      { ref: "9f1c0d", expected: false },
+      { ref: undefined, expected: false },
+      { ref: null, expected: false },
+    ];
+    expect(cases.map(({ ref }) => isForgeRef(ref))).toEqual(cases.map(({ expected }) => expected));
   });
 
   it("puts each planned write in the past tense and leaves kept and in-sync rows alone", () => {

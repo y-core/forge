@@ -83,3 +83,20 @@ export function worktreeChanges(cwd: string): readonly string[] | undefined {
   const relative = listings.flatMap((listing) => paths(listing.out)).map((path) => posix.relative(base, "/" + path));
   return [...new Set(relative)].sort();
 }
+
+/** Lists the files git tracks under `pathspec`, relative to `cwd`; `undefined` outside a work tree or where git cannot run. @internal */
+export function worktreeTracked(cwd: string, pathspec: string): string[] | undefined {
+  const listing = git(cwd, ["ls-files", "-z", "--", pathspec]);
+  return listing.ok ? paths(listing.out) : undefined;
+}
+
+/** The `candidates` no ignore rule at `cwd` matches, in input order, tracked or not; `undefined` outside a work tree or where git cannot run. @internal */
+export function worktreeUnignored(cwd: string, candidates: readonly string[]): string[] | undefined {
+  const unignored: string[] = [];
+  for (const candidate of candidates) {
+    const result = captureStreams("git", ["check-ignore", "-q", "--no-index", "--", candidate], { cwd, env: worktreeGitEnv() });
+    if (!result.exited || (result.code !== 0 && result.code !== 1)) return undefined;
+    if (result.code === 1) unignored.push(candidate);
+  }
+  return unignored;
+}

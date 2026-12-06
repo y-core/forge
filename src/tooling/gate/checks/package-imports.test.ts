@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
 import { gateFixtureRoot } from "./gate.fixture";
-import { conditionTarget, deployTarget, importsCondition, importTargets, readPackageImports } from "./package-imports";
+import { conditionTarget, deployTarget, importsCondition, importTargets, readPackageImports, readPackageSelf } from "./package-imports";
 import type { PackageImports } from "./types";
 
 const roots: string[] = [];
@@ -40,6 +40,46 @@ describe("readPackageImports()", () => {
   for (const { label, files } of empty) {
     it(`returns an empty map for ${label}`, () => {
       expect(readPackageImports(manifestRoot(files))).toEqual({});
+    });
+  }
+});
+
+describe("readPackageSelf()", () => {
+  it("returns the manifest's name and its exports, keeping only string targets of known conditions", () => {
+    const exports = {
+      ".": "./src/mod.ts",
+      "./a": { import: "./src/a.ts", types: "./src/a.ts", default: "./src/a.js" },
+      "./b": { import: { node: "./src/b.ts" }, types: "./src/b.ts" },
+      "./c": ["./src/c.ts"],
+      bare: "./src/bare.ts",
+    };
+    const root = manifestRoot({ "package.json": JSON.stringify({ name: "app", exports }) });
+
+    expect(readPackageSelf(root)).toEqual({
+      name: "app",
+      exports: { ".": "./src/mod.ts", "./a": { import: "./src/a.ts", types: "./src/a.ts" }, "./b": { types: "./src/b.ts" } },
+    });
+  });
+
+  it("reads a bare string `exports` as the `.` subpath", () => {
+    expect(readPackageSelf(manifestRoot({ "package.json": '{ "name": "app", "exports": "./src/mod.ts" }' }))).toEqual({
+      name: "app",
+      exports: { ".": "./src/mod.ts" },
+    });
+  });
+
+  const empty: { label: string; files: Record<string, string>; expected: ReturnType<typeof readPackageSelf> }[] = [
+    { label: "a root with no manifest", files: { "src/a.ts": "" }, expected: {} },
+    { label: "a manifest that is not JSON", files: { "package.json": "{ name: " }, expected: {} },
+    { label: "a manifest that is a JSON array", files: { "package.json": "[]" }, expected: {} },
+    { label: "a manifest with no name or exports", files: { "package.json": "{}" }, expected: {} },
+    { label: "a name that is not a string", files: { "package.json": '{ "name": 1 }' }, expected: {} },
+    { label: "an `exports` that is an array", files: { "package.json": '{ "name": "app", "exports": ["./a"] }' }, expected: { name: "app" } },
+  ];
+
+  for (const { label, files, expected } of empty) {
+    it(`returns ${JSON.stringify(expected)} for ${label}`, () => {
+      expect(readPackageSelf(manifestRoot(files))).toEqual(expected);
     });
   }
 });

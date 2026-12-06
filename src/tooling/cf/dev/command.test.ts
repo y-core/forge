@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import type { SecretDefinitions } from "../../../config/types";
 import { v } from "../../../validation/validation";
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome } from "../../cli/types";
+import { gitWorkTree } from "../../cli/worktree.fixture";
 import { terminalWidth } from "../../term/terminal";
 import { localSecretStatus, renderSecretStatus } from "../secrets/status";
 import type { SecretStatusReport, SecretStatusRow } from "../secrets/types";
@@ -66,6 +67,37 @@ async function runDev(argv: string[], cwd = app): Promise<{ exits: number[]; err
   return { exits, err, out };
 }
 
+/** The arguments `forge cf dev` passes after its `--env-file` for the dev profile served from `root`'s wrangler.jsonc. */
+const devTail = (root: string, port = 8787): string[] => [
+  `--config=${join(root, "wrangler.jsonc")}`,
+  "--env=dev",
+  "--ip=127.0.0.1",
+  `--port=${port}`,
+  "--local-protocol=https",
+  "--live-reload=true",
+  "--show-interactive-dev-session=true",
+  `--persist-to=${join(root, ".wrangler", "state")}`,
+  `--var=SITE_ORIGIN:https://127.0.0.1:${port}`,
+];
+
+/** The same for the tests profile `--tests` serves. */
+const testsTail = (root: string): string[] => [
+  `--config=${join(root, "wrangler.jsonc")}`,
+  "--env=dev",
+  "--ip=127.0.0.1",
+  "--port=8788",
+  "--local-protocol=https",
+  "--live-reload=false",
+  "--show-interactive-dev-session=false",
+  `--persist-to=${join(root, ".wrangler", "test-state")}`,
+  "--var=SITE_ORIGIN:https://127.0.0.1:8788",
+];
+
+function settings(root: string, value: unknown): void {
+  mkdirSync(join(root, ".forge"), { recursive: true });
+  writeFileSync(join(root, ".forge", "settings.json"), typeof value === "string" ? value : JSON.stringify(value));
+}
+
 function spawned(): { cmd: string; args: string[]; opts: SpawnOptions } {
   const call = spawn.mock.calls[0];
   if (call === undefined) throw new Error("wrangler was never spawned");
@@ -80,7 +112,7 @@ describe("createDevCommand — the child process", () => {
 
   it("passes `dev` and the `__FORGE_DEV__` define ahead of anything else", async () => {
     await runDev([]);
-    expect(spawned().args).toEqual(["dev", "--define", "__FORGE_DEV__:true", ...EMPTY_ENV]);
+    expect(spawned().args).toEqual(["dev", "--define", "__FORGE_DEV__:true", ...EMPTY_ENV, ...devTail(app)]);
   });
 
   it("passes the same define `forge cf build --dev` passes", async () => {
@@ -130,23 +162,90 @@ describe("createDevCommand — the child process", () => {
   });
 });
 
-describe("createDevCommand — passthrough", () => {
-  it("forwards every argument after `--` to wrangler, flags included, after the define", async () => {
-    const { exits } = await runDev(["--", "--port", "8788", "-c", "wrangler.jsonc"]);
-    expect([exits, spawned().args]).toEqual([
-      [],
-      ["dev", "--define", "__FORGE_DEV__:true", ...EMPTY_ENV, "--port", "8788", "-c", "wrangler.jsonc"],
+describe("createDevCommand — the profiles", () => {
+  it("serves the dev profile on a plain run", async () => {
+    const { exits } = await runDev([]);
+    expect([exits, spawned().args.slice(5)]).toEqual([[], devTail(app)]);
+  });
+
+  it("serves the tests profile under --tests", async () => {
+    const { exits } = await runDev(["--tests"]);
+    expect([exits, spawned().args.slice(5)]).toEqual([[], testsTail(app)]);
+  });
+
+  it("gives the child SITE_ORIGIN as the served origin over a shell value", async () => {
+    const before = process.env.SITE_ORIGIN;
+    process.env.SITE_ORIGIN = "https://shell.test";
+    try {
+      await runDev([]);
+      expect(spawned().opts.env.SITE_ORIGIN).toBe("https://127.0.0.1:8787");
+    } finally {
+      if (before === undefined) delete process.env.SITE_ORIGIN;
+      else process.env.SITE_ORIGIN = before;
+    }
+  });
+
+  it("passes the served origin as the last --var over a SITE_ORIGIN in the config's vars", async () => {
+    const root = plainApp({ vars: { SITE_ORIGIN: "https://config.test" } });
+    await runDev([], root);
+    expect([spawned().args.at(-1), spawned().opts.env.SITE_ORIGIN]).toEqual(["--var=SITE_ORIGIN:https://127.0.0.1:8787", "https://127.0.0.1:8787"]);
+  });
+
+  it("serves https over a config whose dev.local_protocol is http", async () => {
+    const root = plainApp({ dev: { local_protocol: "http" } });
+    await runDev([], root);
+    expect(spawned().args.slice(5)).toEqual(devTail(root));
+  });
+});
+
+describe("createDevCommand — the flags it takes", () => {
+  it("refuses wrangler flags after `--` as arguments, spawning nothing", async () => {
+    const { exits, err } = await runDev(["--", "--port", "8788"]);
+    expect([exits, err, spawn.mock.calls.length]).toEqual([[1], ['Error: Command "dev" takes no arguments, got 2'], 0]);
+  });
+
+  it("refuses a `--help` after `--` as an argument, printing no help and spawning nothing", async () => {
+    const { exits, out, err } = await runDev(["--", "--help"]);
+    expect([exits, out, err, spawn.mock.calls.length]).toEqual([[1], [], ['Error: Command "dev" takes no arguments, got 1'], 0]);
+  });
+
+  it("refuses a positional, spawning nothing", async () => {
+    const { exits, err } = await runDev(["src/index.ts"]);
+    expect([exits, err, spawn.mock.calls.length]).toEqual([[1], ['Error: Command "dev" takes no arguments, got 1'], 0]);
+  });
+
+  const unknown = [
+    "--env dev",
+    "--port 8788",
+    "--with x",
+    "--fixtures",
+    "--var A:1",
+    "--env-file x",
+    "--config x",
+    "-c x",
+    "--ip 127.0.0.1",
+    "--live-reload",
+    "--persist-to x",
+    "--inspector-port 1",
+  ];
+  for (const argv of unknown) {
+    it(`refuses \`${argv}\`, spawning nothing`, async () => {
+      const flag = argv.split(" ")[0] ?? "";
+      const { exits, err } = await runDev(argv.split(" "));
+      expect([exits, err.length, err[0]?.startsWith(`Error: Unknown flag: ${flag}.`), spawn.mock.calls.length]).toEqual([[1], 1, true, 0]);
+    });
+  }
+
+  it("refuses arguments after `--` under --tests, spawning nothing and clearing nothing", async () => {
+    const root = plainApp();
+    plantState(root, ".wrangler/test-state");
+    const { exits, err } = await runDev(["--tests", "--", "--var", "A:1"], root);
+    expect([exits, err, spawn.mock.calls.length, existsSync(join(root, ".wrangler", "test-state", "marker"))]).toEqual([
+      [1],
+      ['Error: Command "dev" takes no arguments, got 2'],
+      0,
+      true,
     ]);
-  });
-
-  it("does not answer a `--help` that follows `--`, but hands it to wrangler", async () => {
-    const { out } = await runDev(["--", "--help"]);
-    expect([out, spawned().args.at(-1)]).toEqual([[], "--help"]);
-  });
-
-  it("refuses a wrangler flag given without `--`, before spawning anything", async () => {
-    const { exits, err } = await runDev(["--port", "8788"]);
-    expect([exits, err, spawn.mock.calls.length]).toEqual([[1], ["Error: Unknown flag: --port."], 0]);
   });
 });
 
@@ -175,17 +274,18 @@ describe("createDevCommand — exit", () => {
 });
 
 describe("createDevCommand — help", () => {
-  it("says the define reaches only the first -c config, and shows the passthrough form", () => {
+  it("says the define reaches only the app's Worker, and names both profiles' origins", () => {
     const { description } = createDevCommand(spawn);
     expect([
-      description.includes("With several -c configs the define reaches only the first, so put the app's config first"),
-      description.includes("`forge cf dev -- --port 8788`"),
-    ]).toEqual([true, true]);
+      description.includes("the define reaches only the app's Worker, never a `with` one"),
+      description.includes("https://127.0.0.1:8787"),
+      description.includes("https://127.0.0.1:8788"),
+    ]).toEqual([true, true, true]);
   });
 
-  it("takes any number of arguments and declares only --secrets and --fixtures", () => {
+  it("takes no arguments and declares only --tests and --secrets", () => {
     const dev = createDevCommand(spawn);
-    expect([dev.name, dev.args, Object.keys(dev.flags)]).toEqual(["dev", { kind: "min", min: 0 }, ["secrets", "fixtures"]]);
+    expect([dev.name, dev.args, Object.keys(dev.flags)]).toEqual(["dev", { kind: "none" }, ["tests", "secrets"]]);
   });
 });
 
@@ -266,6 +366,20 @@ function plant(path: string, content: string, mode = 0o600): void {
   chmodSync(path, mode);
 }
 
+/** An app with a wrangler config holding `extra` and no secrets declaration, removed after the test. */
+function plainApp(extra: object = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-dev-plain-"));
+  secured.push(root);
+  writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "dev-fixture", ...extra }), "utf-8");
+  return root;
+}
+
+/** A state directory under `root` holding one marker file, as an earlier `wrangler dev` would leave it. */
+function plantState(root: string, dir: string): void {
+  mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, dir, "marker"), "state");
+}
+
 const generatedOf = (root: string): Record<string, string> =>
   JSON.parse(readFileSync(join(root, ".forge", "secrets", "generated.json"), "utf-8")) as Record<string, string>;
 
@@ -330,16 +444,19 @@ describe("createDevCommand — first and later runs", () => {
     ]);
   });
 
-  it("rewrites a malformed generated.json and starts, quoting none of it", async () => {
+  it("refuses a malformed generated.json with the status report, leaving it untouched and quoting none of it", async () => {
     const root = securedApp();
-    plant(join(root, ".forge", "secrets", "generated.json"), `{"APP_KEY_A": "${STALE}",`);
+    const path = join(root, ".forge", "secrets", "generated.json");
+    const content = `{"APP_KEY_A": "${STALE}",`;
+    plant(path, content);
     const run = await runDev([], root);
-    expect([run.exits, run.out, Object.keys(generatedOf(root)), printedOf(run, [STALE]), spawn.mock.calls.length]).toEqual([
+    expect([run.exits, run.out, run.err, readFileSync(path, "utf-8"), printedOf(run, [STALE]), spawn.mock.calls.length]).toEqual([
+      [1],
       [],
-      ["generated APP_KEY_A, APP_KEY_B into .forge/secrets/generated.json"],
-      ["APP_KEY_A", "APP_KEY_B"],
+      [statusReport(root)],
+      content,
       [],
-      1,
+      0,
     ]);
   });
 
@@ -354,9 +471,9 @@ describe("createDevCommand — first and later runs", () => {
     ]);
   });
 
-  it("generates beside the config `-c` names, not beside the working directory's", async () => {
+  it("generates beside the config in the directory it runs from", async () => {
     const root = securedApp();
-    const run = await runDev(["--", "-c", join(root, "wrangler.jsonc")]);
+    const run = await runDev([], root);
     expect([run.exits, existsSync(join(root, ".forge", "secrets", "generated.json")), existsSync(join(app, ".forge", "secrets"))]).toEqual([
       [],
       true,
@@ -366,11 +483,14 @@ describe("createDevCommand — first and later runs", () => {
 });
 
 describe("createDevCommand — the wrangler command it starts", () => {
-  it("passes an empty --env-file beside the config and no --var of its own", async () => {
+  it("passes an empty --env-file beside the config and no --var but SITE_ORIGIN", async () => {
     const root = securedApp();
     await runDev([], root);
     const envFile = join(root, ".forge", "empty.env");
-    expect([spawned().args, readFileSync(envFile, "utf-8")]).toEqual([["dev", "--define", "__FORGE_DEV__:true", "--env-file", envFile], ""]);
+    expect([spawned().args, readFileSync(envFile, "utf-8")]).toEqual([
+      ["dev", "--define", "__FORGE_DEV__:true", "--env-file", envFile, ...devTail(root)],
+      "",
+    ]);
   });
 
   it("puts every declared value in the child's env, from generated.json and provided.json", async () => {
@@ -413,15 +533,6 @@ describe("createDevCommand — the wrangler command it starts", () => {
       delete process.env.MODE;
     }
   });
-
-  it("forwards a passthrough --var naming neither a declared binding nor a selector", async () => {
-    const root = securedApp();
-    const run = await runDev(["--", "--var", "FORGE_DEV_ORIGINS:https://localhost:8787"], root);
-    expect([run.exits, spawned().args.slice(3)]).toEqual([
-      [],
-      ["--env-file", join(root, ".forge", "empty.env"), "--var", "FORGE_DEV_ORIGINS:https://localhost:8787"],
-    ]);
-  });
 });
 
 describe("createDevCommand — a stray .dev.vars supplies nothing", () => {
@@ -444,21 +555,21 @@ describe("createDevCommand — a stray .dev.vars supplies nothing", () => {
     });
   });
 
-  it("under --fixtures starts beside a .dev.vars, and none of its values reaches the child", async () => {
+  it("under --tests starts beside a .dev.vars, and none of its values reaches the child", async () => {
     const root = securedApp();
     writeFileSync(join(root, ".dev.vars"), `APP_KEY_A=${STALE}\nTURNSTILE_SECRET_KEY=${DEV_VARS_VALUE}\nFROM_DEV_VARS=${DEV_VARS_VALUE}\n`);
-    await runDev(["--fixtures"], root);
+    await runDev(["--tests"], root);
     const { args, opts } = spawned();
     expect([
       args.slice(3),
       Object.values(opts.env).filter((value) => value === STALE || value === DEV_VARS_VALUE),
       "FROM_DEV_VARS" in opts.env,
-    ]).toEqual([["--env-file", join(root, ".forge", "empty.env")], [], false]);
+    ]).toEqual([["--env-file", join(root, ".forge", "empty.env"), ...testsTail(root)], [], false]);
   });
 });
 
 describe("createDevCommand — the wrangler config disagrees with the declaration", () => {
-  const drifts: { name: string; config: object; argv?: string[]; expected: string[] }[] = [
+  const drifts: { name: string; config: object; served?: object; expected: string[] }[] = [
     {
       name: "a slot missing from secrets.required",
       config: { ...READY_CONFIG, secrets: { required: ["APP_KEY_A", "TURNSTILE_SECRET_KEY"] } },
@@ -497,28 +608,29 @@ describe("createDevCommand — the wrangler config disagrees with the declaratio
     {
       name: "drift in the environment being served",
       config: { ...READY_CONFIG, env: { staging: { secrets: { required: ["APP_KEY_A", "APP_KEY_B"] }, vars: { APP_KEY_ACTIVE: "B" } } } },
-      argv: ["--", "--env", "staging"],
+      served: { dev: { env: "staging" } },
       expected: ["`env.staging` does not list the declared secret `TURNSTILE_SECRET_KEY` in `secrets.required`"],
     },
   ];
 
-  for (const { name, config, argv = [], expected } of drifts) {
+  for (const { name, config, served, expected } of drifts) {
     it(`refuses ${name}, naming the key and the fix, before touching .forge/secrets or spawning`, async () => {
       const root = securedApp(config, { provided: null });
-      const run = await runDev(argv, root);
-      expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".forge")), printedOf(run, [PASSTHROUGH_VALUE])]).toEqual([
-        [1],
-        [`Error: ${[...expected, "run `forge cf sync --commit` to fix the wrangler config"].join("\n")}`],
-        0,
-        false,
-        [],
-      ]);
+      if (served !== undefined) settings(root, served);
+      const run = await runDev([], root);
+      expect([
+        run.exits,
+        run.err,
+        spawn.mock.calls.length,
+        [existsSync(join(root, ".forge", "secrets")), existsSync(join(root, ".forge", "empty.env"))],
+        printedOf(run, [PASSTHROUGH_VALUE]),
+      ]).toEqual([[1], [`Error: ${[...expected, "run `forge cf sync --commit` to fix the wrangler config"].join("\n")}`], 0, [false, false], []]);
     });
   }
 
-  it("refuses top-level drift served under an --env the config states no block for, which wrangler then serves from the top level", async () => {
+  it("refuses top-level drift under the default env when the config states no env block, which wrangler then serves from the top level", async () => {
     const root = securedApp({ ...READY_CONFIG, secrets: { required: ["APP_KEY_A", "TURNSTILE_SECRET_KEY"] } });
-    const run = await runDev(["--", "--env", "staging"], root);
+    const run = await runDev([], root);
     expect([
       run.exits,
       spawn.mock.calls.length,
@@ -529,15 +641,47 @@ describe("createDevCommand — the wrangler config disagrees with the declaratio
   });
 
   it("starts when only an environment it does not serve drifts", async () => {
-    const root = securedApp({ ...READY_CONFIG, env: { staging: { secrets: { required: [] }, vars: { APP_KEY_ACTIVE: "A" } } } });
+    const root = securedApp({
+      ...READY_CONFIG,
+      env: {
+        dev: { secrets: READY_CONFIG.secrets, vars: READY_CONFIG.vars },
+        staging: { secrets: { required: [] }, vars: { APP_KEY_ACTIVE: "A" } },
+      },
+    });
     expect([(await runDev([], root)).exits, spawn.mock.calls.length]).toEqual([[], 1]);
   });
 
-  it("refuses an --env the config's env block does not declare", async () => {
+  it("refuses a settings env the config's env block does not declare", async () => {
     const root = securedApp({ ...READY_CONFIG, env: { staging: READY_CONFIG } });
-    const run = await runDev(["--", "--env", "prod"], root);
-    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], ["Error: `prod` is not an environment the wrangler config declares"], 0]);
+    settings(root, { dev: { env: "prod" } });
+    const run = await runDev([], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      [
+        "Error: `prod` is not an environment the wrangler config declares — declare `env.prod`, or name one it declares as `dev.env` in .forge/settings.json",
+      ],
+      0,
+    ]);
   });
+
+  for (const { argv, section } of [
+    { argv: [], section: "dev" },
+    { argv: ["--tests"], section: "tests" },
+  ]) {
+    it(`refuses the default env \`dev\` when the config's env block does not declare it, naming \`${section}.env\``, async () => {
+      const root = securedApp({ ...READY_CONFIG, env: { staging: READY_CONFIG } });
+      plantState(root, ".wrangler/test-state");
+      const run = await runDev(argv, root);
+      expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".wrangler", "test-state", "marker"))]).toEqual([
+        [1],
+        [
+          `Error: \`dev\` is not an environment the wrangler config declares — declare \`env.dev\`, or name one it declares as \`${section}.env\` in .forge/settings.json`,
+        ],
+        0,
+        true,
+      ]);
+    });
+  }
 });
 
 describe("createDevCommand — a local value is not ready", () => {
@@ -595,10 +739,58 @@ describe("createDevCommand — a local value is not ready", () => {
   });
 });
 
-describe("createDevCommand — --fixtures", () => {
+describe("createDevCommand — a secrets file git could commit", () => {
+  const UNIGNORED_NEXT = ["add `.forge/` to .gitignore: git would commit this file"];
+
+  it("refuses in a work tree that does not ignore `.forge/`, with the status report, generating nothing and spawning nothing", async () => {
+    const root = securedApp();
+    gitWorkTree(root, { ignore: "node_modules/\n" });
+    const run = await runDev([], root);
+    expect([
+      run.exits,
+      run.out,
+      run.err,
+      spawn.mock.calls.length,
+      existsSync(join(root, ".forge", "secrets", "generated.json")),
+      printedOf(run, [TURNSTILE]),
+    ]).toEqual([[1], [], [statusReport(root)], 0, false, []]);
+    expect([reportRow(root, ".forge/secrets/generated.json"), reportRow(root, ".forge/secrets/provided.json")]).toEqual([
+      { name: ".forge/secrets/generated.json", kind: "file", root: null, state: "unignored", next: UNIGNORED_NEXT },
+      { name: ".forge/secrets/provided.json", kind: "file", root: null, state: "unignored", next: UNIGNORED_NEXT },
+    ]);
+  });
+
+  it("refuses while git tracks provided.json, with the status report naming it tracked, spawning nothing", async () => {
+    const root = securedApp();
+    gitWorkTree(root, { ignore: ".forge/\n", track: [".forge/secrets/provided.json"] });
+    const run = await runDev([], root);
+    expect([
+      run.exits,
+      run.err,
+      spawn.mock.calls.length,
+      existsSync(join(root, ".forge", "secrets", "generated.json")),
+      printedOf(run, [TURNSTILE]),
+    ]).toEqual([[1], [statusReport(root)], 0, false, []]);
+    expect(reportRow(root, ".forge/secrets/provided.json")?.state).toBe("tracked");
+  });
+
+  it("generates the slots and starts wrangler in a work tree that ignores `.forge/`", async () => {
+    const root = securedApp();
+    gitWorkTree(root, { ignore: ".forge/\n" });
+    const run = await runDev([], root);
+    expect([run.exits, run.out, spawn.mock.calls.length, Object.keys(generatedOf(root))]).toEqual([
+      [],
+      ["generated APP_KEY_A, APP_KEY_B into .forge/secrets/generated.json"],
+      1,
+      ["APP_KEY_A", "APP_KEY_B"],
+    ]);
+  });
+});
+
+describe("createDevCommand — --tests", () => {
   it("passes the committed fixtures, no selector, and an empty --env-file", async () => {
     const root = securedApp();
-    const run = await runDev(["--fixtures"], root);
+    const run = await runDev(["--tests"], root);
     const { args, opts } = spawned();
     expect([
       run.exits,
@@ -608,7 +800,7 @@ describe("createDevCommand — --fixtures", () => {
       opts.env.WRANGLER_BUILD_CONDITIONS,
     ]).toEqual([
       [],
-      ["dev", "--define", "__FORGE_DEV__:true", "--env-file", join(root, ".forge", "empty.env")],
+      ["dev", "--define", "__FORGE_DEV__:true", "--env-file", join(root, ".forge", "empty.env"), ...testsTail(root)],
       [FIXTURE_A, FIXTURE_B, FIXTURE_TURNSTILE],
       false,
       "workerd,worker,browser,forge-dev",
@@ -617,7 +809,7 @@ describe("createDevCommand — --fixtures", () => {
 
   it("creates no .forge/secrets in a clean checkout", async () => {
     const root = securedApp(READY_CONFIG, { provided: null });
-    const run = await runDev(["--fixtures"], root);
+    const run = await runDev(["--tests"], root);
     expect([run.exits, run.out, existsSync(join(root, ".forge", "secrets"))]).toEqual([[], [], false]);
   });
 
@@ -627,7 +819,7 @@ describe("createDevCommand — --fixtures", () => {
     plant(generated, JSON.stringify({ APP_KEY_A: KEY_A, APP_KEY_B: KEY_B, OLD_KEY_A: STALE }));
     utimesSync(generated, 1_000, 1_000);
     const before = { content: readFileSync(generated, "utf-8"), mtimeMs: statSync(generated).mtimeMs };
-    await runDev(["--fixtures"], root);
+    await runDev(["--tests"], root);
     const values = Object.values(spawned().opts.env);
     expect([
       { content: readFileSync(generated, "utf-8"), mtimeMs: statSync(generated).mtimeMs },
@@ -641,7 +833,7 @@ describe("createDevCommand — --fixtures", () => {
       join(root, "src", "app", "secrets.fixtures.ts"),
       `export default ${JSON.stringify({ APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B })};\n`,
     );
-    const run = await runDev(["--fixtures"], root);
+    const run = await runDev(["--tests"], root);
     expect([run.exits, run.err, spawn.mock.calls.length, printedOf(run, [FIXTURE_A, FIXTURE_B])]).toEqual([
       [1],
       ["Error: fixtureEnv: the secrets fixtures are incomplete — TURNSTILE_SECRET_KEY: missing"],
@@ -652,61 +844,262 @@ describe("createDevCommand — --fixtures", () => {
 
   it("still refuses a wrangler config that disagrees with the declaration", async () => {
     const root = securedApp({ ...READY_CONFIG, vars: {} });
-    const run = await runDev(["--fixtures"], root);
+    const run = await runDev(["--tests"], root);
     expect([run.exits, spawn.mock.calls.length]).toEqual([[1], 0]);
   });
 });
 
-describe("createDevCommand — passthrough it refuses", () => {
-  const refused: { name: string; argv: string[]; expected: string }[] = [
+describe("createDevCommand — .forge/settings.json", () => {
+  it("serves every override a dev section sets, each as one token", async () => {
+    const root = plainApp({ env: { staging: {} } });
+    settings(root, {
+      dev: {
+        env: "staging",
+        port: 9001,
+        ip: "localhost",
+        liveReload: false,
+        persistTo: ".wrangler/mine",
+        with: ["../auth/wrangler.jsonc", "b.jsonc"],
+        vars: { FORGE_DEV_ORIGINS: "https://localhost:9001", TURNSTILE_SITE_KEY: "1x00000000000000000000AA" },
+      },
+    });
+    const { exits } = await runDev([], root);
+    expect([exits, spawned().args.slice(5), spawned().opts.env.SITE_ORIGIN]).toEqual([
+      [],
+      [
+        `--config=${join(root, "wrangler.jsonc")}`,
+        `--config=${resolve(root, "../auth/wrangler.jsonc")}`,
+        `--config=${join(root, "b.jsonc")}`,
+        "--env=staging",
+        "--ip=localhost",
+        "--port=9001",
+        "--local-protocol=https",
+        "--live-reload=false",
+        "--show-interactive-dev-session=true",
+        `--persist-to=${join(root, ".wrangler", "mine")}`,
+        "--var=FORGE_DEV_ORIGINS:https://localhost:9001",
+        "--var=TURNSTILE_SITE_KEY:1x00000000000000000000AA",
+        "--var=SITE_ORIGIN:https://localhost:9001",
+      ],
+      "https://localhost:9001",
+    ]);
+  });
+
+  it("leaves --tests at its defaults under a dev section, and a plain run at its defaults under a tests section", async () => {
+    const root = plainApp();
+    settings(root, { dev: { port: 9001, liveReload: false } });
+    await runDev(["--tests"], root);
+    const tests = spawned().args.slice(5);
+    spawn.mockClear();
+    settings(root, { tests: { port: 9002, ip: "localhost" } });
+    await runDev([], root);
+    expect([tests, spawned().args.slice(5)]).toEqual([testsTail(root), devTail(root)]);
+  });
+
+  it("passes a tests var under --tests, still serving the fixtures", async () => {
+    const root = securedApp();
+    settings(root, { tests: { vars: { FORGE_DEV_ORIGINS: "https://a.test" } } });
+    const { exits } = await runDev(["--tests"], root);
+    expect([exits, spawned().args.at(-2), spawned().opts.env.TURNSTILE_SECRET_KEY]).toEqual([
+      [],
+      "--var=FORGE_DEV_ORIGINS:https://a.test",
+      FIXTURE_TURNSTILE,
+    ]);
+  });
+
+  it("passes a var the config's vars hold that is no secret, slot or selector", async () => {
+    const root = securedApp();
+    settings(root, { dev: { vars: { MODE: "x" } } });
+    const { exits } = await runDev([], root);
+    expect([exits, spawned().args.at(-2)]).toEqual([[], "--var=MODE:x"]);
+  });
+
+  it("passes a var whose value holds a colon as one token", async () => {
+    const root = plainApp();
+    settings(root, { dev: { vars: { A: "https://x:1" } } });
+    await runDev([], root);
+    expect(spawned().args.at(-2)).toBe("--var=A:https://x:1");
+  });
+
+  it("refuses a port that spells a wrangler flag, spawning nothing", async () => {
+    const root = plainApp();
+    settings(root, { dev: { port: "--inspector-port=1" } });
+    const run = await runDev([], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      [
+        "Error: `.forge/settings.json` holds settings forge cf dev cannot use:\n  `dev.port` must be a whole number from 1 to 65535\nfix them, or delete the file to serve forge's defaults",
+      ],
+      0,
+    ]);
+  });
+
+  const owned = (section: string, names: string): string =>
+    `Error: \`.forge/settings.json\` \`${section}.vars\` names ${names}, which forge cf dev sets itself: SITE_ORIGIN to the served origin, and each secret, slot and selector from the secrets declaration and the wrangler config`;
+  const invalid = (issue: string): string =>
+    `Error: \`.forge/settings.json\` holds settings forge cf dev cannot use:\n  ${issue}\nfix them, or delete the file to serve forge's defaults`;
+
+  const refused: { name: string; value: unknown; argv?: string[]; expected: string }[] = [
+    { name: "a root's slot", value: { dev: { vars: { APP_KEY_A: PASSTHROUGH_VALUE } } }, expected: owned("dev", "APP_KEY_A") },
     {
-      name: "an --env-file",
-      argv: ["--", "--env-file", ".dev.vars"],
-      expected: "Error: `--env-file` is forge cf dev's own: it passes an empty one, so no file beside the config supplies a value",
+      name: "a provided secret",
+      value: { dev: { vars: { TURNSTILE_SECRET_KEY: PASSTHROUGH_VALUE } } },
+      expected: owned("dev", "TURNSTILE_SECRET_KEY"),
+    },
+    { name: "a selector", value: { dev: { vars: { APP_KEY_ACTIVE: "B" } } }, expected: owned("dev", "APP_KEY_ACTIVE") },
+    { name: "SITE_ORIGIN", value: { dev: { vars: { SITE_ORIGIN: PASSTHROUGH_VALUE } } }, expected: owned("dev", "SITE_ORIGIN") },
+    {
+      name: "each owned name among several vars",
+      value: { dev: { vars: { MODE: "x", APP_KEY_B: PASSTHROUGH_VALUE, APP_KEY_ACTIVE: "A" } } },
+      expected: owned("dev", "APP_KEY_B, APP_KEY_ACTIVE"),
     },
     {
-      name: "an --env-file=",
-      argv: ["--", "--env-file=.env"],
-      expected: "Error: `--env-file` is forge cf dev's own: it passes an empty one, so no file beside the config supplies a value",
+      name: "a root's slot in the tests section under --tests",
+      value: { tests: { vars: { APP_KEY_A: PASSTHROUGH_VALUE } } },
+      argv: ["--tests"],
+      expected: owned("tests", "APP_KEY_A"),
     },
     {
-      name: "a --var naming a root's slot",
-      argv: ["--", "--var", `APP_KEY_A:${PASSTHROUGH_VALUE}`],
-      expected: "Error: `--var` names APP_KEY_A, which the secrets declaration supplies — drop it from the passthrough",
+      name: "a file that is not JSON",
+      value: `{ "dev": { "port": "${PASSTHROUGH_VALUE}" `,
+      expected: "Error: `.forge/settings.json` cannot be read as JSON: fix it, or delete it to serve forge's defaults",
     },
     {
-      name: "a --var naming a provided secret",
-      argv: ["--", `--var=TURNSTILE_SECRET_KEY:${PASSTHROUGH_VALUE}`],
-      expected: "Error: `--var` names TURNSTILE_SECRET_KEY, which the secrets declaration supplies — drop it from the passthrough",
+      name: "a port of the wrong type",
+      value: { dev: { port: PASSTHROUGH_VALUE } },
+      expected: invalid("`dev.port` must be a whole number from 1 to 65535"),
     },
     {
-      name: "a --var naming a selector",
-      argv: ["--", "--var", "APP_KEY_ACTIVE:B"],
-      expected: "Error: `--var` names APP_KEY_ACTIVE, which the secrets declaration supplies — drop it from the passthrough",
-    },
-    {
-      name: "each declared name among several --var values",
-      argv: ["--", "--var", "MODE:x", `APP_KEY_B:${PASSTHROUGH_VALUE}`, "APP_KEY_ACTIVE:A"],
-      expected: "Error: `--var` names APP_KEY_B, APP_KEY_ACTIVE, which the secrets declaration supplies — drop it from the passthrough",
+      name: "a tests state directory that is dev's",
+      value: { tests: { persistTo: ".wrangler/state" } },
+      expected: invalid("`tests.persistTo` shares a directory with `dev`'s state, which `forge cf dev --tests` clears at start"),
     },
   ];
 
-  for (const { name, argv, expected } of refused) {
-    it(`refuses ${name}, before touching .forge/secrets or spawning, and echoes no value`, async () => {
+  for (const { name, value, argv = [], expected } of refused) {
+    it(`refuses ${name} before touching .forge/secrets or spawning, and echoes no value`, async () => {
       const root = securedApp(READY_CONFIG, { provided: null });
+      settings(root, value);
       const run = await runDev(argv, root);
-      expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".forge")), printedOf(run, [PASSTHROUGH_VALUE])]).toEqual([
-        [1],
-        [expected],
-        0,
-        false,
-        [],
-      ]);
+      expect([
+        run.exits,
+        run.err,
+        spawn.mock.calls.length,
+        [existsSync(join(root, ".forge", "secrets")), existsSync(join(root, ".forge", "empty.env"))],
+        printedOf(run, [PASSTHROUGH_VALUE]),
+      ]).toEqual([[1], [expected], 0, [false, false], []]);
     });
   }
 
-  it("refuses a passthrough --env-file even for an app that declares no secret", async () => {
-    const run = await runDev(["--", "--env-file", ".env"]);
-    expect([run.exits, spawn.mock.calls.length]).toEqual([[1], 0]);
+  it("judges only the served section's vars, so a dev var does not refuse --tests", async () => {
+    const root = securedApp();
+    settings(root, { dev: { vars: { APP_KEY_A: PASSTHROUGH_VALUE } } });
+    const run = await runDev(["--tests"], root);
+    expect([run.exits, spawn.mock.calls.length, spawned().args.includes(`--var=APP_KEY_A:${PASSTHROUGH_VALUE}`)]).toEqual([[], 1, false]);
+  });
+
+  it("refuses a var the served config's secrets.required names, with no declaration", async () => {
+    const root = plainApp({ secrets: { required: ["X"] } });
+    settings(root, { dev: { vars: { X: "v" } } });
+    const run = await runDev([], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], [owned("dev", "X")], 0]);
+  });
+});
+
+describe("createDevCommand — the tests state directory", () => {
+  /** Records, at each spawn, whether `rel` exists under `root`. */
+  function recordAtSpawn(root: string, rel: string): boolean[] {
+    const seen: boolean[] = [];
+    spawn.mockImplementation(() => {
+      seen.push(existsSync(join(root, rel)));
+      return { status: 0 };
+    });
+    return seen;
+  }
+
+  it("clears .wrangler/test-state before wrangler starts under --tests", async () => {
+    const root = plainApp();
+    plantState(root, ".wrangler/test-state");
+    const seen = recordAtSpawn(root, ".wrangler/test-state");
+    const { exits } = await runDev(["--tests"], root);
+    expect([exits, seen]).toEqual([[], [false]]);
+  });
+
+  it("leaves .wrangler/state in place on a plain run", async () => {
+    const root = plainApp();
+    plantState(root, ".wrangler/state");
+    const seen = recordAtSpawn(root, ".wrangler/state/marker");
+    await runDev([], root);
+    expect(seen).toEqual([true]);
+  });
+
+  it("clears the tests persistTo a settings file names, and only it", async () => {
+    const root = plainApp();
+    settings(root, { tests: { persistTo: ".wrangler/mine" } });
+    plantState(root, ".wrangler/mine");
+    plantState(root, ".wrangler/test-state");
+    plantState(root, ".wrangler/state");
+    const seen = recordAtSpawn(root, ".wrangler/mine");
+    await runDev(["--tests"], root);
+    expect([
+      seen,
+      spawned().args.includes(`--persist-to=${join(root, ".wrangler", "mine")}`),
+      existsSync(join(root, ".wrangler", "test-state", "marker")),
+      existsSync(join(root, ".wrangler", "state", "marker")),
+    ]).toEqual([[false], true, true, true]);
+  });
+
+  it("starts with no state directory to clear", async () => {
+    const root = plainApp();
+    const { exits } = await runDev(["--tests"], root);
+    expect([exits, spawn.mock.calls.length]).toEqual([[], 1]);
+  });
+
+  it("clears nothing on a --tests run refused for an owned var or for drift", async () => {
+    const root = securedApp(READY_CONFIG, { provided: null });
+    settings(root, { tests: { vars: { APP_KEY_A: PASSTHROUGH_VALUE } } });
+    plantState(root, ".wrangler/test-state");
+    const owned = await runDev(["--tests"], root);
+    const drifted = securedApp({ ...READY_CONFIG, vars: {} });
+    plantState(drifted, ".wrangler/test-state");
+    const drift = await runDev(["--tests"], drifted);
+    expect([
+      owned.exits,
+      drift.exits,
+      spawn.mock.calls.length,
+      existsSync(join(root, ".wrangler", "test-state", "marker")),
+      existsSync(join(drifted, ".wrangler", "test-state", "marker")),
+    ]).toEqual([[1], [1], 0, true, true]);
+  });
+
+  it("refuses to clear through a symlinked .wrangler, leaving its target alone", async () => {
+    const root = plainApp();
+    const target = mkdtempSync(join(tmpdir(), "forge-dev-linked-state-"));
+    secured.push(target);
+    plantState(target, "test-state");
+    symlinkSync(target, join(root, ".wrangler"));
+    const run = await runDev(["--tests"], root);
+    expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(target, "test-state", "marker"))]).toEqual([
+      [1],
+      [
+        "Error: `.wrangler` is a symbolic link; forge cf dev --tests clears its state directory only at its own path, so replace the link with a directory",
+      ],
+      0,
+      true,
+    ]);
+  });
+
+  it("refuses a symlinked .forge holding a valid settings file, spawning nothing", async () => {
+    const root = plainApp();
+    const target = mkdtempSync(join(tmpdir(), "forge-dev-linked-forge-"));
+    secured.push(target);
+    writeFileSync(join(target, "settings.json"), JSON.stringify({ tests: { port: 9100 } }));
+    symlinkSync(target, join(root, ".forge"));
+    const run = await runDev(["--tests"], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      [`Error: ${join(root, ".forge")} is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory`],
+      0,
+    ]);
   });
 });

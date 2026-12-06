@@ -116,11 +116,9 @@ export function createTree(env: EvalEnv, kind: TreeKind, head: CheckoutHead, at:
   if (kind === "forge") {
     step("git", ["worktree", "add", "-q", "--detach", at, head.sha], env.checkout, env.spawn);
     symlinkSync(join(env.checkout, "node_modules"), join(at, "node_modules"), "dir");
-    return;
-  }
-  cpSync(consumerTemplate(env, head), at, { recursive: true, verbatimSymlinks: true });
-  // The synced corpus names its checkout by directory, so a copy re-renders it for `at` or its own `warden` row reports drift.
-  step("bun", ["run", "warden", "sync"], at, env.spawn);
+  } else cpSync(consumerTemplate(env, head), at, { recursive: true, verbatimSymlinks: true });
+  // The synced corpus names its checkout by directory, so a tree re-renders it for `at` or its own `warden` row reports drift.
+  step("bun", kind === "forge" ? ["warden/src/bin.ts", "sync"] : ["run", "warden", "sync"], at, env.spawn);
 }
 
 /** Removes a throwaway tree and, for a forge worktree, git's record of it; a tree that is already gone is not an error. */

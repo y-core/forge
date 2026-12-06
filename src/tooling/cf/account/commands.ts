@@ -16,7 +16,7 @@ import { writeWranglerConfig } from "../config/write";
 import { describeSecretsProblem, fixSecretsConfig, judgeSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
-import { LOCAL_ENVIRONMENT } from "../secrets/remote";
+import { LOCAL_ENVIRONMENT, resolvePruneNames } from "../secrets/remote";
 import { renderSections } from "../table";
 import { refusePagesConfig, WORKER_SURFACE } from "../target";
 import type { TableOptions } from "../types";
@@ -59,6 +59,18 @@ const SYNC_FLAGS = {
   secrets: {
     type: "string" as const,
     description: `The module declaring the app's secrets, whose names --commit writes into each \`secrets.required\` with any missing root selector. Defaults to ${SECRETS_MODULE_DEFAULT}`,
+  },
+  prune: {
+    type: "string" as const,
+    multiple: true as const,
+    description:
+      "Delete this deployed secret that no declaration holds, under --commit; repeatable, comma-separated lists accepted. Key material, a {ROOT}_A/_B slot or a *_KEY_RING, is refused here",
+  },
+  "prune-key": {
+    type: "string" as const,
+    multiple: true as const,
+    description:
+      "Delete this deployed {ROOT}_A/_B slot or *_KEY_RING that no declaration holds, under --commit: every value sealed under it becomes unreadable. Repeatable",
   },
 };
 
@@ -136,7 +148,7 @@ const SECTIONS: SectionSpec[] = [
   {
     title: "Created by --commit",
     alias: "secrets",
-    note: "Root slots generated remotely if missing; stale names deleted; nothing overwritten, nothing provided pushed",
+    note: "Root slots generated remotely if missing; a stale name deleted only when --prune or --prune-key names it; nothing overwritten, nothing provided pushed",
     types: ["secrets"],
   },
   {
@@ -178,6 +190,7 @@ export function styleAction(action: SyncAction, style: Colorize): string {
     case "deleted":
       return style.green(label);
     case "would-create":
+    case "would-delete":
       return style.cyan(label);
     case "drift":
     case "remote-only":
@@ -221,14 +234,14 @@ function sectionRows(results: SyncResult[], spec: SectionSpec, strip: (detail: s
 
 /** The rows a reader would act on: neither settled nor left unqueried. */
 export function pendingRows(results: SyncResult[]): SyncResult[] {
-  const settled = new Set<SyncResult["action"]>(["in-sync", "created", "updated", "deleted", "unverified"]);
+  const settled = new Set<SyncResult["action"]>(["in-sync", "created", "updated", "deleted", "unverified", "stale"]);
   return results.filter((r) => !settled.has(r.action) && r.remote !== undefined);
 }
 
 export function summariseCommit(results: SyncResult[]): string {
   const count = (action: SyncResult["action"]) => results.filter((r) => r.action === action).length;
   const updates = results.filter((r) => r.action === "drift" && r.resourceType === "build_vars").length;
-  const parts = [[count("would-create"), "create"] as const, [updates, "update"] as const, [count("stale"), "delete"] as const]
+  const parts = [[count("would-create"), "create"] as const, [updates, "update"] as const, [count("would-delete"), "delete"] as const]
     .filter(([n]) => n > 0)
     .map(([n, verb]) => `${verb} ${n}`);
 
@@ -358,6 +371,15 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   if (env !== undefined && !readDeployment(loaded.config, env).ok) {
     throw new CliError("invalid-args", `\`${env}\` is not an environment the wrangler config declares`);
   }
+  const pruned = resolvePruneNames(declaration, {
+    prune: splitList(flags.prune as string[] | undefined),
+    pruneKeys: splitList(flags["prune-key"] as string[] | undefined),
+  });
+  if (!pruned.ok) throw new CliError("invalid-args", pruned.error.join("\n"));
+  const prune = pruned.data;
+  if (prune.length > 0 && resources !== undefined && !resources.includes("secrets")) {
+    throw new CliError("invalid-args", "--prune deletes deployed secrets, and --resources leaves the secrets section out");
+  }
 
   if (commit) refusePagesConfig(loaded.config, loaded.config.name);
   const auth = await resolveCfAuth({ env: process.env, scope: WORKERS_SCRIPTS_EDIT_PERMISSION, accountId: syncAccountId(loaded.config, env) });
@@ -369,7 +391,7 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     { auth, dryRun: !commit, prefix: resolvePrefixStrategy(flags), resources },
     // Rebuilt per invocation so that handlers needing the resolved --config path
     // — the Workers Builds ones, which read the package.json beside it — actually receive it.
-    buildHandlers({ configPath, secrets: { definitions: declaration, env } }),
+    buildHandlers({ configPath, secrets: { definitions: declaration, env, prune } }),
   );
 
   const secrets = reconcileSecretsConfig(output.updatedConfig, declaration, commit);

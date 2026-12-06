@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { createCfClient } from "../../api/client";
 import { WORKERS_CI_PERMISSION } from "../../api/endpoints";
 import { classifyCfError, describeCfFailure } from "../../api/errors";
-import { judgeDeployCommand, readPackageScripts } from "../../deploy-command";
+import { judgeDeployCommand, listForgeVerbFlags, readPackageScripts } from "../../deploy-command";
 import { surfaceDetail } from "../../target";
 import type { PackageScripts, SyncResult } from "../../types";
 import { readBuildSettings, readPreviews } from "./build-settings";
@@ -56,6 +56,14 @@ function commandRow(label: string, key: BuildScope["key"], raw: string | null | 
     case "wrong-verb": {
       const through = verdict.script === undefined ? "" : ` through script "${verdict.script}"`;
       return { ...row, action: "drift", detail: `${label} · ${shown} runs \`forge cf ${verdict.verb}\`${through}, ${WRONG_VERB[key]} — ${fix}` };
+    }
+    case "wrong-arguments": {
+      const through = verdict.script === undefined ? "" : ` through script "${verdict.script}"`;
+      return {
+        ...row,
+        action: "drift",
+        detail: `${label} · ${shown} passes ${JSON.stringify(verdict.arguments.join(" "))} to \`forge cf ${verdict.verb}\`${through}, which refuses them before deploying anything — it takes only ${listForgeVerbFlags(verdict.verb).join(", ")}; drop them`,
+      };
     }
     case "no-forge":
       return { ...row, action: "drift", detail: `${label} · ${shown} ${NO_FORGE[key]} — ${fix}` };

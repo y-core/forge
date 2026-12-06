@@ -323,8 +323,10 @@ goes into R2 through that endpoint. The cap is `R2_REST_PUT_MAX_BYTES` in `src/t
 
 **`forge db restore --from <key>` never touches the live database.** Pick the target with `--into`:
 
-- **`--into fresh`**, the default, creates `<database>-restore-<epoch ms>`. It is refused before anything is sent when that name would pass D1's
-  name limit (`D1_NAME_LIMIT`, [`DATABASE_BACKUPS.md`][db-4a] §4a); restore into a standby instead.
+- **`--into fresh`**, the default, creates `<database>-restore-<epoch ms>` in the jurisdiction of the binding's database, or in none when that
+  database has none. It is refused before anything is sent when that name would pass D1's name limit (`D1_NAME_LIMIT`,
+  [`DATABASE_BACKUPS.md`][db-4a] §4a), and before anything is created when the binding's database is gone or cannot be read; restore into a
+  standby instead.
 - **`--into standby:<id>`** imports into an existing database that holds no table. Locally it is `standby:<binding>`, a second `d1_databases`
   binding, and the only choice, because local D1 cannot create a database.
 
@@ -452,14 +454,15 @@ as a build secret. Workers Builds sets no `CLOUDFLARE_ACCOUNT_ID`, so forge find
 [Before deploying an environment][cf-before-deploy] in front of the row, because `forge cf deploy --check` refuses while the deployed Worker lacks
 one.
 
-**When the `deploy` command fails, the half that failed decides the repair:**
+**When the `deploy` command fails, the half that failed decides the repair.** The command runs only in Workers Builds, so running it again means
+pushing a fix to the connected branch, or retrying the build in the dashboard:
 
-- **`forge cf deploy --check` refused:** nothing was applied or deployed. Fix what it names and run the command again.
-- **The migrate refused:** it applied nothing and nothing was deployed. Fix the cause and run the command again.
-- **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the run printed, with both variables exported, then
-  fix the cause and run the command again.
-- **`forge cf deploy` failed or refused after the migrate succeeded:** fix the deploy and run the same command as it is. The migrate finds
-  nothing pending and exits 0, so only the deploy runs.
+- **`forge cf deploy --check` refused:** nothing was applied or deployed. Fix what it names and push.
+- **The migrate refused:** it applied nothing and nothing was deployed. Fix the cause and push.
+- **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the build log printed, with both variables exported, then
+  fix the cause and push.
+- **`forge cf deploy` failed or refused after the migrate succeeded:** fix the deploy and push, or retry the build if nothing in the repository
+  was at fault. The migrate finds nothing pending and exits 0, so only the deploy runs.
 
 Why the previous Worker keeps serving safely on the new schema in the meantime is [`DATABASE_MANAGEMENT.md`][dm-9c] §9c.
 
