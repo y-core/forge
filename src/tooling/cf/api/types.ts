@@ -49,6 +49,8 @@ export interface CfOperation<T> {
 
 export interface CfListOperation<T> extends CfOperation<T[]> {
   paging: CfPaging;
+  /** The page size asked for, 100 when absent, for an endpoint that caps it lower. */
+  perPage?: number;
 }
 
 export interface CfClient {

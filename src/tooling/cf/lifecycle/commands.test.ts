@@ -87,11 +87,12 @@ const CREDENTIAL_NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as co
 async function runLifecycle(
   argv: readonly string[],
   env: Partial<Record<(typeof CREDENTIAL_NAMES)[number], string>>,
+  stated: object = {},
 ): Promise<{ exits: number[]; err: string[]; requests: { url: string; authorization: string | null }[] }> {
   const dir = mkdtempSync(join(tmpdir(), "forge-lifecycle-"));
   roots.push(dir);
   const config = join(dir, "wrangler.jsonc");
-  writeFileSync(config, JSON.stringify({ name: "app", r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }] }), "utf-8");
+  writeFileSync(config, JSON.stringify({ name: "app", r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }], ...stated }), "utf-8");
   const saved = { fetch: globalThis.fetch, env: CREDENTIAL_NAMES.map((name) => process.env[name]) };
   const requests: { url: string; authorization: string | null }[] = [];
   for (const name of CREDENTIAL_NAMES) delete process.env[name];
@@ -140,12 +141,20 @@ describe("forge cf sync lifecycle — credentials from the environment alone", (
     ]);
   });
 
-  it("refuses before any request when neither variable is set, naming the R2 scope", async () => {
+  it("addresses the config's account_id over CLOUDFLARE_ACCOUNT_ID", async () => {
+    const { exits, requests } = await runLifecycle([], CREDENTIALS, { account_id: "cfg-acct" });
+    expect([exits, requests]).toEqual([
+      [],
+      [{ url: "https://api.cloudflare.com/client/v4/accounts/cfg-acct/r2/buckets/app-backups/lifecycle", authorization: "Bearer env-tok" }],
+    ]);
+  });
+
+  it("refuses before any request when CLOUDFLARE_API_TOKEN is unset, naming the R2 scope", async () => {
     const { exits, err, requests } = await runLifecycle([], {});
     expect([exits, err, requests]).toEqual([
       [1],
       [
-        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers R2 Storage → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers R2 Storage → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
       ],
       [],
     ]);

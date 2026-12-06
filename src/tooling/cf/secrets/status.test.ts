@@ -504,8 +504,8 @@ const REMOTE_DEFINITIONS: SecretDefinitions = {
 const SETTLED_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
 // The top level carries no `secrets` block, so a staging report that showed top-level drift would read it in.
 const REMOTE_CONFIG: WranglerConfig = { name: "app", env: { staging: SETTLED_BLOCK } };
-const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: undefined };
-const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined };
+const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: undefined, accountId: undefined };
+const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
 
 const SYNC_STAGING = "run `forge cf sync --env staging --commit`";
 const DEPLOY_STAGING = "deploy with `forge cf deploy -- --env staging`";

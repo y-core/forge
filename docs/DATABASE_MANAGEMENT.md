@@ -489,10 +489,9 @@ nothing, and a failed apply exits non-zero too, so either way the build deploys 
 **The command carries `--yes`.** A deployed migrate asks before it applies (§9b) and a build has no terminal to ask at, so without `--yes` the
 migrate is refused and the build ships nothing. `--yes` confirms the apply; it passes no refusal.
 
-**The build authenticates from `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` alone**, set as build secrets, never from `wrangler login` or
-the config's `account_id` (`BUILD_TOOLING.md` §4d). The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names
-that permission and what was
-applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
+**The build authenticates with `CLOUDFLARE_API_TOKEN`**, set as a build secret, never with `wrangler login`, and resolves the account as
+`BUILD_TOOLING.md` §4d sets. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission and
+what was applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
 
 A team that keeps the apply a human step makes `forge db migrate status --check --target remote` the first half instead: it exits 1 while
 anything is pending (§6c).

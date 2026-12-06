@@ -2,7 +2,9 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { D1_WRITE_PERMISSION } from "../cf/api/endpoints";
-import { readCfAuth } from "../cf/auth";
+import { resolveCfAuth } from "../cf/auth";
+import { readDeployment } from "../cf/config/environment";
+import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
 import { PLAIN } from "../term/color";
@@ -11,7 +13,7 @@ import { DEFAULT_DB_CONFIG, loadHostConfig, migrationsDirRefusal } from "./decla
 import { resolveHome } from "./home";
 import { realDbIo } from "./io";
 import { isRemotePlace } from "./target";
-import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "./types";
+import type { DbConfig, DbContextOverrides, DbIo, DbRunContext, SharedDbFlags } from "./types";
 
 /** The flags every `forge db` verb declares, spelled once. @internal */
 export const SHARED_DB_FLAGS = {
@@ -29,6 +31,12 @@ export const SHARED_DB_FLAGS = {
   yes: { type: "boolean" as const, description: "Skip the confirmation a destructive verb asks. Required in a non-interactive run" },
 };
 
+function deployedCredentials(config: DbConfig, io: DbIo): Promise<CfAuth> {
+  const read = readDeployment(config.config, config.env);
+  const accountId = read.ok ? read.data.effective.account_id : undefined;
+  return resolveCfAuth({ env: io.env, scope: D1_WRITE_PERMISSION, accountId, fetch: io.fetch });
+}
+
 /** Resolves the shared flags into a run context. @public */
 export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, overrides: DbContextOverrides = {}): Promise<DbRunContext> {
   const root = resolve(flags.root ?? process.cwd());
@@ -36,7 +44,7 @@ export async function resolveDbContext(flags: SharedDbFlags, ctx?: CliContext, o
   const print = (line: string) => (ctx?.io.stdout ?? console.log)(line);
   const io = overrides.io ?? realDbIo((line) => (ctx?.io.stderr ?? console.error)(line));
   const config = resolveDbConfig({ root, config: flags.config, db: flags.db, env: flags.env, target: flags.target });
-  const home = resolveHome(config, io, isRemotePlace(config.target.place) ? readCfAuth(io.env, D1_WRITE_PERMISSION) : null);
+  const home = resolveHome(config, io, isRemotePlace(config.target.place) ? await deployedCredentials(config, io) : null);
   const host = overrides.host ?? (await loadHostConfig(root, DEFAULT_DB_CONFIG, false));
   const run: DbRunContext = { config, home, io, host, json, yes: Boolean(flags.yes), style: json ? PLAIN : (ctx?.out ?? PLAIN), print };
   const entry = d1Entries(config.config, config.env).find((candidate) => candidate.binding === config.entry.binding);

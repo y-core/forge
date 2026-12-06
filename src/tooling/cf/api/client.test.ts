@@ -383,6 +383,14 @@ describe("createCfClient().list()", () => {
     });
   }
 
+  it("asks for the operation's own perPage and counts pages by it when the API reports none", async () => {
+    const pages: Record<string, string[]> = { "1": names(50), "2": names(1, 50) };
+    const { fetchFn, queries } = recordingFetch((q) => envelope(pages[q.get("page") ?? ""] ?? [], { total_count: 51 }));
+    const r = await createCfClient(AUTH, fetchFn).list(PATH, { ...PAGED, perPage: 50 });
+    expect(r.ok ? r.data.length : null).toBe(51);
+    expect(queries).toEqual(["?per_page=50&page=1", "?per_page=50&page=2"]);
+  });
+
   it("refuses a full page whose result_info carries no count to page by", async () => {
     const { fetchFn, queries } = recordingFetch(() => envelope(names(100), { page: 1, per_page: 100, count: 100 }));
     const r = await createCfClient(AUTH, fetchFn).list(PATH, PAGED);

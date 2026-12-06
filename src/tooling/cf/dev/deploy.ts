@@ -409,7 +409,7 @@ export function createDeployCommand(
   remote?: { fetch?: typeof globalThis.fetch; env?: CfCredentialEnv },
 ): CommandBase {
   const description =
-    "Run `wrangler deploy` after refusing anything armed: a development setting in the shell, a .env file, an argument or the wrangler config, then any development module, armed file or marker in the bundle a dry run builds first. Nothing permits one. When the app declares secrets, it first refuses while the deployed Worker lacks one, as `forge cf secret status --env X` reports, reading CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Pass wrangler's own flags after --, as in `forge cf deploy -- -e production`";
+    "Run `wrangler deploy` after refusing anything armed: a development setting in the shell, a .env file, an argument or the wrangler config, then any development module, armed file or marker in the bundle a dry run builds first. Nothing permits one. When the app declares secrets, it first refuses while the deployed Worker lacks one, as `forge cf secret status --env X` reports, reading CLOUDFLARE_API_TOKEN, and the account from the config's account_id, CLOUDFLARE_ACCOUNT_ID or the token's one account, as wrangler does. Pass wrangler's own flags after --, as in `forge cf deploy -- -e production`";
   return createJudgedCommand({ name: "deploy", verb: ["deploy"], description, forDryRun: (args) => [...args] }, spawn, cwd, remote);
 }
 

@@ -60,12 +60,13 @@ export interface SecretStatusReport {
   readonly blocking: number;
 }
 
-/** One deployed Worker whose secrets a reconcile reads and writes: its environment, the key prefix of its config block, and its script name. @public */
+/** One deployed Worker whose secrets a reconcile reads and writes: its environment, the key prefix of its config block, its script name, and the `account_id` its config block states or inherits. @public */
 export interface SecretsTarget {
   readonly env: string | null;
   readonly prefix: string;
   readonly scriptName: string;
   readonly compatibilityDate: string | undefined;
+  readonly accountId: string | undefined;
 }
 
 /** One row of a deployed Worker's secrets plan: a root and its missing slots, a provided secret and whether it is set, or a deployed name no declaration holds. @public */

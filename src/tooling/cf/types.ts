@@ -9,6 +9,14 @@ export interface CfAuth {
 /** The environment a remote command reads its Cloudflare credentials from, passed in so a test sets it. @internal */
 export type CfCredentialEnv = Readonly<Record<string, string | undefined>>;
 
+/** What `resolveCfAuth` resolves the credentials from: the environment, the token's scope a refusal names, the config's effective `account_id`, and the fetch the account lookup goes through. @internal */
+export interface CfAuthRequest {
+  readonly env: CfCredentialEnv;
+  readonly scope: string;
+  readonly accountId?: string | undefined;
+  readonly fetch?: typeof globalThis.fetch | undefined;
+}
+
 /** Every resource type the tool knows how to report on, and the source `ResourceType` is derived from. */
 export const RESOURCE_TYPES = [
   "kv_namespaces",

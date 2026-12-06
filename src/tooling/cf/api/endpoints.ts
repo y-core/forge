@@ -1,5 +1,11 @@
 import type { CfTokenPermission } from "./types";
 
+/** The accounts a token reaches — GET lists each with its `id` and `name`. */
+export const ACCOUNTS_PATH = "/accounts";
+
+/** The user's account memberships — GET lists each with the account it grants; an account-scoped token is refused it. */
+export const MEMBERSHIPS_PATH = "/memberships";
+
 const acct = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}`;
 
 /** Worker script settings — GET returns metadata and bindings; PATCH takes a multipart body. */
@@ -81,6 +87,8 @@ export const CF_ERROR_CODES = {
   workerMissing: [10007] as const,
   /** A secret write would deploy a version over a gradual deployment, which `wrangler versions deploy` settles first. */
   versionNotDeployed: [10214, 10215] as const,
+  /** The token cannot list memberships, as an account-scoped one cannot, so its accounts are read from `/accounts` alone. */
+  membershipsInaccessible: [9106, 10000] as const,
 } as const;
 
 /** The API-token permission a Worker's settings and secrets need. */

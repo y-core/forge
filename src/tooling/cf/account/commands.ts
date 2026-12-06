@@ -9,13 +9,14 @@ import type { CliContext } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import type { Colorize } from "../../term/types";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
-import { readCfAuth } from "../auth";
-import { readDeployment } from "../config/environment";
+import { resolveCfAuth } from "../auth";
+import { listDeployments, readDeployment } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
 import { describeSecretsProblem, fixSecretsConfig, judgeSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
+import { LOCAL_ENVIRONMENT } from "../secrets/remote";
 import { renderSections } from "../table";
 import { refusePagesConfig, WORKER_SURFACE } from "../target";
 import type { TableOptions } from "../types";
@@ -313,6 +314,22 @@ function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaratio
   return { config, notes };
 }
 
+/** The top level's `account_id`, refused when a deployment the run reconciles resolves another: the top level's bindings are reconciled on every run, `--env` included, and a run reaches one account. */
+function syncAccountId(config: WranglerConfig, env: string | undefined): string | undefined {
+  const top = readDeployment(config, null);
+  const accountId = top.ok ? top.data.effective.account_id : undefined;
+  const reconciled = env === undefined ? listDeployments(config).filter((deployment) => deployment.env !== LOCAL_ENVIRONMENT) : [];
+  const named = env === undefined ? [] : [readDeployment(config, env)].flatMap((read) => (read.ok ? [read.data] : []));
+  const differing = [...reconciled, ...named]
+    .filter((deployment) => deployment.env !== null && deployment.effective.account_id !== accountId)
+    .map((deployment) => `env.${deployment.env}`);
+  if (differing.length === 0) return accountId;
+  throw new CliError(
+    "invalid-args",
+    `${differing.join(", ")} ${differing.length === 1 ? "resolves" : "resolve"} an \`account_id\` the top level does not; one \`forge cf sync\` run reconciles one account, so state \`account_id\` once at the top level, which every environment inherits`,
+  );
+}
+
 async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   const commit = Boolean(flags.commit);
   if (!commit && flags.force) {
@@ -324,7 +341,6 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
       "--check asks whether anything is pending; --commit applies it. Asking for both is asking whether the change you just made was needed.",
     );
   }
-  const auth = readCfAuth(process.env, WORKERS_SCRIPTS_EDIT_PERMISSION);
   const configPath = (flags.config as string) ?? "wrangler.jsonc";
   const json = Boolean(flags.json);
   // `--json` selects PLAIN before anything is rendered: the payload is data, and no escape
@@ -344,6 +360,7 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   }
 
   if (commit) refusePagesConfig(loaded.config, loaded.config.name);
+  const auth = await resolveCfAuth({ env: process.env, scope: WORKERS_SCRIPTS_EDIT_PERMISSION, accountId: syncAccountId(loaded.config, env) });
 
   const output = await syncBindings(
     loaded.config,

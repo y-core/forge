@@ -8,7 +8,7 @@ import { createCfClient } from "../api/client";
 import { R2_PERMISSION, r2LifecyclePath } from "../api/endpoints";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfClient } from "../api/types";
-import { readCfAuth } from "../auth";
+import { resolveCfAuth } from "../auth";
 import { loadWranglerConfig } from "../config/parse";
 import type { R2BucketConfig } from "../types";
 import { desiredLifecycleRule, planLifecycle, readLifecycleRetention } from "./plan";
@@ -74,8 +74,8 @@ export function createSyncLifecycleCommand() {
     },
     run: async (_args, flags, ctx?: CliContext) => {
       const retention = readLifecycleRetention(flags);
-      const auth = readCfAuth(process.env, R2_PERMISSION);
       const config = loadWranglerConfig(resolve(flags.config ?? "wrangler.jsonc")).config;
+      const auth = await resolveCfAuth({ env: process.env, scope: R2_PERMISSION, accountId: config.account_id });
       const bucket = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
       const { plan, written } = await syncLifecycle(createCfClient(auth), auth.accountId, bucket, retention, flags.commit === true);
       const print = (line: string) => (ctx?.io === undefined ? console.log(line) : ctx.io.stdout(line));

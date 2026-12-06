@@ -13,6 +13,8 @@ type OperationKey = keyof typeof CF_OPERATIONS;
 const MALFORMED_ENVELOPE = { success: "yes", errors: [], result: null };
 
 const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
+  listAccounts: { good: [{ id: "acct-1", name: "Acme" }], bad: [{ id: "acct-1" }] },
+  listMemberships: { good: [{ account: { id: "acct-1", name: "Acme" } }], bad: [{ account: { id: 1, name: "Acme" } }] },
   listKvNamespaces: { good: [{ id: "ns-1", title: "PROJ_KV" }], bad: [{ id: 1, title: "PROJ_KV" }] },
   createKvNamespace: { good: { id: "ns-1", title: "PROJ_KV" }, bad: { id: "ns-1" } },
   listD1Databases: { good: [{ uuid: "db-1", name: "app-db" }], bad: [{ name: "app-db" }] },
@@ -179,7 +181,7 @@ describe("CF_OPERATIONS", () => {
 });
 
 describe("CF_OPERATIONS idempotency", () => {
-  it("marks only the reads — of a query, a bookmark, a database, a lifecycle, an object, a listing, a Worker's deployments or version, or an export or import poll — as safe to resend", () => {
+  it("marks only the reads — of a query, a bookmark, a database, a lifecycle, an object, a listing, the token's accounts or memberships, a Worker's deployments or version, or an export or import poll — as safe to resend", () => {
     const idempotent = (Object.keys(CF_OPERATIONS) as OperationKey[]).filter((key) => {
       const operation: CfOperation<unknown> | CfListOperation<unknown> = CF_OPERATIONS[key];
       return operation.idempotent === true;
@@ -190,6 +192,8 @@ describe("CF_OPERATIONS idempotency", () => {
       "getR2Lifecycle",
       "getR2Object",
       "getWorkerVersion",
+      "listAccounts",
+      "listMemberships",
       "listR2Objects",
       "listWorkerDeployments",
       "pollD1Export",

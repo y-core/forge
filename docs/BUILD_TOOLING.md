@@ -47,7 +47,7 @@ audience: consumer
 - §4a Reports by default, writes on commit: the one switch that permits change, and what a report row claims
 - §4b The verb and object grammar: why `account` and `zone` are the objects, and `secret` the one object group
 - §4c The id is the binding's identity: lookup order, naming, and what `--commit` leaves to the app
-- §4d Secrets are never read back or echoed: values, why `cf sync` pushes no secret, vars, the root selector and the API token
+- §4d Secrets are never read back or echoed: values, why `cf sync` pushes no secret, vars, the root selector, the API token and the account
 - §4f Forge owns only its marked rules: zone rules merged by `ref`, and the lifecycle rule
 - §4g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
 - §4h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
@@ -452,8 +452,14 @@ served there until the first real deploy.
 `{ROOT}_ACTIVE` selector is a var for that reason: `forge cf sync --commit` writes a missing one into `wrangler.jsonc`, and the next deploy carries
 it, so which slot is active is a committed change.
 
-**Cloudflare credentials come from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` alone**, for every `forge cf` and `forge db` verb, as
-wrangler reads them. No flag takes one, because a value on a command line lands in shell history, and no file holds one, because the token is a CLI
+**Cloudflare credentials are the `CLOUDFLARE_API_TOKEN` variable and an account resolved as wrangler resolves it**, for every `forge cf` and
+`forge db` verb. The account is the first of three: the wrangler config's `account_id` for the selected environment, which an environment
+inherits from the top level; then `CLOUDFLARE_ACCOUNT_ID`; then the one account the token reaches. Workers Builds injects no
+`CLOUDFLARE_ACCOUNT_ID`, so a build authenticates with the token alone. A token that reaches several accounts, or none, is refused, and the
+refusal names both ways to state the account. `forge cf sync` reconciles one account per run, so it refuses environments whose `account_id`s
+differ.
+
+**No flag takes the token or the account.** A token on a command line lands in shell history, and no file holds one, because the token is a CLI
 credential and not a Worker secret. Each verb's refusal names the token permission it needs: Workers Scripts Read for `forge cf secret status
 --env` and `forge cf secret rotate --check`, Workers Scripts Edit for `forge cf sync`, `forge cf secret set --env` and `forge cf secret rotate
 --env`.

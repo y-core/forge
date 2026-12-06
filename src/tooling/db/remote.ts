@@ -4,7 +4,7 @@ import { classifyCfError } from "../cf/api/errors";
 import { CF_OPERATIONS } from "../cf/api/operations";
 import { CfApiClientError } from "../cf/api/types";
 import type { CfClient } from "../cf/api/types";
-import { readCfAuth } from "../cf/auth";
+import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { isReadOnlyBatch } from "./sql";
 import type { D1RestoreAnswer, DbIo, Home } from "./types";
@@ -25,9 +25,15 @@ const D1_RESULT_OVER_CAP = /\bresult\b.*\b(?:size|too large)\b.*\b(?:limit|excee
 
 const EMPTY_BATCH_BYTES = JSON.stringify({ batch: [] }).length;
 
+/** The credentials `resolveDbContext` resolved for a deployed home, refused for a home it resolved none for. @internal */
+export function deployedAuth(home: Home): CfAuth {
+  if (home.auth !== null) return home.auth;
+  throw new CliError("invalid-args", `${home.label} (${home.database}) holds no Cloudflare credentials to reach it`);
+}
+
 function reachDeployed(io: DbIo, home: Home): { client: CfClient; base: string } {
   if (home.databaseId === null) throw new CliError("invalid-args", `${home.label} (${home.database}) has no D1 id to address`);
-  const auth = home.auth ?? readCfAuth(io.env, D1_WRITE_PERMISSION);
+  const auth = deployedAuth(home);
   return {
     client: createCfClient(auth, io.fetch, D1_REQUEST_TIMEOUT_MS, (ms) => io.sleep(ms)),
     base: d1DatabasePath(auth.accountId, home.databaseId),
@@ -53,7 +59,7 @@ export function describeD1Failure(e: CfApiClientError, home: Home): string {
     case "auth":
       return `Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks ${D1_WRITE_PERMISSION}${code === undefined ? "" : ` · code ${code}`}`;
     case "not-found":
-      return `no D1 database ${home.databaseId} in the account CLOUDFLARE_ACCOUNT_ID names — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
+      return `no D1 database ${home.databaseId} in the account ${home.auth?.accountId ?? "resolved"} — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
     case "network":
       return `network error — ${e.message}`;
     case "other":

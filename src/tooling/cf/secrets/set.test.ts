@@ -347,7 +347,7 @@ describe("forge cf secret set --env — a deployed Worker", () => {
       argv: ["--env", "staging"],
       env: {},
       message:
-        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
     },
   ];
 

@@ -343,13 +343,13 @@ describe("timeTravelRestore()", () => {
     }
   });
 
-  it("refuses before any request when the home carries no credentials", async () => {
-    const io = fakeDbIo({}, { env: {} });
+  it("refuses a remote home carrying no credentials before any request", async () => {
+    const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" } });
     const bare = home({ auth: null });
-    expect((await capture(() => timeTravelRestore(io, bare, { bookmark: BOOKMARK }))).message).toContain(
-      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.",
+    expect((await capture(() => timeTravelRestore(io, bare, { bookmark: BOOKMARK }))).message).toBe(
+      "time-travel restore not sent — the bookmark to undo it with could not be read first: remote (app-db) holds no Cloudflare credentials to reach it",
     );
-    expect((await capture(() => timeTravelInfo(io, bare))).message).toStartWith("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
+    expect((await capture(() => timeTravelInfo(io, bare))).message).toBe("remote (app-db) holds no Cloudflare credentials to reach it");
     expect(io.restCalls).toEqual([]);
   });
 

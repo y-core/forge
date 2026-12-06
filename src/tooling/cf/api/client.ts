@@ -31,9 +31,16 @@ interface CfReply {
 
 type ListStep = { kind: "page" } | { kind: "cursor"; cursor: string } | { kind: "done" } | { kind: "refuse"; reason: string };
 
-function readListStep(paging: CfPaging, info: CfResultInfo, page: number, received: number, seenCursors: ReadonlySet<string>): ListStep {
+interface ListPage {
+  readonly page: number;
+  readonly received: number;
+  readonly asked: number;
+}
+
+function readListStep(paging: CfPaging, info: CfResultInfo, at: ListPage, seenCursors: ReadonlySet<string>): ListStep {
+  const { page, received, asked } = at;
   const unpaged: ListStep =
-    received < PER_PAGE
+    received < asked
       ? { kind: "done" }
       : { kind: "refuse", reason: `page ${page} came back full with no paging metadata, so the listing may be incomplete` };
 
@@ -45,7 +52,7 @@ function readListStep(paging: CfPaging, info: CfResultInfo, page: number, receiv
     return info ? { kind: "done" } : unpaged;
   }
 
-  const perPage = info?.per_page !== undefined && info.per_page > 0 ? info.per_page : PER_PAGE;
+  const perPage = info?.per_page !== undefined && info.per_page > 0 ? info.per_page : asked;
   const pages = info?.total_pages ?? (info?.total_count !== undefined ? Math.ceil(info.total_count / perPage) : undefined);
   if (pages === undefined) return unpaged;
   if (page >= pages) return { kind: "done" };
@@ -53,9 +60,9 @@ function readListStep(paging: CfPaging, info: CfResultInfo, page: number, receiv
   return { kind: "page" };
 }
 
-function nextListPage(paging: CfPaging, info: CfResultInfo, page: number, received: number, seenCursors: ReadonlySet<string>): ListStep {
-  const step = readListStep(paging, info, page, received, seenCursors);
-  if (step.kind === "done" || step.kind === "refuse" || page < MAX_LIST_PAGES) return step;
+function nextListPage(paging: CfPaging, info: CfResultInfo, at: ListPage, seenCursors: ReadonlySet<string>): ListStep {
+  const step = readListStep(paging, info, at, seenCursors);
+  if (step.kind === "done" || step.kind === "refuse" || at.page < MAX_LIST_PAGES) return step;
   return { kind: "refuse", reason: `the listing reached the ${MAX_LIST_PAGES}-page cap, so it may be incomplete` };
 }
 
@@ -193,6 +200,7 @@ export function createCfClient(
 
   async function list<T>(path: string, operation: CfListOperation<T>): Promise<Result<T[], CfApiClientError>> {
     const { paging } = operation;
+    const asked = operation.perPage ?? PER_PAGE;
     const sep = path.includes("?") ? "&" : "?";
     const gathered: T[] = [];
     let page = 1;
@@ -202,8 +210,8 @@ export function createCfClient(
     for (;;) {
       const query =
         paging === "page"
-          ? `per_page=${PER_PAGE}&page=${page}`
-          : `per_page=${PER_PAGE}${cursor !== undefined ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+          ? `per_page=${asked}&page=${page}`
+          : `per_page=${asked}${cursor !== undefined ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
       const reply = await requestEnvelope("GET", `${path}${sep}${query}`, operation);
       if (!reply.ok) return reply;
 
@@ -211,7 +219,7 @@ export function createCfClient(
       if (!pageItems.ok) return pageItems;
       gathered.push(...pageItems.data);
 
-      const next = nextListPage(paging, reply.data.envelope.result_info, page, pageItems.data.length, seenCursors);
+      const next = nextListPage(paging, reply.data.envelope.result_info, { page, received: pageItems.data.length, asked }, seenCursors);
       if (next.kind === "done") return ok(gathered);
       if (next.kind === "refuse") return err(new CfApiClientError("paging", `${operation.name}: ${next.reason}`));
       if (next.kind === "cursor") {

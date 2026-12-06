@@ -46,7 +46,7 @@ did not pass `--yes`.
 [`DATABASE_MANAGEMENT.md`][dm-2] §2; `standby` in particular is generated rather than checked in ([§2a][dm-2a]).
 
 ```bash
-forge db migrate --target remote            # CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN exported
+forge db migrate --target remote            # CLOUDFLARE_API_TOKEN exported
 forge db migrate --target local:analytics   # the d1_databases entry named analytics
 forge db migrate --db ANALYTICS             # the same entry, by binding
 ```
@@ -285,9 +285,9 @@ forge db backup pull <key> --out backups/         # copy one dump and its sideca
 forge db backup push backups/<file>.sql           # upload it and its sidecar back under the dump's own key
 ```
 
-Each verb runs in the CLI itself, against the deployed database over the Cloudflare API with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
-from the environment, or against the local one through the same `getPlatformProxy` bindings, with no dev session running. Why it works this way is
-[`DATABASE_BACKUPS.md`][db-3] §3.
+Each verb runs in the CLI itself, against the deployed database over the Cloudflare API with `CLOUDFLARE_API_TOKEN` from the environment
+([Setting up credentials][cf-credentials]), or against the local one through the same `getPlatformProxy` bindings, with no dev session running.
+Why it works this way is [`DATABASE_BACKUPS.md`][db-3] §3.
 A Worker lists and reads the same dumps through [`@y-core/forge/storage/backup`][backup-readme].
 
 ### Choosing where the dumps go
@@ -312,8 +312,9 @@ as a warning, and the run still exits zero ([`DATABASE_BACKUPS.md`][db-2] §2). 
 **`--keep <n>` deletes every dump older than the newest `n` complete ones**, each with its sidecar. Without it every dump is kept; R2's own
 lifecycle rule, set with `forge cf sync lifecycle`, ages them out instead.
 
-**To back up on a schedule, run `forge db backup --target remote` from a CI schedule or a cron job**, passing the account id and the token from
-that runner's secrets. The token needs `Account → D1 → Edit` and `Account → Workers R2 Storage → Edit`.
+**To back up on a schedule, run `forge db backup --target remote` from a CI schedule or a cron job**, exporting `CLOUDFLARE_API_TOKEN` from that
+runner's secrets. If the token reaches more than one account, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID` too. The
+token needs `Account → D1 → Edit` and `Account → Workers R2 Storage → Edit`.
 
 **A deployed dump over the REST object endpoint's cap, or one D1 serves with no stated length, is refused before it is uploaded**, since the dump
 goes into R2 through that endpoint. The cap is `R2_REST_PUT_MAX_BYTES` in `src/tooling/db/backup/rest-bucket.ts`.
@@ -445,8 +446,9 @@ To run the first line in the gate, take its rows from `dbSteps()` in `@y-core/fo
 `cloudflareWorkerSteps({ db: true })` on the shared Worker table. `dbSteps` in `src/tooling/gate/builders.ts` sets which row runs in which tier.
 
 A Workers Builds build has no terminal, so `--yes` confirms the apply in the `deploy` row; `&&` deploys only when the migrate exits 0, so a
-refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a. Set `CLOUDFLARE_ACCOUNT_ID`
-and `CLOUDFLARE_API_TOKEN` as build secrets. If your app declares secrets, put the secrets steps of
+refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a. Set `CLOUDFLARE_API_TOKEN`
+as a build secret. Workers Builds sets no `CLOUDFLARE_ACCOUNT_ID`, so forge finds the account as wrangler does
+([Setting up credentials][cf-credentials]). If your app declares secrets, put the secrets steps of
 [Before deploying an environment][cf-before-deploy] in front of the row, because `forge cf deploy --check` refuses while the deployed Worker lacks
 one.
 
@@ -512,10 +514,11 @@ The engine beneath them is `@internal` and reached by file, not from the barrel.
 **If `wrangler d1 migrations apply` ran against the database, `migrate` refuses.** Forge keeps the migration history
 ([`DATABASE_MANAGEMENT.md`][dm-4] §4).
 
-**A `--target remote` run needs a real `database_id`, and both `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` exported.** A missing id, or
-the placeholder, refuses the run and points at [`forge cf sync --commit`][cf-readme] rather than guessing. Nothing else authenticates it, not
-`wrangler login` and not a flag: either variable missing refuses before any request, naming it and the `Account → D1 → Edit` permission the token
-needs.
+**A `--target remote` run needs a real `database_id`, `CLOUDFLARE_API_TOKEN` exported, and an account forge can find.** A missing id, or the
+placeholder, refuses the run and points at [`forge cf sync --commit`][cf-readme] rather than guessing. Nothing else authenticates it, not
+`wrangler login` and not a flag: a missing token refuses before any request, naming the variable and the `Account → D1 → Edit` permission the
+token needs. A token that reaches several accounts, or none, refuses until `account_id` in `wrangler.jsonc` or `CLOUDFLARE_ACCOUNT_ID` names
+one ([Setting up credentials][cf-credentials]).
 
 **`--env` reads the environment as wrangler builds it.** An `env.<name>` block with no `d1_databases` gets none from the top level, so `--env`
 refuses and names the key to restate. An undeclared name is always refused, even when the config has no `env` table and wrangler would fall back to
@@ -545,6 +548,7 @@ unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 
 [backup-readme]: ../../storage/backup/README.md#listing-backups-from-an-admin-page
 [cf-before-deploy]: ../cf/README.md#before-deploying-an-environment
+[cf-credentials]: ../cf/README.md#setting-up-credentials
 [cf-readme]: ../cf/README.md
 [cli-readme]: ../cli/README.md
 [db]: ../../../docs/DATABASE_BACKUPS.md

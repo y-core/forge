@@ -615,9 +615,63 @@ export default defineSecrets({
       [],
       [],
       [
-        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
       ],
     ]);
+  });
+
+  describe("under Workers Builds, which injects the token alone", () => {
+    const BUILDS_ENV = { CLOUDFLARE_API_TOKEN: "read-token" };
+    const API = "https://api.cloudflare.com/client/v4";
+    const READY = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
+
+    /** A Cloudflare where the token reaches one account, holding `names` on every Worker, recording each request. */
+    function oneAccount(names: readonly string[]): { fetch: typeof globalThis.fetch; sent: string[] } {
+      const sent: string[] = [];
+      const built = { id: "acct-built", name: "Built" };
+      const listed = (result: unknown[]) =>
+        Response.json({ success: true, errors: [], messages: [], result, result_info: { per_page: 50, total_count: result.length } });
+      const fetch = (async (input: string | URL | Request) => {
+        const url = String(input);
+        sent.push(`GET ${url}`);
+        if (url.startsWith(`${API}/accounts?`)) return listed([built]);
+        if (url.startsWith(`${API}/memberships?`)) return listed([{ account: built }]);
+        return Response.json({ success: true, errors: [], messages: [], result: names.map((name) => ({ name, type: "secret_text" })) });
+      }) as typeof globalThis.fetch;
+      return { fetch, sent };
+    }
+
+    it("checks the secrets in the one account the token reaches, then deploys", async () => {
+      declare();
+      const { fetch, sent } = oneAccount(READY);
+      const { exits, err } = await run(["--", "--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
+      expect([exits, err, sent.toSorted(), calls().length]).toEqual([
+        [],
+        [],
+        [
+          `GET ${API}/accounts/acct-built/workers/scripts/t-staging/secrets`,
+          `GET ${API}/accounts?per_page=50&page=1`,
+          `GET ${API}/memberships?per_page=50&page=1`,
+        ],
+        2,
+      ]);
+    });
+
+    it("looks nothing up when the config states account_id", async () => {
+      declare();
+      write({
+        "wrangler.jsonc": JSON.stringify({
+          name: "t",
+          main: "src/index.ts",
+          account_id: "acct-config",
+          ...SECRETS_BLOCK,
+          env: { staging: SECRETS_BLOCK },
+        }),
+      });
+      const { fetch, sent } = oneAccount(READY);
+      const { exits } = await run(["--", "--env", "staging"], deployWith({ fetch, env: BUILDS_ENV }));
+      expect([exits, sent]).toEqual([[], [`GET ${API}/accounts/acct-config/workers/scripts/t-staging/secrets`]]);
+    });
   });
 
   it("runs no pre-check, and needs no credential, when no declaration sits beside the config", async () => {

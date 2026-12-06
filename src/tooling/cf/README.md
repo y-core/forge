@@ -246,7 +246,7 @@ forge cf secret status --remote --check && forge cf sync --commit && forge cf de
 **`--check` fails only on a missing or invalid provided value**, the one row `forge cf sync --commit` cannot settle, so the command passes on a
 first deploy, when no slot exists yet. Without `--check`, status fails on every row that remains, and so does the check `forge cf deploy` runs.
 
-Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as build secrets. `forge cf sync --commit` reconciles the whole account scope, so the token
+Set `CLOUDFLARE_API_TOKEN` as a build secret. `forge cf sync --commit` reconciles the whole account scope, so the token
 needs Account → Workers Scripts → Edit and the permission for each resource type your config declares
 ([Setting up credentials](#setting-up-credentials)). An app with a D1 database puts the first two steps in front of the `deploy` row of
 [`src/tooling/db/README.md`][db-scripts].
@@ -289,7 +289,8 @@ It checks in this order and writes nothing until every check passes:
 | `is not a key root the declaration holds` | the name is not a declared root | use a root the message lists |
 | `is not an environment the wrangler config declares` | `--env` names no block under `env` | fix the name |
 | a `secrets.required` or selector problem, ending `run forge cf sync --commit` | the committed config disagrees with the declaration | run `forge cf sync --commit` |
-| a missing credential, naming Workers Scripts Edit | `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` is unset | [Setting up credentials](#setting-up-credentials) |
+| a missing credential, naming Workers Scripts Edit | `CLOUDFLARE_API_TOKEN` is unset | [Setting up credentials](#setting-up-credentials) |
+| a refusal naming `account_id` and `CLOUDFLARE_ACCOUNT_ID` | the token reaches several accounts or none, and neither states one | [Setting up credentials](#setting-up-credentials) |
 | `it is not deployed` | the Worker does not exist or has no deployment | run the `forge cf sync` and `forge cf deploy` it names |
 | `a gradual deployment is in progress` | the serving traffic is split across versions | settle it with `wrangler versions deploy` |
 | `does not bind … to "A" or "B"` | the serving version has no selector | deploy the selector first |
@@ -384,15 +385,27 @@ says so beneath the section.
 
 ## Setting up credentials
 
-Every verb that reaches Cloudflare, here and in `forge db`, reads its credentials from two environment variables, as wrangler does:
+Every verb that reaches Cloudflare, here and in `forge db`, needs one environment variable, the API token:
 
 ```bash
-export CLOUDFLARE_ACCOUNT_ID=…   # the account the Worker lives in
 export CLOUDFLARE_API_TOKEN=…    # a token holding the permissions below
 ```
 
-No flag takes either one. A missing variable is refused before any request, naming the variable and the permission that verb needs, never a
-value. The account scope needs one account permission per resource type it touches: **Read** for a status run, **Edit** for `--commit`:
+No flag takes it. A missing token is refused before any request, naming the variable and the permission that verb needs, never a value.
+
+**The account is found as wrangler finds it**, so you state it only when the token alone does not settle it. Forge takes the first of:
+
+1. `account_id` in `wrangler.jsonc`, for the environment the verb selects; an `env.<name>` block inherits the top-level one.
+2. `CLOUDFLARE_ACCOUNT_ID`.
+3. The one account the token reaches.
+
+If the token reaches several accounts, or none, the verb refuses and lists the accounts it found. Set `account_id` in `wrangler.jsonc`, or export
+`CLOUDFLARE_ACCOUNT_ID`. Where `CI` or `WORKERS_CI` is set, the list shows each account's id without its name.
+
+**`forge cf sync` reconciles one account per run**, so it refuses environments whose `account_id`s differ from the top level's. State
+`account_id` at the top level, which every environment inherits. Why forge resolves the account this way is [`BUILD_TOOLING.md`][bt-4d] §4d.
+
+The account scope needs one account permission per resource type it touches: **Read** for a status run, **Edit** for `--commit`:
 
 | touching | permission |
 | --- | --- |
@@ -707,7 +720,7 @@ forge cf deploy --check -- -e production   # judges only, deploys nothing
 can be promoted by `wrangler versions deploy`, and a preview runs under the same secrets, so `forge cf upload` and `forge cf preview` check as
 `forge cf deploy` does. Each prints the report `forge cf secret status` would, for the environment `-e`/`--env` or `CLOUDFLARE_ENV` selects,
 else the top-level Worker, before it builds anything ([Before deploying an environment](#before-deploying-an-environment)). It reads
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for that check, and Account → Workers Scripts → Read is enough, so `wrangler login` alone does
+`CLOUDFLARE_API_TOKEN` for that check, and Account → Workers Scripts → Read is enough, so `wrangler login` alone does
 not let you deploy, upload or preview such an app. A Worker that does not exist yet reports its missing slots, and
 `forge cf sync --env X --commit` drafts it. With no secrets declaration, no check runs and no credential is read.
 
@@ -722,8 +735,8 @@ config. It refuses `wrangler.toml` and a `.wrangler/deploy/config.json` redirect
 **The dry run builds the Worker a second time**, so a custom `build.command` runs twice. Set the Workers Builds deploy command to the `deploy`
 script ([`src/tooling/db/README.md`][db-readme]) and the Preview command to `forge cf preview`, which keeps Cloudflare's default preview behavior.
 A team that switched its non-production branches to version uploads sets `forge cf upload` there instead. `forge cf sync --check` fails while
-either dashboard command runs wrangler directly. When your app declares secrets, set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as build
-secrets for preview builds too, since `forge cf preview` and `forge cf upload` run the secrets check.
+either dashboard command runs wrangler directly. When your app declares secrets, set `CLOUDFLARE_API_TOKEN` as a build secret for
+preview builds too, since `forge cf preview` and `forge cf upload` run the secrets check.
 
 **Whether to deny these commands in your `settings.local.json` turns on whether your agent workspace holds a Cloudflare credential**
 ([`BUILD_TOOLING.md`][bt-8b] §8b).

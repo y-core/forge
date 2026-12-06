@@ -841,7 +841,7 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
       argv: ["APP_KEY", "--env", "staging"],
       env: {},
       message:
-        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
     },
   ];
   for (const { case: name, argv, env, app: make, message } of refusals) {
@@ -1209,7 +1209,7 @@ describe("forge cf secret rotate --check", () => {
       argv: ["--check", "APP_KEY", "--env", "staging"],
       env: {},
       message:
-        "Error: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
     },
   ];
   for (const { case: name, argv, env, message } of refusals) {

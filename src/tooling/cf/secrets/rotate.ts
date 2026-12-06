@@ -18,7 +18,7 @@ import {
 import { describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient, CfWorkerBinding, CfWorkerDeployment } from "../api/types";
-import { readCfAuth } from "../auth";
+import { resolveCfAuth } from "../auth";
 import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
@@ -431,7 +431,12 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
   const definition = declaredRoot(name, definitions);
   const target = resolveTarget(loaded.config, flags);
   refuseCommittedProblems(loaded.config, definitions, [name], target, false);
-  const auth = readCfAuth(deps.env ?? process.env, WORKERS_SCRIPTS_EDIT_PERMISSION);
+  const auth = await resolveCfAuth({
+    env: deps.env ?? process.env,
+    scope: WORKERS_SCRIPTS_EDIT_PERMISSION,
+    accountId: target.accountId,
+    fetch: deps.fetch,
+  });
   const client = createCfClient(auth, deps.fetch);
   const state = (await readDeployedOrRefuse(client, auth.accountId, target, [name])).get(name) as DeployedRootState;
   const file = basename(loaded.path);
@@ -513,7 +518,12 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
   if (roots.length === 0) refuse("the secrets declaration holds no key root to check");
   const target = resolveTarget(loaded.config, flags);
   refuseCommittedProblems(loaded.config, definitions, roots, target, true);
-  const auth = readCfAuth(deps.env ?? process.env, WORKERS_SCRIPTS_READ_PERMISSION);
+  const auth = await resolveCfAuth({
+    env: deps.env ?? process.env,
+    scope: WORKERS_SCRIPTS_READ_PERMISSION,
+    accountId: target.accountId,
+    fetch: deps.fetch,
+  });
   const deployed = await readDeployedOrRefuse(createCfClient(auth, deps.fetch), auth.accountId, target, roots);
   const now = deps.now?.() ?? Date.now();
   let overdue = false;

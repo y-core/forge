@@ -23,6 +23,11 @@ export const CF_ENVELOPE = v.object({
   ),
 });
 
+const account = v.object({ id: v.string(), name: v.string() });
+
+// 50 is the most either endpoint returns on one page.
+const ACCOUNT_PAGE = 50;
+
 const kvNamespace = v.object({ id: v.string(), title: v.string() });
 
 const d1Database = v.object({ uuid: v.string(), name: v.string() });
@@ -95,6 +100,8 @@ const BUILD_SETTINGS = "/accounts/{account_id}/builds/workers/{external_script_i
 
 /** Each Cloudflare REST operation forge calls, named and paired with the schema its result must satisfy. @internal */
 export const CF_OPERATIONS = {
+  listAccounts: { name: "GET /accounts", paging: "page", perPage: ACCOUNT_PAGE, idempotent: true, result: v.array(account) },
+  listMemberships: { name: "GET /memberships", paging: "page", perPage: ACCOUNT_PAGE, idempotent: true, result: v.array(v.object({ account })) },
   listKvNamespaces: { name: "GET /accounts/{account_id}/storage/kv/namespaces", paging: "page", result: v.array(kvNamespace) },
   createKvNamespace: { name: "POST /accounts/{account_id}/storage/kv/namespaces", result: kvNamespace },
   listD1Databases: { name: "GET /accounts/{account_id}/d1/database", paging: "page", result: v.array(d1Database) },

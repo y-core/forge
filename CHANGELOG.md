@@ -65,12 +65,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`@y-core/forge/tooling/cf` drops `rulesInSync`; `planZoneRules` returns `desired[].ref` and `adoptable`.** **Migration:** run
   `forge cf sync zone --check` in place of a positional `rulesInSync(desired, remote)` comparison; it fails only on forge's own rules. Before the
   first `--commit` on a production zone, run the dry run and check every foreign rule reads `kept`.
-- **Every `forge cf` and `forge db` verb reads Cloudflare credentials from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` alone, and
+- **Every `forge cf` and `forge db` verb authenticates with `CLOUDFLARE_API_TOKEN` and finds the account as wrangler does, and
   `--account-id` and `--api-token` are removed.** Both are now unknown flags on every verb, `forge cf sync zone`'s `--api-token` included. A
-  missing or empty variable is refused before any request, naming the variable and the token permission that verb needs, never a value.
-  `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`BUILD_TOOLING.md` §4d). **Migration:** a script or Workers Builds command that passes
-  `--account-id` or `--api-token` to `forge cf` or `forge db` fails until it drops both flags and exports the two variables instead; in Workers
-  Builds, set them as build secrets. cornellaw's `cf:*` scripts are such scripts.
+  missing or empty token is refused before any request, naming the variable and the token permission that verb needs, never a value. The
+  account is the wrangler config's `account_id` for the selected environment, inherited by an `env.<name>` block, then `CLOUDFLARE_ACCOUNT_ID`,
+  then the one account the token reaches; a token that reaches several or none is refused, naming both ways to state the account.
+  `forge cf sync` refuses environments whose `account_id`s differ. `--zone-id` and `CLOUDFLARE_ZONE_ID` are unchanged (`BUILD_TOOLING.md` §4d).
+  **Migration:** a script or Workers Builds command that passes `--account-id` or `--api-token` to `forge cf` or `forge db` fails until it drops
+  both flags and exports `CLOUDFLARE_API_TOKEN` instead; in Workers Builds, set it as a build secret. Where the token reaches more than one
+  account, set `account_id` in the wrangler config or export `CLOUDFLARE_ACCOUNT_ID`. cornellaw's `cf:*` scripts are such scripts.
 - **`forge cf sync` reconciles the secrets of each deployed Worker, one wrangler environment at a time.** It compares names only, for every
   environment but `dev`, or for the one a new `--env`/`-e` names. Under `--commit` it generates each missing root slot in memory and writes it to
   Cloudflare, and deletes each deployed secret that no declaration holds, in one bulk write per Worker. It never overwrites a secret and never
@@ -82,8 +85,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `forge-cf-sync-secrets-create-only` is added (`BUILD_TOOLING.md` §4d, `AUTH_MOUNTING.md` §7). **Migration:** run `forge cf sync` without
   `--commit` first, and read every `stale` row: `--commit` deletes a secret set by hand that the declaration does not hold.
 - **`forge cf deploy` refuses while the deployed Worker lacks a declared secret**, `--check` included, whenever the app declares secrets. It
-  prints the `forge cf secret status` report for the environment it deploys, and reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to
-  build it, so `wrangler login` alone no longer deploys such an app. **Migration:** export both variables wherever `forge cf deploy` runs, and
+  prints the `forge cf secret status` report for the environment it deploys, and reads `CLOUDFLARE_API_TOKEN` to build
+  it, so `wrangler login` alone no longer deploys such an app. **Migration:** export `CLOUDFLARE_API_TOKEN` wherever `forge cf deploy` runs, and
   make the Workers Builds deploy command
   `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy -- --env X`, or put its first two steps in front
   of the `deploy` row in `src/tooling/db/README.md` (`src/tooling/cf/README.md` "Before deploying an environment").
@@ -91,7 +94,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   declares secrets, and refuse before wrangler builds or uploads anything. An uploaded version can be promoted by `wrangler versions deploy`, so
   it passes the check deploy would. The target is the environment `-e`/`--env` or `CLOUDFLARE_ENV` selects, else the top-level Worker; with no
   declaration, no check runs and no credential is read. `createUploadCommand` and `createPreviewCommand` take the optional `remote` argument
-  `createDeployCommand` takes. **Migration:** set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Workers Scripts Read) as build secrets
+  `createDeployCommand` takes. **Migration:** set `CLOUDFLARE_API_TOKEN` (Workers Scripts Read) as a build secret
   for the Workers Builds Preview command too (`src/tooling/cf/README.md` "Deploying").
 
 ### Added

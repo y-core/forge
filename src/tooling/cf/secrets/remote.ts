@@ -10,7 +10,7 @@ import { CF_ERROR_CODES, WORKERS_SCRIPTS_READ_PERMISSION, workerScript, workerSe
 import { describeCfFailure } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError, CfClient } from "../api/types";
-import { readCfAuth } from "../auth";
+import { resolveCfAuth } from "../auth";
 import { listDeployments, readDeployment } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
 import type { CfCredentialEnv } from "../types";
@@ -41,6 +41,7 @@ function toTarget(config: WranglerConfig, deployment: ResolvedDeployment): Secre
     prefix: config.env === undefined ? "" : deployment.prefix,
     scriptName: deployment.effective.name ?? config.name,
     compatibilityDate: deployment.effective.compatibility_date,
+    accountId: deployment.effective.account_id,
   };
 }
 
@@ -185,7 +186,12 @@ export async function loadRemoteSecretStatus(input: {
   const target = secretsTargets(input.config, input.env);
   const first = target.ok ? target.data[0] : undefined;
   if (first === undefined) throw new CliError("invalid-args", `\`${input.env}\` is not an environment the wrangler config declares`);
-  const auth = readCfAuth(input.credentials, WORKERS_SCRIPTS_READ_PERMISSION);
+  const auth = await resolveCfAuth({
+    env: input.credentials,
+    scope: WORKERS_SCRIPTS_READ_PERMISSION,
+    accountId: first.accountId,
+    fetch: input.fetch,
+  });
   const client = createCfClient(auth, input.fetch);
   const remote = await readRemoteSecretNames(client, auth.accountId, first.scriptName);
   if (!remote.ok) {

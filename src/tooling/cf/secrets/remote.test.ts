@@ -25,8 +25,14 @@ const { definitions } = defineSecrets({
 });
 
 const BASE = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
-const STAGING: SecretsTarget = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: "2026-01-01" };
-const TOP: SecretsTarget = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined };
+const STAGING: SecretsTarget = {
+  env: "staging",
+  prefix: "env.staging.",
+  scriptName: "app-staging",
+  compatibilityDate: "2026-01-01",
+  accountId: undefined,
+};
+const TOP: SecretsTarget = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
 
 /** One request as the fake Cloudflare saw it: the JSON body parsed, a multipart body as its parts. */
 interface Sent {
@@ -102,10 +108,16 @@ describe("secretsTargets", () => {
   });
 
   it.each([
-    { env: "staging", expected: { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: "2026-01-01" } },
-    { env: "production", expected: { env: "production", prefix: "env.production.", scriptName: "app-live", compatibilityDate: "2026-01-01" } },
-    { env: "dev", expected: { env: "dev", prefix: "env.dev.", scriptName: "app-dev", compatibilityDate: "2026-01-01" } },
-    { env: null, expected: { env: null, prefix: "", scriptName: "app", compatibilityDate: "2026-01-01" } },
+    {
+      env: "staging",
+      expected: { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: "2026-01-01", accountId: undefined },
+    },
+    {
+      env: "production",
+      expected: { env: "production", prefix: "env.production.", scriptName: "app-live", compatibilityDate: "2026-01-01", accountId: undefined },
+    },
+    { env: "dev", expected: { env: "dev", prefix: "env.dev.", scriptName: "app-dev", compatibilityDate: "2026-01-01", accountId: undefined } },
+    { env: null, expected: { env: null, prefix: "", scriptName: "app", compatibilityDate: "2026-01-01", accountId: undefined } },
   ])("addresses the one Worker `$env` names, dev included when named", ({ env, expected }) => {
     expect(secretsTargets(config, env)).toEqual({ ok: true, data: [expected] });
   });
@@ -113,8 +125,20 @@ describe("secretsTargets", () => {
   it("reads an environment the config states no block for under the top level's keys, with no prefix", () => {
     expect(secretsTargets({ name: "app" }, "staging")).toEqual({
       ok: true,
-      data: [{ env: "staging", prefix: "", scriptName: "app-staging", compatibilityDate: undefined }],
+      data: [{ env: "staging", prefix: "", scriptName: "app-staging", compatibilityDate: undefined, accountId: undefined }],
     });
+  });
+
+  it("carries each Worker's account_id, inherited from the top level or stated by its own block", () => {
+    const targets = secretsTargets(
+      { name: "app", account_id: "acct-top", env: { staging: {}, production: { account_id: "acct-own" } } },
+      undefined,
+    );
+    expect(targets.ok && targets.data.map((target) => [target.env, target.accountId])).toEqual([
+      [null, "acct-top"],
+      ["staging", "acct-top"],
+      ["production", "acct-own"],
+    ]);
   });
 
   it("refuses an environment the config does not declare", () => {
@@ -497,10 +521,17 @@ describe("loadRemoteSecretStatus", () => {
   it("refuses unset credentials naming the Workers Scripts Read scope, before any request", async () => {
     const { fetch, sent } = fakeCloudflare();
     const load = loadRemoteSecretStatus({ configPath: app(true), config: CONFIG, env: "staging", fetch, credentials: {} });
-    await expect(load).rejects.toThrow(
-      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set. Export both; the token needs Account → Workers Scripts → Read.",
-    );
+    await expect(load).rejects.toThrow("CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Read.");
     expect(sent).toEqual([]);
+  });
+
+  it("addresses the config's account_id even when CLOUDFLARE_ACCOUNT_ID names another", async () => {
+    const config = { name: "app", account_id: "acct-config", env: { staging: {} } };
+    const { fetch, sent } = fakeCloudflare(() => success([]));
+    await loadRemoteSecretStatus({ configPath: app(true), config, env: "staging", fetch, credentials: READ_CREDENTIALS });
+    expect(sent.map((s) => `${s.method} ${s.url}`)).toEqual([
+      "GET https://api.cloudflare.com/client/v4/accounts/acct-config/workers/scripts/app-staging/secrets",
+    ]);
   });
 
   it("refuses an environment the config does not declare, before any request", async () => {

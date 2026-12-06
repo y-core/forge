@@ -182,6 +182,7 @@ describe("the constant tables", () => {
       auth: [9106, 9107, 9109, 10000],
       workerMissing: [10007],
       versionNotDeployed: [10214, 10215],
+      membershipsInaccessible: [9106, 10000],
     });
   });
 

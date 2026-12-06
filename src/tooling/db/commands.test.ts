@@ -30,8 +30,8 @@ const PREVIOUS = "00000084-0000027b-00004f1d-80dbd1f2b0a54cfd";
 const AFTER_GAP = "that bookmark was read just before the restore, so an undo to it loses any write that landed in between";
 const DB_PATH = "https://api.cloudflare.com/client/v4/accounts/acct/d1/database/0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
-function timeTravelIo(): FakeDbIo {
-  const io = fakeDbIo({});
+function timeTravelIo(env?: Record<string, string>): FakeDbIo {
+  const io = fakeDbIo({}, env === undefined ? {} : { env });
   io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/time_travel/bookmark"), reply: () => cfEnvelope({ bookmark: BOOKMARK }) });
   io.restRules.push({
     match: (url) => new URL(url).pathname.endsWith("/time_travel/restore"),
@@ -177,10 +177,34 @@ describe("forge db bookmark info", () => {
     expect(io.restCalls[0]?.url).toBe(`${DB_PATH}/time_travel/bookmark?timestamp=2026-09-01T00%3A00%3A00.000Z`);
   });
 
-  it("refuses before any request when no credential is set", async () => {
-    const io = fakeDbIo({}, { env: {} });
+  it.each([
+    { case: "the top level's", argv: [], account: "acct-top" },
+    { case: "an --env block's own", argv: ["--env", "staging"], account: "acct-staging" },
+  ])("addresses $case account_id with only the token set, looking nothing up", async ({ argv, account }) => {
+    const root = mkdtempSync(join(tmpdir(), "forge-db-commands-"));
+    roots.push(root);
+    const d1 = [
+      { binding: "DB", database_name: "app-db", database_id: "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a", migrations_dir: "config/db/migrations" },
+    ];
+    const { path, text } = minimalWranglerConfig(root, {
+      account_id: "acct-top",
+      env: { staging: { account_id: "acct-staging", d1_databases: d1 } },
+    });
+    writeFileSync(path, text, "utf-8");
+    const io = timeTravelIo({ CLOUDFLARE_API_TOKEN: "tok" });
+    const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", root, ...argv]);
+    expect([cli.err, io.restCalls.map((call) => call.url)]).toEqual([
+      [],
+      [`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a/time_travel/bookmark`],
+    ]);
+  });
+
+  it("refuses before any request when CLOUDFLARE_API_TOKEN is unset", async () => {
+    const io = fakeDbIo({}, { env: { CLOUDFLARE_ACCOUNT_ID: "acct" } });
     const cli = await runDb(io, ["bookmark", "info", "--target", "remote", "--root", appRoot()]);
-    expect(cli.err.join("\n")).toContain("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
+    expect(cli.err).toEqual([
+      "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → D1 → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+    ]);
     expect(io.restCalls).toEqual([]);
   });
 

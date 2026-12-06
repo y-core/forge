@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import type { StringFlagDef } from "../../cli/types";
 import { resolveColorLevel } from "../../term/capability";
@@ -607,16 +608,17 @@ describe("credentials, from the environment alone", () => {
   type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
   const NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as const;
 
-  function makeProject(): string {
+  function makeProject(config: object): string {
     const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
     roots.push(dir);
-    writeFileSync(join(dir, "wrangler.jsonc"), `{ "name": "proj", "kv_namespaces": [{ "binding": "KV" }] }`, "utf-8");
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(config), "utf-8");
     return join(dir, "wrangler.jsonc");
   }
 
   async function firstRequest(
     env: Partial<Record<(typeof NAMES)[number], string>>,
     flags: Record<string, unknown>,
+    config: object = { name: "proj", kv_namespaces: [{ binding: "KV" }] },
   ): Promise<{ error: unknown; requests: { url: string; authorization: string | null }[] }> {
     const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, env: NAMES.map((name) => process.env[name]) };
     const requests: { url: string; authorization: string | null }[] = [];
@@ -628,7 +630,7 @@ describe("credentials, from the environment alone", () => {
     }) as unknown as typeof globalThis.fetch;
     console.log = () => {};
     try {
-      await cmd.run?.([], { config: makeProject(), resources: ["kv_namespaces"], json: true, ...flags } as Flags);
+      await cmd.run?.([], { config: makeProject(config), resources: ["kv_namespaces"], json: true, ...flags } as Flags);
       return { error: undefined, requests };
     } catch (error) {
       return { error, requests };
@@ -650,11 +652,38 @@ describe("credentials, from the environment alone", () => {
     expect(requests[0]?.authorization).toBe("Bearer env-tok");
   });
 
-  it("refuses before any request when neither variable is set, naming the Workers Scripts Edit scope", async () => {
-    const { error, requests } = await firstRequest({}, {});
+  it("refuses before any request when CLOUDFLARE_API_TOKEN is unset, naming the Workers Scripts Edit scope", async () => {
+    const { error, requests } = await firstRequest({ CLOUDFLARE_ACCOUNT_ID: "env-acct" }, {});
     expect(requests).toEqual([]);
-    expect(String(error)).toContain("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not set.");
-    expect(String(error)).toContain("Account → Workers Scripts → Edit");
+    expect(String(error)).toBe(
+      "CliError: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Workers Scripts → Edit. Make it at https://dash.cloudflare.com/profile/api-tokens",
+    );
+  });
+  const KV = [{ binding: "KV" }];
+  const BOTH = { CLOUDFLARE_ACCOUNT_ID: "env-acct", CLOUDFLARE_API_TOKEN: "env-tok" };
+  const ACCOUNTS = "https://api.cloudflare.com/client/v4/accounts";
+
+  it("addresses the config's account_id over CLOUDFLARE_ACCOUNT_ID", async () => {
+    const { requests } = await firstRequest(BOTH, {}, { name: "proj", account_id: "cfg-acct", kv_namespaces: KV });
+    expect(requests[0]?.url).toStartWith(`${ACCOUNTS}/cfg-acct/`);
+    expect(requests[0]?.authorization).toBe("Bearer env-tok");
+  });
+
+  it("addresses the top level's account_id for every environment that inherits it", async () => {
+    const { error, requests } = await firstRequest(BOTH, {}, { name: "proj", account_id: "acct-top", kv_namespaces: KV, env: { staging: {} } });
+    expect(error instanceof CliError).toBe(false);
+    expect(requests[0]?.url).toStartWith(`${ACCOUNTS}/acct-top/`);
+  });
+
+  it.each([
+    { case: "a run over every environment", flags: {} },
+    { case: "a run over env.staging alone, which still reconciles the top level's bindings", flags: { env: "staging" } },
+  ])("refuses an env.staging account_id differing from the top level's before any request — $case", async ({ flags }) => {
+    const config = { name: "proj", account_id: "acct-top", kv_namespaces: KV, env: { staging: { account_id: "acct-staging" } } };
+    const { error, requests } = await firstRequest(BOTH, flags, config);
+    expect(requests).toEqual([]);
+    expect(error instanceof CliError && error.kind).toBe("invalid-args");
+    expect(String(error)).toContain("env.staging");
   });
 });
 

@@ -8,7 +8,7 @@ import { readSecretInput } from "../../cli/secret-input";
 import type { CliContext } from "../../cli/types";
 import { createCfClient } from "../api/client";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
-import { readCfAuth } from "../auth";
+import { resolveCfAuth } from "../auth";
 import { locateWorkerConfig } from "../dev/deploy";
 import type { CfAuth } from "../types";
 import { loadSecretDeclaration } from "./declaration";
@@ -74,11 +74,17 @@ function refuseProblems(problems: readonly LocalSecretsProblem[], appDir: string
   return refuse(`nothing was written: ${problems.map((problem) => describeLocalSecretsProblem(problem, appDir)).join("; ")}`);
 }
 
-function resolveTarget(config: Parameters<typeof secretsTargets>[0], env: string | undefined, credentials: SecretCommandDeps["env"]): SetTarget {
+async function resolveTarget(config: Parameters<typeof secretsTargets>[0], env: string | undefined, deps: SecretCommandDeps): Promise<SetTarget> {
   const targets = secretsTargets(config, env ?? null);
   const target = targets.ok ? targets.data[0] : undefined;
   if (target === undefined) refuse(`\`${env}\` is not an environment the wrangler config declares`);
-  return { kind: "remote", target, auth: readCfAuth(credentials ?? process.env, WORKERS_SCRIPTS_EDIT_PERMISSION) };
+  const auth = await resolveCfAuth({
+    env: deps.env ?? process.env,
+    scope: WORKERS_SCRIPTS_EDIT_PERMISSION,
+    accountId: target.accountId,
+    fetch: deps.fetch,
+  });
+  return { kind: "remote", target, auth };
 }
 
 async function refuseUnusable(
@@ -142,7 +148,7 @@ export async function runSecretSet(
   const configPath = resolve(root, located.file);
   const definitions = await loadDefinitions(configPath, flags.secrets);
   const definition = providedDefinition(name, definitions);
-  const target: SetTarget = remote ? resolveTarget(located.config, flags.env, credentials) : { kind: "local" };
+  const target: SetTarget = remote ? await resolveTarget(located.config, flags.env, deps) : { kind: "local" };
   const where = target.kind === "local" ? basename(dirname(configPath)) : target.target.scriptName;
   const value = await readSecretInput({
     prompt: `${name} for ${where} (not echoed): `,

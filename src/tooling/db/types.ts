@@ -104,7 +104,7 @@ export interface Home {
   readonly env: string | null;
   /** The UUID the D1 REST API addresses a deployed place by; null off Cloudflare. */
   readonly databaseId: string | null;
-  /** What the D1 REST API is called with, from `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`; null off Cloudflare. */
+  /** What the D1 REST API is called with, as `resolveCfAuth` resolved it; null off Cloudflare. */
   readonly auth: CfAuth | null;
   /** True when the config was generated for this run and may be deleted after it. */
   readonly synthesized: boolean;
