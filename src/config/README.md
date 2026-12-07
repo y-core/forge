@@ -300,6 +300,9 @@ export default {
 } satisfies SecretFixtures<typeof secrets.definitions>;
 ```
 
+The fixture keeps Cloudflare's always-passes Turnstile testing secret, and you set the same value locally with `forge cf secret set`, which
+accepts it despite the fixture ([`src/auth/README.md`][auth-turnstile]).
+
 Check each value against its validator in a test. `checkSecretFixtures` names each name that fails, never its value:
 
 ```ts
@@ -408,6 +411,7 @@ isolate, not as long as a request.
 - [`docs/BUILD_TOOLING.md`][bt-9] §9 — the two layers, how a store resolves, and when a group is required
 
 [app-readme]: ../app/README.md
+[auth-turnstile]: ../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [bt-2g]: ../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
 [bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [bt-9]: ../../docs/BUILD_TOOLING.md#9-environment-configuration-in-two-layers

@@ -885,6 +885,31 @@ describe("createDevCommand — .forge/settings.json", () => {
     ]);
   });
 
+  it("passes a dev section's origin as SITE_ORIGIN while serving on its own ip and port", async () => {
+    const root = plainApp();
+    settings(root, { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
+    const { exits } = await runDev([], root);
+    const args = spawned().args;
+    expect([exits, args.filter((arg) => /^--(ip|port|var)=/.test(arg)), spawned().opts.env.SITE_ORIGIN]).toEqual([
+      [],
+      ["--ip=0.0.0.0", "--port=9001", "--var=SITE_ORIGIN:https://app.devbox.test"],
+      "https://app.devbox.test",
+    ]);
+  });
+
+  it("refuses an origin that is not https, spawning nothing", async () => {
+    const root = plainApp();
+    settings(root, { dev: { origin: "http://app.devbox.test" } });
+    const run = await runDev([], root);
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      [
+        "Error: `.forge/settings.json` holds settings forge cf dev cannot use:\n  `dev.origin` must be an https origin, with no path, query, fragment or userinfo\nfix them, or delete the file to serve forge's defaults",
+      ],
+      0,
+    ]);
+  });
+
   it("leaves --tests at its defaults under a dev section, and a plain run at its defaults under a tests section", async () => {
     const root = plainApp();
     settings(root, { dev: { port: 9001, liveReload: false } });
@@ -935,7 +960,7 @@ describe("createDevCommand — .forge/settings.json", () => {
   });
 
   const owned = (section: string, names: string): string =>
-    `Error: \`.forge/settings.json\` \`${section}.vars\` names ${names}, which forge cf dev sets itself: SITE_ORIGIN to the served origin, and each secret, slot and selector from the secrets declaration and the wrangler config`;
+    `Error: \`.forge/settings.json\` \`${section}.vars\` names ${names}, which forge cf dev sets itself: SITE_ORIGIN to the profile's origin, and each secret, slot and selector from the secrets declaration and the wrangler config`;
   const invalid = (issue: string): string =>
     `Error: \`.forge/settings.json\` holds settings forge cf dev cannot use:\n  ${issue}\nfix them, or delete the file to serve forge's defaults`;
 

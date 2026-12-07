@@ -1,4 +1,6 @@
 import type { Colorize } from "../term/types";
+import { SYNC_KINDS } from "./kinds/kinds";
+import type { SyncKey } from "./kinds/types";
 
 /** Cloudflare API credentials, always supplied from the environment or from flags. */
 export interface CfAuth {
@@ -17,32 +19,10 @@ export interface CfAuthRequest {
   readonly fetch?: typeof globalThis.fetch | undefined;
 }
 
-/** Every resource type the tool knows how to report on, and the source `ResourceType` is derived from. */
-export const RESOURCE_TYPES = [
-  "kv_namespaces",
-  "d1_databases",
-  "r2_buckets",
-  "queues",
-  "vars",
-  "secrets",
-  "build_vars",
-  "build_commands",
-  "ratelimits",
-  "durable_objects",
-  "hyperdrive",
-  "vectorize",
-  "ai",
-  "browser",
-  "analytics_engine_datasets",
-  "services",
-  "send_email",
-  "dispatch_namespaces",
-  "mtls_certificates",
-  "workflows",
-  "pipelines",
-] as const;
+/** Every resource type `forge cf sync` reconciles, in sync order: the keys of the `RESOURCE_KINDS` rows with a sync part (`kinds/kinds.ts`). */
+export const RESOURCE_TYPES: readonly ResourceType[] = SYNC_KINDS.map((kind) => kind.key);
 
-export type ResourceType = (typeof RESOURCE_TYPES)[number];
+export type ResourceType = SyncKey;
 
 /** A package.json's scripts, by name. @public */
 export type PackageScripts = Readonly<Record<string, string>>;
@@ -50,8 +30,8 @@ export type PackageScripts = Readonly<Record<string, string>>;
 /** The Workers Builds scope a deploy command runs in, which decides the forge verb it shall run. @public */
 export type DeployScope = "production" | "preview";
 
-/** A forge verb that uploads a Worker: `forge cf deploy`, `forge cf upload` or `forge cf preview`. @public */
-export type ForgeDeployVerb = "deploy" | "upload" | "preview";
+/** A forge verb that uploads a Worker: `forge cf deploy`, `forge cf upload`, `forge cf preview` or `forge cf apply`. @public */
+export type ForgeDeployVerb = "deploy" | "upload" | "preview" | "apply";
 
 /** A forge deploy verb as a segment runs it: the verb, its command's words and the arguments the shell hands it. @internal */
 export interface ForgeDeployRun {
@@ -80,6 +60,8 @@ export type SyncAction =
   | "drift"
   | "would-create"
   | "created"
+  | "would-adopt"
+  | "adopted"
   | "updated"
   | "remote-only"
   | "unavailable"
@@ -98,6 +80,8 @@ export const ACTION_LABELS: Record<SyncAction, string> = {
   drift: "drift",
   "would-create": "create on --commit",
   created: "created",
+  "would-adopt": "adopt on --commit --adopt",
+  adopted: "adopted",
   updated: "updated",
   "remote-only": "remote only",
   unavailable: "unavailable",
@@ -146,6 +130,10 @@ export interface SyncConfig {
   resources?: ResourceType[] | undefined;
   prefix?: PrefixStrategy | undefined;
   dryRun?: boolean | undefined;
+  adopt?: boolean | undefined;
+  pruneResources?: readonly string[] | undefined;
+  pruneData?: boolean | undefined;
+  processEnv?: CfCredentialEnv | undefined;
 }
 
 export interface KvNamespaceConfig {
@@ -170,6 +158,7 @@ export interface D1DatabaseConfig {
 export interface R2BucketConfig {
   binding: string;
   bucket_name?: string;
+  preview_bucket_name?: string;
 }
 
 export interface QueueProducerConfig {
@@ -244,7 +233,8 @@ export interface WorkflowConfig {
 
 export interface PipelineConfig {
   binding: string;
-  pipeline: string;
+  stream?: string;
+  pipeline?: string;
 }
 
 export interface WranglerAssetsConfig {
@@ -254,6 +244,8 @@ export interface WranglerAssetsConfig {
   run_worker_first?: boolean | string[];
   [key: string]: unknown;
 }
+
+export type WranglerRoute = string | { pattern: string; zone_id?: string; zone_name?: string; custom_domain?: boolean };
 
 /** The keys one deployment block states, read alike from the top level and from each `env.<name>`. */
 export interface WranglerEnvironmentConfig {
@@ -265,9 +257,12 @@ export interface WranglerEnvironmentConfig {
   assets?: WranglerAssetsConfig;
   workers_dev?: boolean;
   preview_urls?: boolean;
-  routes?: unknown[];
-  route?: unknown;
+  routes?: WranglerRoute[];
+  route?: WranglerRoute;
   d1_databases?: D1DatabaseConfig[];
+  kv_namespaces?: KvNamespaceConfig[];
+  r2_buckets?: R2BucketConfig[];
+  queues?: { producers?: QueueProducerConfig[]; consumers?: QueueConsumerConfig[] };
   secrets?: { required?: string[] };
   [key: string]: unknown;
 }
@@ -277,9 +272,6 @@ export interface WranglerConfig extends WranglerEnvironmentConfig {
   pages_build_output_dir?: string;
   env?: Record<string, WranglerEnvironmentConfig>;
   vars?: Record<string, string>;
-  kv_namespaces?: KvNamespaceConfig[];
-  r2_buckets?: R2BucketConfig[];
-  queues?: { producers?: QueueProducerConfig[]; consumers?: QueueConsumerConfig[] };
   ratelimits?: RateLimitConfig[];
   durable_objects?: { bindings?: DurableObjectConfig[] };
   hyperdrive?: HyperdriveConfig[];

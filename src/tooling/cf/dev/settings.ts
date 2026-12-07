@@ -22,6 +22,13 @@ const DEFAULTS: Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars"
   tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true },
 };
 
+/** Whether `value` is an https origin: no userinfo, path other than `/`, query or fragment. */
+function isHttpsOrigin(value: string): boolean {
+  if (/[?#]/.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === `${LOCAL_PROTOCOL}:` && url.username === "" && url.password === "" && url.pathname === "/";
+}
+
 function pathSegments(path: string): string[] {
   return normalize(path)
     .split(/[\\/]/)
@@ -60,6 +67,13 @@ const SectionSchema = notArray(
     persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
     with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
     vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string()))),
+    origin: v.optional(
+      v.pipe(
+        v.string(),
+        v.check(isHttpsOrigin),
+        v.transform((origin) => new URL(origin).origin),
+      ),
+    ),
   }),
 );
 
@@ -75,6 +89,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   persistTo: "must be a relative path inside `.wrangler/`",
   with: "must be a list of paths to wrangler configs",
   vars: "must be an object of var names to string values",
+  origin: "must be an https origin, with no path, query, fragment or userinfo",
 };
 
 function describeIssue(issue: v.BaseIssue<unknown>): string {
@@ -122,7 +137,7 @@ export function describeDevSettingsProblem(problem: DevSettingsProblem): string 
   ].join("\n");
 }
 
-/** The profile `forge cf dev` serves: forge's defaults for `name`, overridden key by key by that section of the settings. @internal */
+/** The profile `forge cf dev` serves: forge's defaults for `name`, overridden key by key by that section of the settings; `origin` defaults to the served `https://ip:port`. @internal */
 export function buildDevProfile(name: DevProfileName, settings: DevSettings): DevProfile {
   const section = settings[name] ?? {};
   const base = DEFAULTS[name];
@@ -139,6 +154,6 @@ export function buildDevProfile(name: DevProfileName, settings: DevSettings): De
     clearState: base.clearState,
     with: section.with ?? [],
     vars: section.vars ?? {},
-    origin: `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
+    origin: section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
   };
 }

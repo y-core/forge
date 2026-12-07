@@ -6,7 +6,7 @@ import type { CfApiError } from "../../api/types";
 import { CfApiClientError } from "../../api/types";
 import type { WranglerConfig } from "../../types";
 import { createProvisionedHandler } from "./provisioned";
-import type { ProvisionSpec, RemoteResource } from "./types";
+import type { OrphanContext, ProvisionSpec, RemoteResource } from "./types";
 import type { HandlerContext } from "./types";
 
 interface Local {
@@ -31,20 +31,30 @@ interface SpecOptions {
   create?: Result<RemoteResource, CfApiClientError>;
   withLocalId?: boolean;
   withLocalName?: boolean;
+  hasWritableId?: boolean;
+  destroysData?: boolean;
+  remove?: Result<unknown, CfApiClientError>;
+  guard?: Result<string | undefined, CfApiClientError>;
 }
 
 interface Harness {
   handler: ReturnType<typeof createProvisionedHandler<Local>>;
   created: string[];
   listedAccounts: string[];
+  removed: RemoteResource[];
+  guarded: string[];
 }
 
 function harness(options: SpecOptions = {}): Harness {
   const created: string[] = [];
   const listedAccounts: string[] = [];
+  const removed: RemoteResource[] = [];
+  const guarded: string[] = [];
+  const guard = options.guard;
   const spec: ProvisionSpec<Local> = {
     type: "kv_namespaces",
     displayName: "KV namespaces",
+    permission: { name: "Workers KV Storage", grants: "Read to report, Edit to create or prune" },
     extract: (config: WranglerConfig) => (config.kv_namespaces ?? []) as Local[],
     list: (_client, accountId) => {
       listedAccounts.push(accountId);
@@ -56,10 +66,27 @@ function harness(options: SpecOptions = {}): Harness {
     },
     naming: (prefix, binding) => (prefix ? `${prefix}_${binding}` : binding),
     writeback: (entry, remote, name) => ({ ...entry, id: remote.id, name }),
+    hasWritableId: options.hasWritableId ?? true,
+    destroysData: options.destroysData ?? false,
+    nameHead: (prefix) => `${prefix}_`,
+    declared: (block) =>
+      ((block.kv_namespaces ?? []) as Local[]).flatMap((e) => [e.id, e.name ?? e.binding]).filter((value): value is string => value !== undefined),
+    remove: (_client, _accountId, remote) => {
+      removed.push(remote);
+      return Promise.resolve(options.remove ?? ok(null));
+    },
+    ...(guard === undefined
+      ? {}
+      : {
+          guardDelete: (_client: unknown, _accountId: string, remote: RemoteResource) => {
+            guarded.push(remote.name);
+            return Promise.resolve(guard);
+          },
+        }),
     ...(options.withLocalId === false ? {} : { localId: (entry: Local) => entry.id }),
     ...(options.withLocalName ? { localName: (entry: Local) => entry.name } : {}),
   };
-  return { handler: createProvisionedHandler(spec), created, listedAccounts };
+  return { handler: createProvisionedHandler(spec), created, listedAccounts, removed, guarded };
 }
 
 describe("createProvisionedHandler — the spec's own fields", () => {
@@ -113,7 +140,7 @@ describe("createProvisionedHandler — the list fails", () => {
         binding: "CACHE",
         remoteName: undefined,
         action: "unavailable",
-        detail: "worker script · worker script not found: my-worker",
+        detail: "KV namespaces · not found on this account",
       },
     ]);
   });
@@ -185,7 +212,7 @@ describe("createProvisionedHandler — matched by name", () => {
   });
 
   it("falls back to the remote name as the id when the resource has none", async () => {
-    const { handler } = harness({ list: ok([{ name: "assets" }]), withLocalId: false, withLocalName: true });
+    const { handler } = harness({ list: ok([{ name: "assets" }]), withLocalId: false, withLocalName: true, hasWritableId: false });
     const res = await handler.reconcile([{ binding: "BUCKET", name: "assets" }], ctx({ prefix: "PROJ" }));
     expect([res.results[0]?.action, res.results[0]?.remoteId]).toEqual(["in-sync", "assets"]);
   });
@@ -198,7 +225,7 @@ describe("createProvisionedHandler — matched by name", () => {
   });
 
   it("lets an explicit config name win over the computed one", async () => {
-    const { handler, created } = harness({ list: ok([{ id: "ns-1", name: "chosen-by-hand" }]), withLocalName: true });
+    const { handler, created } = harness({ list: ok([{ id: "ns-1", name: "chosen-by-hand" }]), withLocalName: true, hasWritableId: false });
     const res = await handler.reconcile([{ binding: "CACHE", name: "chosen-by-hand" }], ctx({ prefix: "PROJ" }));
     expect([res.results[0]?.action, res.results[0]?.remoteName]).toEqual(["in-sync", "chosen-by-hand"]);
     expect(created).toEqual([]);
@@ -271,7 +298,7 @@ describe("createProvisionedHandler — creation", () => {
     const res = await handler.reconcile([{ binding: "CACHE" }], ctx());
 
     expect(res.results).toEqual([
-      { resourceType: "kv_namespaces", binding: "CACHE", remoteName: "CACHE", action: "error", detail: "worker script · already exists" },
+      { resourceType: "kv_namespaces", binding: "CACHE", remoteName: "CACHE", action: "error", detail: "KV namespaces · already exists" },
     ]);
     expect(res.entries).toEqual([{ binding: "CACHE" }]);
   });
@@ -307,5 +334,344 @@ describe("createProvisionedHandler — several entries at once", () => {
       ["C", "created"],
     ]);
     expect(created).toEqual(["C"]);
+  });
+});
+
+describe("createProvisionedHandler — a name match is adopted only when the project name derives it", () => {
+  const FOREIGN = "OTHER_CACHE is not PROJ_CACHE, the name the project name derives, so it may be another project's; --commit --adopt binds it";
+  const foreign = () => harness({ list: ok([{ id: "ns-9", name: "OTHER_CACHE" }]) });
+
+  it("keeps a computed name equal to the derived form in sync, writing its id back", async () => {
+    const { handler, created } = harness({ list: ok([{ id: "ns-1", name: "PROJ_CACHE" }]) });
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "PROJ", projectPrefix: "PROJ" }));
+    expect([res.results[0]?.action, res.entries, created]).toEqual(["in-sync", [{ binding: "CACHE", id: "ns-1", name: "PROJ_CACHE" }], []]);
+  });
+
+  it("reports a foreign computed name as would-adopt on a dry run, leaving the entry untouched", async () => {
+    const { handler, created } = foreign();
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ", dryRun: true }));
+    expect(res.results).toEqual([
+      {
+        resourceType: "kv_namespaces",
+        binding: "CACHE",
+        local: true,
+        remoteName: "OTHER_CACHE",
+        action: "would-adopt",
+        remote: true,
+        remoteId: "ns-9",
+        detail: FOREIGN,
+      },
+    ]);
+    expect([res.entries, created]).toEqual([[{ binding: "CACHE" }], []]);
+  });
+
+  it("never falls through to a create under --commit without --adopt", async () => {
+    const { handler, created } = foreign();
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ" }));
+    expect([res.results[0]?.action, res.entries, created]).toEqual(["would-adopt", [{ binding: "CACHE" }], []]);
+  });
+
+  it("adopts a foreign name under --commit --adopt, writing the remote id back", async () => {
+    const { handler, created } = foreign();
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ", adopt: true }));
+    expect([res.results[0]?.action, res.entries[0]?.id, created]).toEqual(["adopted", "ns-9", []]);
+  });
+
+  it("still reads would-adopt on a dry run that names --adopt, since a dry run never writes", async () => {
+    const { handler } = foreign();
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ", adopt: true, dryRun: true }));
+    expect([res.results[0]?.action, res.entries]).toEqual(["would-adopt", [{ binding: "CACHE" }]]);
+  });
+
+  it("binds an explicit name with no flag where the name is the identity", async () => {
+    const { handler } = harness({ list: ok([{ name: "hand-made" }]), withLocalId: false, withLocalName: true, hasWritableId: false });
+    const res = await handler.reconcile([{ binding: "CACHE", name: "hand-made" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ" }));
+    expect(res.results[0]?.action).toBe("in-sync");
+  });
+
+  it("asks for --adopt on a computed name under --no-prefix where the name is the identity", async () => {
+    const { handler } = harness({ list: ok([{ name: "CACHE" }]), withLocalId: false, hasWritableId: false });
+    const dry = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "", projectPrefix: "PROJ" }));
+    const adopted = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "", projectPrefix: "PROJ", adopt: true }));
+    expect([dry.results[0]?.action, adopted.results[0]?.action]).toEqual(["would-adopt", "adopted"]);
+  });
+
+  it("binds an explicit name equal to the derived form with no flag, even where the id is writable", async () => {
+    const { handler } = harness({ list: ok([{ id: "ns-1", name: "PROJ_CACHE" }]), withLocalName: true });
+    const res = await handler.reconcile([{ binding: "CACHE", name: "PROJ_CACHE" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ" }));
+    expect(res.results[0]?.action).toBe("in-sync");
+  });
+
+  it("names a stale id after the foreign-name reason", async () => {
+    const { handler } = foreign();
+    const res = await handler.reconcile([{ binding: "CACHE", id: "ns-gone" }], ctx({ prefix: "OTHER", projectPrefix: "PROJ" }));
+    expect(res.results[0]?.detail).toBe(`${FOREIGN}; local id ns-gone not found on this account`);
+  });
+
+  it("takes the run's prefix as the project's when the context carries no projectPrefix", async () => {
+    const { handler } = harness({ list: ok([{ id: "ns-1", name: "PROJ_CACHE" }]) });
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "PROJ" }));
+    expect(res.results[0]?.action).toBe("in-sync");
+  });
+
+  it("binds a computed name with no flag when a custom prefix equals the project's", async () => {
+    const { handler } = harness({ list: ok([{ name: "SHOP_CACHE" }]), withLocalId: false, hasWritableId: false });
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ prefix: "SHOP", projectPrefix: "SHOP" }));
+    expect(res.results[0]?.action).toBe("in-sync");
+  });
+});
+
+interface OrphanOptions {
+  prune?: string[];
+  pruneData?: boolean;
+  sandboxed?: boolean;
+  scripts?: Result<readonly string[], CfApiClientError>;
+}
+
+/** A run under the `shop` project's own prefix, counting how often the account's Worker scripts are listed. */
+function orphanCtx(options: OrphanOptions = {}, overrides: Partial<HandlerContext> = {}) {
+  const scriptCalls = { count: 0 };
+  const orphans: OrphanContext = { prune: options.prune ?? [], pruneData: options.pruneData ?? false, sandboxed: options.sandboxed ?? false };
+  const workerScripts = () => {
+    scriptCalls.count += 1;
+    const scripts = options.scripts ?? ok(["shop"]);
+    return Promise.resolve(scripts.ok ? ok(scripts.data.map((id) => ({ id, tag: `tag-${id}` }))) : scripts);
+  };
+  return { context: ctx({ prefix: "SHOP", projectPrefix: "SHOP", scriptName: "shop", orphans, workerScripts, ...overrides }), scriptCalls };
+}
+
+const shopConfig = (block: Partial<WranglerConfig> = {}): WranglerConfig => ({ name: "shop", ...block });
+
+const OLD = ok([{ id: "ns-old", name: "SHOP_OLD" }]);
+
+describe("createProvisionedHandler — orphans", () => {
+  it("reports an undeclared name carrying the prefix as remote-only, naming the flag that deletes it", async () => {
+    const { handler } = harness({ list: OLD });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
+    expect(res.results).toEqual([
+      {
+        resourceType: "kv_namespaces",
+        binding: "SHOP_OLD",
+        remoteName: "SHOP_OLD",
+        remoteId: "ns-old",
+        local: false,
+        remote: true,
+        action: "remote-only",
+        detail: "no deployment declares it; kept: name it with --prune-resource SHOP_OLD to delete it",
+      },
+    ]);
+  });
+
+  it("names --prune-data in the remote-only detail of a resource whose delete destroys data", async () => {
+    const { handler } = harness({ list: OLD, destroysData: true });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
+    expect(res.results[0]?.detail).toBe("no deployment declares it; kept: name it with --prune-resource SHOP_OLD --prune-data to delete it");
+  });
+
+  it("reports no name without the prefix, and lists no Worker script for them", async () => {
+    const { handler } = harness({
+      list: ok([
+        { id: "a", name: "OTHER_CACHE" },
+        { id: "b", name: "CACHE" },
+      ]),
+    });
+    const { context, scriptCalls } = orphanCtx();
+    const res = await handler.reconcileConfig(shopConfig(), context);
+    expect([res.results, scriptCalls.count]).toEqual([[], 0]);
+  });
+
+  it("reports no name the top level declares, by name or by id", async () => {
+    const { handler } = harness({
+      list: ok([
+        { id: "ns-a", name: "SHOP_A" },
+        { id: "ns-b", name: "SHOP_B" },
+      ]),
+    });
+    const config = shopConfig({ kv_namespaces: [{ binding: "SHOP_A" }, { binding: "Y", id: "ns-b" }] });
+    const res = await handler.reconcileConfig(config, orphanCtx().context);
+    expect(res.results).toEqual([]);
+  });
+
+  it.each([
+    { case: "by id", entry: { binding: "S", id: "ns-st" } },
+    { case: "by name", entry: { binding: "SHOP_STAGE" } },
+  ])("reports no name only an env block declares — $case", async ({ entry }) => {
+    const { handler } = harness({ list: ok([{ id: "ns-st", name: "SHOP_STAGE" }]) });
+    const res = await handler.reconcileConfig(shopConfig({ env: { staging: { kv_namespaces: [entry] } } }), orphanCtx().context);
+    expect(res.results).toEqual([]);
+  });
+
+  it("deletes an orphan --prune-resource names under --commit", async () => {
+    const { handler, removed } = harness({ list: OLD });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }).context);
+    expect(removed).toEqual([{ id: "ns-old", name: "SHOP_OLD" }]);
+    expect(res.results.map((r) => [r.action, r.remote, r.detail])).toEqual([
+      ["deleted", false, "no deployment declares it; deleted as --prune-resource named it"],
+    ]);
+  });
+
+  it("reports would-delete on a dry run and deletes nothing", async () => {
+    const { handler, removed } = harness({ list: OLD });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }, { dryRun: true }).context);
+    expect([res.results.map((r) => [r.action, r.detail]), removed]).toEqual([
+      [["would-delete", "no deployment declares it; --commit deletes it, as --prune-resource names it"]],
+      [],
+    ]);
+  });
+
+  it.each([{ dryRun: true }, { dryRun: false }])("refuses a data-destroying delete without --prune-data — dryRun $dryRun", async ({ dryRun }) => {
+    const { handler, removed } = harness({ list: OLD, destroysData: true });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }, { dryRun }).context);
+    expect([res.results.map((r) => [r.action, r.detail]), removed]).toEqual([
+      [["refused", "deleting it destroys the data in it; add --prune-data to delete it"]],
+      [],
+    ]);
+  });
+
+  it("refuses a data-destroying delete in a workspace, sending neither the guard nor the delete", async () => {
+    const { handler, removed, guarded } = harness({ list: OLD, destroysData: true, guard: ok(undefined) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"], pruneData: true, sandboxed: true }).context);
+    expect([res.results.map((r) => [r.action, r.detail]), guarded, removed]).toEqual([
+      [["refused", "deleting it destroys the data in it, which is done on the host, never in a workspace (IS_SANDBOX=1); nothing was sent"]],
+      [],
+      [],
+    ]);
+  });
+
+  it("still shows would-delete for a data-destroying delete on a dry run in a workspace", async () => {
+    const { handler } = harness({ list: OLD, destroysData: true });
+    const options = { prune: ["SHOP_OLD"], pruneData: true, sandboxed: true };
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options, { dryRun: true }).context);
+    expect(res.results.map((r) => r.action)).toEqual(["would-delete"]);
+  });
+
+  it("deletes a resource whose delete destroys no data, in a workspace too", async () => {
+    const { handler, removed } = harness({ list: OLD });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"], sandboxed: true }).context);
+    expect([res.results.map((r) => r.action), removed.length]).toEqual([["deleted"], 1]);
+  });
+
+  it("leaves a name to another Worker whose longer prefix also matches it", async () => {
+    const { handler } = harness({
+      list: ok([
+        { id: "ns-a", name: "SHOP_ADMIN_CACHE" },
+        { id: "ns-c", name: "SHOP_CACHE" },
+      ]),
+    });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ scripts: ok(["shop", "shop-admin"]) }).context);
+    expect(res.results.map((r) => r.binding)).toEqual(["SHOP_CACHE"]);
+  });
+
+  it("claims a name under one of this config's own environment Workers", async () => {
+    const { handler } = harness({ list: ok([{ id: "ns-x", name: "SHOP_STAGING_X" }]) });
+    const config = shopConfig({ env: { staging: {} } });
+    const res = await handler.reconcileConfig(config, orphanCtx({ scripts: ok(["shop", "shop-staging"]) }).context);
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["SHOP_STAGING_X", "remote-only"]]);
+  });
+
+  it("reports nothing under --no-prefix and says why, listing nothing", async () => {
+    const { handler, listedAccounts } = harness({ list: OLD });
+    const { context, scriptCalls } = orphanCtx({}, { prefix: "" });
+    const res = await handler.reconcileConfig(shopConfig(), context);
+    expect(res).toEqual({
+      config: shopConfig(),
+      results: [],
+      notes: ["--no-prefix: no name proves a resource is this project's, so no orphan is reported"],
+    });
+    expect([listedAccounts, scriptCalls.count]).toEqual([[], 0]);
+  });
+
+  it("follows --prefix X for ownership", async () => {
+    const { handler } = harness({
+      list: ok([
+        { id: "ns-x", name: "X_OLD" },
+        { id: "ns-s", name: "SHOP_OLD" },
+      ]),
+    });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({}, { prefix: "X" }).context);
+    expect(res.results.map((r) => r.binding)).toEqual(["X_OLD"]);
+  });
+
+  it("lists the account once across reconcile and the orphan pass", async () => {
+    const { handler, listedAccounts } = harness({ list: OLD });
+    const { context } = orphanCtx({}, { dryRun: true });
+    await handler.reconcile([{ binding: "CACHE" }], context);
+    await handler.reconcileConfig(shopConfig(), context);
+    expect(listedAccounts).toHaveLength(1);
+  });
+
+  it("reports no orphan when the Worker scripts cannot be listed, and notes why", async () => {
+    const { handler } = harness({ list: OLD });
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ scripts: err(error) }).context);
+    expect(res.results).toEqual([]);
+    expect(res.notes).toHaveLength(1);
+    expect(res.notes?.[0]).toStartWith("KV namespaces: orphans not reported —");
+  });
+
+  it("notes a failed listing when nothing at the top level already reported it", async () => {
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
+    const { handler } = harness({ list: err(error) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
+    expect([res.results, res.notes?.length]).toEqual([[], 1]);
+    expect(res.notes?.[0]).toStartWith("KV namespaces: orphans not checked —");
+  });
+
+  it("notes a not-found listing against the list's own surface, never the Worker script", async () => {
+    const error = new CfApiClientError("api", "Could not route", { statusCode: 404, cfErrors: cf(7003) });
+    const { handler } = harness({ list: err(error) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx().context);
+    expect(res.notes).toEqual(["KV namespaces: orphans not checked — not found on this account"]);
+    expect(res.notes?.[0]).not.toContain("worker script not found");
+    expect(res.notes?.[0]).not.toContain("shop");
+  });
+
+  it("adds no note for a failed listing whose top-level rows already carry it", async () => {
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
+    const { handler } = harness({ list: err(error) });
+    const res = await handler.reconcileConfig(shopConfig({ kv_namespaces: [{ binding: "CACHE" }] }), orphanCtx().context);
+    expect([res.results, res.notes]).toEqual([[], undefined]);
+  });
+
+  it("reports a refused delete as a failure row", async () => {
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
+    const { handler } = harness({ list: OLD, remove: err(error) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx({ prune: ["SHOP_OLD"] }).context);
+    expect(res.results.map((r) => [r.action, r.binding, r.remoteName])).toEqual([["error", "SHOP_OLD", "SHOP_OLD"]]);
+  });
+
+  it("runs no orphan pass when the context carries no orphan inputs", async () => {
+    const { handler, listedAccounts } = harness({ list: OLD });
+    const res = await handler.reconcileConfig(shopConfig(), ctx({ prefix: "SHOP" }));
+    expect([res, listedAccounts]).toEqual([{ config: shopConfig(), results: [] }, []]);
+  });
+});
+
+describe("createProvisionedHandler — the guard before a delete", () => {
+  const options = { prune: ["SHOP_OLD"], pruneData: true };
+
+  it("refuses the delete with the guard's reason", async () => {
+    const { handler, guarded, removed } = harness({ list: OLD, destroysData: true, guard: ok("not empty") });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
+    expect([res.results.map((r) => [r.action, r.detail]), guarded, removed]).toEqual([[["refused", "not empty"]], ["SHOP_OLD"], []]);
+  });
+
+  it("deletes once the guard passes", async () => {
+    const { handler, removed } = harness({ list: OLD, destroysData: true, guard: ok(undefined) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
+    expect([res.results.map((r) => r.action), removed.map((r) => r.name)]).toEqual([["deleted"], ["SHOP_OLD"]]);
+  });
+
+  it("reports a guard that could not read as a failure row, and deletes nothing", async () => {
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(1) });
+    const { handler, removed } = harness({ list: OLD, destroysData: true, guard: err(error) });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options).context);
+    expect([res.results.map((r) => r.action), removed]).toEqual([["error"], []]);
+  });
+
+  it("runs no guard on a dry run", async () => {
+    const { handler, guarded } = harness({ list: OLD, destroysData: true, guard: ok("not empty") });
+    const res = await handler.reconcileConfig(shopConfig(), orphanCtx(options, { dryRun: true }).context);
+    expect([res.results.map((r) => r.action), guarded]).toEqual([["would-delete"], []]);
   });
 });

@@ -530,7 +530,8 @@ would reach neither the loader nor the action.
 `expectedAction` work only as a pair, and set apart they let a token solved on one form verify at another ([`INPUT_VALIDATION.md`][iv-4a] §4a).
 Forge renders the widget and runs the check, so it sets both halves of each pair itself: `AUTH_TURNSTILE_ACTIONS` in `src/auth/web/options.ts`
 binds one action per flow, and the token is read from `TURNSTILE_FIELD_DEFAULT`. That is why `AuthTurnstileOptions.verify` leaves out
-`tokenField`, `expectedAction` and `expectedCData`. The token field is dropped before the schema runs only on a request the check ran on, the rule
+`tokenField` and `expectedAction`. It may set `expectedCData`, which only a view replaced through `views` that renders the widget's `cData`
+can satisfy. The token field is dropped before the schema runs only on a request the check ran on, the rule
 [`INPUT_VALIDATION.md`][iv-1d] §1d states for every guard.
 
 **Forge reads the keys and pins the token too, so `turnstile: {}` is a complete configuration.** The keys come from `readTurnstileKey`, each read

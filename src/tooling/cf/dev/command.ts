@@ -74,7 +74,7 @@ function refuseOwnedVars(profile: DevProfile, owned: ReadonlySet<string>): void 
   if (named.length === 0) return;
   throw new CliError(
     "invalid-args",
-    `\`${DEV_SETTINGS_FILE}\` \`${profile.name}.vars\` names ${named.join(", ")}, which forge cf dev sets itself: SITE_ORIGIN to the served origin, and each secret, slot and selector from the secrets declaration and the wrangler config`,
+    `\`${DEV_SETTINGS_FILE}\` \`${profile.name}.vars\` names ${named.join(", ")}, which forge cf dev sets itself: SITE_ORIGIN to the profile's origin, and each secret, slot and selector from the secrets declaration and the wrangler config`,
   );
 }
 
@@ -155,7 +155,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
   return createCommand({
     name: "dev",
     description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin. .forge/settings.json overrides either profile, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
+      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on https://127.0.0.1:8787, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env dev on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. .forge/settings.json overrides either profile, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
     flags: DEV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {

@@ -79,3 +79,39 @@ describe("statedRoot()", () => {
     expect(statedRoot(["verify", "--list"])).toBeUndefined();
   });
 });
+
+describe("the forge binary's tree — forge cf apply", () => {
+  it("wires the migrate step from tooling/db, so the plan holds all five steps", async () => {
+    const names = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ENV", "WORKERS_CI"] as const;
+    const saved = names.map((name) => [name, process.env[name]] as const);
+    for (const name of names) delete process.env[name];
+    const app = project(null);
+    const config = join(app, "wrangler.jsonc");
+    // An armed build command is refused before wrangler is spawned, so the deploy step's judgment runs no wrangler here.
+    writeFileSync(config, JSON.stringify({ name: "w", compatibility_date: "2026-01-01", build: { command: "forge cf build --dev" } }), "utf-8");
+    const out: string[] = [];
+    const exits: number[] = [];
+    const io = {
+      stdout: (message: string) => void out.push(message),
+      stderr: () => undefined,
+      exit: (code: number): never => {
+        exits.push(code);
+        throw new Error(`exit ${code}`);
+      },
+    };
+    try {
+      await execute(await createRootCommand(app), ["cf", "apply", "--json", "--config", config, "--site", join(app, "missing.site.ts")], io).catch(
+        () => undefined,
+      );
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+    const report = JSON.parse(out.join("\n")) as { steps: { step: string; status: string; detail?: string }[] };
+    expect([report.steps.map((step) => step.step), exits[0]]).toEqual([["secrets", "sync", "zone", "migrate", "deploy"], 1]);
+    expect(report.steps.map((step) => step.status)).toEqual(["skipped", "blocked", "blocked", "skipped", "blocked"]);
+    expect(report.steps[3]?.detail).toEndWith("declares no d1_databases");
+  });
+});

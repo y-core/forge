@@ -1,6 +1,6 @@
 import type { Result } from "../../../../result/types";
 import { createCfClient } from "../../api/client";
-import { d1Path } from "../../api/endpoints";
+import { D1_PERMISSION, d1Path } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { CfApiClientError, CfD1Database } from "../../api/types";
 import { listDeployments } from "../../config/environment";
@@ -10,6 +10,9 @@ import { createFailureRows } from "./rows";
 import type { ConfigPass, HandlerContext } from "./types";
 
 const TYPE = "d1_databases" as const;
+
+/** The D1 handler's display name, which also names the D1 list as the surface of a failed read. @internal */
+export const D1_DISPLAY_NAME = "D1 Databases";
 
 type D1Lister = (ctx: HandlerContext) => Promise<Result<CfD1Database[], CfApiClientError>>;
 
@@ -83,7 +86,11 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
   if (top.length === 0 && !scopedAny) return { config, results: [] };
 
   const listed = await listD1(ctx);
-  if (!listed.ok) return { config, results: createFailureRows(TYPE, [{ binding: "env.*" }], listed.error, ctx) };
+  if (!listed.ok)
+    return {
+      config,
+      results: createFailureRows(TYPE, [{ binding: "env.*" }], listed.error, ctx, { surface: D1_DISPLAY_NAME, permission: D1_PERMISSION }),
+    };
 
   const results: SyncResult[] = [];
   // The top level's own ids are the D1 handler's; only its preview ids are held here.

@@ -44,6 +44,14 @@ export const workerSecretsBulk = (accountId: string, scriptName: string) => `${w
 /** A Worker's `workers.dev` route — POST turns it and its preview URLs on or off. */
 export const workerSubdomain = (accountId: string, scriptName: string) => `${workerScript(accountId, scriptName)}/subdomain`;
 
+export const hyperdriveConfigsPath = (accountId: string) => `${acct(accountId)}/hyperdrive/configs`;
+export const vectorizeIndexesPath = (accountId: string) => `${acct(accountId)}/vectorize/v2/indexes`;
+export const dispatchNamespacesPath = (accountId: string) => `${acct(accountId)}/workers/dispatch/namespaces`;
+export const mtlsCertificatesPath = (accountId: string) => `${acct(accountId)}/mtls_certificates`;
+export const pipelineStreamsPath = (accountId: string) => `${acct(accountId)}/pipelines/v1/streams`;
+export const workflowsPath = (accountId: string) => `${acct(accountId)}/workflows`;
+export const emailAddressesPath = (accountId: string) => `${acct(accountId)}/email/routing/addresses`;
+
 /** The account's D1 databases — GET lists them; POST creates one. */
 export const d1Path = (accountId: string) => `${acct(accountId)}/d1/database`;
 
@@ -99,6 +107,19 @@ export const WORKERS_CI_PERMISSION: CfTokenPermission = {
   name: "Workers CI",
   grants: "Read to report, Write to change, on a user-scoped token — an account-scoped one is refused as invalid",
 };
+
+export const HYPERDRIVE_PERMISSION: CfTokenPermission = { name: "Hyperdrive", grants: "Read to report" };
+export const VECTORIZE_PERMISSION: CfTokenPermission = { name: "Vectorize", grants: "Read to report" };
+export const MTLS_PERMISSION: CfTokenPermission = {
+  name: "SSL and Certificates",
+  grants: "Read to report, granted on the account rather than a zone",
+};
+export const PIPELINES_PERMISSION: CfTokenPermission = { name: "Pipelines", grants: "Read to report" };
+export const EMAIL_ADDRESSES_PERMISSION: CfTokenPermission = { name: "Email Routing Addresses", grants: "Read to report" };
+export const KV_STORAGE_PERMISSION: CfTokenPermission = { name: "Workers KV Storage", grants: "Read to report, Edit to create or prune" };
+export const D1_PERMISSION: CfTokenPermission = { name: "D1", grants: "Read to report, Edit to create or prune" };
+export const R2_STORAGE_PERMISSION: CfTokenPermission = { name: "Workers R2 Storage", grants: "Read to report, Edit to create or prune" };
+export const QUEUES_PERMISSION: CfTokenPermission = { name: "Queues", grants: "Read to report, Edit to create or prune" };
 
 /** The API-token permission an R2 object read or write needs, as the dashboard names it. */
 export const R2_PERMISSION = "Account → Workers R2 Storage → Edit";

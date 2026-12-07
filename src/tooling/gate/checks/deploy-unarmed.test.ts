@@ -77,6 +77,7 @@ const passes = (what: string, refused: string, verb: string, flags: string): [st
 ];
 const DEPLOY_FLAGS = "--env, --check, --secrets";
 const UPLOAD_FLAGS = "--env, --check, --secrets, --config, --preview-alias";
+const APPLY_FLAGS = "--config, --secrets, --site, --commit, --json";
 const ARMED_STEP = "a workflow step deploys with a development setting or an armed artifact";
 
 describe("checkDeployUnarmed — I, a deploy that runs wrangler around forge", () => {
@@ -311,6 +312,7 @@ describe("checkDeployUnarmed — a forge deploy verb given arguments it refuses"
     { command: "forge cf deploy --name x", refused: "--name x", verb: "deploy", flags: DEPLOY_FLAGS },
     { command: "forge cf upload --preview-name pr-1", refused: "--preview-name pr-1", verb: "upload", flags: UPLOAD_FLAGS },
     { command: "forge cf deploy --check && forge cf deploy -e prod", refused: "-e prod", verb: "deploy", flags: DEPLOY_FLAGS },
+    { command: "forge cf apply --commit --prune X", refused: "--prune X", verb: "apply", flags: APPLY_FLAGS },
   ];
 
   for (const { command, refused, verb, flags } of refusedScripts) {

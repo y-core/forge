@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import { ok } from "../../../../result/result";
 import type { WranglerConfig } from "../../types";
 import { kvHandler } from "./kv";
-import type { HandlerContext } from "./types";
+import type { HandlerContext, OrphanContext } from "./types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
@@ -95,7 +96,7 @@ describe("kvHandler.reconcile()", () => {
     const res = await kvHandler.reconcile([{ binding: "MY_KV" }], ctx);
     expect(res.results[0]?.action).toBe("error");
     expect(res.results[0]?.detail).toBe(
-      'worker script · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 1',
+      'KV Namespaces · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers KV Storage" (Read to report, Edit to create or prune) · code 1',
     );
   });
 
@@ -162,7 +163,7 @@ describe("kvHandler.reconcile() — the id is the identity", () => {
 });
 
 describe("kvHandler.reconcile() — a listing it cannot trust creates nothing", () => {
-  const LISTING = "worker script · GET /accounts/{account_id}/storage/kv/namespaces";
+  const LISTING = "KV Namespaces · GET /accounts/{account_id}/storage/kv/namespaces";
   const others = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `ns-${i}`, title: `OTHER_${i}` }));
 
   for (const { label, page, detail } of [
@@ -191,4 +192,57 @@ describe("kvHandler.reconcile() — a listing it cannot trust creates nothing", 
       expect([res.results[0]?.action, res.results[0]?.detail, posts]).toEqual(["error", detail, []]);
     });
   }
+});
+
+/** An account holding `namespaces`, recording every request and answering a write with an empty success. */
+function recordingAccount(namespaces: unknown[]) {
+  const calls: { method: string; path: string }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    calls.push({ method, path: new URL(String(input)).pathname });
+    return Response.json({ success: true, errors: [], messages: [], result: method === "GET" ? namespaces : null });
+  };
+  return { calls, fetch };
+}
+
+const orphanInputs = (prune: string[] = []): OrphanContext => ({ prune, pruneData: false, sandboxed: false });
+
+describe("kvHandler.reconcile() — adoption", () => {
+  it("asks for --adopt on a namespace the project name does not derive, and binds it under --adopt", async () => {
+    const account = recordingAccount([{ id: "ns-9", title: "CACHE" }]);
+    const base = { fetch: account.fetch, prefix: "", projectPrefix: "MY_WORKER" };
+    const plain = await kvHandler.reconcile([{ binding: "CACHE" }], makeCtx(base));
+    const adopted = await kvHandler.reconcile([{ binding: "CACHE" }], makeCtx({ ...base, adopt: true }));
+    expect([plain.results[0]?.action, plain.entries[0]?.id]).toEqual(["would-adopt", undefined]);
+    expect([adopted.results[0]?.action, adopted.entries[0]?.id]).toEqual(["adopted", "ns-9"]);
+    expect(account.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+});
+
+describe("kvHandler.reconcileConfig() — orphans", () => {
+  const shop = { prefix: "SHOP", projectPrefix: "SHOP", scriptName: "shop", workerScripts: () => Promise.resolve(ok([{ id: "shop", tag: "t" }])) };
+
+  it("treats an id, a preview_id and the derived title as declared", async () => {
+    const account = recordingAccount([
+      { id: "ns-a", title: "SHOP_X1" },
+      { id: "ns-bp", title: "SHOP_X2" },
+      { id: "ns-c", title: "SHOP_C" },
+      { id: "ns-old", title: "SHOP_OLD" },
+    ]);
+    const config: WranglerConfig = {
+      name: "shop",
+      kv_namespaces: [{ binding: "A", id: "ns-a" }, { binding: "B", preview_id: "ns-bp" }, { binding: "C" }],
+    };
+    const res = await kvHandler.reconcileConfig(config, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs() }));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["SHOP_OLD", "remote-only"]]);
+  });
+
+  it("deletes a pruned orphan by its id", async () => {
+    const account = recordingAccount([{ id: "ns-old", title: "SHOP_OLD" }]);
+    const res = await kvHandler.reconcileConfig({ name: "shop" }, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["SHOP_OLD"]) }));
+    expect(res.results.map((r) => r.action)).toEqual(["deleted"]);
+    expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([
+      { method: "DELETE", path: "/client/v4/accounts/acc/storage/kv/namespaces/ns-old" },
+    ]);
+  });
 });

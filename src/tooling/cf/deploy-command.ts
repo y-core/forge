@@ -63,7 +63,9 @@ export function findForgeDeploy(segment: string): ForgeDeployRun | undefined {
   return undefined;
 }
 
-const SCOPE_VERBS: Record<DeployScope, readonly ForgeDeployVerb[]> = { production: ["deploy"], preview: ["preview", "upload"] };
+const SCOPE_VERBS: Record<DeployScope, readonly ForgeDeployVerb[]> = { production: ["deploy", "apply"], preview: ["preview", "upload"] };
+
+const deploysAsRun = (run: ForgeDeployRun): boolean => run.verb !== "apply" || run.arguments.includes("--commit");
 
 const PACKAGE_SCRIPT = /^(?:npm|pnpm|yarn|bun)\s+(?:run|run-script)\s+([^\s"'&|;]+)/;
 
@@ -279,13 +281,14 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
       findings.wrangler ??= via === undefined ? { segment } : { segment, script: via };
       continue;
     }
-    const verb = findForgeDeploy(segment)?.verb;
-    if (verb !== undefined) {
+    const run = findForgeDeploy(segment);
+    if (run !== undefined) {
+      const { verb } = run;
       if (SCOPE_VERBS[findings.scope].includes(verb)) {
         const refused = refusedForgeArguments(segment, verb);
         if (refused.length > 0)
           findings.wrongArguments ??= via === undefined ? { verb, arguments: refused } : { verb, arguments: refused, script: via };
-        else findings.forge = true;
+        else if (deploysAsRun(run)) findings.forge = true;
       } else findings.wrongVerb ??= via === undefined ? { verb } : { verb, script: via };
       continue;
     }

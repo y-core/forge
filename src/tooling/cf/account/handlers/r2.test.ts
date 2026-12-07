@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import { ok as okResult } from "../../../../result/result";
 import type { WranglerConfig } from "../../types";
 import { r2Handler } from "./r2";
-import type { HandlerContext } from "./types";
+import type { HandlerContext, OrphanContext } from "./types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
@@ -77,9 +78,18 @@ describe("r2Handler.reconcile()", () => {
 describe("r2Handler.reconcile() — an explicit bucket_name is the identity", () => {
   it("uses bucket_name even when a prefix is in force", async () => {
     const fetchFn = makeFetch(["existing-bucket"]);
-    const res = await r2Handler.reconcile([{ binding: "ASSETS", bucket_name: "existing-bucket" }], makeCtx({ fetch: fetchFn, prefix: "PROJ" }));
+    const res = await r2Handler.reconcile(
+      [{ binding: "ASSETS", bucket_name: "existing-bucket" }],
+      makeCtx({ fetch: fetchFn, prefix: "PROJ", projectPrefix: "WORKER" }),
+    );
     expect(res.results[0]?.action).toBe("in-sync");
     expect(res.results[0]?.remoteName).toBe("existing-bucket");
+  });
+
+  it("asks for --adopt on a bucket computed under a custom prefix, and creates nothing", async () => {
+    const { fetchFn, puts } = pagedFetch({ "": { buckets: ["custom-assets"] } });
+    const res = await r2Handler.reconcile([{ binding: "ASSETS" }], makeCtx({ fetch: fetchFn, prefix: "CUSTOM", projectPrefix: "WORKER" }));
+    expect([res.results[0]?.action, puts]).toEqual(["would-adopt", []]);
   });
 });
 
@@ -112,5 +122,107 @@ describe("r2Handler.reconcile() — listing follows the cursor", () => {
     const res = await r2Handler.reconcile([{ binding: "MY_BUCKET" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("error");
     expect(puts).toEqual([]);
+  });
+});
+
+/** An account holding `buckets`, each holding `objects`, recording every request by path and query. */
+function bucketAccount(buckets: string[], objects: unknown[] | "fail" = []) {
+  const calls: { method: string; path: string }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const url = new URL(String(input));
+    calls.push({ method, path: `${url.pathname}${url.search}` });
+    if (method !== "GET") return ok(null);
+    if (!url.pathname.endsWith("/objects")) return ok({ buckets: buckets.map((name) => ({ name })) });
+    if (objects === "fail") {
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 1, message: "boom" }], messages: [], result: null }), { status: 400 });
+    }
+    return ok(objects);
+  };
+  const deletes = () => calls.filter((call) => call.method === "DELETE");
+  return { calls, deletes, fetch };
+}
+
+const orphanInputs = (prune: string[] = [], pruneData = false): OrphanContext => ({ prune, pruneData, sandboxed: false });
+
+const shop = {
+  prefix: "SHOP",
+  projectPrefix: "SHOP",
+  scriptName: "shop",
+  workerScripts: () => Promise.resolve(okResult([{ id: "shop", tag: "t" }])),
+};
+
+describe("r2Handler.reconcileConfig() — orphans", () => {
+  it("treats bucket_name, the derived DNS name and preview_bucket_name as declared", async () => {
+    const account = bucketAccount(["shop-a1", "shop-assets", "shop-b", "shop-b-preview", "shop-old"]);
+    const config: WranglerConfig = {
+      name: "shop",
+      r2_buckets: [
+        { binding: "A", bucket_name: "shop-a1" },
+        { binding: "ASSETS" },
+        { binding: "B", bucket_name: "shop-b", preview_bucket_name: "shop-b-preview" },
+      ],
+    };
+    const res = await r2Handler.reconcileConfig(config, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs() }));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "remote-only"]]);
+  });
+
+  it("reads the prefix in its DNS form", async () => {
+    const account = bucketAccount(["shop-old", "shopold"]);
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs() }));
+    expect(res.results.map((r) => r.binding)).toEqual(["shop-old"]);
+  });
+
+  it("refuses a pruned bucket without --prune-data", async () => {
+    const account = bucketAccount(["shop-old"]);
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"]) }));
+    expect([res.results.map((r) => r.action), account.deletes()]).toEqual([["refused"], []]);
+  });
+
+  it("refuses a bucket that still holds objects, sending no DELETE", async () => {
+    const account = bucketAccount(["shop-old"], [{ key: "a", size: 1 }]);
+    const ctx = makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"], true) });
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, ctx);
+    expect(res.results.map((r) => [r.action, r.detail])).toEqual([
+      ["refused", "it still holds objects, and Cloudflare deletes only an empty bucket; empty it, then prune it — nothing was sent"],
+    ]);
+    expect(account.calls).toContainEqual({ method: "GET", path: "/client/v4/accounts/acc/r2/buckets/shop-old/objects?per_page=1" });
+    expect(account.deletes()).toEqual([]);
+  });
+
+  it("deletes an empty bucket with one DELETE", async () => {
+    const account = bucketAccount(["shop-old"], []);
+    const ctx = makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"], true) });
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, ctx);
+    expect([res.results.map((r) => r.action), account.deletes()]).toEqual([
+      ["deleted"],
+      [{ method: "DELETE", path: "/client/v4/accounts/acc/r2/buckets/shop-old" }],
+    ]);
+  });
+
+  it("reports an objects read that failed as an error row, sending no DELETE", async () => {
+    const account = bucketAccount(["shop-old"], "fail");
+    const ctx = makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"], true) });
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, ctx);
+    expect([res.results.map((r) => r.action), account.deletes()]).toEqual([["error"], []]);
+  });
+
+  it("reads no objects on a dry run", async () => {
+    const account = bucketAccount(["shop-old"], [{ key: "a", size: 1 }]);
+    const ctx = makeCtx({ ...shop, fetch: account.fetch, dryRun: true, orphans: orphanInputs(["shop-old"], true) });
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, ctx);
+    expect(res.results.map((r) => r.action)).toEqual(["would-delete"]);
+    expect(account.calls.filter((call) => call.path.includes("/objects"))).toEqual([]);
+  });
+});
+
+describe("r2Handler.reconcile() — a list that failed", () => {
+  it("names the Workers R2 Storage permission, not Workers Scripts, on a refused list", async () => {
+    const refused: typeof globalThis.fetch = async () =>
+      new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: "nope" }], messages: [], result: null }), { status: 403 });
+    const res = await r2Handler.reconcile([{ binding: "MY_BUCKET" }], makeCtx({ fetch: refused }));
+    expect(res.results[0]?.detail).toBe(
+      'R2 Buckets · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers R2 Storage" (Read to report, Edit to create or prune) · code 10000',
+    );
   });
 });

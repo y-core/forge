@@ -3,7 +3,7 @@ import { basename, dirname, relative, resolve } from "node:path";
 import { assessSecretValues } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { renderTable } from "../table";
-import type { TableOptions, WranglerConfig } from "../types";
+import type { TableOptions, TableRow, TableSection, WranglerConfig } from "../types";
 import { describeSecretsProblem, assessSecretsConfig } from "./config";
 import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
@@ -239,14 +239,22 @@ function kindCell(row: SecretStatusRow): string {
   return row.root === null ? row.kind : `${row.kind} ${row.root}`;
 }
 
+function statusRows(report: SecretStatusReport): TableRow[] {
+  return report.rows.map((row) => ({ Name: row.name, Kind: kindCell(row), State: row.state.replaceAll("-", " "), Next: row.next.join("; ") }));
+}
+
+export function describeSecretStatus(report: SecretStatusReport): TableSection {
+  const title = report.target.kind === "remote" ? `Deployed secrets — ${report.target.scriptName}` : "Local secrets";
+  const rows = statusRows(report);
+  const verdict = verdictOf(report)
+    .split("\n")
+    .filter((line) => line !== "");
+  return { title, rows, footers: rows.length === 0 ? ["no secret is declared", ...verdict] : verdict };
+}
+
 /** The status report as one table and a closing verdict line: ready, or how many steps remain. @public */
 export function renderSecretStatus(report: SecretStatusReport, options: TableOptions = {}): string {
-  const rows = report.rows.map((row) => ({
-    Name: row.name,
-    Kind: kindCell(row),
-    State: row.state.replaceAll("-", " "),
-    Next: row.next.join("; "),
-  }));
+  const rows = statusRows(report);
   const table = rows.length === 0 ? "no secret is declared" : renderTable(rows, { ...options, wrap: ["Next"] });
   return `${table}\n${verdictOf(report)}`;
 }

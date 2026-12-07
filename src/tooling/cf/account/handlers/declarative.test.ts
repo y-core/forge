@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { aiHandler, createDeclarativeHandler, hyperdriveHandler, UNVERIFIED_DETAIL } from "./declarative";
+import { aiHandler, createDeclarativeHandler, UNVERIFIED_DETAIL } from "./declarative";
 import type { HandlerContext } from "./types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
@@ -59,12 +59,6 @@ describe("createDeclarativeHandler() — unverified", () => {
 });
 
 describe("the shipped declarative handlers", () => {
-  it("does not claim a hyperdrive config was verified", async () => {
-    const res = await hyperdriveHandler.reconcile([{ binding: "MY_HD", id: "hd-1" }], makeCtx());
-    expect(res.results[0]?.action).toBe("deploy-pushes");
-    expect(res.results[0]?.detail).toBe(UNVERIFIED_DETAIL);
-  });
-
   it("gives a binding with no remote object its own reason", async () => {
     const res = await aiHandler.reconcile([{ binding: "AI" }], makeCtx());
     expect(res.results[0]?.action).toBe("deploy-pushes");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { deriveDnsName, derivePrefixedName, previewName, sanitizeName } from "./naming";
+import { deriveDnsName, derivePrefixedName, deriveProjectPrefix, dnsNameHead, prefixedNameHead, previewName, sanitizeName } from "./naming";
 
 describe("derivePrefixedName()", () => {
   it("joins the project prefix to the binding", () => {
@@ -63,5 +63,23 @@ describe("naming a project whose name is not an identifier", () => {
 
   it("collapses runs and trims the ends", () => {
     expect(deriveDnsName("__PROJ__", "__BUCKET__")).toBe("proj-bucket");
+  });
+});
+
+describe("deriveProjectPrefix()", () => {
+  it("is the project name uppercased in identifier form", () => {
+    expect(deriveProjectPrefix("my.app worker")).toBe("MY_APP_WORKER");
+  });
+});
+
+describe("prefixedNameHead()", () => {
+  it("is the identifier form's prefix with its separator", () => {
+    expect(prefixedNameHead("SHOP")).toBe("SHOP_");
+  });
+});
+
+describe("dnsNameHead()", () => {
+  it("is the DNS form's prefix with its separator", () => {
+    expect(dnsNameHead("MY_APP")).toBe("my-app-");
   });
 });

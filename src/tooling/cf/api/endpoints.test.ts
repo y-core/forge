@@ -5,8 +5,19 @@ import {
   D1_WRITE_PERMISSION,
   d1DatabasePath,
   d1Path,
+  dispatchNamespacesPath,
+  EMAIL_ADDRESSES_PERMISSION,
+  emailAddressesPath,
+  HYPERDRIVE_PERMISSION,
+  hyperdriveConfigsPath,
+  MTLS_PERMISSION,
+  mtlsCertificatesPath,
+  PIPELINES_PERMISSION,
+  pipelineStreamsPath,
   r2ObjectPath,
   r2ObjectsPath,
+  VECTORIZE_PERMISSION,
+  vectorizeIndexesPath,
   WORKER_PERMISSION,
   workerBuildSettings,
   workerDeployments,
@@ -20,6 +31,7 @@ import {
   workerSettings,
   workerSubdomain,
   workerVersion,
+  workflowsPath,
   ZONE_PHASES,
   zoneRulesetEntrypoint,
 } from "./endpoints";
@@ -227,5 +239,32 @@ describe("r2ObjectPath", () => {
     expect(r2ObjectPath("acc-1", "app-backups", "d1-backups/db 1/2026-09-11T09:00:00.000Z-b?.sql")).toBe(
       "/accounts/acc-1/r2/buckets/app-backups/objects/d1-backups/db%201/2026-09-11T09%3A00%3A00.000Z-b%3F.sql",
     );
+  });
+});
+
+describe("the account listings a presence read sends", () => {
+  const cases = [
+    { build: hyperdriveConfigsPath, suffix: "hyperdrive/configs" },
+    { build: vectorizeIndexesPath, suffix: "vectorize/v2/indexes" },
+    { build: dispatchNamespacesPath, suffix: "workers/dispatch/namespaces" },
+    { build: mtlsCertificatesPath, suffix: "mtls_certificates" },
+    { build: pipelineStreamsPath, suffix: "pipelines/v1/streams" },
+    { build: workflowsPath, suffix: "workflows" },
+    { build: emailAddressesPath, suffix: "email/routing/addresses" },
+  ];
+  for (const { build, suffix } of cases) {
+    it(`${build.name} builds /accounts/acc-1/${suffix}`, () => {
+      expect(build("acc-1")).toBe(`/accounts/acc-1/${suffix}`);
+    });
+
+    it(`${build.name} encodes a slash in the account id, so it cannot open a second path segment`, () => {
+      expect(build("acc/../other")).toBe(`/accounts/acc%2F..%2Fother/${suffix}`);
+    });
+  }
+
+  it("names each presence read's permission as Cloudflare's token catalog does", () => {
+    expect(
+      [HYPERDRIVE_PERMISSION, VECTORIZE_PERMISSION, MTLS_PERMISSION, PIPELINES_PERMISSION, EMAIL_ADDRESSES_PERMISSION].map((p) => p.name),
+    ).toEqual(["Hyperdrive", "Vectorize", "SSL and Certificates", "Pipelines", "Email Routing Addresses"]);
   });
 });

@@ -1,7 +1,12 @@
+import process from "node:process";
+
+import { SYNC_KINDS } from "../kinds/kinds";
 import { refusePagesConfig } from "../target";
 import type { ResolvedPrefix, ResourceType, SyncConfig, SyncOutput, WranglerConfig } from "../types";
-import { sanitizeName } from "./handlers/naming";
+import { deriveProjectPrefix, sanitizeName } from "./handlers/naming";
 import { defaultHandlers } from "./handlers/registry";
+import { createWorkerScriptListing } from "./handlers/scripts";
+import type { HandlerContext, OrphanContext } from "./handlers/types";
 import type { ResourceHandler } from "./handlers/types";
 
 function resolvePrefix(config: SyncConfig, scriptName: string): ResolvedPrefix {
@@ -12,8 +17,16 @@ function resolvePrefix(config: SyncConfig, scriptName: string): ResolvedPrefix {
     case "custom":
       return sanitizeName(strategy.prefix);
     case "project-name":
-      return sanitizeName(scriptName.toUpperCase());
+      return deriveProjectPrefix(scriptName);
   }
+}
+
+function createOrphanContext(syncConfig: SyncConfig): OrphanContext {
+  return {
+    prune: syncConfig.pruneResources ?? [],
+    pruneData: syncConfig.pruneData ?? false,
+    sandboxed: (syncConfig.processEnv ?? process.env).IS_SANDBOX === "1",
+  };
 }
 
 // Deep equality check for primitive-valued configs (sufficient for wrangler config arrays)
@@ -39,7 +52,17 @@ export async function syncBindings(
   const allResults: SyncOutput["results"] = [];
   const allNotes: SyncOutput["notes"] = [];
 
-  const ctx = { auth: syncConfig.auth, scriptName, prefix, dryRun, fetch: fetchFn };
+  const ctx: HandlerContext = {
+    auth: syncConfig.auth,
+    scriptName,
+    prefix,
+    projectPrefix: deriveProjectPrefix(scriptName),
+    dryRun,
+    fetch: fetchFn,
+    adopt: syncConfig.adopt ?? false,
+    orphans: createOrphanContext(syncConfig),
+    workerScripts: createWorkerScriptListing(syncConfig.auth, fetchFn),
+  };
 
   for (const handler of activeHandlers) {
     const entries = handler.extract(updatedConfig);
@@ -56,6 +79,7 @@ export async function syncBindings(
     if (handler.reconcileConfig !== undefined) {
       const pass = await handler.reconcileConfig(updatedConfig, ctx);
       allResults.push(...pass.results);
+      for (const message of pass.notes ?? []) allNotes.push({ resourceType: handler.type as ResourceType, message });
       updatedConfig = pass.config;
     }
   }
@@ -64,40 +88,6 @@ export async function syncBindings(
 }
 
 function mergeEntries(config: WranglerConfig, type: ResourceType, entries: unknown[]): WranglerConfig {
-  switch (type) {
-    case "kv_namespaces":
-      return { ...config, kv_namespaces: entries as NonNullable<WranglerConfig["kv_namespaces"]> };
-    case "d1_databases":
-      return { ...config, d1_databases: entries as NonNullable<WranglerConfig["d1_databases"]> };
-    case "r2_buckets":
-      return { ...config, r2_buckets: entries as NonNullable<WranglerConfig["r2_buckets"]> };
-    case "queues": {
-      type QueueProducer = NonNullable<NonNullable<WranglerConfig["queues"]>["producers"]>;
-      const producers = entries as QueueProducer;
-      return { ...config, queues: { ...config.queues, producers } };
-    }
-    // These resource types have no server-assigned ID to write back into the config.
-    case "vars":
-    case "secrets":
-    case "build_vars":
-    case "build_commands":
-    case "ratelimits":
-    case "durable_objects":
-    case "hyperdrive":
-    case "vectorize":
-    case "ai":
-    case "browser":
-    case "analytics_engine_datasets":
-    case "services":
-    case "send_email":
-    case "dispatch_namespaces":
-    case "mtls_certificates":
-    case "workflows":
-    case "pipelines":
-      return config;
-    // Exhaustiveness guard: a new write-back ResourceType added without a case above
-    // makes `type` no longer assignable to `never`, surfacing as a compile error here.
-    default:
-      return ((_exhaustive: never): WranglerConfig => config)(type);
-  }
+  const merge = SYNC_KINDS.find((kind) => kind.key === type)?.sync.merge;
+  return merge === undefined ? config : merge(config, entries);
 }

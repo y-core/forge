@@ -15,14 +15,14 @@ const BINDING = "deploy_command";
 const DEFAULT_COMMAND = { production_settings: "npx wrangler deploy", previews_base_config: "npx wrangler preview" } as const;
 
 const FIX = {
-  production_settings: "set it to the package.json script that runs `forge cf deploy`",
+  production_settings: "set it to `forge cf apply --commit`, or the package.json script that runs `forge cf deploy`",
   previews_base_config: "set it to `forge cf preview`",
 } as const;
 
 const SCOPE = { production_settings: "production", previews_base_config: "preview" } as const;
 
 const NO_FORGE = {
-  production_settings: "runs no `forge cf deploy`",
+  production_settings: "runs neither `forge cf apply --commit` nor `forge cf deploy`",
   previews_base_config: "runs neither `forge cf preview` nor `forge cf upload`",
 } as const;
 

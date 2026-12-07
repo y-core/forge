@@ -45,10 +45,10 @@ audience: consumer
 - §3a What the check reads, and its trap: why every `env.*` block is judged on its own
 - §4 Reconciling a Worker with Cloudflare: what `tooling/cf` decides
 - §4a Reports by default, writes on commit: the one switch that permits change, and what a report row claims
-- §4b The verb and object grammar: why `account` and `zone` are the objects, and `secret` the one object group
-- §4c The id is the binding's identity: lookup order, naming, and what `--commit` leaves to the app
+- §4b The verb and object grammar: why `account` and `zone` are the objects, `secret` the one object group, and `apply` the whole deployment
+- §4c The id is the binding's identity: lookup order, adoption by name, naming, what `--commit` leaves to the app, and the two environments
 - §4d Secrets are never read back or echoed: values, why `cf sync` pushes no secret, vars, the root selector, the API token and the account
-- §4f Forge owns only its marked rules: zone rules merged by `ref`, and the lifecycle rule
+- §4f Forge owns only its marked rules: zone rules merged by `ref`, the lifecycle rule, and the orphans its prefix owns
 - §4g Config edits are surgical or refused: the splice, `--force`, and the Pages refusal
 - §4h The env schema is generated, never assembled: the header, where secret names come from, and the one entry point
 - §4i Local secrets have fixed paths and one delivery: `.forge/secrets`, its two files, the env delivery, `--tests` and the refusal
@@ -411,7 +411,8 @@ takes its flags from source, which this check cannot see.
 default.
 
 **A report claims only what it looked at.** `in-sync` means the remote was queried, or the row says why not. `created` and `updated` describe their
-own row only. `Remote` is presence, not success.
+own row only. `Remote` is presence, not success. A presence read refused for a missing token permission reads `unavailable`, naming the
+permission, and never fails the run.
 
 ### 4b. The verb and object grammar
 
@@ -421,16 +422,48 @@ own row only. `Remote` is presence, not success.
 **`secret` is the one object group, named ahead of its verbs**, as in `forge cf secret status`. Its verbs act on the app's declared secrets, which
 belong to neither scope and which `cf sync` does not reconcile.
 
+**`forge cf apply` takes the whole deployment as its object.** It runs `forge cf secret status --remote --check`, `forge cf sync --commit`, `forge
+cf sync zone --commit`, `forge db migrate --target remote --yes` and `forge cf deploy`, in that order, for production alone: it takes no `--env` and
+refuses a set `CLOUDFLARE_ENV` (§4c). Each step calls that verb's runner function, never a subprocess, and `apply` adds no reconcile logic of its
+own. The zone step is skipped without a `zone` in the site config or without the default site config, the secrets step without a secrets
+declaration, and the migrate step without a D1 database. A `--site` that names no file fails the zone step, because a report claims only what it
+looked at (§4a).
+
+**Without `--commit`, `apply` prints one combined plan anywhere** and exits 1 where `--commit` would stop; `--json` prints it as one document.
+Account rows read in the `ACTION_LABELS` vocabulary and zone and secret rows keep their own §4a labels, never Alchemy's glyphs.
+
+**`--commit` runs only inside Workers Builds.** It is refused outside `WORKERS_CI` (§8b) before any step runs, and `--json` refuses it. It judges
+the bundle before the migrate step, so a refused deploy never leaves a migrated schema, and stops at the first step that fails.
+
+**The migrate step is injected, because `tooling/db` imports `tooling/cf`** and the reverse import would add a namespace edge:
+`createCfCommands({ migrate })` takes the step as a function that `tooling/root/root.ts` supplies from `tooling/db`. Without it, `apply` has no
+migrate step.
+
 ### 4c. The id is the binding's identity
 
 **A binding is looked up by its configured id first, by name only after.** A resource found by id is neither created nor written back. An R2 bucket
 has no id, so an explicit `bucket_name` plays that role, as `database_name` or `queue` does.
+
+**A name match is adopted silently only when the name proves the resource is the project's**, because a match by name alone can bind another
+project's KV namespace or D1 database. For KV and D1, whose id `--commit` writes back, a match on the name derived from the project name is
+adopted silently. Any other name match reads `would-adopt`, and only `--commit --adopt` adopts it, writing its id, so every later run matches it
+by id. R2 has no id and wrangler rejects `queue_id`, so an explicit `bucket_name` or `queue` is the identity and adopts with no flag. For R2 and
+queues, only a name computed under `--prefix` or `--no-prefix` needs `--adopt`.
+
+**A `would-adopt` row blocks `--commit`.** It never falls through to a create, and `--commit` exits non-zero while one remains. An adopted
+resource reads `adopted`.
 
 **A var or a secret keeps its local name; a separately created binding is named `PROJECT_BINDINGNAME`**, lowercased and hyphenated where the type
 takes only DNS-shaped names. Each non-word character of the project name becomes `_` first. **`--commit` writes only what it can resolve without
 guessing.** It reports an environment that does not restate its D1 entries and never writes one; it fixes a missing or stale id from the entry's own
 name. It never checks or changes a jurisdiction, never creates a preview database and never changes a Workers Builds deploy command. `BUN_VERSION`,
 from `packageManager`, is the one remote value it overwrites.
+
+**`forge cf sync` provisions one remote environment, production, and `dev` stays local.** Production is the top-level bindings of
+`wrangler.jsonc`, for one Worker on one branch, named under the project prefix. No KV, D1, R2 or queue entry of an `env.<name>` block is
+provisioned: `--commit` creates nothing for one and only fixes its D1 ids, as above. `dev` is never provisioned remotely, because `forge cf dev`
+serves it and nothing deploys it. A bare run skips it, and `forge cf sync --env dev` is refused before any request, naming `forge cf dev`. Forge
+provisions no second remote environment.
 
 ### 4d. Secrets are never read back or echoed
 
@@ -442,8 +475,9 @@ value is not a deployed environment's value, and any agent in the workspace can 
 and a provided value reaches a deployed Worker only through `forge cf secret set NAME --env X`, which reads it from stdin.
 
 **`forge cf sync` reconciles the secrets of each wrangler environment's Worker separately**, or of the one `--env` names. A bare run skips the
-environment named `dev`, which `forge cf dev` serves and nothing deploys. The comparison is by name, so a missing root slot is generated in memory,
-a present provided secret reads `unverified` because its value cannot be compared, and a deployed name no declaration holds reads `stale`.
+environment named `dev`, which `forge cf dev` serves and nothing deploys, and `--env dev` is refused (§4c). The comparison is by name, so a
+missing root slot is generated in memory, a present provided secret reads `unverified` because its value cannot be compared, and a deployed name
+no declaration holds reads `stale`.
 `--commit` writes the generated slots, and deletes a stale name only when `--prune` names it, or `--prune-key` for a `{ROOT}_A`/`_B` slot
 or a `*_KEY_RING`. A stale name is reported, never a step a deploy waits on. `forge cf secret status --env X` renders the same
 comparison, so there is one remote check and two views of it.
@@ -476,7 +510,7 @@ credential and not a Worker secret. Each verb's refusal names the token permissi
 workspace**, because a Workers Scripts Edit token in a workspace lets an agent deploy any code. A workspace is the shell where `IS_SANDBOX=1`,
 and `secret set` and `secret rotate` refuse there before they read the config or a credential, so the answer is the same with or without a
 token. `forge cf sync --commit` sends no secrets write there, no slot, deletion or draft: each target's pending row reads `error`, naming the host
-or the deploy pipeline, and the run exits non-zero, while its other resource types still reconcile. `--env dev` is no exception. The local form
+or the deploy pipeline, and the run exits non-zero, while its other resource types still reconcile. The local form
 of each still runs there, because a local value is throwaway, and so do the read-only `secret status --env`, `secret rotate --check` and the
 `forge cf sync` dry run.
 
@@ -497,7 +531,21 @@ writes for the current config — for the allow-list its description, for the re
 matching rule in a phase refuses the phase rather than guess. Anything else is foreign and kept. A kept rule that resembles an old forge rule is
 flagged in the report and in its `--json` row's `warning`, and is never deleted or counted as drift. A release runs zone sync, then push, then
 deploy ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b); `--check` in the gate catches a forgotten sync. **An R2 lifecycle sync touches only forge's
-rule** the same way: the run reads every rule, replaces forge's by its id and writes the others back unchanged.
+rule** the same way: the run reads every rule, replaces forge's by its id and writes the others back unchanged. `cf sync zone` reports Worker
+routes and never writes them, because `wrangler deploy` creates them; it reads only the top-level `routes` and `route`, the production scope of
+§4c.
+
+**Forge owns the account resources its prefix names, as it owns its marked zone rules.** A remote KV namespace, D1 database, R2 bucket or queue
+whose name carries the project prefix, and that no deployment declares, reads `remote-only`. A name is declared anywhere in `wrangler.jsonc`: the
+top level, every `env.<name>` block, a `preview_database_id` or `<name>-preview` database, and a queue consumer's `queue` or `dead_letter_queue`.
+A name is forge's only when no other Worker script on the account has a longer sanitized prefix that also matches it, so the `shop` project
+does not own `SHOP_ADMIN_CACHE` while a `shop-admin` Worker exists. Under `--no-prefix` no name proves ownership, so orphan reporting is off and
+a note says so. Under `--prefix X`, ownership follows `X`.
+
+**An orphan is deleted only under `--commit --prune-resource NAME`.** A D1 database or an R2 bucket also needs `--prune-data`, because its
+delete destroys the data in it, and under `IS_SANDBOX=1` that delete is refused, as a secret write is (§4d). An R2 bucket that still holds
+objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync` adds no path that empties one. `--prune`
+stays the secrets flag.
 
 ### 4g. Config edits are surgical or refused
 

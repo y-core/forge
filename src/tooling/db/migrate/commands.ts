@@ -47,7 +47,8 @@ async function applyMigrations(
     });
 
     if (run.json) {
-      run.print(JSON.stringify({ target: formatTarget(run.config.target), database: run.home.database, ...outcome }));
+      const { pending: _pending, ...reported } = outcome;
+      run.print(JSON.stringify({ target: formatTarget(run.config.target), database: run.home.database, ...reported }));
       return;
     }
     if (outcome.rehearsed !== undefined) {

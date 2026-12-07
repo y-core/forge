@@ -101,13 +101,9 @@ export function createSubmissionPipeline<
     }
 
     if (def.turnstile !== undefined && turnstileField !== undefined) {
-      const { action, expectedHostname, secretKey: secretKeyOverride } = def.turnstile;
+      const { action, secretKey: secretKeyOverride } = def.turnstile;
       const secretKey = await readTurnstileKey(c, "secretKey", secretKeyOverride && (() => secretKeyOverride(c, config)));
-      const verify = turnstileVerifyOptions(c, {
-        ...def.turnstile.verify?.(c, config),
-        expectedHostname: expectedHostname === undefined ? c.url.hostname : expectedHostname(c, config),
-        expectedAction: action,
-      });
+      const verify = turnstileVerifyOptions(c, { ...def.turnstile.verify?.(c, config), expectedAction: action });
       const verification = await screenTurnstile(c, formData, secretKey, { ...verify, tokenField: turnstileField });
       if (!verification.ok) {
         return err(

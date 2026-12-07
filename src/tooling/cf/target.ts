@@ -15,5 +15,10 @@ export function refusePagesConfig(config: WranglerConfig, scriptName: string): v
 
 /** A detail string beginning with the surface it queried, so a reader can tell which API a row came from. */
 export function surfaceDetail(...parts: (string | undefined)[]): string {
-  return [WORKER_SURFACE, ...parts.filter((p): p is string => Boolean(p))].join(" · ");
+  return surfaceDetailOn(WORKER_SURFACE, ...parts);
+}
+
+/** {@link surfaceDetail} for a read of an account-level API rather than the Worker script. */
+export function surfaceDetailOn(surface: string, ...parts: (string | undefined)[]): string {
+  return [surface, ...parts.filter((p): p is string => Boolean(p))].join(" · ");
 }

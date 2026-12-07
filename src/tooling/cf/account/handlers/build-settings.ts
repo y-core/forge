@@ -1,7 +1,8 @@
-import { workerBuildSettings, workerPreview, workerPreviews, workerScripts } from "../../api/endpoints";
+import { workerBuildSettings, workerPreview, workerPreviews } from "../../api/endpoints";
 import { classifyCfError } from "../../api/errors";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { CfClient } from "../../api/types";
+import { listWorkerScripts } from "./scripts";
 import type { BuildScope, BuildSettingsRead, HandlerContext, PreviewSettings, PreviewsRead } from "./types";
 
 /** The Workers Builds settings scopes forge reads. @internal */
@@ -12,7 +13,7 @@ export const BUILD_SCOPES: readonly BuildScope[] = [
 
 /** Reads a Worker's Workers Builds settings and the scopes that build. @internal */
 export async function readBuildSettings(client: CfClient, ctx: HandlerContext): Promise<BuildSettingsRead> {
-  const scripts = await client.get(workerScripts(ctx.auth.accountId), CF_OPERATIONS.listWorkerScripts);
+  const scripts = await listWorkerScripts(ctx);
   if (!scripts.ok) return { kind: "scripts-failed", error: scripts.error };
 
   const tag = scripts.data.find((s) => s.id === ctx.scriptName)?.tag;

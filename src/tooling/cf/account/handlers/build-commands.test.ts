@@ -108,7 +108,7 @@ const row = (action: SyncResult["action"], detail: string): SyncResult => ({
   detail,
 });
 
-const PRODUCTION_FIX = "set it to the package.json script that runs `forge cf deploy`";
+const PRODUCTION_FIX = "set it to `forge cf apply --commit`, or the package.json script that runs `forge cf deploy`";
 const PREVIEWS_FIX = "set it to `forge cf preview`";
 
 describe("createBuildCommandsHandler — a command that bypasses forge", () => {
@@ -157,7 +157,9 @@ describe("createBuildCommandsHandler — a command that bypasses forge", () => {
 
   it("reports a command that runs no forge deploy", async () => {
     const { results } = await reconcile(withScripts({}), { settings: production("./deploy.sh") });
-    expect(results).toEqual([row("drift", `production · "./deploy.sh" runs no \`forge cf deploy\` — ${PRODUCTION_FIX}`)]);
+    expect(results).toEqual([
+      row("drift", `production · "./deploy.sh" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` — ${PRODUCTION_FIX}`),
+    ]);
   });
 });
 
@@ -190,6 +192,18 @@ describe("createBuildCommandsHandler — a forge verb wrong for its scope", () =
     const { results } = await reconcile(withScripts({}), { settings: production("forge cf upload") });
     expect(results).toEqual([
       row("drift", `production · "forge cf upload" runs \`forge cf upload\`, which does not deploy production — ${PRODUCTION_FIX}`),
+    ]);
+  });
+
+  it("keeps a production forge cf apply --commit in sync", async () => {
+    const { results } = await reconcile(withScripts({}), { settings: production("forge cf apply --commit") });
+    expect(results).toEqual([row("in-sync", 'production · "forge cf apply --commit"')]);
+  });
+
+  it("reports a production forge cf apply without --commit as drift, since it deploys nothing", async () => {
+    const { results } = await reconcile(withScripts({}), { settings: production("forge cf apply") });
+    expect(results).toEqual([
+      row("drift", `production · "forge cf apply" runs neither \`forge cf apply --commit\` nor \`forge cf deploy\` — ${PRODUCTION_FIX}`),
     ]);
   });
 

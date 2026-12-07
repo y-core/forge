@@ -30,7 +30,12 @@ describe("validateWranglerConfig()", () => {
     compatibility_flags: ["nodejs_compat"],
     workers_dev: false,
     preview_urls: true,
-    routes: [{ pattern: "example.test/*", zone_name: "example.test" }],
+    routes: [
+      "example.test/*",
+      { pattern: "example.test/*", zone_name: "example.test" },
+      { pattern: "a.example.test/*", zone_id: "z1" },
+      { pattern: "shop.example.test", custom_domain: true },
+    ],
     route: "example.test/*",
     d1_databases: [
       {
@@ -64,6 +69,11 @@ describe("validateWranglerConfig()", () => {
   it("keeps keys the schema does not name, and extra fields on a D1 entry", () => {
     const tree = { name: "w", unknown_key: 1, d1_databases: [{ binding: "DB", extra: "kept" }] };
     expect(validateWranglerConfig(tree, ORIGIN)).toEqual(tree as never);
+  });
+
+  it("accepts a singular route given as a route table", () => {
+    const tree = { name: "w", route: { pattern: "example.test/*", zone_name: "example.test" } };
+    expect(validateWranglerConfig(tree, ORIGIN)).toBe(tree as never);
   });
 
   it("accepts `run_worker_first` as a boolean", () => {
@@ -117,6 +127,13 @@ describe("validateWranglerConfig()", () => {
     ["an environment's numeric account_id", { env: { staging: { account_id: 7 } } }, "env.staging.account_id"],
     ["an environment's numeric compatibility_date", { env: { staging: { compatibility_date: 7 } } }, "env.staging.compatibility_date"],
     ["an environment's numeric name", { env: { staging: { name: 7 } } }, "env.staging.name"],
+    ["a numeric routes entry", { routes: [5] }, "routes[0]"],
+    ["a route table without a pattern", { routes: [{ zone_name: "z" }] }, "routes[0]"],
+    ["a route table with a numeric pattern", { routes: [{ pattern: 5 }] }, "routes[0]"],
+    ["a string custom_domain", { routes: [{ pattern: "a", custom_domain: "yes" }] }, "routes[0]"],
+    ["a numeric route", { route: 5 }, "route"],
+    ["a route that is a list", { route: [] }, "route"],
+    ["an environment's numeric routes entry", { env: { staging: { routes: [5] } } }, "env.staging.routes[0]"],
   ];
 
   for (const [label, fields, path] of refused) {
@@ -131,6 +148,10 @@ describe("validateWranglerConfig()", () => {
 
   it("refuses an environment that is a list", () => {
     expect(refusal({ name: "w", env: { dev: [] } })).toBe(`${PREFIX}env.dev: must be an environment table`);
+  });
+
+  it("refuses a routes entry that is neither a pattern nor a route table, naming both shapes", () => {
+    expect(refusal({ name: "w", routes: [5] })).toBe(`${PREFIX}routes[0]: must be a route pattern or a route table`);
   });
 
   it("refuses an assets block that is a list", () => {

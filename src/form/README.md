@@ -383,9 +383,10 @@ carrying `{ status: 413 }`.
 
 `turnstile: { action }` on `defineAction` is the whole opt-in: the token is pinned to `action`, which the form's widget renders as `data-action`,
 the secret comes from `TURNSTILE_SECRET_KEY`, the token is pinned to the request's own hostname, and `CF-Connecting-IP` goes to siteverify when
-the chain sets `trustCfHeaders: true` and the request carries one. `secretKey` and `expectedHostname` replace those defaults, and `verify` merges
-further constraints over them. Render the widget's site key from `readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page
-and the check read one place. A missing or blank key answers 500 naming it.
+the chain sets `trustCfHeaders: true` and the request carries one. `secretKey` replaces the secret, and `verify` merges the hostname, cdata
+or remote address over the defaults, as in `verify: () => ({ expectedHostname })`. Render the widget's site key from
+`readTurnstileKey(c, "siteKey")`, exported by `@y-core/forge/app`, so the page and the check read one place. A missing or blank key answers 500
+naming it.
 
 ---
 

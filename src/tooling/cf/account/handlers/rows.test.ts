@@ -32,6 +32,20 @@ describe("describeStaleId", () => {
 });
 
 describe("createFailureRows", () => {
+  it("names an account-level list's surface, not the Worker script, on a not-found", () => {
+    const error = new CfApiClientError("api", "Could not route", { statusCode: 404, cfErrors: cf(7003) });
+    const [row] = createFailureRows("hyperdrive", [{ binding: "DB", remoteName: "cfg-1" }], error, WORKER_CTX, { surface: "Hyperdrive" });
+    expect(row?.detail).toBe("Hyperdrive · not found on this account");
+    expect(row?.detail).not.toContain("my-worker");
+  });
+
+  it("prefixes any other failure on an account-level list with that list's surface", () => {
+    const error = new CfApiClientError("api", "boom", { statusCode: 500, cfErrors: cf(10000) });
+    expect(createFailureRows("r2_buckets", [{ binding: "B" }], error, WORKER_CTX, { surface: "R2 Buckets" })[0]?.detail).toStartWith(
+      "R2 Buckets · ",
+    );
+  });
+
   it("marks a missing target unavailable rather than an error", () => {
     const error = new CfApiClientError("api", "Could not route", { statusCode: 404, cfErrors: cf(7003) });
     expect(createFailureRows("kv_namespaces", [{ binding: "CACHE" }], error, WORKER_CTX)).toEqual([
@@ -90,5 +104,33 @@ describe("createFailureRows", () => {
   it("quotes the upstream message when redaction was not asked for", () => {
     const error = new CfApiClientError("api", "Invalid binding name", { statusCode: 400, cfErrors: cf(1234) });
     expect(createFailureRows("secrets", [{ binding: "TOKEN" }], error, WORKER_CTX)[0]?.detail).toBe("worker script · Invalid binding name");
+  });
+
+  describe("a read the token may lack the permission for", () => {
+    const HYPERDRIVE = { name: "Hyperdrive", grants: "Read to report" };
+
+    it("reads a refused token as unavailable, naming the permission, when asked to", () => {
+      const error = new CfApiClientError("api", "Authentication error", { statusCode: 403, cfErrors: cf(10000) });
+      const [row] = createFailureRows("hyperdrive", [{ binding: "HD" }], error, WORKER_CTX, { permission: HYPERDRIVE, authUnavailable: true });
+      expect(row?.action).toBe("unavailable");
+      expect(row?.detail).toContain('lacks "Hyperdrive" (Read to report)');
+    });
+
+    it("keeps a refused token an error when only the permission is named", () => {
+      const error = new CfApiClientError("api", "Authentication error", { statusCode: 403, cfErrors: cf(10000) });
+      const [row] = createFailureRows("hyperdrive", [{ binding: "HD" }], error, WORKER_CTX, { permission: HYPERDRIVE });
+      expect(row?.action).toBe("error");
+      expect(row?.detail).toContain('lacks "Hyperdrive"');
+    });
+
+    it("keeps a server failure an error, since only an auth failure turns unavailable", () => {
+      const error = new CfApiClientError("api", "Internal error", { statusCode: 500, cfErrors: cf(1) });
+      expect(createFailureRows("hyperdrive", [{ binding: "HD" }], error, WORKER_CTX, { authUnavailable: true })[0]?.action).toBe("error");
+    });
+
+    it("keeps a missing target unavailable", () => {
+      const error = new CfApiClientError("api", "Could not route", { statusCode: 404, cfErrors: cf(7003) });
+      expect(createFailureRows("hyperdrive", [{ binding: "HD" }], error, WORKER_CTX, { authUnavailable: true })[0]?.action).toBe("unavailable");
+    });
   });
 });

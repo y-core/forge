@@ -92,13 +92,13 @@ async function statusReport(root: string, flags: { config: string | undefined; s
   return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config });
 }
 
-async function remoteReport(
+export async function readDeployedSecretStatus(
   root: string,
   flags: { config: string | undefined; secrets: string | undefined; env: string | undefined },
   deps: SecretCommandDeps,
-): Promise<SecretStatusReport> {
+): Promise<SecretStatusReport | undefined> {
   const { configPath, config } = locate(root, flags.config);
-  const report = await loadRemoteSecretStatus({
+  return loadRemoteSecretStatus({
     configPath,
     config,
     env: flags.env ?? null,
@@ -106,6 +106,14 @@ async function remoteReport(
     ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
     credentials: deps.env ?? process.env,
   });
+}
+
+async function remoteReport(
+  root: string,
+  flags: { config: string | undefined; secrets: string | undefined; env: string | undefined },
+  deps: SecretCommandDeps,
+): Promise<SecretStatusReport> {
+  const report = await readDeployedSecretStatus(root, flags, deps);
   if (report !== undefined) return report;
   throw new CliError(
     "invalid-args",

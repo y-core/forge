@@ -23,7 +23,7 @@ export function describeCfFailure(e: CfApiClientError, scriptName: string, optio
   const kind = classifyCfError(e);
   switch (kind) {
     case "not-found":
-      return `${WORKER_SURFACE} not found: ${scriptName}`;
+      return options.surface === undefined ? `${WORKER_SURFACE} not found: ${scriptName}` : "not found on this account";
     case "auth":
       return describeAuthFailure(e, options.permission ?? WORKER_PERMISSION);
     case "network":

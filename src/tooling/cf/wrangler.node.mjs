@@ -107,6 +107,20 @@ var D1DatabaseSchema = v.looseObject({
   migrations_pattern: v.optional(v.string()),
   migrations_table: v.optional(v.string())
 });
+var WranglerRouteSchema = v.union(
+  [
+    v.string(),
+    jsonTable(
+      v.looseObject({
+        pattern: v.string(),
+        zone_id: v.optional(v.string()),
+        zone_name: v.optional(v.string()),
+        custom_domain: v.optional(v.boolean())
+      })
+    )
+  ],
+  "must be a route pattern or a route table"
+);
 var ENVIRONMENT_ENTRIES = {
   r2_buckets: v.optional(v.array(v.looseObject({ binding: v.string() }))),
   workflows: v.optional(
@@ -129,7 +143,8 @@ var ENVIRONMENT_ENTRIES = {
   ),
   workers_dev: v.optional(v.boolean()),
   preview_urls: v.optional(v.boolean()),
-  routes: v.optional(v.array(v.unknown())),
+  routes: v.optional(v.array(WranglerRouteSchema)),
+  route: v.optional(WranglerRouteSchema),
   d1_databases: v.optional(v.array(D1DatabaseSchema))
 };
 function hasOwnProto(value) {

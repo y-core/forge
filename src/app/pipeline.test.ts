@@ -576,8 +576,8 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
     expect(rejections).toEqual([{ guard: "turnstile", reason: "hostname-mismatch" }]);
   });
 
-  it("holds a token to the hostname a supplied expectedHostname names, not the request's", async () => {
-    const turnstile: ActionTurnstileOptions = { action: "contact", expectedHostname: () => "apex.example" };
+  it("holds a token to the hostname a route's verify names, not the request's", async () => {
+    const turnstile: ActionTurnstileOptions = { action: "contact", verify: () => ({ expectedHostname: "apex.example" }) };
     const rejections: BotRejection[] = [];
     siteverify({ success: true, hostname: "apex.example", action: "contact" });
     const admitted = await postAt(guardedApp(turnstile), "https://www.app.example/test", KEYS_ENV);
@@ -617,17 +617,40 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
     });
   });
 
-  it("holds a token to the route's action and hostname even when verify names others", async () => {
+  it("holds a token to the route's action even when verify names another", async () => {
     siteverify({ success: true, hostname: "app.example", action: "contact" });
     const turnstile: ActionTurnstileOptions = {
       action: "contact",
-      // @ts-expect-error -- verify cannot loosen the action or hostname a token is held to
-      verify: () => ({ expectedAction: "newsletter", expectedHostname: "elsewhere.example" }),
+      // @ts-expect-error -- verify cannot loosen the action a token is held to
+      verify: () => ({ expectedAction: "newsletter" }),
     };
 
     const res = await postAt(guardedApp(turnstile), "https://app.example/test", KEYS_ENV);
 
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "Jane" });
+  });
+
+  it("holds a token to the request's hostname under a verify that returns no constraint", async () => {
+    const turnstile: ActionTurnstileOptions = { action: "contact", verify: () => ({}) };
+    const rejections: BotRejection[] = [];
+    siteverify({ success: true, hostname: "app.example", action: "contact" });
+    const admitted = await postAt(guardedApp(turnstile), "https://app.example/test", KEYS_ENV);
+    siteverify({ success: true, hostname: "elsewhere.example", action: "contact" });
+    await postAt(guardedApp(turnstile, { rejections }), "https://app.example/test", KEYS_ENV);
+
+    expect({ admitted: admitted.status, rejections }).toEqual({ admitted: 200, rejections: [{ guard: "turnstile", reason: "hostname-mismatch" }] });
+  });
+
+  it("lets verify return no token field, which the route's tokenField owns", () => {
+    // @ts-expect-error -- the token field is forge's, set by the route's tokenField
+    const turnstile: ActionTurnstileOptions = { action: "contact", verify: () => ({ tokenField: "other-field" }) };
+    expect(turnstile.action).toBe("contact");
+  });
+
+  it("takes no expectedHostname option, which verify sets instead", () => {
+    // @ts-expect-error -- the hostname is a verify constraint, not an option of its own
+    const turnstile: ActionTurnstileOptions = { action: "contact", expectedHostname: () => "apex.example" };
+    expect(turnstile.action).toBe("contact");
   });
 
   it("refuses to build a guarded route that states no action, naming the route", () => {

@@ -15,6 +15,9 @@ export type CfWorkerBuildSettings = v.InferOutput<typeof CF_OPERATIONS.getWorker
 /** One deployment of a Worker, with the versions it splits traffic across. @internal */
 export type CfWorkerDeployment = v.InferOutput<typeof CF_OPERATIONS.listWorkerDeployments.result>[number];
 
+/** One Worker script on the account: its name, and the tag the Workers Builds endpoints address it by. @internal */
+export type CfWorkerScript = v.InferOutput<typeof CF_OPERATIONS.listWorkerScripts.result>[number];
+
 export type CfWorkerBinding = v.InferOutput<typeof CF_OPERATIONS.getWorkerSettings.result>["bindings"][number];
 
 export type CfApiClientErrorKind = "network" | "api" | "parse" | "paging" | "schema";
@@ -59,6 +62,7 @@ export interface CfClient {
   post<T>(path: string, body: unknown, operation: CfOperation<T>): Promise<Result<T, CfApiClientError>>;
   put<T>(path: string, body: unknown, operation: CfOperation<T>): Promise<Result<T, CfApiClientError>>;
   patch<T>(path: string, body: unknown, operation: CfOperation<T>): Promise<Result<T, CfApiClientError>>;
+  delete<T>(path: string, operation: CfOperation<T>): Promise<Result<T, CfApiClientError>>;
 }
 
 /** Why a Cloudflare call failed, at the granularity a result row cares about. */
@@ -76,4 +80,6 @@ export interface DescribeCfFailureOptions {
   redactMessage?: boolean;
   /** The permission an auth failure names; `WORKER_PERMISSION` when absent. */
   permission?: CfTokenPermission;
+  /** The account-level API the failed read addressed; absent for a read of the Worker script, whose name a not-found then carries. */
+  surface?: string;
 }

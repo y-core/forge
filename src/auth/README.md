@@ -1272,7 +1272,8 @@ const options: AuthWebOptions<Env> = { ...rest, turnstile: { verify: () => ({ ex
 
 **Run the app with [`forge cf dev`][cf-dev] to submit against Cloudflare's testing keys.** Those keys answer a fixed hostname and no action, so
 under any other build every local submission is refused. Declare `TURNSTILE_SECRET_KEY` as a provided secret
-([`src/config/README.md`][config-secrets]) and put the always-passes testing secret in `.forge/secrets/provided.json`:
+([`src/config/README.md`][config-secrets]) and put the always-passes testing secret in `.forge/secrets/provided.json` with
+`forge cf secret set TURNSTILE_SECRET_KEY`, which accepts it even where it is also the committed fixture:
 
 ```json
 { "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA" }
@@ -1284,6 +1285,9 @@ script stays `forge assets build && forge cf dev`, and nothing changes in `turns
 ```json
 { "dev": { "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" } } }
 ```
+
+Where your app declares `TURNSTILE_SITE_KEY` as a provided secret, set it with `forge cf secret set TURNSTILE_SITE_KEY` instead, never in
+`dev.vars`, and give it a fake fixture such as `"test-site-key"`: tests only need a value present.
 
 Code that needs these keys reads them from `TURNSTILE_TEST_KEYS`, exported by `@y-core/forge/testing/form`, rather than copying them. A test
 posting a guarded form uses ordinary keys and stubs siteverify instead, as "Testing a mount" says.

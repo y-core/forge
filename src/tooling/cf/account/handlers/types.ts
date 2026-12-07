@@ -1,16 +1,30 @@
 import type { Result } from "../../../../result/types";
-import type { CfApiClientError, CfD1Database, CfWorkerBuildSettings } from "../../api/types";
+import type { CfApiClientError, CfD1Database, CfTokenPermission, CfWorkerBuildSettings, CfWorkerScript } from "../../api/types";
 import type { CfClient } from "../../api/types";
 import type { SecretsHandlerOptions } from "../../secrets/types";
-import type { CfAuth, ResolvedPrefix, ResourceType, SyncResult, WranglerConfig } from "../../types";
+import type { CfAuth, ResolvedPrefix, ResourceType, SyncResult, WranglerConfig, WranglerEnvironmentConfig } from "../../types";
 
 export interface HandlerContext {
   auth: CfAuth;
   /** Seed for {@link prefix}, and the Worker script every request addresses. */
   scriptName: string;
   prefix: ResolvedPrefix;
+  projectPrefix?: ResolvedPrefix;
   dryRun: boolean;
   fetch: typeof globalThis.fetch;
+  adopt?: boolean;
+  orphans?: OrphanContext;
+  /** The run's one listing of the account's Worker scripts; a handler reads it through `listWorkerScripts` (`scripts.ts`). */
+  workerScripts?: WorkerScriptListing;
+}
+
+/** Lists the account's Worker scripts, answering every call after the first from the first one's request. */
+export type WorkerScriptListing = () => Promise<Result<readonly CfWorkerScript[], CfApiClientError>>;
+
+export interface OrphanContext {
+  readonly prune: readonly string[];
+  readonly pruneData: boolean;
+  readonly sandboxed: boolean;
 }
 
 export interface ReconcileResult<TLocal> {
@@ -21,7 +35,10 @@ export interface ReconcileResult<TLocal> {
 }
 
 /** A pass over the whole config after a handler's own reconcile, for what lives outside the top-level entries it extracts. */
-export type ConfigPass = (config: WranglerConfig, ctx: HandlerContext) => Promise<{ config: WranglerConfig; results: SyncResult[] }>;
+export type ConfigPass = (
+  config: WranglerConfig,
+  ctx: HandlerContext,
+) => Promise<{ config: WranglerConfig; results: SyncResult[]; notes?: string[] }>;
 
 export interface ResourceHandler<TLocal = unknown> {
   readonly type: ResourceType;
@@ -47,6 +64,8 @@ export interface RemoteResource {
 export interface ProvisionSpec<TLocal extends { binding: string }> {
   type: ResourceType;
   displayName: string;
+  /** The token permission this product's list, create and delete need, which an auth failure names. */
+  permission: CfTokenPermission;
   extract(config: WranglerConfig): TLocal[];
   list(client: CfClient, accountId: string, ctx: HandlerContext): Promise<Result<RemoteResource[], CfApiClientError>>;
   create(client: CfClient, accountId: string, name: string, ctx: HandlerContext): Promise<Result<RemoteResource, CfApiClientError>>;
@@ -56,6 +75,16 @@ export interface ProvisionSpec<TLocal extends { binding: string }> {
   /** Absent when a config name never overrides the computed one — a KV title is always recomputed. */
   localName?(entry: TLocal): string | undefined;
   writeback(entry: TLocal, remote: RemoteResource, name: string): TLocal;
+  hasWritableId: boolean;
+  destroysData: boolean;
+  nameHead(prefix: ResolvedPrefix): string;
+  declared(block: WranglerEnvironmentConfig, prefix: ResolvedPrefix): readonly string[];
+  guardDelete?(client: CfClient, accountId: string, remote: RemoteResource): Promise<Result<string | undefined, CfApiClientError>>;
+  remove(client: CfClient, accountId: string, remote: RemoteResource): Promise<Result<unknown, CfApiClientError>>;
+}
+
+export interface ProvisionedHandler<TLocal> extends ResourceHandler<TLocal> {
+  readonly reconcileConfig: ConfigPass;
 }
 
 /** The account's D1 databases as one sync run has seen them: listed once, with each database the run creates appended. @internal */
@@ -82,6 +111,10 @@ export interface RowIdentity {
 export interface FailureRowOptions {
   /** Suppress the upstream message, since Cloudflare's rejection text can quote a secret the request carried. */
   redactMessage?: boolean;
+  permission?: CfTokenPermission;
+  authUnavailable?: boolean;
+  /** The account-level API the failed read addressed, which prefixes the detail in place of the Worker script. */
+  surface?: string;
 }
 
 /** One Workers Builds settings scope, by its API key and report label. @internal */

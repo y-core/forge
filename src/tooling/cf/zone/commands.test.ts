@@ -11,7 +11,7 @@ import { ZonePatternError } from "../../../site/zone";
 import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
 import type { CliIO } from "../../cli/types";
-import { createSyncZoneCommand, planZoneRules } from "./commands";
+import { createSyncZoneCommand, describeZoneReport, planZoneRules, reconcileZone } from "./commands";
 import type { RemoteZoneRule } from "./types";
 
 // `sync zone` reads its token from the environment alone; each run here answers from a fake fetch.
@@ -249,13 +249,22 @@ type Ruleset = { description?: string; rules: RemoteZoneRule[] };
 /** Runs `sync zone` against a fake zone whose phases hold `zone`, absent meaning no entry point yet. */
 async function runZone(
   zone: Partial<Record<"http_request_firewall_custom" | "http_request_dynamic_redirect", Ruleset>>,
-  flags: Record<string, boolean>,
+  flags: Record<string, boolean | string>,
   config: SiteConfig = base,
-): Promise<{ puts: Array<{ phase: string; body: Ruleset }>; lines: string[]; exitCode: typeof process.exitCode; configPath: string }> {
+  wrangler?: object,
+): Promise<{
+  puts: Array<{ phase: string; body: Ruleset }>;
+  lines: string[];
+  exitCode: typeof process.exitCode;
+  configPath: string;
+  wranglerPath: string;
+}> {
   const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
   roots.push(dir);
   const configPath = join(dir, "site.ts");
   writeFileSync(configPath, `export default ${JSON.stringify(config)};\n`, "utf-8");
+  const wranglerPath = join(dir, wrangler === undefined ? "absent.jsonc" : "wrangler.jsonc");
+  if (wrangler !== undefined) writeFileSync(wranglerPath, JSON.stringify(wrangler), "utf-8");
 
   const puts: Array<{ phase: string; body: Ruleset }> = [];
   const original = globalThis.fetch;
@@ -277,8 +286,8 @@ async function runZone(
   try {
     process.exitCode = 0;
     const cmd = createSyncZoneCommand();
-    await cmd.run?.([], { config: configPath, "zone-id": "zone", ...flags } as Parameters<NonNullable<typeof cmd.run>>[1]);
-    return { puts, lines, exitCode: process.exitCode, configPath };
+    await cmd.run?.([], { config: configPath, wrangler: wranglerPath, "zone-id": "zone", ...flags } as Parameters<NonNullable<typeof cmd.run>>[1]);
+    return { puts, lines, exitCode: process.exitCode, configPath, wranglerPath };
   } finally {
     globalThis.fetch = original;
     process.exitCode = before ?? 0;
@@ -605,6 +614,97 @@ describe("sync zone --check and the report", () => {
     const crawlRow = table.split("\n").find((line) => line.includes(crawlControl.description));
     expect(crawlRow).toContain("ref 9f1c0d");
     expect(crawlRow).not.toContain(";");
+  });
+});
+
+describe("describeZoneReport", () => {
+  it("is the --json document of the same run", async () => {
+    const zone = { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } };
+    const { lines, configPath, wranglerPath } = await runZone(zone, { json: true }, base, { name: "w" });
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      const phase = String(url).split("/phases/")[1]?.split("/")[0] as keyof typeof zone;
+      return Response.json({ success: true, errors: [], messages: [], result: zone[phase] });
+    }) as unknown as typeof globalThis.fetch;
+    try {
+      const run = await reconcileZone({ config: configPath, wrangler: wranglerPath, "zone-id": "zone" }, process.cwd());
+      expect(JSON.parse(JSON.stringify(describeZoneReport(run)))).toEqual(JSON.parse(lines.join("\n")));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("sync zone — the Worker routes report", () => {
+  const inSync = () => ({
+    http_request_firewall_custom: { rules: [desired().allow] },
+    http_request_dynamic_redirect: { rules: [desired().redirect] },
+  });
+  const routesOf = (lines: string[]) => JSON.parse(lines.join("\n")).routes;
+
+  it("flags a route whose host the site config does not declare, in the table", async () => {
+    const { lines } = await runZone(inSync(), {}, base, { name: "w", routes: ["example.com/*", "shop.other.com/*"] });
+    const table = lines.join("\n");
+    expect(table).toContain("Worker routes — ");
+    expect(table).toContain("shop.other.com/*");
+    expect(table).toContain("host not in the site config");
+  });
+
+  it("reports an unrouted origin under routes in --json", async () => {
+    const { lines, wranglerPath } = await runZone(inSync(), { json: true }, base, { name: "w", workers_dev: false });
+    expect(routesOf(lines)).toEqual({ wrangler: wranglerPath, checked: true, findings: [{ kind: "origin-unrouted", host: "example.com" }] });
+  });
+
+  it("reads the singular route, and says so when every host is in order", async () => {
+    const wrangler = { name: "w", route: "example.com/*" };
+    expect(routesOf((await runZone(inSync(), { json: true }, base, wrangler)).lines).findings).toEqual([]);
+    expect((await runZone(inSync(), {}, base, wrangler)).lines.join("\n")).toContain(
+      "every route's host is in the site config, and the origin host is served",
+    );
+  });
+
+  it("counts workers_dev as serving a workers.dev origin unless it is turned off", async () => {
+    const site = { ...base, origin: "https://app.acct.workers.dev" };
+    expect(routesOf((await runZone(inSync(), { json: true }, site, { name: "w" })).lines).findings).toEqual([]);
+    expect(routesOf((await runZone(inSync(), { json: true }, site, { name: "w", workers_dev: false })).lines).findings).toEqual([
+      { kind: "origin-unrouted", host: "app.acct.workers.dev" },
+    ]);
+  });
+
+  it("leaves the exit code at 0 under --check, whatever the routes report", async () => {
+    const { lines, exitCode, puts } = await runZone(inSync(), { check: true, json: true }, base, { name: "w", routes: ["other.com/*"] });
+    expect([exitCode, puts]).toEqual([0, []]);
+    expect(routesOf(lines).findings.map((finding: { kind: string }) => finding.kind)).toEqual(["undeclared-host", "origin-unrouted"]);
+  });
+
+  it("leaves a drift failure at 1 when routes are flagged too", async () => {
+    const { exitCode } = await runZone(
+      { http_request_firewall_custom: { rules: [crawlControl] }, http_request_dynamic_redirect: { rules: [] } },
+      { check: true, json: true },
+      base,
+      { name: "w", routes: ["other.com/*"] },
+    );
+    expect(exitCode).toBe(1);
+  });
+
+  it("reports routes as not checked when there is no wrangler config, and exits 0", async () => {
+    const { lines, exitCode, wranglerPath } = await runZone(inSync(), { json: true });
+    expect(routesOf(lines)).toEqual({ wrangler: wranglerPath, checked: false, reason: `no wrangler config at ${wranglerPath}` });
+    expect(exitCode).toBe(0);
+    expect((await runZone(inSync(), {})).lines.join("\n")).toContain("routes not checked — no wrangler config at");
+  });
+
+  it("reports routes as not checked when the wrangler config is malformed, and exits 0 under --check", async () => {
+    const { lines, exitCode } = await runZone(inSync(), { check: true, json: true }, base, { name: "w", routes: [5] });
+    const routes = routesOf(lines);
+    expect(routes.checked).toBe(false);
+    expect(routes.reason.startsWith("malformed wrangler config at")).toBe(true);
+    expect(exitCode).toBe(0);
+  });
+
+  it("defaults --wrangler to wrangler.jsonc", () => {
+    const flag = createSyncZoneCommand().flags?.wrangler;
+    expect([flag?.type, flag?.default]).toEqual(["string", "wrangler.jsonc"]);
   });
 });
 

@@ -400,13 +400,14 @@ in the chain or the controller's `middleware` array ([`ROUTING_AND_MIDDLEWARE.md
 `A-Z`, `a-z`, `0-9`, `-` and `_`, and a missing or malformed one throws when the route is defined, naming the route. A token solved on another
 widget carries another action and is refused as `action-mismatch`. Forge reads the secret from `TURNSTILE_SECRET_KEY` and pins the request's own
 hostname. It sends `CF-Connecting-IP` to siteverify as the remote address only when the chain sets `trustCfHeaders: true`: outside Cloudflare a
-client writes that header itself. `secretKey` replaces the secret, `expectedHostname: (c, config) => string` replaces the hostname, and `verify`
-merges further constraints over the defaults; it cannot set the action or the hostname, which have their own options:
+client writes that header itself. `secretKey` replaces the secret, and `verify` merges constraints over the defaults: it may set the hostname,
+the cdata and the remote address, never the token field or the action, which forge owns. A site served on more than one hostname pins the one
+its widget is registered for:
 
 ```ts
 defineAction(routes.contact, {
   schema: ContactSchema,
-  turnstile: { action: "contact", expectedHostname: () => "example.com" },
+  turnstile: { action: "contact", verify: () => ({ expectedHostname: "example.com" }) },
   handle: async (data) => sendContact(data),
 });
 ```

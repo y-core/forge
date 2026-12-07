@@ -1,6 +1,7 @@
+import { KV_STORAGE_PERMISSION } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { KvNamespaceConfig } from "../../types";
-import { derivePrefixedName } from "./naming";
+import { derivePrefixedName, prefixedNameHead } from "./naming";
 import { createProvisionedHandler } from "./provisioned";
 
 const path = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces`;
@@ -8,6 +9,7 @@ const path = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}/
 export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
   type: "kv_namespaces",
   displayName: "KV Namespaces",
+  permission: KV_STORAGE_PERMISSION,
   extract: (config) => config.kv_namespaces ?? [],
   list: async (client, accountId) => {
     const res = await client.list(path(accountId), CF_OPERATIONS.listKvNamespaces);
@@ -18,6 +20,15 @@ export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
     return res.ok ? { ok: true, data: { id: res.data.id, name: res.data.title } } : res;
   },
   naming: derivePrefixedName,
+  hasWritableId: true,
+  destroysData: false,
+  nameHead: prefixedNameHead,
+  declared: (block, prefix) =>
+    (block.kv_namespaces ?? [])
+      .flatMap((entry) => [entry.id, entry.preview_id, derivePrefixedName(prefix, entry.binding)])
+      .filter((value): value is string => value !== undefined),
+  remove: (client, accountId, remote) =>
+    client.delete(`${path(accountId)}/${encodeURIComponent(remote.id as string)}`, CF_OPERATIONS.deleteKvNamespace),
   localId: (entry) => entry.id,
   writeback: (entry, remote) => ({ ...entry, id: remote.id as string }),
 });

@@ -1,0 +1,437 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import type { CliContext, SpawnOptions, SpawnOutcome } from "../../cli/types";
+import { PLAIN } from "../../term/color";
+import { runApply } from "./runner";
+import { createApplySteps } from "./steps";
+import type { ApplyCommandDeps, ApplyInput, ApplyMigrateInput, ApplyMigrateOutcome, ApplyStep, ApplyStepName } from "./types";
+
+class ExitSignal extends Error {}
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+});
+
+function appRoot(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-cf-apply-steps-"));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const WORKER = { "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts" }), "src/index.ts": "export default {};\n" };
+
+interface Printed {
+  out: string[];
+  err: string[];
+}
+
+function context(printed: Printed): CliContext {
+  return {
+    io: {
+      stdout: (msg) => printed.out.push(msg),
+      stderr: (msg) => printed.err.push(msg),
+      exit: () => {
+        throw new ExitSignal();
+      },
+    },
+    out: PLAIN,
+    err: PLAIN,
+    width: 120,
+  };
+}
+
+function inputFor(root: string, overrides: Partial<ApplyInput> = {}): ApplyInput {
+  return {
+    commit: false,
+    root,
+    config: join(root, "wrangler.jsonc"),
+    secrets: undefined,
+    site: undefined,
+    processEnv: {},
+    style: PLAIN,
+    ctx: undefined,
+    ...overrides,
+  };
+}
+
+function stepNamed(steps: readonly ApplyStep[], name: ApplyStepName): ApplyStep {
+  const found = steps.find((step) => step.name === name);
+  if (found === undefined) throw new Error(`no ${name} step`);
+  return found;
+}
+
+let deployStatus = 0;
+
+/** What wrangler writes for a `deploy --dry-run`, faked: a clean bundle and its metafile; any other verb exits `deployStatus`. */
+function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome {
+  if (!args.includes("--dry-run")) return { status: deployStatus };
+  const outdir = args[args.indexOf("--outdir") + 1] ?? "";
+  const metafile = args[args.indexOf("--metafile") + 1] ?? "";
+  writeFileSync(join(outdir, "index.js"), "export default {};\n");
+  writeFileSync(
+    metafile,
+    JSON.stringify({ inputs: {}, outputs: { [join(outdir, "index.js")]: { inputs: { "src/index.ts": { bytesInOutput: 10 } } } } }),
+  );
+  return { status: 0 };
+}
+
+const spawn = mock(wranglerRun);
+const spawned = (): string[][] => spawn.mock.calls.map((call) => call[1]);
+
+const AMBIENT = ["WRANGLER_BUILD_CONDITIONS", "WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WORKERS_CI", "CLOUDFLARE_ZONE_ID"] as const;
+const ambient = Object.fromEntries(AMBIENT.map((name) => [name, process.env[name]]));
+
+beforeEach(() => {
+  deployStatus = 0;
+  spawn.mockClear();
+  spawn.mockImplementation(wranglerRun);
+  for (const name of AMBIENT) delete process.env[name];
+});
+
+afterEach(() => {
+  for (const [name, value] of Object.entries(ambient)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+describe("createApplySteps — the steps and their order", () => {
+  it("has no migrate step when none is injected", () => {
+    const migrate = async (): Promise<ApplyMigrateOutcome> => ({ kind: "skipped", reason: "x" });
+    expect([createApplySteps({}).map((step) => step.name), createApplySteps({ migrate }).map((step) => step.name)]).toEqual([
+      ["secrets", "sync", "zone", "deploy"],
+      ["secrets", "sync", "zone", "migrate", "deploy"],
+    ]);
+  });
+
+  it("names each step by the command it stands for", () => {
+    const migrate = async (): Promise<ApplyMigrateOutcome> => ({ kind: "skipped", reason: "x" });
+    expect(createApplySteps({ migrate }).map((step) => step.command)).toEqual([
+      "forge cf secret status --remote --check",
+      "forge cf sync --commit",
+      "forge cf sync zone --commit",
+      "forge db migrate --target remote --yes",
+      "forge cf deploy",
+    ]);
+  });
+});
+
+describe("the deploy step — refused outside Workers Builds", () => {
+  const deploy = stepNamed(createApplySteps({ spawn }), "deploy");
+
+  it("refuses --commit in a process Workers Builds does not run, and only WORKERS_CI=1 counts", () => {
+    const root = appRoot(WORKER);
+    const refusals = [{}, { WORKERS_CI: "1" }, { WORKERS_CI: "true" }].map((processEnv) =>
+      deploy.preflight?.(inputFor(root, { commit: true, processEnv })),
+    );
+    expect(refusals[0]).toContain("WORKERS_CI=1");
+    expect(refusals[0]).toContain("Workers Builds");
+    expect([refusals[1], typeof refusals[2]]).toEqual([null, "string"]);
+  });
+
+  it("refuses the whole --commit run before any step, spawning nothing", async () => {
+    const root = appRoot(WORKER);
+    const steps = createApplySteps({ spawn, remote: { env: {} } });
+    await expect(runApply(inputFor(root, { commit: true }), steps)).rejects.toThrow("at step 4, `forge cf deploy`");
+    expect(spawned()).toEqual([]);
+  });
+});
+
+describe("the deploy step — the dry run", () => {
+  it("judges the bundle, writing the judgment to stderr, and never runs wrangler's deploy", async () => {
+    const root = appRoot(WORKER);
+    const printed: Printed = { out: [], err: [] };
+    const deploy = stepNamed(createApplySteps({ spawn, remote: { env: {} } }), "deploy");
+    const outcome = await deploy.run(inputFor(root, { ctx: context(printed) }));
+    expect([outcome.kind, spawned().map((args) => args.includes("--dry-run")), spawn.mock.calls[0]?.[2].stdio]).toEqual([
+      "done",
+      [true],
+      ["ignore", 2, 2],
+    ]);
+    expect([printed.out, printed.err.join("\n").includes("nothing armed in the bundle")]).toEqual([[], true]);
+  });
+
+  it("says --commit is refused here outside Workers Builds, and judges the bundle before migrating within it", async () => {
+    const root = appRoot(WORKER);
+    const footers = await Promise.all(
+      [{}, { WORKERS_CI: "1" }].map(async (env) => {
+        const deploy = stepNamed(createApplySteps({ spawn, remote: { env } }), "deploy");
+        const outcome = await deploy.run(inputFor(root, { processEnv: env, ctx: context({ out: [], err: [] }) }));
+        return outcome.kind === "skipped" ? "" : (outcome.sections[0]?.footers ?? []).join("\n");
+      }),
+    );
+    expect(footers[0]).toContain("refused here");
+    expect(footers[1]).toContain("judges the bundle before the migrate step");
+  });
+
+  it("blocks when the bundle judgment refuses, as --commit would stop before migrating", async () => {
+    const root = appRoot({
+      ...WORKER,
+      "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", build: { command: "forge cf build --dev" } }),
+    });
+    const deploy = stepNamed(createApplySteps({ spawn, remote: { env: {} } }), "deploy");
+    const outcome = await deploy.run(inputFor(root, { ctx: context({ out: [], err: [] }) }));
+    expect([outcome.kind, outcome.kind === "failing" ? outcome.reason : "", spawned()]).toEqual([
+      "failing",
+      "refused to deploy: 1 finding above, so wrangler uploaded nothing",
+      [],
+    ]);
+  });
+});
+
+describe("the deploy step — under --commit in Workers Builds", () => {
+  it("maps wrangler's exit code to the step's outcome", async () => {
+    process.env.WORKERS_CI = "1";
+    const root = appRoot(WORKER);
+    const deploy = stepNamed(createApplySteps({ spawn, remote: { env: { WORKERS_CI: "1" } } }), "deploy");
+    const input = inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) });
+    const passed = await deploy.run(input);
+    deployStatus = 3;
+    const failed = await deploy.run(input);
+    expect([passed, failed]).toEqual([
+      { kind: "done", sections: [], report: { code: 0 } },
+      { kind: "failing", reason: "wrangler exited 3", sections: [], report: { code: 3 } },
+    ]);
+  });
+
+  it("migrates nothing when the bundle judged before the migrate step is refused", async () => {
+    process.env.WORKERS_CI = "1";
+    const root = appRoot({
+      ...WORKER,
+      "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", build: { command: "forge cf build --dev" } }),
+    });
+    const migrated: ApplyMigrateInput[] = [];
+    const migrate = async (input: ApplyMigrateInput): Promise<ApplyMigrateOutcome> => {
+      migrated.push(input);
+      return { kind: "applied", database: "app-db", target: "remote", applied: ["0001_init"] };
+    };
+    const real = createApplySteps({ spawn, migrate, remote: { env: { WORKERS_CI: "1" } } });
+    const passing = (name: ApplyStepName): ApplyStep => ({
+      name,
+      command: name,
+      run: async () => ({ kind: "done", sections: [], report: undefined }),
+    });
+    const steps = [passing("secrets"), passing("sync"), passing("zone"), stepNamed(real, "migrate"), stepNamed(real, "deploy")];
+    const report = await runApply(inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) }), steps);
+    expect([migrated, report.stoppedAt, report.steps.map((step) => step.status), spawned()]).toEqual([
+      [],
+      "deploy",
+      ["passed", "passed", "passed", "not-run", "failed"],
+      [],
+    ]);
+  });
+});
+
+const SITE_BASE = `origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] }`;
+
+describe("the zone step — skipped without a zone", () => {
+  it("skips a site config with no `zone`, and a missing one, before any request or token check", async () => {
+    const fetchSpy = mock(globalThis.fetch);
+    const saved = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+    try {
+      const zone = stepNamed(createApplySteps({}), "zone");
+      const zoneless = appRoot({ ...WORKER, "config/site.config.ts": `export default { ${SITE_BASE} };\n` });
+      const missing = appRoot(WORKER);
+      const outcomes = [await zone.run(inputFor(zoneless)), await zone.run(inputFor(missing))];
+      expect([outcomes.map((outcome) => outcome.kind), fetchSpy.mock.calls.length]).toEqual([["skipped", "skipped"], 0]);
+      expect(outcomes.map((outcome) => ("reason" in outcome ? outcome.reason : undefined))).toEqual([
+        "config/site.config.ts declares no `zone`",
+        "no site config at config/site.config.ts",
+      ]);
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
+});
+
+describe("the zone step — an explicit --site that names no file", () => {
+  it("is refused rather than skipped, and under --commit no later step runs", async () => {
+    const real = createApplySteps({});
+    const ran: ApplyStepName[] = [];
+    const recording = (name: ApplyStepName): ApplyStep => ({
+      name,
+      command: name,
+      run: async () => {
+        ran.push(name);
+        return { kind: "done", sections: [], report: undefined };
+      },
+    });
+    const steps = [recording("secrets"), recording("sync"), stepNamed(real, "zone"), recording("migrate"), recording("deploy")];
+    const report = await runApply(inputFor(appRoot(WORKER), { commit: true, site: "config/site.ts" }), steps);
+    expect([ran, report.stoppedAt, report.steps.map((step) => step.status), report.steps[2]?.detail]).toEqual([
+      ["secrets", "sync"],
+      "zone",
+      ["passed", "passed", "failed", "not-run", "not-run"],
+      "No site config at config/site.ts, the path --site names",
+    ]);
+  });
+});
+
+describe("the zone step — runs whenever the loaded site config declares a zone", () => {
+  it("runs a zone declared in shorthand, which carries no literal `zone:`", async () => {
+    const zone = stepNamed(createApplySteps({}), "zone");
+    const shorthand = appRoot({
+      ...WORKER,
+      "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport default { ${SITE_BASE}, zone };\n`,
+    });
+    await expect(zone.run(inputFor(shorthand))).rejects.toThrow("CLOUDFLARE_ZONE_ID is not set. Export it, or pass --zone-id");
+  });
+});
+
+const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
+const VALIDATION_SOURCE = join(import.meta.dir, "../../../validation/validation.ts");
+const DECLARATION = `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+
+export default defineSecrets({
+  APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
+  TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings page", schema: v.pipe(v.string(), v.minLength(1)) },
+});
+`;
+const SETTLED = { name: "app", secrets: { required: ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
+
+function cloudflare(names: readonly string[]): typeof globalThis.fetch {
+  return (async () =>
+    Response.json({
+      success: true,
+      errors: [],
+      messages: [],
+      result: names.map((name) => ({ name, type: "secret_text" })),
+    })) as unknown as typeof globalThis.fetch;
+}
+
+describe("the secrets step", () => {
+  it("skips an app with no secrets declaration, naming the module it looked for", async () => {
+    const secrets = stepNamed(createApplySteps({ remote: { env: {} } }), "secrets");
+    const outcome = await secrets.run(inputFor(appRoot({ "wrangler.jsonc": JSON.stringify({ name: "app" }) })));
+    expect([outcome.kind, outcome.kind === "skipped" ? outcome.reason : ""]).toEqual([
+      "skipped",
+      "no secrets declaration at src/app/secrets.ts beside the config",
+    ]);
+  });
+
+  it("fails while the deployed Worker lacks a provided secret, with the deployed secrets as its section", async () => {
+    const root = appRoot({ "wrangler.jsonc": JSON.stringify(SETTLED), "src/app/secrets.ts": DECLARATION });
+    const remote = { fetch: cloudflare(["APP_KEY_A", "APP_KEY_B"]), env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } };
+    const secrets = stepNamed(createApplySteps({ remote }), "secrets");
+    const outcome = await secrets.run(inputFor(root));
+    expect(outcome.kind).toBe("failing");
+    expect(outcome.kind === "skipped" ? "" : outcome.sections[0]?.title).toStartWith("Deployed secrets — ");
+  });
+});
+
+describe("the sync step — a name the project does not derive", () => {
+  const CONFIG = { name: "proj", d1_databases: [{ binding: "DB", database_name: "legacy-db" }] };
+
+  async function runSync(
+    commit: boolean,
+  ): Promise<{ kind: string; reason: string; db: string | undefined; posts: string[]; file: string; before: string }> {
+    const root = appRoot({ "wrangler.jsonc": `${JSON.stringify(CONFIG, null, 2)}\n` });
+    const before = readFileSync(join(root, "wrangler.jsonc"), "utf-8");
+    const requests: string[] = [];
+    const saved = { fetch: globalThis.fetch, id: process.env.CLOUDFLARE_ACCOUNT_ID, token: process.env.CLOUDFLARE_API_TOKEN };
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const url = new URL(String(input));
+      requests.push(`${method} ${url.pathname}`);
+      const result = method !== "GET" ? null : url.pathname.endsWith("/d1/database") ? [{ uuid: "db-l", name: "legacy-db" }] : [];
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
+    }) as unknown as typeof globalThis.fetch;
+    Object.assign(process.env, { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" });
+    try {
+      const sync = stepNamed(createApplySteps({}), "sync");
+      const outcome = await sync.run(inputFor(root, { commit }));
+      const report = outcome.kind === "skipped" ? undefined : (outcome.report as { results: { binding: string; action: string }[] });
+      return {
+        kind: outcome.kind,
+        reason: outcome.kind === "done" ? "" : outcome.reason,
+        db: report?.results.find((row) => row.binding === "DB")?.action,
+        posts: requests.filter((request) => request.startsWith("POST") && request.includes("/d1/")),
+        file: readFileSync(join(root, "wrangler.jsonc"), "utf-8"),
+        before,
+      };
+    } finally {
+      globalThis.fetch = saved.fetch;
+      for (const [name, value] of [
+        ["CLOUDFLARE_ACCOUNT_ID", saved.id],
+        ["CLOUDFLARE_API_TOKEN", saved.token],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }
+
+  it("blocks a dry run, since apply never passes --adopt", async () => {
+    const run = await runSync(false);
+    expect([run.kind, run.db, run.reason.includes("--adopt")]).toEqual(["failing", "would-adopt", true]);
+  });
+
+  it("fails a commit, creating nothing for it and writing no id back", async () => {
+    const run = await runSync(true);
+    expect([run.kind, run.db, run.posts, run.file === run.before]).toEqual(["failing", "would-adopt", [], true]);
+  });
+});
+
+describe("the migrate step", () => {
+  function withMigrate(outcome: ApplyMigrateOutcome): { deps: ApplyCommandDeps; calls: ApplyMigrateInput[] } {
+    const calls: ApplyMigrateInput[] = [];
+    return {
+      deps: {
+        migrate: async (input) => {
+          calls.push(input);
+          return outcome;
+        },
+      },
+      calls,
+    };
+  }
+
+  it("hands the migrate step the mode, the root, the config's absolute path and the context", async () => {
+    const { deps, calls } = withMigrate({ kind: "skipped", reason: "wrangler.jsonc declares no d1_databases" });
+    const input = inputFor("/app", { commit: true });
+    await stepNamed(createApplySteps(deps), "migrate").run(input);
+    expect(calls).toEqual([{ commit: true, root: "/app", config: "/app/wrangler.jsonc", ctx: undefined }]);
+  });
+
+  it("lists each pending migration as a row of its section", async () => {
+    const { deps } = withMigrate({ kind: "planned", database: "app-db", target: "remote", pending: ["0002_x"] });
+    const outcome = await stepNamed(createApplySteps(deps), "migrate").run(inputFor("/app"));
+    expect(outcome).toEqual({
+      kind: "done",
+      sections: [
+        {
+          title: "Migrations — app-db (remote)",
+          note: "applied in order by --commit, forward-only, under a Time Travel bookmark",
+          rows: [{ Migration: "0002_x" }],
+          footers: [],
+        },
+      ],
+      report: { kind: "planned", database: "app-db", target: "remote", pending: ["0002_x"] },
+    });
+  });
+
+  it("says the database is up to date when nothing is pending", async () => {
+    const { deps } = withMigrate({ kind: "planned", database: "app-db", target: "remote", pending: [] });
+    const outcome = await stepNamed(createApplySteps(deps), "migrate").run(inputFor("/app"));
+    expect(outcome.kind === "skipped" ? [] : outcome.sections[0]?.footers).toEqual(["app-db is up to date"]);
+  });
+
+  it("skips with the migrate step's own reason", async () => {
+    const { deps } = withMigrate({ kind: "skipped", reason: "wrangler.jsonc declares no d1_databases" });
+    expect(await stepNamed(createApplySteps(deps), "migrate").run(inputFor("/app"))).toEqual({
+      kind: "skipped",
+      reason: "wrangler.jsonc declares no d1_databases",
+    });
+  });
+});

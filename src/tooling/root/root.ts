@@ -6,6 +6,7 @@ import { loadConfigModule } from "../cli/config-module";
 import type { CommandBase } from "../cli/types";
 import { createCurateCommand } from "../curate/commands";
 import { createDbCommands } from "../db/commands";
+import { createDeployedMigrate } from "../db/migrate/deployed";
 import { createGateBinCommand } from "../gate/command";
 import { createReleaseBinCommand } from "../release/release";
 
@@ -28,7 +29,7 @@ export async function createRootCommand(root?: string): Promise<CommandBase> {
   addCommand(tree, createGateBinCommand(root));
   addCommand(tree, createReleaseBinCommand(root));
   addCommand(tree, createCurateCommand());
-  addCommand(tree, createCfCommands());
+  addCommand(tree, createCfCommands({ migrate: createDeployedMigrate() }));
   addCommand(tree, createAssetsCommands());
   addCommand(tree, createDbCommands());
 

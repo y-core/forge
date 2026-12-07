@@ -296,6 +296,18 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
     { kind: "wrong-verb", verb: "preview" },
     "production",
   ],
+  ["forge cf apply --commit", "forge cf apply --commit", {}, { kind: "forge" }, "production"],
+  ["forge cf apply --commit through a script", "bun run deploy", { deploy: "forge cf apply --commit" }, { kind: "forge" }, "production"],
+  ["forge cf apply without --commit, which deploys nothing", "forge cf apply", {}, { kind: "no-forge" }, "production"],
+  ["forge cf apply --json, which deploys nothing", "forge cf apply --json", {}, { kind: "no-forge" }, "production"],
+  ["forge cf apply --commit", "forge cf apply --commit", {}, { kind: "wrong-verb", verb: "apply" }, "preview"],
+  [
+    "forge cf apply --commit --adopt",
+    "forge cf apply --commit --adopt",
+    {},
+    { kind: "wrong-arguments", verb: "apply", arguments: ["--adopt"] },
+    "production",
+  ],
 ];
 
 describe("assessDeployCommand", () => {
@@ -412,6 +424,10 @@ describe("listForgeVerbFlags", () => {
       ["--env", "--check", "--secrets", "--config", "--preview-alias"],
       ["--env", "--check", "--secrets", "--preview-name"],
     ]);
+  });
+
+  it("lists forge cf apply's own flags, with no --env and none of sync's", () => {
+    expect(listForgeVerbFlags("apply")).toEqual(["--config", "--secrets", "--site", "--commit", "--json"]);
   });
 });
 

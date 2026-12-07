@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
+import { ok } from "../../../../result/result";
 import type { WranglerConfig } from "../../types";
 import { queuesHandler } from "./queues";
-import type { HandlerContext } from "./types";
+import type { HandlerContext, OrphanContext } from "./types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
@@ -75,7 +76,10 @@ describe("queuesHandler.reconcile() — the queue_id is the identity", () => {
 
   it("treats an explicit queue name as the remote it means", async () => {
     const fetchFn = makeFetch([{ queue_id: "q-2", queue_name: "existing-queue" }]);
-    const res = await queuesHandler.reconcile([{ binding: "JOBS", queue: "existing-queue" }], makeCtx({ fetch: fetchFn, prefix: "PROJ" }));
+    const res = await queuesHandler.reconcile(
+      [{ binding: "JOBS", queue: "existing-queue" }],
+      makeCtx({ fetch: fetchFn, prefix: "PROJ", projectPrefix: "WORKER" }),
+    );
     expect(res.results[0]?.action).toBe("in-sync");
     expect(res.results[0]?.remoteId).toBe("q-2");
   });
@@ -100,14 +104,79 @@ describe("queuesHandler.reconcile() — a list that failed", () => {
     async () =>
       new Response(JSON.stringify({ success: false, errors: [{ code, message: "nope" }], messages: [], result: null }), { status });
 
+  it("names the Queues permission, not Workers Scripts, on a refused list", async () => {
+    const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: failing(10000, 403) }));
+    expect(res.results[0]?.detail).toBe(
+      'Queues · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Queues" (Read to report, Edit to create or prune) · code 10000',
+    );
+  });
+
   it("names the surface it was compared against on a rejected list", async () => {
     const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: failing(1, 500) }));
     expect(res.results[0]?.action).toBe("error");
-    expect(res.results[0]?.detail).toBe("worker script · nope");
+    expect(res.results[0]?.detail).toBe("Queues · nope");
   });
 
   it("reports a list that 404s as unavailable rather than as an error", async () => {
     const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: failing(7003, 404) }));
     expect(res.results[0]?.action).toBe("unavailable");
+  });
+});
+
+/** An account holding `queues`, recording every request and answering a write with an empty success. */
+function recordingAccount(queues: { queue_id: string; queue_name: string }[]) {
+  const calls: { method: string; path: string }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    calls.push({ method, path: new URL(String(input)).pathname });
+    return Response.json({ success: true, errors: [], messages: [], result: method === "GET" ? queues : null });
+  };
+  return { calls, fetch };
+}
+
+const orphanInputs = (prune: string[] = []): OrphanContext => ({ prune, pruneData: false, sandboxed: false });
+
+const shop = { prefix: "SHOP", projectPrefix: "SHOP", scriptName: "shop", workerScripts: () => Promise.resolve(ok([{ id: "shop", tag: "t" }])) };
+
+describe("queuesHandler.reconcile() — adoption", () => {
+  it("asks for --adopt on a queue computed under --no-prefix, and creates nothing", async () => {
+    const account = recordingAccount([{ queue_id: "q-1", queue_name: "jobs" }]);
+    const res = await queuesHandler.reconcile([{ binding: "JOBS" }], makeCtx({ fetch: account.fetch, prefix: "", projectPrefix: "WORKER" }));
+    expect(res.results[0]?.action).toBe("would-adopt");
+    expect(account.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+});
+
+describe("queuesHandler.reconcileConfig() — orphans", () => {
+  it("treats a queue named only as a consumer's dead_letter_queue as declared", async () => {
+    const account = recordingAccount([{ queue_id: "q-dlq", queue_name: "shop-dlq" }]);
+    const config: WranglerConfig = { name: "shop", queues: { consumers: [{ queue: "other-in", dead_letter_queue: "shop-dlq" }] } };
+    const res = await queuesHandler.reconcileConfig(config, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs() }));
+    expect(res.results).toEqual([]);
+  });
+
+  it("treats a consumer queue, a producer queue_id and the derived producer name as declared", async () => {
+    const account = recordingAccount([
+      { queue_id: "q-in", queue_name: "shop-in" },
+      { queue_id: "q-x", queue_name: "shop-x-renamed" },
+      { queue_id: "q-jobs", queue_name: "shop-jobs" },
+      { queue_id: "q-old", queue_name: "shop-old" },
+    ]);
+    const config: WranglerConfig = {
+      name: "shop",
+      queues: { producers: [{ binding: "JOBS" }, { binding: "X", queue_id: "q-x" }], consumers: [{ queue: "shop-in" }] },
+    };
+    const res = await queuesHandler.reconcileConfig(config, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs() }));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "remote-only"]]);
+  });
+
+  it("deletes a pruned orphan by its queue_id", async () => {
+    const account = recordingAccount([{ queue_id: "q-old", queue_name: "shop-old" }]);
+    const res = await queuesHandler.reconcileConfig(
+      { name: "shop" },
+      makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"]) }),
+    );
+    expect(res.results.map((r) => r.action)).toEqual(["deleted"]);
+    expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([{ method: "DELETE", path: "/client/v4/accounts/acc/queues/q-old" }]);
   });
 });

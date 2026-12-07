@@ -127,8 +127,9 @@ restates a naming rule or a handler's plan.
 
 | Owns | File |
 | --- | --- |
-| The Cloudflare resource types `forge cf sync` reconciles | `RESOURCE_TYPES` in `src/tooling/cf/types.ts` |
-| Which handler serves a given resource type | `buildHandlers` and `defaultHandlers` in `src/tooling/cf/account/handlers/registry.ts` |
+| The Cloudflare resource types `forge cf sync` reconciles | the `RESOURCE_KINDS` rows with a `sync` part in `src/tooling/cf/kinds/kinds.ts`; `RESOURCE_TYPES` in `src/tooling/cf/types.ts` is derived from them |
+| Which handler serves a given resource type, and which write an id back | `SYNC_HANDLERS` in `src/tooling/cf/account/handlers/registry.ts`, keyed by resource type; each kind's `sync.merge` in `RESOURCE_KINDS`, `src/tooling/cf/kinds/kinds.ts` |
+| The binding kinds `forge cf gen env` types, and their order | each kind's `gen` part in `RESOURCE_KINDS`, `src/tooling/cf/kinds/kinds.ts` |
 | Which wrangler configs `forge cf sync` refuses before any request | `refusePagesConfig` in `src/tooling/cf/target.ts` |
 | The naming strategy for a created remote resource | the per-type handler in `src/tooling/cf/account/handlers/` |
 | What a reconciliation run decides to create, write, or leave | `syncBindings` in `src/tooling/cf/account/engine.ts` |

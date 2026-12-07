@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { v } from "../../../validation/validation";
-import { createCfClient, readRetryAfterMs } from "./client";
+import { CF_API_BASE_URL, createCfClient, readRetryAfterMs } from "./client";
 import { classifyCfError, describeCfFailure } from "./errors";
 import { CfApiClientError } from "./types";
 import type { CfListOperation, CfOperation } from "./types";
@@ -866,5 +866,28 @@ describe("readRetryAfterMs()", () => {
 
   it("answers undefined for no header, or one it cannot read", () => {
     expect([null, "-1", "1.5", "soon"].map((header) => readRetryAfterMs(header, NOW))).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("createCfClient().delete()", () => {
+  it("sends a DELETE with no body and parses the result through the operation", async () => {
+    const sent: { url: string; method: string | undefined; body: unknown }[] = [];
+    const fetchFn: typeof globalThis.fetch = async (url, init) => {
+      sent.push({ url: String(url), method: init?.method, body: init?.body });
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: { id: "gone" } }), { status: 200 });
+    };
+    const r = await createCfClient(AUTH, fetchFn).delete("/p", { name: "DELETE /test", result: v.object({ id: v.string() }) });
+    expect(r).toEqual({ ok: true, data: { id: "gone" } });
+    expect(sent).toEqual([{ url: `${CF_API_BASE_URL}/p`, method: "DELETE", body: undefined }]);
+  });
+
+  it("does not resend a delete that failed with a 500", async () => {
+    let calls = 0;
+    const fetchFn: typeof globalThis.fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 1, message: "boom" }], messages: [], result: null }), { status: 500 });
+    };
+    const r = await createCfClient(AUTH, fetchFn).delete("/p", { name: "DELETE /test", result: v.unknown() });
+    expect([r.ok, calls]).toEqual([false, 1]);
   });
 });

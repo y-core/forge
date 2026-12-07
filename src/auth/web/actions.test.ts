@@ -3568,6 +3568,28 @@ describe("the Turnstile guard on the anonymous forms", () => {
       });
     }
 
+    it("holds a token to the cdata a consumer's verify sets, against siteverify's answer", async () => {
+      const turnstile = { verify: () => ({ expectedHostname: HOST, expectedCData: "signin-form" }) };
+      const statuses: number[] = [];
+      for (const cdata of ["signin-form", "other-form"]) {
+        fakeAuthSiteverify({ ...solvedFor("auth-signin"), cdata });
+        const { app } = signin(guarded({}, turnstile));
+        const body = { _csrf: "csrf-for:/auth/signin", email: "ada@example.com", "cf-turnstile-response": "solved" };
+        statuses.push((await app.request("/auth/signin", formBody(body))).status);
+      }
+      expect(statuses).toEqual([303, 422]);
+    });
+
+    it("lets a consumer's verify name neither the token field nor the action, which forge owns", () => {
+      const hooks: Pick<AuthTurnstileOptions, "verify">[] = [
+        // @ts-expect-error -- forge writes the token into its own field
+        { verify: () => ({ tokenField: "other-field" }) },
+        // @ts-expect-error -- forge binds each form's action itself
+        { verify: () => ({ expectedAction: "auth-signup" }) },
+      ];
+      expect(hooks.length).toBe(2);
+    });
+
     it("logs a refusal at warn with its reason, which is all that separates it from a mistyped address", async () => {
       fakeAuthSiteverify(solvedFor("auth-signup"));
       const { app } = signin(guarded());

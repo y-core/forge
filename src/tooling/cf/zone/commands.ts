@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import process, { env } from "node:process";
 
 import { resolveSiteConfig } from "../../../site/config";
@@ -16,10 +18,12 @@ import { classifyCfError } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError } from "../api/types";
 import { readCfApiToken } from "../auth";
+import { loadWranglerConfig } from "../config/parse";
 import { renderSections } from "../table";
-import type { TableRow, TableSection } from "../types";
+import type { TableRow, TableSection, WranglerConfig } from "../types";
 import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
-import type { AdoptableRules, LookalikeRules, OwnedZoneRule, RemoteZoneRule, ZoneRuleAction, ZoneRuleRow } from "./types";
+import { checkWorkerRoutes } from "./routes";
+import type { PhasePlan, RemoteZoneRule, RouteFinding, RouteReport, ZoneReport, ZoneRuleAction, ZoneRun } from "./types";
 
 /** The API-token permission each phase needs, named in the failure row. @internal */
 const PHASE_PERMISSIONS: Record<string, string> = {
@@ -27,30 +31,14 @@ const PHASE_PERMISSIONS: Record<string, string> = {
   http_request_dynamic_redirect: "Zone → Dynamic Redirect: Edit",
 };
 
-/** One phase's reconciliation: what is there, what forge would write, and one row per rule. @internal */
-interface PhasePlan {
-  /** The `sync zone` name for this phase — `firewall` or `redirect`. */
-  name: string;
-  phase: string;
-  desired: OwnedZoneRule[];
-  /** Unmarked remote rules forge claims as its own, per `ref`. */
-  adoptable: AdoptableRules;
-  lookalike: LookalikeRules;
-  remote: RemoteZoneRule[] | null;
-  remoteDescription?: string | undefined;
-  /** Whether the entry point ruleset exists, so a write knows whether it is creating it. */
-  exists?: boolean;
-  /** The merged rule list a write would send. */
-  rules?: RemoteZoneRule[];
-  rows?: ZoneRuleRow[];
-  inSync?: boolean;
-  error?: string;
-  /** The upstream message, printed under the table — too long for the row, too useful to drop. */
-  errorDetail?: string;
-}
-
 const ZONE_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to the site config", default: "config/site.config.ts" },
+  wrangler: {
+    type: "string" as const,
+    description:
+      "Path to the wrangler config whose top-level routes are checked against the site config's hosts. Report-only; never changes the exit code",
+    default: "wrangler.jsonc",
+  },
   commit: {
     type: "boolean" as const,
     description: "Write forge's rules into the entry point rulesets. Without this flag nothing is written anywhere",
@@ -62,8 +50,13 @@ const ZONE_FLAGS = {
 
 type LooseFlags = Record<string, string | string[] | boolean | undefined>;
 
+const ROUTE_FINDING_LABELS: Record<RouteFinding["kind"], string> = {
+  "undeclared-host": "host not in the site config",
+  "origin-unrouted": "the site origin, and no route serves it",
+};
+
 /** Loads the site config module and validates it. @internal */
-async function loadSiteConfigModule(root: string, configPath: string): Promise<ReturnType<typeof resolveSiteConfig>> {
+export async function loadSiteConfigModule(root: string, configPath: string): Promise<ReturnType<typeof resolveSiteConfig>> {
   let loaded: LoadedConfigModule<SiteConfig> | undefined;
   try {
     loaded = await loadConfigModule<SiteConfig>({ root, path: configPath, explicit: true, what: "site config" });
@@ -189,9 +182,42 @@ function phaseRows(plan: PhasePlan, style: Colorize): TableRow[] {
   }));
 }
 
-async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
-  const style = ctx?.out ?? PLAIN;
+function readRouteReport(wranglerPath: string, site: ReturnType<typeof resolveSiteConfig>): RouteReport {
+  if (!existsSync(resolve(wranglerPath))) return { wrangler: wranglerPath, checked: false, reason: `no wrangler config at ${wranglerPath}` };
+  let wrangler: WranglerConfig;
+  try {
+    wrangler = loadWranglerConfig(wranglerPath).config;
+  } catch (error) {
+    return { wrangler: wranglerPath, checked: false, reason: (error as Error).message };
+  }
+  const findings = checkWorkerRoutes({ originHost: new URL(site.origin).hostname, redirectHosts: site.zone?.redirect?.from ?? [], wrangler });
+  return { wrangler: wranglerPath, checked: true, findings };
+}
+
+function renderRouteSection(report: RouteReport): TableSection {
+  const rows: TableRow[] = report.checked
+    ? report.findings.map((finding) => ({
+        Route: finding.kind === "undeclared-host" ? finding.pattern : "",
+        Host: finding.host,
+        Finding: ROUTE_FINDING_LABELS[finding.kind],
+      }))
+    : [];
+  const footers = !report.checked
+    ? [`routes not checked — ${report.reason}`]
+    : report.findings.length === 0
+      ? ["every route's host is in the site config, and the origin host is served"]
+      : [];
+  return {
+    title: `Worker routes — ${report.wrangler}`,
+    note: "report-only; wrangler deploy creates routes and custom domains, and nothing here changes the exit code",
+    rows,
+    footers,
+  };
+}
+
+export async function reconcileZone(flags: LooseFlags, root: string): Promise<ZoneRun> {
   const configPath = (flags.config as string | undefined) ?? "config/site.config.ts";
+  const wranglerPath = (flags.wrangler as string | undefined) ?? "wrangler.jsonc";
   const zoneId = (flags["zone-id"] as string | undefined) ?? env.CLOUDFLARE_ZONE_ID;
 
   // Refused up front rather than carried as an empty string into a call that would fail as an auth
@@ -199,7 +225,7 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   if (!zoneId) throw new CliError("invalid-args", "CLOUDFLARE_ZONE_ID is not set. Export it, or pass --zone-id");
   const apiToken = readCfApiToken(env, ZONE_RULES_PERMISSION);
 
-  const config = await loadSiteConfigModule(process.cwd(), configPath);
+  const config = await loadSiteConfigModule(root, configPath);
   const client = createCfClient({ apiToken });
 
   const plans: PhasePlan[] = [];
@@ -236,7 +262,38 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
       }
     }
   }
+  const routes = readRouteReport(wranglerPath, config);
+  return { apex: config.zone?.apex, commit: flags.commit === true, committed, plans, routes };
+}
 
+export function zoneRunFailed(run: ZoneRun): boolean {
+  return run.plans.some((plan) => plan.error !== undefined);
+}
+
+export function describeZoneReport(run: ZoneRun): ZoneReport {
+  return {
+    zone: run.apex,
+    committed: run.committed,
+    phases: run.plans.map((plan) => ({
+      phase: plan.phase,
+      inSync: plan.error === undefined && plan.inSync === true,
+      desired: plan.desired,
+      remote: plan.remote,
+      rules: (plan.rows ?? []).map(({ ref, owner, action, description, warning }) => ({
+        ref,
+        owner,
+        action,
+        description,
+        ...(warning === undefined ? {} : { warning }),
+      })),
+      ...(plan.error !== undefined ? { error: plan.error, errorDetail: plan.errorDetail } : {}),
+    })),
+    routes: run.routes,
+  };
+}
+
+export function buildZoneSections(run: ZoneRun, style: Colorize): TableSection[] {
+  const { plans } = run;
   const drifted = plans.filter(phaseDrifted);
   const foreign = plans.reduce(
     (count, plan) => count + (plan.error === undefined ? (plan.rows ?? []).filter((row) => row.owner === "foreign").length : 0),
@@ -248,65 +305,51 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   );
   const failed = plans.filter((plan) => plan.error !== undefined);
 
-  if (flags.json === true) {
+  const section: TableSection = {
+    title: `Zone rules — ${run.apex}`,
+    note: run.commit ? "written by --commit" : "read-only; --commit writes forge's own rules and keeps every other in place",
+    rows: plans.flatMap((plan) => phaseRows(plan, style)),
+    // The row's `detail` column is truncated to fit; the upstream message is the part that
+    // actually diagnoses, so it goes below the grid where it has the width to be read.
+    footers: [
+      ...failed.map((plan) => plan.errorDetail ?? ""),
+      ...(foreign > 0
+        ? [
+            `${foreign} foreign ${foreign === 1 ? "rule" : "rules"} kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.`,
+          ]
+        : []),
+      ...(lookalikes > 0
+        ? [
+            lookalikes === 1
+              ? "1 kept rule looks like one forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote it, delete it in the dashboard."
+              : `${lookalikes} kept rules look like ones forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote them, delete them in the dashboard.`,
+          ]
+        : []),
+      ...(drifted.length > 0 && failed.length === 0 && !run.commit
+        ? ["Sync before you push: allowing a path that does not exist yet is harmless, deploying one that is not yet allowed is an outage."]
+        : []),
+    ].filter((line) => line !== ""),
+  };
+  return [section, renderRouteSection(run.routes)];
+}
+
+async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
+  const style = ctx?.out ?? PLAIN;
+  const run = await reconcileZone(flags, process.cwd());
+  if (flags.json === true) console.log(JSON.stringify(describeZoneReport(run), null, 2));
+  else {
+    // `Rule`, `Action`, `Detail` and `Finding` are prose and may wrap; `Phase` is an identifier and truncates.
     console.log(
-      JSON.stringify(
-        {
-          zone: config.zone?.apex,
-          committed,
-          phases: plans.map((plan) => ({
-            phase: plan.phase,
-            inSync: plan.error === undefined && plan.inSync === true,
-            desired: plan.desired,
-            remote: plan.remote,
-            rules: (plan.rows ?? []).map(({ ref, owner, action, description, warning }) => ({
-              ref,
-              owner,
-              action,
-              description,
-              ...(warning === undefined ? {} : { warning }),
-            })),
-            ...(plan.error !== undefined ? { error: plan.error, errorDetail: plan.errorDetail } : {}),
-          })),
-        },
-        null,
-        2,
-      ),
-    );
-  } else {
-    const section: TableSection = {
-      title: `Zone rules — ${config.zone?.apex}`,
-      note: flags.commit === true ? "written by --commit" : "read-only; --commit writes forge's own rules and keeps every other in place",
-      rows: plans.flatMap((plan) => phaseRows(plan, style)),
-      // The row's `detail` column is truncated to fit; the upstream message is the part that
-      // actually diagnoses, so it goes below the grid where it has the width to be read.
-      footers: [
-        ...failed.map((plan) => plan.errorDetail ?? ""),
-        ...(foreign > 0
-          ? [
-              `${foreign} foreign ${foreign === 1 ? "rule" : "rules"} kept in place. forge never reorders them; Cloudflare advises AI Crawl Control's rule go first.`,
-            ]
-          : []),
-        ...(lookalikes > 0
-          ? [
-              lookalikes === 1
-                ? "1 kept rule looks like one forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote it, delete it in the dashboard."
-                : `${lookalikes} kept rules look like ones forge wrote before it marked its rules. forge never deletes a rule it did not mark: if forge wrote them, delete them in the dashboard.`,
-            ]
-          : []),
-        ...(drifted.length > 0 && failed.length === 0 && flags.commit !== true
-          ? ["Sync before you push: allowing a path that does not exist yet is harmless, deploying one that is not yet allowed is an outage."]
-          : []),
-      ].filter((line) => line !== ""),
-    };
-    // `Rule`, `Action` and `Detail` are prose and may wrap; `Phase` is an identifier and truncates.
-    console.log(
-      renderSections([section], { style, wrap: ["Rule", "Action", "Detail"], ...(ctx?.width === undefined ? {} : { width: ctx.width }) }),
+      renderSections(buildZoneSections(run, style), {
+        style,
+        wrap: ["Rule", "Action", "Detail", "Finding"],
+        ...(ctx?.width === undefined ? {} : { width: ctx.width }),
+      }),
     );
   }
 
-  if (failed.length > 0) process.exitCode = 1;
-  else if (flags.check === true && drifted.length > 0) process.exitCode = 1;
+  if (zoneRunFailed(run)) process.exitCode = 1;
+  else if (flags.check === true && run.plans.some(phaseDrifted)) process.exitCode = 1;
 }
 
 /** Merges the phase's desired rules into what was read, or records why forge refuses to. @internal */

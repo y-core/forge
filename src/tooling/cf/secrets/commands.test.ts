@@ -7,7 +7,7 @@ import { execute } from "../../cli/execute";
 import type { CliIO } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import { readTerminalWidth } from "../../term/terminal";
-import { createSecretCommand } from "./commands";
+import { createSecretCommand, readDeployedSecretStatus } from "./commands";
 import { assessLocalSecrets, renderSecretStatus } from "./status";
 import type { SecretCommandDeps, SecretStatusReport } from "./types";
 
@@ -443,6 +443,16 @@ describe("forge cf secret status --env — a deployed Worker", () => {
         err: ["Error: no secrets declaration at src/app/secrets.ts beside the config, so no deployed secret is declared to check"],
       },
       [],
+    ]);
+  });
+
+  it("reads no deployed status where status --remote refuses, with no declaration beside the config", async () => {
+    const { app } = freshApp("src/other/secrets.ts");
+    const { fetch, sent } = cloudflare(ALL);
+    const report = await readDeployedSecretStatus(app, { config: undefined, secrets: undefined, env: undefined }, { fetch, env: READ_ENV });
+    expect([report, sent]).toEqual([undefined, []]);
+    expect((await runStatus(app, ["--remote"], { fetch, env: READ_ENV })).err).toEqual([
+      "Error: no secrets declaration at src/app/secrets.ts beside the config, so no deployed secret is declared to check",
     ]);
   });
 });

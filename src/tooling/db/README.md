@@ -428,7 +428,7 @@ Every app runs the same lifecycle, so the scripts are the same in each. Copy the
 | `db:schema:check` | `forge db schema check` | Confirms the schema files, the snapshot and the migrations agree |
 | `db:migrate` | `forge db migrate` | Applies pending migrations to the local database |
 | `db:migrate:remote` | `forge db migrate --target remote` | Applies pending migrations to the deployed database, under a bookmark |
-| `deploy` | `forge cf deploy --check && forge db migrate --target remote --yes && forge cf deploy` | Refuses an armed deploy, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command |
+| `deploy` | `forge cf apply --commit` | Reconciles secrets, bindings and zone rules, judges the bundle, applies the deployed database's pending migrations, then deploys the Worker — the Workers Builds deploy command ([`src/tooling/cf/README.md`][cf-pipeline]) |
 | `preview` | `forge cf preview` | Creates a preview after the same refusals — the Workers Builds Preview command, keeping Cloudflare's default preview behavior |
 | `upload` | `forge cf upload` | Uploads a preview version after the same refusals — the non-production branch deploy command for a team that switched to version uploads |
 | `db:standby` | `forge db standby reset` | Rebuilds the standby database from the migrations and the seeds |
@@ -449,22 +449,21 @@ To run the first line in the gate, take its rows from `createDbSteps()` in `@y-c
 `createCloudflareWorkerSteps({ db: true })` on the shared Worker table. `createDbSteps` in `src/tooling/gate/builders.ts` sets which row runs in
 which tier.
 
-A Workers Builds build has no terminal, so `--yes` confirms the apply in the `deploy` row; `&&` deploys only when the migrate exits 0, so a
-refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a. Set `CLOUDFLARE_API_TOKEN`
-as a build secret. Workers Builds sets no `CLOUDFLARE_ACCOUNT_ID`, so forge finds the account as wrangler does
-([Setting up credentials][cf-credentials]). If your app declares secrets, put the secrets steps of
-[Before deploying an environment][cf-before-deploy] in front of the row, because `forge cf deploy --check` refuses while the deployed Worker lacks
-one.
+A Workers Builds build has no terminal, so `forge cf apply --commit` runs the migrate as `forge db migrate --target remote --yes`, and it stops at
+the first step that fails, so a refusal or a failed migration ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a]
+§9a. Set `CLOUDFLARE_API_TOKEN` as a build secret. Workers Builds sets no `CLOUDFLARE_ACCOUNT_ID`, so forge finds the account as wrangler does
+([Setting up credentials][cf-credentials]). If your app declares secrets, `forge cf apply` runs the secrets steps of [Before deploying an
+environment][cf-before-deploy] before it migrates.
 
-**When the `deploy` command fails, the half that failed decides the repair.** The command runs only in Workers Builds, so running it again means
+**When the `deploy` command fails, the step that failed decides the repair.** The command runs only in Workers Builds, so running it again means
 pushing a fix to the connected branch, or retrying the build in the dashboard:
 
-- **`forge cf deploy --check` refused:** nothing was applied or deployed. Fix what it names and push.
-- **The migrate refused:** it applied nothing and nothing was deployed. Fix the cause and push.
+- **A step before the migrate refused, the bundle judgment included:** no migration ran and nothing was deployed. Fix it and push.
+- **The migrate refused:** it ran no migration and nothing was deployed. Fix the cause and push.
 - **The migrate failed partway:** nothing was deployed. Restore to the `undo:` bookmark the build log printed, with both variables exported, then
   fix the cause and push.
-- **`forge cf deploy` failed or refused after the migrate succeeded:** fix the deploy and push, or retry the build if nothing in the repository
-  was at fault. The migrate finds nothing pending and exits 0, so only the deploy runs.
+- **The deploy step failed or refused after the migrate succeeded:** fix the deploy and push, or retry the build if nothing in the repository
+  was at fault. The migrate finds nothing pending, so only the deploy changes anything.
 
 Why the previous Worker keeps serving safely on the new schema in the meantime is [`DATABASE_MANAGEMENT.md`][dm-9c] §9c.
 
@@ -554,6 +553,7 @@ unexplained ([`SCHEMA_COMPOSITION.md`][sc-3] §3).
 [backup-readme]: ../../storage/backup/README.md#listing-backups-from-an-admin-page
 [cf-before-deploy]: ../cf/README.md#before-deploying-an-environment
 [cf-credentials]: ../cf/README.md#setting-up-credentials
+[cf-pipeline]: ../cf/README.md#running-the-checks-in-the-deploy-pipeline
 [cf-readme]: ../cf/README.md
 [cli-readme]: ../cli/README.md
 [db]: ../../../docs/DATABASE_BACKUPS.md

@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { RESOURCE_TYPES } from "../../types";
 import type { ResourceType, WranglerConfig } from "../../types";
+import { UNVERIFIED_DETAIL } from "./declarative";
 import { buildHandlers, defaultHandlers, findHandler } from "./registry";
 import type { ResourceHandler } from "./types";
 
@@ -14,6 +16,10 @@ afterAll(() => {
 });
 
 describe("defaultHandlers", () => {
+  it("serves every resource type with a handler of that type, in RESOURCE_TYPES order", () => {
+    expect(defaultHandlers.map((handler) => handler.type)).toEqual([...RESOURCE_TYPES]);
+  });
+
   it("contains at least one handler per resource-creating type", () => {
     const types = defaultHandlers.map((h) => h.type);
     const requiredTypes: ResourceType[] = [
@@ -180,5 +186,25 @@ describe("registry-wide invariant: no `in-sync` without a query", () => {
         expect(row.detail ?? "").not.toBe("declarative — no provisioning needed");
       }
     }
+  });
+
+  it("no shipped handler emits the unverified note", async () => {
+    const unverified: string[] = [];
+    for (const handler of defaultHandlers) {
+      const entries = handler.extract(CONFIG);
+      if (entries.length === 0) continue;
+      const { results } = await (handler as ResourceHandler<unknown>).reconcile(entries, {
+        auth: AUTH,
+        scriptName: "proj",
+        prefix: "",
+        dryRun: true,
+        fetch: async () =>
+          Response.json({ success: true, errors: [], messages: [], result: [], result_info: { page: 1, per_page: 100, count: 0, total_count: 0 } }),
+      });
+      for (const row of results) {
+        if (row.detail === UNVERIFIED_DETAIL) unverified.push(`${handler.type}/${row.binding}`);
+      }
+    }
+    expect(unverified).toEqual([]);
   });
 });

@@ -121,6 +121,7 @@ async function refuseUnusable(
   name: string,
   definition: ProvidedSecretDefinition<unknown>,
   value: string,
+  target: SetTarget,
   configPath: string,
   module: string | undefined,
 ) {
@@ -134,13 +135,20 @@ async function refuseUnusable(
     if (!(error instanceof Error)) throw error;
     refuse(error.message);
   }
-  if (fixtures?.[name] === value)
-    refuse(`${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written`);
+  if (fixtures?.[name] !== value || (isTurnstileTestingSecret(value) && toleratesTestingSecret(target))) return;
+  refuse(
+    `${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/README.md`,
+  );
+}
+
+/** Whether the target runs a build that accepts a Turnstile testing secret: `provided.json`, or `dev`'s deployed Worker. */
+function toleratesTestingSecret(target: SetTarget): boolean {
+  return target.kind === "local" || target.target.env === LOCAL_ENVIRONMENT;
 }
 
 /** Refuses a Cloudflare Turnstile testing secret bound for a deployed Worker other than `dev`'s, which runs the strict build that throws on one. */
 function refuseTestingSecret(name: string, value: string, target: SetTarget): void {
-  if (target.kind === "local" || target.target.env === LOCAL_ENVIRONMENT || !isTurnstileTestingSecret(value)) return;
+  if (target.kind === "local" || toleratesTestingSecret(target) || !isTurnstileTestingSecret(value)) return;
   refuse(
     `${name} is one of Cloudflare's Turnstile testing secrets, refused for ${target.target.scriptName}: a deployed Worker runs the strict build, where verifyTurnstile throws on a testing secret, so every form it guards would answer 500. Set the widget's real secret key from the Turnstile dashboard; nothing was written`,
   );
@@ -328,7 +336,7 @@ export async function runSecretSet(args: readonly string[], flags: SetFlags, dep
     ...(deps.input ? { input: deps.input } : {}),
     ...(deps.output ? { output: deps.output } : {}),
   });
-  await refuseUnusable(name, definition, value, configPath, flags.secrets);
+  await refuseUnusable(name, definition, value, target, configPath, flags.secrets);
   refuseTestingSecret(name, value, target);
   const done =
     target.kind === "local"

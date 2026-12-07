@@ -193,7 +193,7 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
           : `would apply ${names.length} to ${home.database} (${config.target.place}): ${names.join(", ")}`;
       say(would);
       if (options.rehearse && names.length > 0) say("--rehearse restores a dump and applies to it, so a dry run does not rehearse");
-      return { applied: [], skipped, dryRun: true };
+      return { applied: [], skipped, pending: names, dryRun: true };
     }
 
     if (plan.pending.length === 0) {

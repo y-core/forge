@@ -222,7 +222,7 @@ describe("runMigrate()", () => {
 
     const outcome = await runMigrate(run, { ...OPTIONS, dryRun: true });
 
-    expect(outcome).toEqual({ applied: [], skipped: [], dryRun: true });
+    expect(outcome).toEqual({ applied: [], skipped: [], pending: ["0001_init"], dryRun: true });
     expect(trace(io)).toEqual(["read-recorded", "read-inventory"]);
     expect(out).toEqual(["would apply 1 to app-db (local): 0001_init"]);
     expect(io.files.has(LOCK)).toBe(false);
@@ -1059,7 +1059,11 @@ describe("runMigrate() — the deployed confirmation", () => {
 
     const { prompted, value } = await onStdin(true, "n", () => runMigrate(run, { ...OPTIONS, dryRun: true }));
 
-    expect([value, prompted, out]).toEqual([{ applied: [], skipped: [], dryRun: true }, "", ["would apply 1 to app-db (remote): 0001_init"]]);
+    expect([value, prompted, out]).toEqual([
+      { applied: [], skipped: [], pending: ["0001_init"], dryRun: true },
+      "",
+      ["would apply 1 to app-db (remote): 0001_init"],
+    ]);
   });
 });
 
@@ -1068,7 +1072,7 @@ describe("runMigrate() — a dry run with nothing pending", () => {
     const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT });
     wire(io, [{ name: "0001_init", sha256: INIT_SHA, applied_at: 1, fingerprint: ACTUAL_FINGERPRINT }]);
 
-    expect(await runMigrate(run, { ...OPTIONS, dryRun: true })).toEqual({ applied: [], skipped: [], dryRun: true });
+    expect(await runMigrate(run, { ...OPTIONS, dryRun: true })).toEqual({ applied: [], skipped: [], pending: [], dryRun: true });
     expect([out, trace(io)]).toEqual([["app-db (local) is up to date"], ["read-recorded", "read-inventory"]]);
   });
 });

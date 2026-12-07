@@ -30,6 +30,11 @@ var DEFAULTS = {
   dev: { env: "dev", ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
   tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true }
 };
+function isHttpsOrigin(value) {
+  if (/[?#]/.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === `${LOCAL_PROTOCOL}:` && url.username === "" && url.password === "" && url.pathname === "/";
+}
 function pathSegments(path) {
   return normalize(path).split(/[\\/]/).filter((part) => part !== "" && part !== ".");
 }
@@ -60,7 +65,14 @@ var SectionSchema = notArray(
     liveReload: v.optional(v.boolean()),
     persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
     with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
-    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string())))
+    vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string()))),
+    origin: v.optional(
+      v.pipe(
+        v.string(),
+        v.check(isHttpsOrigin),
+        v.transform((origin) => new URL(origin).origin)
+      )
+    )
   })
 );
 var DevSettingsSchema = notArray(
@@ -73,7 +85,8 @@ var PHRASES = {
   liveReload: "must be `true` or `false`",
   persistTo: "must be a relative path inside `.wrangler/`",
   with: "must be a list of paths to wrangler configs",
-  vars: "must be an object of var names to string values"
+  vars: "must be an object of var names to string values",
+  origin: "must be an https origin, with no path, query, fragment or userinfo"
 };
 function describeIssue(issue) {
   const path = issue.path ?? [];
@@ -131,7 +144,7 @@ function buildDevProfile(name, settings) {
     clearState: base.clearState,
     with: section.with ?? [],
     vars: section.vars ?? {},
-    origin: `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
+    origin: section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`
   };
 }
 

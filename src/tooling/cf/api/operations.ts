@@ -107,8 +107,10 @@ export const CF_OPERATIONS = {
   listMemberships: { name: "GET /memberships", paging: "page", perPage: ACCOUNT_PAGE, idempotent: true, result: v.array(v.object({ account })) },
   listKvNamespaces: { name: "GET /accounts/{account_id}/storage/kv/namespaces", paging: "page", result: v.array(kvNamespace) },
   createKvNamespace: { name: "POST /accounts/{account_id}/storage/kv/namespaces", result: kvNamespace },
+  deleteKvNamespace: { name: "DELETE /accounts/{account_id}/storage/kv/namespaces/{namespace_id}", result: v.unknown() },
   listD1Databases: { name: "GET /accounts/{account_id}/d1/database", paging: "page", result: v.array(d1Database) },
   createD1Database: { name: "POST /accounts/{account_id}/d1/database", result: d1Database },
+  deleteD1Database: { name: `DELETE ${D1_DATABASE}`, result: v.unknown() },
   getD1Database: { name: `GET ${D1_DATABASE}`, result: d1DatabaseDetail, idempotent: true },
   startD1Export: { name: `POST ${D1_DATABASE}/export`, result: d1Export },
   pollD1Export: { name: `POST ${D1_DATABASE}/export`, result: d1Export, idempotent: true },
@@ -147,8 +149,10 @@ export const CF_OPERATIONS = {
   putR2Object: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}", result: v.unknown() },
   putR2Lifecycle: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle", result: v.unknown() },
   createR2Bucket: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
+  deleteR2Bucket: { name: "DELETE /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
   listQueues: { name: "GET /accounts/{account_id}/queues", paging: "page", result: v.array(queue) },
   createQueue: { name: "POST /accounts/{account_id}/queues", result: queue },
+  deleteQueue: { name: "DELETE /accounts/{account_id}/queues/{queue_id}", result: v.unknown() },
   getWorkerSettings: {
     name: "GET /accounts/{account_id}/workers/scripts/{script_name}/settings",
     result: jsonTable(v.object({ bindings: v.optional(v.array(binding), []) })),
@@ -194,4 +198,36 @@ export const CF_OPERATIONS = {
     result: jsonTable(v.object({ description: v.exactOptional(v.string()), rules: v.optional(v.array(zoneRule), []) })),
   },
   putZoneEntrypointRuleset: { name: `PUT ${ZONE_ENTRYPOINT}`, result: v.unknown() },
+  listHyperdriveConfigs: {
+    name: "GET /accounts/{account_id}/hyperdrive/configs",
+    paging: "page",
+    result: v.array(v.object({ id: v.string(), name: v.string() })),
+  },
+  listVectorizeIndexes: {
+    name: "GET /accounts/{account_id}/vectorize/v2/indexes",
+    paging: "page",
+    result: v.array(v.object({ name: v.string() })),
+  },
+  listDispatchNamespaces: {
+    name: "GET /accounts/{account_id}/workers/dispatch/namespaces",
+    paging: "page",
+    result: v.array(v.object({ namespace_id: v.string(), namespace_name: v.string() })),
+  },
+  listMtlsCertificates: {
+    name: "GET /accounts/{account_id}/mtls_certificates",
+    paging: "page",
+    result: v.array(v.object({ id: v.string(), name: v.nullish(v.string()) })),
+  },
+  listPipelineStreams: {
+    name: "GET /accounts/{account_id}/pipelines/v1/streams",
+    paging: "page",
+    result: v.array(v.object({ id: v.string(), name: v.string() })),
+  },
+  listWorkflows: { name: "GET /accounts/{account_id}/workflows", paging: "page", result: v.array(v.object({ id: v.string(), name: v.string() })) },
+  listEmailAddresses: {
+    name: "GET /accounts/{account_id}/email/routing/addresses",
+    paging: "page",
+    perPage: 50,
+    result: v.array(v.object({ email: v.string(), verified: v.nullish(v.string()) })),
+  },
 } satisfies Record<string, CfOperation<unknown> | CfListOperation<unknown>>;

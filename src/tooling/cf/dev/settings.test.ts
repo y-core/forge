@@ -49,6 +49,7 @@ describe("readDevSettings — what it accepts", () => {
         persistTo: ".wrangler/mine",
         with: ["../auth/wrangler.jsonc"],
         vars: { FORGE_DEV_ORIGINS: "https://localhost:9001" },
+        origin: "https://app.devbox.test",
       },
       tests: {
         env: "ci",
@@ -73,6 +74,18 @@ describe("readDevSettings — what it accepts", () => {
   for (const { key, value } of accepted) {
     it(`accepts \`dev.${key}\` ${JSON.stringify(value)}`, () => {
       expect(readDevSettings(planted({ dev: { [key]: value } }))).toEqual({ ok: true, data: { dev: { [key]: value } } });
+    });
+  }
+
+  const origins: { value: string; origin: string }[] = [
+    { value: "https://app.devbox.test", origin: "https://app.devbox.test" },
+    { value: "https://App.Devbox.Test/", origin: "https://app.devbox.test" },
+    { value: "https://app.devbox.test:8443", origin: "https://app.devbox.test:8443" },
+    { value: "https://app.devbox.test:443", origin: "https://app.devbox.test" },
+  ];
+  for (const { value, origin } of origins) {
+    it(`accepts \`dev.origin\` ${JSON.stringify(value)} as ${origin}`, () => {
+      expect(readDevSettings(planted({ dev: { origin: value } }))).toEqual({ ok: true, data: { dev: { origin } } });
     });
   }
 
@@ -128,6 +141,7 @@ describe("readDevSettings — each value it refuses", () => {
   const IP = "must be an IPv4 address or `localhost`";
   const PERSIST = "must be a relative path inside `.wrangler/`";
   const WITH = "must be a list of paths to wrangler configs";
+  const ORIGIN = "must be an https origin, with no path, query, fragment or userinfo";
 
   const refused: { key: string; value: unknown; issue: string }[] = [
     { key: "env", value: "", issue: `\`dev.env\` ${ENV}` },
@@ -151,6 +165,18 @@ describe("readDevSettings — each value it refuses", () => {
     { key: "vars", value: { "1A": "x" }, issue: "`dev.vars.1A` is not a binding name" },
     { key: "vars", value: { "A-B": "x" }, issue: "`dev.vars.A-B` is not a binding name" },
     { key: "vars", value: { A: 1 }, issue: "`dev.vars.A` must be a string" },
+    { key: "origin", value: "http://app.devbox.test", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "app.devbox.test", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://app.devbox.test/app", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://app.devbox.test/?a=1", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://app.devbox.test?", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://app.devbox.test#top", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://me:pw@app.devbox.test", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://me@app.devbox.test", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://:pw@app.devbox.test", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "https://app.devbox.test#", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: "", issue: `\`dev.origin\` ${ORIGIN}` },
+    { key: "origin", value: 443, issue: `\`dev.origin\` ${ORIGIN}` },
   ];
   for (const { key, value, issue } of refused) {
     it(`refuses \`dev.${key}\` ${JSON.stringify(value)}`, () => {
@@ -307,6 +333,16 @@ describe("buildDevProfile", () => {
   it("listens on 0.0.0.0 but reports the loopback origin", () => {
     const profile = buildDevProfile("tests", { tests: { ip: "0.0.0.0", port: 9100 } });
     expect([profile.ip, profile.origin]).toEqual(["0.0.0.0", "https://127.0.0.1:9100"]);
+  });
+
+  it("defaults the origin to the served one", () => {
+    const profile = buildDevProfile("dev", { dev: { ip: "10.0.0.2", port: 9001 } });
+    expect([profile.ip, profile.port, profile.origin]).toEqual(["10.0.0.2", 9001, "https://10.0.0.2:9001"]);
+  });
+
+  it("reports a section's origin while serving on its own ip and port", () => {
+    const profile = buildDevProfile("dev", { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
+    expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9001, "https://app.devbox.test"]);
   });
 
   it("takes neither interactive nor clearState from a section that slipped past the reader", () => {

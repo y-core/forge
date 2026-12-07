@@ -17,8 +17,10 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
   listMemberships: { good: [{ account: { id: "acct-1", name: "Acme" } }], bad: [{ account: { id: 1, name: "Acme" } }] },
   listKvNamespaces: { good: [{ id: "ns-1", title: "PROJ_KV" }], bad: [{ id: 1, title: "PROJ_KV" }] },
   createKvNamespace: { good: { id: "ns-1", title: "PROJ_KV" }, bad: { id: "ns-1" } },
+  deleteKvNamespace: { good: null },
   listD1Databases: { good: [{ uuid: "db-1", name: "app-db" }], bad: [{ name: "app-db" }] },
   createD1Database: { good: { uuid: "db-1", name: "app-db" }, bad: { uuid: "db-1" } },
+  deleteD1Database: { good: null },
   getD1Database: { good: { uuid: "db-1", name: "a" }, bad: { uuid: "db-1" } },
   startD1Export: { good: { status: "active", at_bookmark: "b" }, bad: { status: "x" } },
   pollD1Export: { good: { status: "active", at_bookmark: "b" }, bad: { status: "x" } },
@@ -35,8 +37,10 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
   putR2Object: { good: { key: "d1-backups/a.sql" } },
   listR2Buckets: { good: { buckets: [{ name: "assets" }] }, bad: { buckets: [{}] } },
   createR2Bucket: { good: null },
+  deleteR2Bucket: { good: null },
   listQueues: { good: [{ queue_id: "q-1", queue_name: "jobs" }], bad: [{ queue_name: "jobs" }] },
   createQueue: { good: { queue_id: "q-1", queue_name: "jobs" }, bad: { queue_id: 1, queue_name: "jobs" } },
+  deleteQueue: { good: null },
   getWorkerSettings: { good: { bindings: [{ type: "plain_text", name: "A", text: "x" }] }, bad: { bindings: [{ type: "plain_text" }] } },
   listWorkerDeployments: {
     good: { deployments: [{ id: "d", created_on: "2027-01-01T00:00:00Z", versions: [{ version_id: "v", percentage: 100 }] }] },
@@ -70,6 +74,19 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
     bad: { rules: [{ action: "block", enabled: true }] },
   },
   putZoneEntrypointRuleset: { good: {} },
+  listHyperdriveConfigs: { good: [{ id: "hd-1", name: "pg", origin: { host: "db" } }], bad: [{ name: "pg" }] },
+  listVectorizeIndexes: { good: [{ name: "emb", config: { dimensions: 3 } }], bad: [{ description: "x" }] },
+  listDispatchNamespaces: { good: [{ namespace_id: "ns-1", namespace_name: "tenants", script_count: 1 }], bad: [{ namespace_name: "tenants" }] },
+  listMtlsCertificates: { good: [{ id: "c-1", name: null, ca: false }], bad: [{ name: "origin" }] },
+  listPipelineStreams: { good: [{ id: "s-1", name: "events" }], bad: [{ name: "events" }] },
+  listWorkflows: { good: [{ id: "w-1", name: "orders", class_name: "C", script_name: "app" }], bad: [{ id: "w-1" }] },
+  listEmailAddresses: {
+    good: [
+      { id: "a", email: "ops@example.com", verified: "2026-01-01T00:00:00Z" },
+      { email: "x@example.com", verified: null },
+    ],
+    bad: [{ verified: null }],
+  },
 };
 
 function callOperation(key: OperationKey, body: unknown): Promise<Result<unknown, CfApiClientError>> {
@@ -80,6 +97,7 @@ function callOperation(key: OperationKey, body: unknown): Promise<Result<unknown
   if (method === "GET") return client.get("/p", operation);
   if (method === "POST") return client.post("/p", {}, operation);
   if (method === "PATCH") return client.patch("/p", {}, operation);
+  if (method === "DELETE") return client.delete("/p", operation);
   return client.put("/p", {}, operation);
 }
 

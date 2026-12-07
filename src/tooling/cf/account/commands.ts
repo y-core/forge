@@ -12,18 +12,21 @@ import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { resolveCfAuth } from "../auth";
 import { listDeployments, readDeployment } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
+import type { WriteOutcome } from "../config/types";
 import { writeWranglerConfig } from "../config/write";
+import { SYNC_KINDS } from "../kinds/kinds";
 import { describeSecretsProblem, repairSecretsConfig, assessSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { LOCAL_ENVIRONMENT, resolvePruneNames } from "../secrets/remote";
 import { renderSections } from "../table";
 import { refusePagesConfig, WORKER_SURFACE } from "../target";
-import type { TableOptions } from "../types";
-import type { PrefixStrategy, ResolvedPrefix, ResourceType, SyncAction, SyncNote, SyncOutput, SyncResult, WranglerConfig } from "../types";
+import type { TableOptions, TableSection } from "../types";
+import type { PrefixStrategy, ResolvedPrefix, ResourceType, SyncAction, SyncNote, SyncResult, WranglerConfig } from "../types";
 import { ACTION_LABELS, RESOURCE_TYPES } from "../types";
 import { syncBindings } from "./engine";
 import { buildHandlers } from "./handlers/registry";
+import type { SyncPass, SyncReport } from "./types";
 
 /** The flags of `cf sync`, which reports by default and changes nothing without `--commit`. */
 const SYNC_FLAGS = {
@@ -31,7 +34,8 @@ const SYNC_FLAGS = {
   env: {
     type: "string" as const,
     short: "e",
-    description: "Reconcile the secrets of one wrangler environment's Worker. Without it, every environment's but `dev`, which is local-only",
+    description:
+      "Reconcile the secrets of one wrangler environment's Worker. Without it, every environment's but `dev`, which is local-only and refused here",
   },
   commit: {
     type: "boolean" as const,
@@ -42,6 +46,11 @@ const SYNC_FLAGS = {
     type: "boolean" as const,
     description:
       "With --commit, permit a whole-file JSON rewrite when comments cannot be preserved. Destroys comments; the run reports what it lost",
+  },
+  adopt: {
+    type: "boolean" as const,
+    description:
+      "With --commit, bind a resource found by a name this project does not derive: a KV namespace or D1 database not named <PREFIX>_<BINDING> from the project name, or an R2 bucket or queue computed under --prefix or --no-prefix. Its id is written back where it has one",
   },
   prefix: { type: "string" as const, description: "Custom prefix for remote resource names" },
   "no-prefix": { type: "boolean" as const, description: "Disable prefixing (use binding name as-is)" },
@@ -71,6 +80,17 @@ const SYNC_FLAGS = {
     multiple: true as const,
     description:
       "Delete this deployed {ROOT}_A/_B slot or *_KEY_RING that no declaration holds, under --commit: every value sealed under it becomes unreadable. Repeatable",
+  },
+  "prune-resource": {
+    type: "string" as const,
+    multiple: true as const,
+    description:
+      "Delete this KV namespace, D1 database, R2 bucket or queue that carries the project prefix and that no deployment declares, under --commit; repeatable, comma-separated lists accepted. A D1 database or R2 bucket also needs --prune-data, and a bucket that still holds objects is refused",
+  },
+  "prune-data": {
+    type: "boolean" as const,
+    description:
+      "With --prune-resource, permit deleting a D1 database or an empty R2 bucket, which destroys the data in it. Refused in a workspace (IS_SANDBOX=1)",
   },
 };
 
@@ -155,7 +175,7 @@ const SECTIONS: SectionSpec[] = [
     title: "Provisioned by --commit",
     alias: "provision",
     note: (prefix) => `Bindings created as ${prefix ? `${prefix}_<BINDING>` : "<BINDING>"} with the id written back into wrangler.jsonc`,
-    types: ["kv_namespaces", "d1_databases", "r2_buckets", "queues"],
+    types: SYNC_KINDS.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key),
     withType: true,
   },
   {
@@ -167,7 +187,7 @@ const SECTIONS: SectionSpec[] = [
   {
     title: "Checked, Never Written",
     alias: "ci",
-    note: "Workers Builds deploy commands, and each auto-building Preview's own; production must run `forge cf deploy`, and previews and each Preview `forge cf preview` or `forge cf upload`, directly or through a package.json script. --commit never changes them",
+    note: "Workers Builds deploy commands, and each auto-building Preview's own; production must run `forge cf apply --commit` or `forge cf deploy`, and previews and each Preview `forge cf preview` or `forge cf upload`, directly or through a package.json script. --commit never changes them",
     types: ["build_commands"],
     presence: false,
   },
@@ -185,6 +205,7 @@ export function styleAction(action: SyncAction, style: Colorize): string {
   const label = ACTION_LABELS[action];
   switch (action) {
     case "created":
+    case "adopted":
     case "updated":
     case "in-sync":
     case "deleted":
@@ -193,6 +214,7 @@ export function styleAction(action: SyncAction, style: Colorize): string {
     case "would-delete":
       return style.cyan(label);
     case "drift":
+    case "would-adopt":
     case "remote-only":
     case "unavailable":
     case "missing":
@@ -209,8 +231,8 @@ export function styleAction(action: SyncAction, style: Colorize): string {
 }
 
 /** Whether a run's rows leave it failing: a row the tool could not resolve, or one it declined to write. @public */
-export function isRunFailing(results: readonly SyncResult[]): boolean {
-  return results.some((r) => r.action === "error" || r.action === "refused");
+export function isRunFailing(results: readonly SyncResult[], committed = false): boolean {
+  return results.some((r) => r.action === "error" || r.action === "refused" || (committed && r.action === "would-adopt"));
 }
 
 /** `yes` / `no` for a side that was checked, blank for one that was not. */
@@ -234,7 +256,7 @@ function sectionRows(results: SyncResult[], spec: SectionSpec, strip: (detail: s
 
 /** The rows a reader would act on: neither settled nor left unqueried. */
 export function filterPendingRows(results: SyncResult[]): SyncResult[] {
-  const settled = new Set<SyncResult["action"]>(["in-sync", "created", "updated", "deleted", "unverified", "stale"]);
+  const settled = new Set<SyncResult["action"]>(["in-sync", "created", "adopted", "updated", "deleted", "unverified", "stale"]);
   return results.filter((r) => !settled.has(r.action) && r.remote !== undefined);
 }
 
@@ -244,9 +266,34 @@ export function summarizeCommit(results: SyncResult[]): string {
   const parts = [[count("would-create"), "create"] as const, [updates, "update"] as const, [count("would-delete"), "delete"] as const]
     .filter(([n]) => n > 0)
     .map(([n, verb]) => `${verb} ${n}`);
+  const adoptions = count("would-adopt");
 
-  if (parts.length === 0) return "(status only — nothing was written, and --commit would change nothing here.)";
-  return `(status only — nothing was written. --commit would ${parts.join(" and ")}. Re-run with --commit to apply.)`;
+  if (parts.length === 0 && adoptions === 0) return "(status only — nothing was written, and --commit would change nothing here.)";
+  const commitClause = parts.length === 0 ? "" : ` --commit would ${parts.join(" and ")}.`;
+  const adoptClause = adoptions === 0 ? "" : ` --commit --adopt would adopt ${adoptions}.`;
+  return `(status only — nothing was written.${commitClause}${adoptClause} Re-run with --commit to apply.)`;
+}
+
+export function buildSyncSections(results: SyncResult[], prefix: ResolvedPrefix, notes: SyncNote[], style: Colorize): TableSection[] {
+  // `SyncResult.detail` stays self-describing for programmatic callers, so the surface prefix is
+  // stripped here rather than omitted there.
+  const surface = `${WORKER_SURFACE} · `;
+  const strip = (detail: string) => (detail.startsWith(surface) ? detail.slice(surface.length) : detail);
+
+  return SECTIONS.map((spec) => {
+    const types = new Set(typesFor(spec));
+    return {
+      title: spec.title,
+      note: typeof spec.note === "function" ? spec.note(prefix) : spec.note,
+      rows: sectionRows(
+        results.filter((r) => types.has(r.resourceType)),
+        spec,
+        strip,
+        style,
+      ),
+      footers: [...new Set(notes.filter((n) => types.has(n.resourceType)).map((n) => n.message))],
+    };
+  });
 }
 
 export function printResults(
@@ -262,25 +309,7 @@ export function printResults(
     return;
   }
 
-  // `SyncResult.detail` stays self-describing for programmatic callers, so the surface prefix is
-  // stripped here rather than omitted there.
-  const surface = `${WORKER_SURFACE} · `;
-  const strip = (detail: string) => (detail.startsWith(surface) ? detail.slice(surface.length) : detail);
-
-  const sections = SECTIONS.map((spec) => {
-    const types = new Set(typesFor(spec));
-    return {
-      title: spec.title,
-      note: typeof spec.note === "function" ? spec.note(prefix) : spec.note,
-      rows: sectionRows(
-        results.filter((r) => types.has(r.resourceType)),
-        spec,
-        strip,
-        style,
-      ),
-      footers: notes.filter((n) => types.has(n.resourceType)).map((n) => n.message),
-    };
-  });
+  const sections = buildSyncSections(results, prefix, notes, style);
 
   console.log(`${style.bold(`${WORKER_SURFACE} · ${scriptName}`)}\n`);
   // `Action` and `Detail` are prose and may wrap; every other column is an identifier, which
@@ -289,17 +318,6 @@ export function printResults(
 }
 
 type LooseFlags = Record<string, string | string[] | boolean | undefined>;
-
-/** What `--json` prints: the whole run, in the vocabulary the types already define. */
-interface JsonReport {
-  scriptName: SyncOutput["scriptName"];
-  prefix: ResolvedPrefix;
-  committed: boolean;
-  results: SyncResult[];
-  notes: SyncNote[];
-  pending: number;
-  configWrite?: { path: string; edits: number; rewritten: boolean };
-}
 
 type Declaration = Awaited<ReturnType<typeof loadSecretDeclaration>>;
 
@@ -343,10 +361,22 @@ function syncAccountId(config: WranglerConfig, env: string | undefined): string 
   );
 }
 
-async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
+/** Refuses `--env dev` before any request: `dev` is local by definition and never provisioned remotely (BUILD_TOOLING.md §4c). */
+function refuseLocalEnvironment(env: string | undefined): void {
+  if (env !== LOCAL_ENVIRONMENT) return;
+  throw new CliError(
+    "invalid-args",
+    `\`${LOCAL_ENVIRONMENT}\` is local and never provisioned remotely; run \`forge cf dev\` for it, or drop --env to reconcile production`,
+  );
+}
+
+export async function reconcileSyncAccount(flags: LooseFlags): Promise<SyncPass> {
   const commit = Boolean(flags.commit);
   if (!commit && flags.force) {
     throw new CliError("invalid-args", "--force only means something alongside --commit, which is what permits a write.");
+  }
+  if (!commit && flags.adopt) {
+    throw new CliError("invalid-args", "--adopt only means something alongside --commit, which is what permits a write.");
   }
   if (commit && flags.check) {
     throw new CliError(
@@ -354,11 +384,8 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
       "--check asks whether anything is pending; --commit applies it. Asking for both is asking whether the change you just made was needed.",
     );
   }
+  refuseLocalEnvironment(flags.env as string | undefined);
   const configPath = (flags.config as string) ?? "wrangler.jsonc";
-  const json = Boolean(flags.json);
-  // `--json` selects PLAIN before anything is rendered: the payload is data, and no escape
-  // sequence may reach a caller parsing stdout.
-  const style = json ? PLAIN : (ctx?.out ?? PLAIN);
 
   const resources = parseResources(flags.resources as string[] | undefined);
   // Loaded once, with its source text, so write-back splices offsets computed from
@@ -380,6 +407,20 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   if (prune.length > 0 && resources !== undefined && !resources.includes("secrets")) {
     throw new CliError("invalid-args", "--prune deletes deployed secrets, and --resources leaves the secrets section out");
   }
+  const pruneResources = splitList(flags["prune-resource"] as string[] | undefined);
+  if (flags["prune-data"] && pruneResources.length === 0) {
+    throw new CliError("invalid-args", "--prune-data only means something alongside --prune-resource, which names what is deleted.");
+  }
+  if (pruneResources.length > 0 && flags["no-prefix"]) {
+    throw new CliError(
+      "invalid-args",
+      "--prune-resource deletes a resource the project prefix proves is this project's, and under --no-prefix no name proves that",
+    );
+  }
+  const provisionTypes = aliasMap().get("provision") ?? [];
+  if (pruneResources.length > 0 && resources !== undefined && !provisionTypes.some((type) => resources.includes(type))) {
+    throw new CliError("invalid-args", "--prune-resource deletes provisioned resources, and --resources leaves the provision section out");
+  }
 
   if (commit) refusePagesConfig(loaded.config, loaded.config.name);
   const auth = await resolveCfAuth({ env: process.env, scope: WORKERS_SCRIPTS_EDIT_PERMISSION, accountId: syncAccountId(loaded.config, env) });
@@ -388,54 +429,86 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     loaded.config,
     // `dryRun` is the engine's word for the same switch: without --commit, handlers
     // read but never write.
-    { auth, dryRun: !commit, prefix: resolvePrefixStrategy(flags), resources },
+    {
+      auth,
+      dryRun: !commit,
+      prefix: resolvePrefixStrategy(flags),
+      resources,
+      adopt: Boolean(flags.adopt),
+      pruneResources,
+      pruneData: Boolean(flags["prune-data"]),
+    },
     // Rebuilt per invocation so that handlers needing the resolved --config path
     // — the Workers Builds ones, which read the package.json beside it — actually receive it.
     buildHandlers({ configPath, secrets: { definitions: declaration, env, prune } }),
   );
 
   const secrets = reconcileSecretsConfig(output.updatedConfig, declaration, commit);
-  const notes = [...output.notes, ...secrets.notes];
+  const types = provisionTypes.filter((type) => resources === undefined || resources.includes(type));
+  const notes = [...output.notes, ...secrets.notes, ...describeUnmatchedPrune(output.results, pruneResources, types)];
 
-  const report: JsonReport = {
-    scriptName: output.scriptName,
-    prefix: output.prefix,
-    committed: commit,
-    results: output.results,
-    notes,
-    pending: filterPendingRows(output.results).length,
+  return {
+    report: {
+      scriptName: output.scriptName,
+      prefix: output.prefix,
+      committed: commit,
+      results: output.results,
+      notes,
+      pending: filterPendingRows(output.results).length,
+    },
+    loaded,
+    updated: secrets.config,
+    changed: output.configChanged || secrets.config !== output.updatedConfig,
   };
+}
+
+export function commitSyncConfig(pass: SyncPass, force: boolean): WriteOutcome | undefined {
+  if (!pass.report.committed || !pass.changed) return undefined;
+  const write = writeWranglerConfig(pass.loaded, pass.updated, { force });
+  if (!write.ok) throw write.error;
+  return write.data;
+}
+
+async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
+  const commit = Boolean(flags.commit);
+  const json = Boolean(flags.json);
+  // `--json` selects PLAIN before anything is rendered: the payload is data, and no escape
+  // sequence may reach a caller parsing stdout.
+  const style = json ? PLAIN : (ctx?.out ?? PLAIN);
+  const pass = await reconcileSyncAccount(flags);
+  const { results, scriptName, prefix, notes } = pass.report;
 
   // Absent a context — a direct programmatic call — no width is imposed and the grid is as wide
   // as its content.
-  if (!json) printResults(output.results, output.scriptName, output.prefix, notes, { style, ...(ctx === undefined ? {} : { width: ctx.width }) });
+  if (!json) printResults(results, scriptName, prefix, notes, { style, ...(ctx === undefined ? {} : { width: ctx.width }) });
 
   if (!json) {
     const untouched = describeUntouchedZone(process.cwd());
     if (untouched !== null) console.log(`\n${style.dim(untouched)}`);
   }
 
+  let report: SyncReport = pass.report;
   if (!commit) {
-    if (!json) console.log(`\n${summarizeCommit(output.results)}`);
-  } else if (output.configChanged || secrets.config !== output.updatedConfig) {
-    const write = writeWranglerConfig(loaded, secrets.config, { force: Boolean(flags.force) });
-    if (!write.ok) throw write.error;
+    if (!json) console.log(`\n${summarizeCommit(results)}`);
+  } else {
+    const write = commitSyncConfig(pass, Boolean(flags.force));
+    if (write !== undefined) {
+      report = { ...pass.report, configWrite: { path: write.path, edits: write.edits, rewritten: Boolean(write.lost) } };
 
-    report.configWrite = { path: write.data.path, edits: write.data.edits, rewritten: Boolean(write.data.lost) };
-
-    if (json) {
-      // Nothing but the document reaches stdout, or the caller has to parse around it.
-    } else if (write.data.lost) {
-      // The one destructive outcome `forge cf sync` has: comments and formatting are gone and cannot
-      // be recovered from the file. It is yellow because it is a warning, not a report.
-      const { comments, unsupported } = write.data.lost;
-      console.log(`\n${style.yellow(`Rewrote ${write.data.path} as plain JSON (--force).`)}`);
-      console.log(`  lost: ${comments} comment${comments === 1 ? "" : "s"} and all original formatting`);
-      console.log(`  changes that could not be spliced: ${unsupported.join(", ")}`);
-    } else if (write.data.written) {
-      console.log(
-        `\n${style.green(`Updated ${write.data.path}`)} — ${write.data.edits} value${write.data.edits === 1 ? "" : "s"} spliced in; every other byte is unchanged.`,
-      );
+      if (json) {
+        // Nothing but the document reaches stdout, or the caller has to parse around it.
+      } else if (write.lost) {
+        // The one destructive outcome `forge cf sync` has: comments and formatting are gone and cannot
+        // be recovered from the file. It is yellow because it is a warning, not a report.
+        const { comments, unsupported } = write.lost;
+        console.log(`\n${style.yellow(`Rewrote ${write.path} as plain JSON (--force).`)}`);
+        console.log(`  lost: ${comments} comment${comments === 1 ? "" : "s"} and all original formatting`);
+        console.log(`  changes that could not be spliced: ${unsupported.join(", ")}`);
+      } else if (write.written) {
+        console.log(
+          `\n${style.green(`Updated ${write.path}`)} — ${write.edits} value${write.edits === 1 ? "" : "s"} spliced in; every other byte is unchanged.`,
+        );
+      }
     }
   }
 
@@ -443,8 +516,17 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
 
   // Signalled without returning early: a failing row must not suppress the
   // write-back of the rows that did resolve.
-  if (isRunFailing(output.results)) process.exitCode = 1;
+  if (isRunFailing(results, commit)) process.exitCode = 1;
   else if (flags.check && report.pending > 0) process.exitCode = 1;
+}
+
+function describeUnmatchedPrune(results: readonly SyncResult[], names: readonly string[], types: readonly ResourceType[]): SyncNote[] {
+  const first = types[0];
+  if (first === undefined) return [];
+  const orphaned = new Set(results.filter((r) => types.includes(r.resourceType) && r.local === false).map((r) => r.remoteName));
+  return names
+    .filter((name) => !orphaned.has(name))
+    .map((name) => ({ resourceType: first, message: `--prune-resource named ${name}, which is no orphan this run listed; nothing was deleted` }));
 }
 
 /** Description shared by `cf sync` and `cf sync account`, which are the same command. @internal */

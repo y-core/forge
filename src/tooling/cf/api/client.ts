@@ -236,5 +236,6 @@ export function createCfClient(
     post: <T>(path: string, body: unknown, operation: CfOperation<T>) => request("POST", path, operation, body),
     put: <T>(path: string, body: unknown, operation: CfOperation<T>) => request("PUT", path, operation, body),
     patch: <T>(path: string, body: unknown, operation: CfOperation<T>) => request("PATCH", path, operation, body),
+    delete: <T>(path: string, operation: CfOperation<T>) => request("DELETE", path, operation),
   };
 }

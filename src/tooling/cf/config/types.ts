@@ -1,5 +1,13 @@
 import type { JsonPath, JsonValue } from "../../cli/types";
-import type { D1DatabaseConfig, R2BucketConfig, WorkflowConfig, WranglerAssetsConfig, WranglerConfig, WranglerEnvironmentConfig } from "../types";
+import type {
+  D1DatabaseConfig,
+  R2BucketConfig,
+  WorkflowConfig,
+  WranglerAssetsConfig,
+  WranglerConfig,
+  WranglerEnvironmentConfig,
+  WranglerRoute,
+} from "../types";
 
 export type ConfigDiff = { kind: "set"; path: JsonPath; value: JsonValue } | { kind: "unsupported"; path: JsonPath; reason: string };
 
@@ -37,8 +45,8 @@ export interface WranglerDeployment {
   assets?: WranglerAssetsConfig;
   workers_dev?: boolean;
   preview_urls?: boolean;
-  route?: unknown;
-  routes?: unknown[];
+  route?: WranglerRoute;
+  routes?: WranglerRoute[];
   alias?: unknown;
   build?: unknown;
   rules?: unknown;

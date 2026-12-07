@@ -203,6 +203,27 @@ describe("readTestServer", () => {
     ]);
   });
 
+  it("reports a tests section's origin as baseURL and the port served on as port", () => {
+    const server = readTestServer(appRoot({ tests: { port: 9200, origin: "https://app.devbox.test" } }));
+    expect([server.port, server.baseURL]).toEqual([9200, "https://app.devbox.test"]);
+  });
+
+  it("reports a tests section's origin normalized as forge cf dev normalizes it", () => {
+    expect(readTestServer(appRoot({ tests: { origin: "https://App.Devbox.Test:443/" } })).baseURL).toBe("https://app.devbox.test");
+  });
+
+  it("throws forge cf dev's refusal on a tests origin that is not https", () => {
+    expect(() => readTestServer(appRoot({ tests: { origin: "http://app.devbox.test" } }))).toThrow(
+      new Error(
+        [
+          "`.forge/settings.json` holds settings forge cf dev cannot use:",
+          "  `tests.origin` must be an https origin, with no path, query, fragment or userinfo",
+          "fix them, or delete the file to serve forge's defaults",
+        ].join("\n"),
+      ),
+    );
+  });
+
   it("throws forge cf dev's refusal on a settings file that is not JSON", () => {
     expect(() => readTestServer(appRoot("{ not json"))).toThrow(
       new Error("`.forge/settings.json` cannot be read as JSON: fix it, or delete it to serve forge's defaults"),

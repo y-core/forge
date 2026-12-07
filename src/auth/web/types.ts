@@ -318,10 +318,8 @@ export interface AuthTurnstileOptions<Bindings = Record<string, unknown>> {
   readonly keys?:
     | ((c: AppContext<Bindings>) => v.InferOutput<typeof TurnstileConfigSchema> | Promise<v.InferOutput<typeof TurnstileConfigSchema>>)
     | undefined;
-  /** Constraints merged over the defaults — the request's hostname and, once the chain trusts Cloudflare headers, its `CF-Connecting-IP`; forge binds the action per form itself. */
-  readonly verify?:
-    | ((c: AppContext<Bindings>) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction" | "expectedCData">>)
-    | undefined;
+  /** Constraints merged over the defaults (the request's hostname, a trusting chain's `CF-Connecting-IP`): hostname, cdata or remote IP; forge owns the token field and the action. */
+  readonly verify?: ((c: AppContext<Bindings>) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction">>) | undefined;
 }
 
 /** The secret and constraints one guarded submission is verified against. @internal */

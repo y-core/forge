@@ -141,13 +141,8 @@ export interface ActionTurnstileOptions<
   secretKey?: (c: AppContext<Bindings, Params>, config: ConfigData) => string | Promise<string>;
   /** The field Cloudflare's widget writes the token into. */
   tokenField?: string;
-  /** The hostname a token must have been solved on. Defaults to the request's own, `c.url.hostname`. */
-  expectedHostname?: (c: AppContext<Bindings, Params>, config: ConfigData) => string;
-  /** Constraints merged over the defaults, the `CF-Connecting-IP` of a chain that trusts Cloudflare headers among them. */
-  verify?: (
-    c: AppContext<Bindings, Params>,
-    config: ConfigData,
-  ) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction" | "expectedHostname">>;
+  /** Constraints merged over the defaults (the request's hostname, a trusting chain's `CF-Connecting-IP`): hostname, cdata or remote IP; forge owns the token field and the action. */
+  verify?: (c: AppContext<Bindings, Params>, config: ConfigData) => Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction">>;
 }
 
 /** Why a `defineAction` route refused a submission before it reached the schema. @public */

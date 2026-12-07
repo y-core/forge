@@ -123,6 +123,21 @@ describe("reconcileD1Environments()", () => {
   });
 });
 
+describe("reconcileD1Environments() — a refused list", () => {
+  it("names the D1 permission and the D1 list, never the Worker script", async () => {
+    const refused: typeof globalThis.fetch = async () =>
+      new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: "nope" }], messages: [], result: null }), { status: 403 });
+    const pass = await reconcileD1Environments(config({ staging: { d1_databases: [TOP] } }), ctx(true, refused));
+    expect(brief(pass.results)).toEqual([
+      [
+        "env.*",
+        "error",
+        'D1 Databases · auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "D1" (Read to report, Edit to create or prune) · code 10000',
+      ],
+    ]);
+  });
+});
+
 describe("cf sync over a config whose environments restate D1", () => {
   it("runs the environment pass after the top-level reconcile, and still runs it when only an environment declares D1", async () => {
     const env = { staging: { d1_databases: [{ binding: "DB", database_name: "app-db-staging" }] } };

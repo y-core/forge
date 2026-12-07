@@ -476,19 +476,26 @@ describe("the README's script table", () => {
   const table = readFileSync(join(import.meta.dir, "README.md"), "utf-8")
     .split("\n")
     .filter((line) => /^\| `(dev|deploy|db:[^`]+)` \|/.test(line));
-  const dbCommands = table.map(
-    (line) =>
-      (/^\| `[^`]+` \| `([^`]+)`/.exec(line)?.[1] ?? "")
-        .split("&&")
-        .map((part) => part.trim())
-        .find((part) => part.startsWith("forge db ")) ?? "",
-  );
+  const deployRow = table.find((line) => line.startsWith("| `deploy` |"));
+  const dbCommands = table
+    .filter((line) => line !== deployRow)
+    .map(
+      (line) =>
+        (/^\| `[^`]+` \| `([^`]+)`/.exec(line)?.[1] ?? "")
+          .split("&&")
+          .map((part) => part.trim())
+          .find((part) => part.startsWith("forge db ")) ?? "",
+    );
 
   it("lists the lifecycle every app runs: the dev hook, status, lint, both migrates, deploy, backup, restore and reset", () => {
     const scripts = table.map((line) => /^\| `([^`]+)`/.exec(line)?.[1]);
     for (const script of ["dev", "db:status", "db:lint", "db:migrate", "db:migrate:remote", "deploy", "db:backup", "db:restore", "db:reset"]) {
       expect(scripts).toContain(script);
     }
+  });
+
+  it("names `forge cf apply --commit` as the deploy command, which runs the deployed migrate as one of its steps", () => {
+    expect(/^\| `deploy` \| `([^`]+)`/.exec(deployRow ?? "")?.[1]).toBe("forge cf apply --commit");
   });
 
   /** The verb a row's command resolves to, and the flags it passes. */

@@ -8,17 +8,22 @@ import { execute } from "../../cli/execute";
 import type { StringFlagDef } from "../../cli/types";
 import { resolveColorLevel } from "../../term/capability";
 import { createColorize, PLAIN } from "../../term/color";
+import type { Colorize } from "../../term/types";
 import { RESOURCE_TYPES } from "../types";
 import type { SyncNote, SyncResult } from "../types";
 import {
+  commitSyncConfig,
   createSyncAccountCommand,
   describeUntouchedZone,
   isRunFailing,
   parseResources,
   filterPendingRows,
   printResults,
+  reconcileSyncAccount,
+  styleAction,
   summarizeCommit,
 } from "./commands";
+import type { SyncPass } from "./types";
 
 const roots: string[] = [];
 
@@ -352,6 +357,17 @@ describe("printResults()", () => {
   it("omits a section that has no rows", () => {
     expect(headings(capture([DECLARED]))).toEqual(["worker script · commands-fixture", "Pushed by the Next Deploy"]);
   });
+
+  it("prints a note two provisioned types raised once under their section", () => {
+    const message = "--no-prefix: no name proves a resource is this project's, so no orphan is reported";
+    const notes: SyncNote[] = [
+      { resourceType: "kv_namespaces", message },
+      { resourceType: "d1_databases", message },
+    ];
+    const lines = capture([], "commands-fixture", "", notes);
+    expect(lines.filter((line) => line.includes(message))).toHaveLength(1);
+    expect(lines.indexOf("Provisioned by --commit")).toBeGreaterThan(-1);
+  });
 });
 
 describe("summarizeCommit()", () => {
@@ -404,6 +420,18 @@ describe("summarizeCommit()", () => {
       "(status only — nothing was written, and --commit would change nothing here.)",
     );
   });
+
+  it("names what --commit --adopt would bind on its own", () => {
+    expect(summarizeCommit([row("would-adopt")])).toBe(
+      "(status only — nothing was written. --commit --adopt would adopt 1. Re-run with --commit to apply.)",
+    );
+  });
+
+  it("names the adoptions after what --commit alone would do", () => {
+    expect(summarizeCommit([row("would-create"), row("would-adopt"), row("would-adopt")])).toBe(
+      "(status only — nothing was written. --commit would create 1. --commit --adopt would adopt 2. Re-run with --commit to apply.)",
+    );
+  });
 });
 
 describe("filterPendingRows()", () => {
@@ -439,6 +467,12 @@ describe("filterPendingRows()", () => {
     // reads it. "We did not look" is not evidence of drift, and must not fail a check.
     expect(filterPendingRows([unqueried("deploy-pushes")])).toEqual([]);
     expect(filterPendingRows([row("deploy-pushes")])).toHaveLength(1);
+  });
+
+  it("settles an adopted row and counts one still waiting for --adopt", () => {
+    expect(filterPendingRows([row("adopted", { remote: true }), row("would-adopt", { remote: true })]).map((r) => r.action)).toEqual([
+      "would-adopt",
+    ]);
   });
 });
 
@@ -629,6 +663,14 @@ describe("isRunFailing()", () => {
   it("passes on no rows at all", () => {
     expect(isRunFailing([])).toBe(false);
   });
+
+  it("fails a committed run that leaves a name to adopt, and passes a status run with one", () => {
+    expect([isRunFailing([row("would-adopt")], true), isRunFailing([row("would-adopt")]), isRunFailing([row("would-adopt")], false)]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
 });
 
 describe("credentials, from the environment alone", () => {
@@ -712,6 +754,49 @@ describe("credentials, from the environment alone", () => {
     expect(requests).toEqual([]);
     expect(error instanceof CliError && error.kind).toBe("invalid-args");
     expect(String(error)).toContain("env.staging");
+  });
+
+  it("refuses --env dev before any request, naming forge cf dev", async () => {
+    const { error, requests } = await firstRequest(BOTH, { env: "dev" }, { name: "proj", kv_namespaces: KV, env: { dev: {} } });
+    expect(requests).toEqual([]);
+    expect(error instanceof CliError && error.kind).toBe("invalid-args");
+    expect(String(error)).toContain("`forge cf dev`");
+  });
+
+  it("still reconciles on a bare run when the config declares env.dev", async () => {
+    const { error, requests } = await firstRequest(BOTH, {}, { name: "proj", kv_namespaces: KV, env: { dev: {} } });
+    expect(error instanceof CliError).toBe(false);
+    expect(requests.length).toBeGreaterThan(0);
+  });
+
+  it("refuses --adopt without --commit before any request", async () => {
+    const { error, requests } = await firstRequest(BOTH, { adopt: true });
+    expect(requests).toEqual([]);
+    expect(error instanceof CliError && error.kind).toBe("invalid-args");
+    expect((error as Error).message).toBe("--adopt only means something alongside --commit, which is what permits a write.");
+  });
+
+  it.each([
+    {
+      case: "--prune-data without --prune-resource",
+      flags: { "prune-data": true },
+      message: "--prune-data only means something alongside --prune-resource, which names what is deleted.",
+    },
+    {
+      case: "--prune-resource under --no-prefix",
+      flags: { "no-prefix": true, "prune-resource": ["X"] },
+      message: "--prune-resource deletes a resource the project prefix proves is this project's, and under --no-prefix no name proves that",
+    },
+    {
+      case: "--prune-resource with --resources leaving the provision section out",
+      flags: { resources: ["secrets"], "prune-resource": ["X"] },
+      message: "--prune-resource deletes provisioned resources, and --resources leaves the provision section out",
+    },
+  ])("refuses $case before any request", async ({ flags, message }) => {
+    const { error, requests } = await firstRequest(BOTH, flags);
+    expect(requests).toEqual([]);
+    expect(error instanceof CliError && error.kind).toBe("invalid-args");
+    expect((error as Error).message).toBe(message);
   });
 });
 
@@ -1057,5 +1142,224 @@ export default defineSecrets({
       1,
       "would-delete",
     ]);
+  });
+});
+
+describe("styleAction() — adoption", () => {
+  const style = {
+    green: (label: string) => `green:${label}`,
+    yellow: (label: string) => `yellow:${label}`,
+    cyan: (label: string) => `cyan:${label}`,
+    red: (label: string) => `red:${label}`,
+    dim: (label: string) => `dim:${label}`,
+  } as unknown as Colorize;
+
+  it("shows an adoption in green and one waiting for --adopt in yellow", () => {
+    expect([styleAction("adopted", style), styleAction("would-adopt", style)]).toEqual(["green:adopted", "yellow:adopt on --commit --adopt"]);
+  });
+});
+
+interface AccountHoldings {
+  kv?: unknown[];
+  d1?: unknown[];
+  r2?: string[];
+  objects?: unknown[];
+  queues?: unknown[];
+  scripts?: unknown[];
+}
+
+interface SyncRun {
+  error: unknown;
+  report: { results: SyncResult[]; notes: SyncNote[] } | undefined;
+  requests: { method: string; path: string }[];
+  exitCode: number;
+  file: string;
+  before: string;
+}
+
+/** Runs `cf sync` over `config` against a fake account holding `holdings`, with IS_SANDBOX set to `sandbox` or unset, recording every request. */
+async function runAgainstAccount(config: object, flags: Record<string, unknown>, holdings: AccountHoldings, sandbox?: string): Promise<SyncRun> {
+  const cmd = createSyncAccountCommand();
+  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
+  const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
+  roots.push(dir);
+  const path = join(dir, "wrangler.jsonc");
+  const before = `${JSON.stringify(config, null, 2)}\n`;
+  writeFileSync(path, before, "utf-8");
+
+  const requests: { method: string; path: string }[] = [];
+  const answer = (pathname: string): unknown => {
+    if (pathname.endsWith("/workers/scripts")) return holdings.scripts ?? [];
+    if (pathname.endsWith("/storage/kv/namespaces")) return holdings.kv ?? [];
+    if (pathname.endsWith("/d1/database")) return holdings.d1 ?? [];
+    if (pathname.endsWith("/objects")) return holdings.objects ?? [];
+    if (pathname.endsWith("/r2/buckets")) return { buckets: (holdings.r2 ?? []).map((name) => ({ name })) };
+    if (pathname.endsWith("/queues")) return holdings.queues ?? [];
+    return [];
+  };
+  const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, sandbox: process.env.IS_SANDBOX };
+  const logged: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const url = new URL(String(input));
+    requests.push({ method, path: `${url.pathname}${url.search}` });
+    const result = method === "GET" ? answer(url.pathname) : null;
+    return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
+  }) as unknown as typeof globalThis.fetch;
+  console.log = (line?: unknown) => void logged.push(String(line ?? ""));
+  process.exitCode = 0;
+  if (sandbox === undefined) delete process.env.IS_SANDBOX;
+  else process.env.IS_SANDBOX = sandbox;
+  try {
+    await withCredentials(async () => cmd.run?.([], { config: path, json: true, ...flags } as Flags));
+    const exitCode = Number(process.exitCode ?? 0);
+    return { error: undefined, report: JSON.parse(logged.join("\n")), requests, exitCode, file: readFileSync(path, "utf-8"), before };
+  } catch (error) {
+    return { error, report: undefined, requests, exitCode: Number(process.exitCode ?? 0), file: readFileSync(path, "utf-8"), before };
+  } finally {
+    globalThis.fetch = saved.fetch;
+    console.log = saved.log;
+    process.exitCode = saved.exitCode ?? 0;
+    if (saved.sandbox === undefined) delete process.env.IS_SANDBOX;
+    else process.env.IS_SANDBOX = saved.sandbox;
+  }
+}
+
+const deletesOf = (run: SyncRun) => run.requests.filter((request) => request.method === "DELETE");
+const orphanRowsOf = (run: SyncRun) => (run.report?.results ?? []).filter((row) => row.local === false).map((row) => [row.binding, row.action]);
+
+describe("cf sync — a name the project does not derive", () => {
+  const config = { name: "proj", d1_databases: [{ binding: "DB", database_name: "legacy-db" }] };
+  const holdings = { d1: [{ uuid: "db-l", name: "legacy-db" }] };
+
+  it("exits 1 under --commit while one is left to adopt, writing nothing", async () => {
+    const run = await runAgainstAccount(config, { commit: true, resources: ["d1_databases"] }, holdings);
+    expect([run.error, run.exitCode, run.requests.filter((r) => r.method === "POST"), run.file === run.before]).toEqual([undefined, 1, [], true]);
+  });
+
+  it("binds it under --commit --adopt, writing its id back", async () => {
+    const run = await runAgainstAccount(config, { commit: true, adopt: true, resources: ["d1_databases"] }, holdings);
+    expect([run.error, run.exitCode]).toEqual([undefined, 0]);
+    expect(run.file).toContain(`"database_id": "db-l"`);
+  });
+});
+
+describe("cf sync — orphans", () => {
+  const SCRIPTS = [{ id: "proj", tag: "t" }];
+  const kvOrphan = { kv: [{ id: "ns-old", title: "PROJ_OLD" }], scripts: SCRIPTS };
+  const KV = { resources: ["kv_namespaces"] };
+
+  it("reports an undeclared prefixed namespace as remote-only and deletes nothing", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, KV, kvOrphan);
+    expect([orphanRowsOf(run), deletesOf(run)]).toEqual([[["PROJ_OLD", "remote-only"]], []]);
+  });
+
+  it("deletes a namespace --prune-resource names under --commit", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, commit: true, "prune-resource": ["PROJ_OLD"] }, kvOrphan);
+    expect([orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([
+      [["PROJ_OLD", "deleted"]],
+      [{ method: "DELETE", path: "/client/v4/accounts/acc/storage/kv/namespaces/ns-old" }],
+      0,
+    ]);
+  });
+
+  it("refuses a D1 orphan without --prune-data and exits 1", async () => {
+    const holdings = { d1: [{ uuid: "db-old", name: "PROJ_OLD" }], scripts: SCRIPTS };
+    const run = await runAgainstAccount({ name: "proj" }, { resources: ["d1_databases"], commit: true, "prune-resource": ["PROJ_OLD"] }, holdings);
+    expect([orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([[["PROJ_OLD", "refused"]], [], 1]);
+  });
+
+  it("refuses an R2 orphan without --prune-data and exits 1", async () => {
+    const holdings = { r2: ["proj-old"], scripts: SCRIPTS };
+    const run = await runAgainstAccount({ name: "proj" }, { resources: ["r2_buckets"], commit: true, "prune-resource": ["proj-old"] }, holdings);
+    expect([orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([[["proj-old", "refused"]], [], 1]);
+  });
+
+  it("refuses an R2 orphan that still holds objects and exits 1", async () => {
+    const holdings = { r2: ["proj-old"], objects: [{ key: "a", size: 1 }], scripts: SCRIPTS };
+    const flags = { resources: ["r2_buckets"], commit: true, "prune-resource": ["proj-old"], "prune-data": true };
+    const run = await runAgainstAccount({ name: "proj" }, flags, holdings);
+    const row = run.report?.results.find((r) => r.binding === "proj-old");
+    expect([row?.action, row?.detail, deletesOf(run), run.exitCode]).toEqual([
+      "refused",
+      "it still holds objects, and Cloudflare deletes only an empty bucket; empty it, then prune it — nothing was sent",
+      [],
+      1,
+    ]);
+  });
+
+  it("refuses a D1 delete in a workspace and exits 1", async () => {
+    const holdings = { d1: [{ uuid: "db-old", name: "PROJ_OLD" }], scripts: SCRIPTS };
+    const flags = { resources: ["d1_databases"], commit: true, "prune-resource": ["PROJ_OLD"], "prune-data": true };
+    const run = await runAgainstAccount({ name: "proj" }, flags, holdings, "1");
+    const row = run.report?.results.find((r) => r.binding === "PROJ_OLD");
+    expect([row?.action, row?.detail, deletesOf(run), run.exitCode]).toEqual([
+      "refused",
+      "deleting it destroys the data in it, which is done on the host, never in a workspace (IS_SANDBOX=1); nothing was sent",
+      [],
+      1,
+    ]);
+  });
+
+  it("notes a --prune-resource name that matched no orphan", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, "prune-resource": ["PROJ_NOPE"] }, { scripts: SCRIPTS });
+    expect(run.report?.notes).toContainEqual({
+      resourceType: "kv_namespaces",
+      message: "--prune-resource named PROJ_NOPE, which is no orphan this run listed; nothing was deleted",
+    });
+  });
+
+  it("reports no orphan under --no-prefix, says why, and lists no Worker script", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, "no-prefix": true }, kvOrphan);
+    expect(run.report?.notes).toContainEqual({
+      resourceType: "kv_namespaces",
+      message: "--no-prefix: no name proves a resource is this project's, so no orphan is reported",
+    });
+    expect(run.requests.filter((request) => request.path.includes("/workers/scripts"))).toEqual([]);
+    expect(orphanRowsOf(run)).toEqual([]);
+  });
+
+  it("reports no namespace an env block declares", async () => {
+    const config = { name: "proj", env: { staging: { kv_namespaces: [{ binding: "KV", id: "ns-st" }] } } };
+    const run = await runAgainstAccount(config, KV, { kv: [{ id: "ns-st", title: "PROJ_STAGING_KV" }], scripts: SCRIPTS });
+    expect(orphanRowsOf(run)).toEqual([]);
+  });
+
+  it("exits 1 under --check while an orphan stands", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, check: true }, kvOrphan);
+    expect(run.exitCode).toBe(1);
+  });
+});
+
+describe("reconcileSyncAccount and commitSyncConfig — the write held apart", () => {
+  async function reconcileKv(commit: boolean): Promise<{ pass: SyncPass; path: string; before: string }> {
+    const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
+    roots.push(dir);
+    const path = join(dir, "wrangler.jsonc");
+    const before = `${JSON.stringify({ name: "proj", kv_namespaces: [{ binding: "KV" }] }, null, 2)}\n`;
+    writeFileSync(path, before, "utf-8");
+    const saved = globalThis.fetch;
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const result = (init?.method ?? "GET") === "POST" ? { id: "ns-new", title: "PROJ_KV" } : [];
+      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
+    }) as unknown as typeof globalThis.fetch;
+    try {
+      const pass = await withCredentials(() => reconcileSyncAccount({ config: path, commit, resources: ["kv_namespaces"] }));
+      return { pass, path, before };
+    } finally {
+      globalThis.fetch = saved;
+    }
+  }
+
+  it("writes nothing under --commit until commitSyncConfig is called, which then writes the id back", async () => {
+    const { pass, path, before } = await reconcileKv(true);
+    const untouched = readFileSync(path, "utf-8") === before;
+    const write = commitSyncConfig(pass, false);
+    expect([untouched, pass.changed, write?.written, readFileSync(path, "utf-8").includes('"id": "ns-new"')]).toEqual([true, true, true, true]);
+  });
+
+  it("writes nothing for a run without --commit", async () => {
+    const { pass, path, before } = await reconcileKv(false);
+    expect([commitSyncConfig(pass, false), readFileSync(path, "utf-8") === before]).toEqual([undefined, true]);
   });
 });

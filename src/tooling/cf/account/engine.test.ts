@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import type { SyncConfig, WranglerConfig } from "../types";
+import { ok } from "../../../result/result";
+import type { ResourceType, SyncConfig, WranglerConfig } from "../types";
 import { syncBindings } from "./engine";
-import type { ResourceHandler } from "./handlers/types";
+import { createProvisionedHandler } from "./handlers/provisioned";
+import type { HandlerContext, ResourceHandler } from "./handlers/types";
 
 const AUTH = { apiToken: "tok", accountId: "acc" };
 
@@ -205,5 +207,123 @@ describe("syncBindings() — reportsEmpty", () => {
   it("still skips handlers that do not opt in", async () => {
     const out = await syncBindings({ name: "w" }, { auth: AUTH }, [makeKvHandler("in-sync")]);
     expect(out.results).toHaveLength(0);
+  });
+});
+
+describe("syncBindings() — the orphan inputs", () => {
+  /** A provisioned handler whose account holds `W_OLD`, which a config named `w` carries the prefix of and declares nowhere. */
+  const orphaned = (type: ResourceType): ResourceHandler =>
+    createProvisionedHandler<{ binding: string }>({
+      type,
+      displayName: type,
+      permission: { name: "Test Storage", grants: "Read" },
+      extract: () => [],
+      list: () => Promise.resolve(ok([{ id: `${type}-old`, name: "W_OLD" }])),
+      create: (_client, _accountId, name) => Promise.resolve(ok({ name })),
+      naming: (prefix, binding) => `${prefix}_${binding}`,
+      writeback: (entry) => entry,
+      hasWritableId: true,
+      destroysData: false,
+      nameHead: (prefix) => `${prefix}_`,
+      declared: () => [],
+      remove: () => Promise.resolve(ok(null)),
+    });
+
+  function recordingContext(): { handler: ResourceHandler; seen: () => HandlerContext | undefined } {
+    let captured: HandlerContext | undefined;
+    return {
+      seen: () => captured,
+      handler: {
+        type: "kv_namespaces",
+        displayName: "KV",
+        reportsEmpty: true,
+        extract: () => [],
+        reconcile: async (entries, ctx) => {
+          captured = ctx;
+          return { entries, results: [] };
+        },
+      },
+    };
+  }
+
+  it("lists the account's Worker scripts once per run, however many handlers have an orphan", async () => {
+    let scriptLists = 0;
+    const fetchFn: typeof globalThis.fetch = async (input) => {
+      if (new URL(String(input)).pathname.endsWith("/workers/scripts")) scriptLists += 1;
+      return Response.json({ success: true, errors: [], messages: [], result: [{ id: "w", tag: "t" }] });
+    };
+    const out = await syncBindings({ name: "w" }, { auth: AUTH, dryRun: true }, [orphaned("kv_namespaces"), orphaned("queues")], fetchFn);
+    expect([out.results.map((r) => [r.resourceType, r.action]), scriptLists]).toEqual([
+      [
+        ["kv_namespaces", "remote-only"],
+        ["queues", "remote-only"],
+      ],
+      1,
+    ]);
+  });
+
+  it("lists the account's Worker scripts once in a full run, across orphans, service presence and both Workers Builds handlers", async () => {
+    const paths: string[] = [];
+    const fetchFn: typeof globalThis.fetch = async (input) => {
+      const path = new URL(String(input)).pathname;
+      paths.push(path);
+      const result = path.endsWith("/workers/scripts")
+        ? [
+            { id: "shop", tag: "t-shop" },
+            { id: "billing", tag: "t-billing" },
+          ]
+        : path.endsWith("/storage/kv/namespaces")
+          ? [{ id: "ns-old", title: "SHOP_OLD" }]
+          : path.endsWith("/builds/workers/t-shop")
+            ? { production_settings: { deploy_command: "bun run deploy" }, previews_enabled: false }
+            : [];
+      return Response.json({ success: true, errors: [], messages: [], result, result_info: { page: 1, per_page: 100, total_pages: 1 } });
+    };
+    const config: WranglerConfig = { name: "shop", services: [{ binding: "SVC", service: "billing" }] };
+    const out = await syncBindings(config, { auth: AUTH, dryRun: true }, undefined, fetchFn);
+    expect([
+      paths.filter((path) => path.endsWith("/workers/scripts")).length,
+      paths.filter((path) => path.endsWith("/builds/workers/t-shop")).length,
+      out.results.filter((r) => r.resourceType === "kv_namespaces" || r.resourceType === "services").map((r) => [r.binding, r.action]),
+    ]).toEqual([
+      1,
+      2,
+      [
+        ["SHOP_OLD", "remote-only"],
+        ["SVC", "in-sync"],
+      ],
+    ]);
+  });
+
+  it("carries a config pass's notes out, tagged with the handler's type", async () => {
+    const noting: ResourceHandler = {
+      type: "r2_buckets",
+      displayName: "R2",
+      extract: () => [],
+      reconcile: async () => ({ entries: [], results: [] }),
+      reconcileConfig: async (config) => ({ config, results: [], notes: ["n"] }),
+    };
+    const out = await syncBindings({ name: "w" }, { auth: AUTH }, [noting]);
+    expect(out.notes).toContainEqual({ resourceType: "r2_buckets", message: "n" });
+  });
+
+  it("derives the project prefix from the config name whatever prefix the run uses", async () => {
+    const { handler, seen } = recordingContext();
+    await syncBindings({ name: "my.app worker" }, { auth: AUTH, prefix: { kind: "custom", prefix: "X" } }, [handler]);
+    expect([seen()?.projectPrefix, seen()?.prefix]).toEqual(["MY_APP_WORKER", "X"]);
+  });
+
+  it("passes --adopt through to the handlers", async () => {
+    const { handler, seen } = recordingContext();
+    await syncBindings({ name: "w" }, { auth: AUTH, adopt: true }, [handler]);
+    expect(seen()?.adopt).toBe(true);
+  });
+
+  it("reads the workspace flag from the environment it is given", async () => {
+    const sandboxed = recordingContext();
+    await syncBindings({ name: "w" }, { auth: AUTH, processEnv: { IS_SANDBOX: "1" } }, [sandboxed.handler]);
+    const host = recordingContext();
+    await syncBindings({ name: "w" }, { auth: AUTH, processEnv: {} }, [host.handler]);
+    expect([sandboxed.seen()?.orphans?.sandboxed, host.seen()?.orphans?.sandboxed]).toEqual([true, false]);
   });
 });

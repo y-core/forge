@@ -23,6 +23,8 @@ const GOOD = "real-api-key-7731";
 const OTHER = "other-provided-4410";
 const FIXTURE = "fixture-api-key-0000";
 const TOKEN = "edit-token-v4";
+const FIXTURE_REFUSAL =
+  'Error: API_KEY equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/README.md';
 const EDIT_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 
@@ -244,13 +246,7 @@ describe("forge cf secret set — refused, naming no value and writing nothing",
       message: "Error: API_KEY fails its declared schema; nothing was written",
     },
     { case: "an empty value", argv: ["API_KEY"], value: "\n", unread: false, message: "Error: API_KEY was given no value; nothing was written" },
-    {
-      case: "the committed fixture",
-      argv: ["API_KEY"],
-      value: `${FIXTURE}\n`,
-      unread: false,
-      message: "Error: API_KEY equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written",
-    },
+    { case: "the committed fixture", argv: ["API_KEY"], value: `${FIXTURE}\n`, unread: false, message: FIXTURE_REFUSAL },
   ];
 
   for (const { case: name, argv, value, declared, unread, message } of cases) {
@@ -443,6 +439,82 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
       ["set API_KEY on app-dev"],
       [`PATCH ${SCRIPTS}/app-dev/secrets-bulk`],
     ]);
+  });
+
+  describe("equal to its committed fixture", () => {
+    /** An app whose fixture for API_KEY is the always-passes testing secret, as `forge cf dev --tests` serves it. */
+    function testingFixtureApp(secret: string = TURNSTILE_TESTING_SECRETS.pass): string {
+      const app = freshApp();
+      const fixture = { API_KEY: secret };
+      writeFileSync(join(app, "src", "app", "secrets.fixtures.ts"), `export default ${JSON.stringify(fixture)};\n`);
+      return app;
+    }
+
+    it("sets it in .forge/secrets/provided.json", async () => {
+      const app = testingFixtureApp();
+      const { exits, out } = await runSet(app, ["API_KEY"], { input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`) });
+      expect([exits, out, JSON.parse(readFileSync(join(app, ".forge", "secrets", "provided.json"), "utf-8"))]).toEqual([
+        [],
+        ["set API_KEY in .forge/secrets/provided.json"],
+        { API_KEY: TURNSTILE_TESTING_SECRETS.pass },
+      ]);
+    });
+
+    it("sets it on the `dev` environment's Worker", async () => {
+      const { fetch, sent } = cloudflare();
+      const { exits, out } = await runSet(testingFixtureApp(), ["API_KEY", "--env", "dev"], {
+        fetch,
+        env: EDIT_ENV,
+        input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
+      });
+      expect([exits, out, sent.map((s) => `${s.method} ${s.url}`)]).toEqual([
+        [],
+        ["set API_KEY on app-dev"],
+        [`PATCH ${SCRIPTS}/app-dev/secrets-bulk`],
+      ]);
+    });
+
+    it("refuses it for an environment's deployed Worker, sending nothing", async () => {
+      const { fetch, sent } = cloudflare();
+      const { exits, err } = await runSet(testingFixtureApp(), ["API_KEY", "--env", "staging"], {
+        fetch,
+        env: EDIT_ENV,
+        input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
+      });
+      expect([exits, err, sent]).toEqual([[1], [FIXTURE_REFUSAL], []]);
+    });
+
+    for (const outcome of ["fail", "spent"] as const) {
+      it(`sets the ${outcome} testing secret in .forge/secrets/provided.json too`, async () => {
+        const secret = TURNSTILE_TESTING_SECRETS[outcome];
+        const app = testingFixtureApp(secret);
+        const { exits } = await runSet(app, ["API_KEY"], { input: piped(`${secret}\n`) });
+        expect([exits, JSON.parse(readFileSync(join(app, ".forge", "secrets", "provided.json"), "utf-8"))]).toEqual([[], { API_KEY: secret }]);
+      });
+    }
+
+    it("refuses it for the top-level Worker under --remote, sending nothing", async () => {
+      const { fetch, sent } = cloudflare();
+      const { exits, err } = await runSet(testingFixtureApp(), ["API_KEY", "--remote"], {
+        fetch,
+        env: EDIT_ENV,
+        input: piped(`${TURNSTILE_TESTING_SECRETS.pass}\n`),
+      });
+      expect([exits, err, sent]).toEqual([[1], [FIXTURE_REFUSAL], []]);
+    });
+
+    for (const [where, argv] of [
+      ["locally", ["API_KEY"]],
+      ["on the `dev` environment's Worker", ["API_KEY", "--env", "dev"]],
+    ] as const) {
+      it(`still refuses an ordinary fixture-equal value ${where}, writing and sending nothing`, async () => {
+        const app = freshApp();
+        const before = tree(app);
+        const { fetch, sent } = cloudflare();
+        const { exits, err } = await runSet(app, [...argv], { fetch, env: EDIT_ENV, input: piped(`${FIXTURE}\n`) });
+        expect([exits, err, sent, tree(app)]).toEqual([[1], [FIXTURE_REFUSAL], [], before]);
+      });
+    }
   });
 });
 

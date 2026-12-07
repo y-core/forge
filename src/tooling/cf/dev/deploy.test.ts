@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome, SpawnSync } from "../../cli/types";
+import { PLAIN } from "../../term/color";
 import { ARMED_BANNER, ARMED_MARKER } from "./armed";
-import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./deploy";
+import { createDeployCommand, createPreviewCommand, createUploadCommand, runDeployVerb } from "./deploy";
 import { UNARMED_DETAIL } from "./unarmed";
 
 class ExitSignal extends Error {}
@@ -539,6 +540,20 @@ describe("forge cf deploy — exit and error paths", () => {
     spawn.mockImplementation(() => ({ status: null, error: new Error("spawnSync wrangler ENOENT") }));
     const { exits, err } = await run([]);
     expect([exits, err]).toEqual([[1], ["Error: wrangler could not be started: spawnSync wrangler ENOENT"]]);
+  });
+
+  it("returns the deploy's own code to a caller running it in-process, without exiting", async () => {
+    spawn.mockImplementation((cmd, args, opts) => (args.includes("--dry-run") ? wranglerRun(cmd, args, opts) : { status: 7 }));
+    const exit = mock((_code: number): never => {
+      throw new ExitSignal();
+    });
+    const ctx = { io: { stdout: () => {}, stderr: () => {}, exit }, out: PLAIN, err: PLAIN, width: 100 };
+    const code = await runDeployVerb(
+      { env: undefined, config: undefined, check: false, secrets: undefined, verbOnly: [], root, remote: {} },
+      ctx,
+      spawn,
+    );
+    expect([code, exit.mock.calls.length, calls().length]).toEqual([7, 0, 2]);
   });
 });
 

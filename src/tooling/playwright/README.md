@@ -88,6 +88,10 @@ wrangler serves https with its own self-signed certificate. Spread `baseURL` and
 forge's `tests` profile and the `tests` section of `.forge/settings.json` under `root`, which defaults to the working directory
 ([`src/tooling/cf/README.md`][cf-fixtures]). For a settings file `forge cf dev` would refuse, it throws with `forge cf dev`'s own refusal.
 
+**The browser opens the profile's origin, and the `webServer` probes the port served on.** Where `tests.origin` names a proxy's or tunnel's
+origin, `baseURL` is that origin, the one `forge cf dev --tests` passes as `SITE_ORIGIN`, so a check of the request's `Origin` against it
+passes. `port` stays the `tests.port` wrangler listens on.
+
 `forge cf dev --tests` serves the values in your committed `secrets.fixtures.ts` and reads nothing under `.forge/secrets/`, so a clean checkout runs
 the browser set with no setup, and no spec runs on a developer's own value.
 

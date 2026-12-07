@@ -8,6 +8,8 @@ export {
   summarizeCommit,
 } from "./account/commands";
 export { syncBindings } from "./account/engine";
+export type { SyncReport } from "./account/types";
+export type { ApplyMigrate, ApplyMigrateInput, ApplyMigrateOutcome, CfCommandDeps } from "./apply/types";
 export type { Verification } from "./account/handlers/types";
 export { createDeclarativeHandler, UNVERIFIED_DETAIL } from "./account/handlers/declarative";
 export { createBuildCommandsHandler } from "./account/handlers/build-commands";
@@ -19,7 +21,7 @@ export { buildHandlers, defaultHandlers, findHandler } from "./account/handlers/
 export type { FailureRowOptions, RowIdentity } from "./account/handlers/types";
 export { createFailureRows, describeStaleId } from "./account/handlers/rows";
 export { createSecretsHandler } from "./account/handlers/secrets";
-export type { ConfigPass, HandlerContext, ReconcileResult, ResourceHandler } from "./account/handlers/types";
+export type { ConfigPass, HandlerContext, OrphanContext, ReconcileResult, ResourceHandler } from "./account/handlers/types";
 export { createVarsHandler } from "./account/handlers/vars";
 export { createCfClient } from "./api/client";
 export type { CfFailureKind } from "./api/types";
@@ -85,6 +87,7 @@ export type {
   WranglerAssetsConfig,
   WranglerConfig,
   WranglerEnvironmentConfig,
+  WranglerRoute,
 } from "./types";
 export { ACTION_LABELS, RESOURCE_TYPES } from "./types";
 export { createSyncZoneCommand, planZoneRules } from "./zone/commands";

@@ -19,8 +19,18 @@ describe("createCfCommands", () => {
     ]);
   });
 
-  it("groups everything under sync, gen, dev, secret, build, deploy, upload and preview, in that order", () => {
-    expect(createCfCommands().commands.map((c) => c.name)).toEqual(["sync", "gen", "dev", "secret", "build", "deploy", "upload", "preview"]);
+  it("groups everything under sync, gen, dev, secret, build, deploy, upload, preview and apply, in that order", () => {
+    expect(createCfCommands().commands.map((c) => c.name)).toEqual([
+      "sync",
+      "gen",
+      "dev",
+      "secret",
+      "build",
+      "deploy",
+      "upload",
+      "preview",
+      "apply",
+    ]);
   });
 
   it("takes no arguments of its own and declares no flags", () => {
@@ -100,6 +110,20 @@ describe("createCfCommands — deploy, upload and preview", () => {
       expect([typeof (command as { run?: unknown }).run, command.commands]).toEqual(["function", []]);
     });
   }
+});
+
+describe("createCfCommands — apply", () => {
+  it("runs `apply` bare, with no subcommands, whether or not a migrate step is injected", () => {
+    const migrate = async () => ({ kind: "skipped" as const, reason: "x" });
+    const shapes = [createCfCommands({ migrate }), createCfCommands()].map((cf) => {
+      const apply = child(cf, "apply");
+      return [typeof (apply as { run?: unknown }).run, apply.commands];
+    });
+    expect(shapes).toEqual([
+      ["function", []],
+      ["function", []],
+    ]);
+  });
 });
 
 describe("createCfCommands — the tree is linked both ways", () => {

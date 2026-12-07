@@ -9,7 +9,7 @@ import { CliError } from "../../cli/errors";
 import { gitWorkTree } from "../../cli/worktree.fixture";
 import type { WranglerConfig } from "../types";
 import { planSecrets } from "./remote";
-import { assessLocalSecrets, pruneFlag, assessRemoteSecrets, renderSecretStatus } from "./status";
+import { assessLocalSecrets, describeSecretStatus, pruneFlag, assessRemoteSecrets, renderSecretStatus } from "./status";
 import type { SecretStatusReport, SecretStatusRow } from "./types";
 
 const DEFINITIONS: SecretDefinitions = { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } };
@@ -899,5 +899,31 @@ describe("renderSecretStatus — a deployed Worker", () => {
       "1. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
       "ready: every declared secret is set on app-staging",
     ]);
+  });
+});
+
+describe("describeSecretStatus", () => {
+  const report = assessRemoteSecrets({
+    plan: planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote: ["APP_KEY_A"] }),
+    definitions: REMOTE_DEFINITIONS,
+    config: REMOTE_CONFIG,
+  });
+
+  it("holds the rows the status table renders, titled by the deployed Worker, with the steps and the verdict as footers", () => {
+    const section = describeSecretStatus(report);
+    const rendered = renderSecretStatus(report, { width: 200 });
+    expect(section.title).toBe("Deployed secrets — app-staging");
+    expect(section.rows.map((row) => row.Name)).toEqual(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
+    expect(section.rows.every((row) => Object.values(row).every((cell) => cell === "" || rendered.includes(cell)))).toBe(true);
+    expect(section.footers).toEqual(rendered.split("\n").slice(-4));
+  });
+
+  it("says no secret is declared when the report has no rows", () => {
+    const empty: SecretStatusReport = { target: { kind: "local" }, rows: [], steps: [], remaining: 0, blocking: 0 };
+    expect(describeSecretStatus(empty)).toEqual({
+      title: "Local secrets",
+      rows: [],
+      footers: ["no secret is declared", "ready: every declared secret is set locally"],
+    });
   });
 });

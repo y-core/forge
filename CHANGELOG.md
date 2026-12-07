@@ -26,7 +26,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   into `AUTH_EMAIL_CHANGE_ID`; the approval prompt's form submits over htmx into the new `AUTH_APPROVAL_ID`. Each form refuses a token solved for another. **Removed:** `AuthTurnstileOptions.flows` and the
   `AuthTurnstileFlow` export. `turnstile: {}` with the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings is the whole
   configuration. `verifyTurnstile`, and so every guarded form, now throws on a Cloudflare Turnstile testing secret outside an armed build,
-  before calling siteverify, where it used to verify it in full; a test verifying under one switches to ordinary keys and a stubbed siteverify.
+  before calling siteverify, where it used to verify it in full. A guarded form under a testing secret now answers `500`, where the always-fails
+  secret answered the bot refusal's `422`; a test verifying under one, or asserting that `422`, switches to ordinary keys and a stubbed siteverify.
   `forge cf secret set` refuses a testing secret for a deployed Worker other than `env.dev`'s.
 - **`applyMiddlewareChain` refuses a cross-origin WebSocket upgrade by default**, on every route, not only inside a guard group with `origin`.
   An upgrade with a cross-site or same-site `Sec-Fetch-Site`, or a missing `Origin` or one other than the request's own, answers `403`
@@ -179,9 +180,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   through `markSafeHtml`, the trusted bypass (`docs/HTMX.md` §7b).
 - **`definePage` and `defineAction` bind a Turnstile token to its own form.** `ActionTurnstileOptions` gains a required `action`, the value
   the form's widget renders as `data-action`; a route whose `turnstile` states none, or one outside Turnstile's `[A-Za-z0-9_-]{1,32}`, throws
-  when it is defined, naming the route. A token whose siteverify answer carries another action is refused as `action-mismatch`. The new
-  `expectedHostname: (c, config) => string` replaces the request's own hostname, and `verify` may no longer set `expectedAction` or
-  `expectedHostname`. `CF-Connecting-IP` is sent to siteverify as `remoteip` only when the chain sets `trustCfHeaders: true`, on these routes
+  when it is defined, naming the route. A token whose siteverify answer carries another action is refused as `action-mismatch`. `verify`
+  may no longer set `expectedAction`; it still sets the hostname, as `verify: () => ({ expectedHostname })`, and the cdata. The auth forms'
+  `AuthTurnstileOptions.verify` returns the same `Partial<Omit<TurnstileVerifyOptions, "tokenField" | "expectedAction">>`, so it may now set
+  `expectedCData` too. `CF-Connecting-IP` is sent to siteverify as `remoteip` only when the chain sets `trustCfHeaders: true`, on these routes
   and on the auth forms alike (`src/app/README.md`). Migration step 14.
 - **The JSX renderer drops an htmx request attribute whose value is a script URL.** `hx-get`, `hx-post`, `hx-put`, `hx-patch`, `hx-delete`,
   `hx-action` and `hx-query`, in every `data-hx-`, `:inherited`, `:append` and letter-case spelling, no longer render when the value begins
@@ -669,6 +671,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `computeRootAge`, `findSelectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
+- **`.forge/settings.json` takes an `origin` per profile**, the public https origin `forge cf dev` passes as `SITE_ORIGIN` where a proxy or
+  tunnel serves the app, so links, the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip`
+  and `port`. It defaults to the served `https://ip:port`, and a value with another scheme, a path, a query, a fragment or userinfo is refused.
+  `readTestServer` returns the `tests` profile's origin as `baseURL` and the port served on as `port` (`src/tooling/cf/README.md` "Overriding a
+  profile in `.forge/settings.json`").
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
   `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
   (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
@@ -689,6 +696,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `readHxCurrentUrl` add `HX-Boosted`, `HX-Source`, `HX-Target` and `HX-Current-URL`, and `readHxRequest` adds all six htmx names, so a handler
   no longer sets `Vary` for them itself. The auth guards' htmx sign-in redirect now also varies on `HX-Current-URL`, which its return-to reads. A queued `Vary` name the
   response or an earlier accessor already named is merged once, compared case-insensitively (`docs/HTMX.md` §11).
+- **A `definePage` `cache` also marks the page `Vary: HX-Request, HX-Request-Type`**, `"no-store"` included, merged into the response's own
+  `Vary`, since one URL answers both a page and a fragment. A response that sets its own `Cache-Control` gets neither. A test asserting a page's
+  exact headers adds the `Vary`.
 
 ### Migration
 
@@ -707,10 +717,16 @@ Take these steps in order.
 5. **Carry each existing key into its slot** before the first `forge cf sync --commit` or `forge cf dev` generates one: pipe the ring's first
    key into `forge cf secret set APP_KEY_A --adopt`, and a second key into `APP_KEY_B` in its own run. Do it locally, and on the host with
    `--env X` or `--remote` for each deployed Worker; in Workers Builds, before you push the migration commit. Repeat for `AUTH_KEY`
-   (`src/config/README.md` "Carrying a key from before the migration").
-6. **Move each provided value out of `.dev.vars`** with `forge cf secret set NAME`, then delete `.dev.vars`, any `.dev.vars.<env>` and
-   `.secrets.local.json`, and each `.env*` line naming a declared secret or a var. Put a local var that is not a secret, such as
-   `FORGE_DEV_ORIGINS`, under `dev.vars` in `.forge/settings.json`.
+   (`src/config/README.md` "Carrying a key from before the migration"). Where one root replaces several old secrets, as `APP_KEY` can replace a
+   signed-URL ring, `CSRF_SECRET` and `SESSION_SECRET`, adopt the key whose tokens matter most, such as the signed-URL ring's first key into
+   `APP_KEY_A`; `--adopt` refuses a value that is not a valid slot key. The cut-over invalidates every token under the other folded secrets:
+   CSRF tokens and sessions in flight.
+6. **Move each provided value out of `.dev.vars`** with `forge cf secret set NAME`, then delete `.dev.vars`, any `.dev.vars.<env>`, a committed
+   `.dev.vars.example` and `.secrets.local.json`, and each `.env*` line naming a declared secret or a var. Put a local var that is not a secret,
+   such as `FORGE_DEV_ORIGINS`, under `dev.vars` in `.forge/settings.json`. Leave `SITE_ORIGIN` out of the declaration and each
+   `secrets.required`: `forge cf dev` sets it from the profile's `origin`, and a deployed environment sets it as a var, optional in the env schema.
+   A unit or seam test's hand-built `env` adds each root's selector, such as `APP_KEY_ACTIVE: "A"`, for `secret()` to resolve, and a workerd spec
+   moves each secret value from `serveWorker`'s `vars` to its `secrets`.
 7. **Declare `env.dev` in the wrangler config** where it declares other environments, or where you rotate locally: `forge cf dev` serves
    `env.dev` unless `.forge/settings.json` names another, and a local `forge cf secret rotate` flips only its selector.
 8. **Replace every `forge cf deploy|upload|preview|dev -- …` with the verb's own flags**, in scripts, workflows and Workers Builds commands.
@@ -718,7 +734,7 @@ Take these steps in order.
    dev` reads its settings from `.forge/settings.json`, and `--tests` replaces `--fixtures`; a Playwright config reads its server from
    `readTestServer()`. Drop every `--secrets-file`, `--name`, `--worker-name` and direct `wrangler deploy`, `wrangler versions upload`,
    `wrangler preview` or `cloudflare/wrangler-action`, and set each secret a `--secrets-file` supplied with `forge cf secret set NAME --env X`.
-   Run `forge verify` before each deploy script's forge verb, and set the Workers Builds deploy command to
+   End the Workers Builds build command with `forge verify`, after the install and the asset build, and set the deploy command to
    `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy --env X`
    (`src/tooling/cf/README.md` "Running the checks in the deploy pipeline").
 9. **Run `warden sync`, then `forge verify`.** Where a boundary row fails on a tsconfig `paths` or `baseUrl` alias, import the module from a
@@ -726,18 +742,19 @@ Take these steps in order.
 10. **Dry-run `forge cf sync` and `forge cf sync zone`**, without `--commit`. Confirm that every foreign zone rule reads `kept` and that no
     kept rule warns that it looks like forge's old one; delete such a rule in the dashboard if forge wrote it. Read each `stale` secret row:
     nothing deletes it until you name it.
-11. **Once the new Worker serves and nothing reads the old ring, delete it**: `forge cf sync --env X --commit --prune-key APP_KEY_RING`, and the
-    same for each other `*_KEY_RING`.
-12. **Deploy only through Workers Builds.** Connect each Worker to its repository, set the deploy command to the `forge cf deploy` chain of
-    step 8 and the Preview command to `forge cf preview`, then deploy by pushing to the connected branch. Delete every GitHub Actions step and
+11. **Once the new Worker serves and nothing reads the old secrets, delete each by name**: `--prune-key` for each `*_KEY_RING` or slot, as in
+    `forge cf sync --env X --commit --prune-key APP_KEY_RING`, and `--prune` for each plain secret a root replaced, such as
+    `--prune CSRF_SECRET,SESSION_SECRET`. Each flag refuses the other's names, and each `stale` row names the flag that deletes it.
+12. **Deploy only through Workers Builds.** Connect each Worker to its repository, set the build command to end with `forge verify` and the
+    deploy command to the `forge cf deploy` chain of step 8, and the Preview command to `forge cf preview`, then deploy by pushing to the
+    connected branch. Delete every GitHub Actions step and
     local script that deploys, and keep every token holding Workers Scripts Edit out of agent workspaces (`src/tooling/cf/README.md`
     "Deploying").
 13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`,
     and in front of every route that embeds a guarded `resolveAuthView` or mounts an account, enrollment or admin action by hand.** A
     `resolveAuth` mounted globally no longer stands in for it.
 14. **Give every `turnstile` on a `definePage` or `defineAction` route an `action`**, and render the same value as the form's widget
-    `data-action`. Move a `verify` that returned `expectedAction` into `action`, and one that returned `expectedHostname` into
-    `expectedHostname: () => "…"`.
+    `data-action`. Move a `verify` that returned `expectedAction` into `action`; one that returns `expectedHostname` stays as it is.
 15. **Split the health route.** Map the public route to `serveLiveness`, and the deep checks to a second route whose `createHealthCheck` or
     `handler` passes `access`: `createSharedSecretCheck("x-health-secret", (env) => …)` over a secret declared in `src/app/secrets.ts`. Point
     the uptime monitor at the deep route with that header (`src/app/README.md` "Reporting whether the app is healthy").

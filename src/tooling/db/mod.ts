@@ -32,6 +32,7 @@ export type {
 } from "./types";
 
 export { runMigrate } from "./migrate/apply";
+export { createDeployedMigrate } from "./migrate/deployed";
 export { lintMigration, lintMigrations } from "./migrate/lint";
 export type { MigrateOptions, MigrateOutcome, RehearsalOutcome } from "./migrate/types";
 

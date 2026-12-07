@@ -48,7 +48,7 @@ app.map(
       guarded: defineAction(routes.guarded, {
         schema: ContactSchema,
         maxBytes: MAX_BYTES,
-        turnstile: { action: "guarded", secretKey: () => "workers-form-secret", expectedHostname: () => "example.com" },
+        turnstile: { action: "guarded", secretKey: () => "workers-form-secret", verify: () => ({ expectedHostname: "example.com" }) },
         handle: (data) => new Response(`<p>Thanks, ${data.name}.</p>`, { headers: { "content-type": "text/html" } }),
       }),
     },

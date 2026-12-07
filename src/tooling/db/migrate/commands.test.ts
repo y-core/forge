@@ -236,6 +236,16 @@ describe("forge db migrate against the deployed database", () => {
     });
   }
 
+  it("prints the same --dry-run --json document it always has, with no pending list", async () => {
+    const root = appRoot();
+    const io = fakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: GENERATED_INIT }, { now: NOW, homes: [REMOTE_HOME] });
+    wire(io);
+
+    const result = await drive(io, ["migrate", "--root", root, "--target", "remote", "--dry-run", "--json"]);
+
+    expect(result.out).toEqual(['{"target":"remote","database":"app-db","applied":[],"skipped":[],"dryRun":true}']);
+  });
+
   it("refuses before any request when CLOUDFLARE_API_TOKEN is not set", async () => {
     const root = appRoot();
     const io = fakeDbIo(

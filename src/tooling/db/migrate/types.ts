@@ -48,6 +48,7 @@ export interface RehearsalOutcome {
 export interface MigrateOutcome {
   readonly applied: readonly string[];
   readonly skipped: readonly string[];
+  readonly pending?: readonly string[];
   readonly bookmark?: Bookmark;
   /** What the rehearsal proved, when one was asked for. */
   readonly rehearsed?: RehearsalOutcome;

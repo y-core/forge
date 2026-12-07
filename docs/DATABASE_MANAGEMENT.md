@@ -476,25 +476,22 @@ expects a column no migration has applied, at the last cheap place to catch it.
 
 ### 9a. The Workers builds deploy command
 
-**The Workers Builds deploy command is the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]): `forge cf deploy --check`,
-a remote migrate, then `&& forge cf deploy`.
+**The Workers Builds deploy command is `forge cf apply --commit`, the README's `deploy` row** ([Wiring it into scripts and CI][db-readme-ci]).
+Its remote migrate is one of its steps, and `BUILD_TOOLING.md` §4b rules their order, including that the bundle is judged before the migrate step.
 
-**`forge cf deploy --check` comes first, so an armed deploy is refused before anything is applied**, and `forge cf deploy` judges again before it
-uploads (`BUILD_TOOLING.md` §8b). In an app that declares secrets it also refuses while the deployed Worker lacks one, so the secrets steps run
-ahead of it (`BUILD_TOOLING.md` §4d).
+**`apply` stops at the first step that fails, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having
+run no migration, and a failed migration exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
 
-**`&&` is what stops the deploy, so no build ships code ahead of its schema.** Every refusal of §6d and §9b exits non-zero having applied
-nothing, and a failed apply exits non-zero too, so either way the build deploys nothing and the previous Worker keeps serving.
-
-**The command carries `--yes`.** A deployed migrate asks before it applies (§9b) and a build has no terminal to ask at, so without `--yes` the
-migrate is refused and the build ships nothing. `--yes` confirms the apply; it passes no refusal.
+**The migrate step runs with `--yes`.** A deployed migrate asks before it runs a migration (§9b) and a build has no terminal to ask at, so without
+`--yes` the migrate would be refused and the build would ship nothing. `--yes` confirms the migrations; it passes no refusal.
 
 **The build authenticates with `CLOUDFLARE_API_TOKEN`**, set as a build secret, never with `wrangler login`, and resolves the account as
 `BUILD_TOOLING.md` §4d sets. The token needs `Account → D1 → Edit` beside what `wrangler deploy` needs, and a refusal names that permission and
-what was applied. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
+which migrations ran. `forge cf sync --commit` notes D1 write access is unverified unless it created a database.
 
-A team that keeps the apply a human step makes `forge db migrate status --check --target remote` the first half instead: it exits 1 while
-anything is pending (§6c).
+**A team that runs its migrations by hand cannot use `forge cf apply`**, which always runs the migrate step when the config declares D1. Its
+deploy command is `forge db migrate status --check --target remote && forge cf deploy`: the check exits 1 while anything is pending (§6c), so no
+build ships code ahead of its schema. That command runs none of `apply`'s other steps.
 
 ### 9b. The migration contract
 

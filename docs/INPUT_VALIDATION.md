@@ -277,9 +277,10 @@ and the hostname a valid token was minted on is usually the request's own.
 `[A-Za-z0-9_-]{1,32}` when the route is defined, so a token solved on another form's widget is refused as `action-mismatch`. The secret is
 `readTurnstileKey(c, "secretKey")`, read from `TURNSTILE_SECRET_KEY` alone and failing closed as §5b states; `expectedHostname` is
 `c.url.hostname`; `remoteIp` is `CF-Connecting-IP` only when the chain declared `trustCfHeaders: true` and the request carries one, since a
-request that did not transit Cloudflare writes that header itself. `secretKey` and `expectedHostname` are overrides and `verify` is merged over the
-defaults, without the action or the hostname; none carries a relaxation: **the build is the only source of one**, so a relaxation is never
-threaded by hand and never passed by a shared path.
+request that did not transit Cloudflare writes that header itself. `secretKey` is an override, and `verify` is merged over the defaults: it may
+set the hostname, the cdata and the remote address, never the token field or the action, which forge owns, so `verify: () => ({ expectedHostname
+})` pins another hostname. Neither carries a relaxation: **the build is the only source of one**, so a relaxation is never threaded by hand and
+never passed by a shared path.
 
 **`auth`'s forms reach the same verification step through `AuthWebOptions.turnstile`**, which every auth mount sets and which binds each form's
 action and token field itself ([`AUTH_MOUNTING.md`][am-8] §8).

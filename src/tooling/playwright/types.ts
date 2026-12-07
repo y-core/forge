@@ -27,7 +27,7 @@ export type ProjectUse = NonNullable<BrowserProject["use"]>;
 /** Project-level fields a caller adds to a helper's project — `testDir`, `testMatch`, `dependencies` and the like. @public */
 export type ProjectFields = Omit<BrowserProject, "name" | "use">;
 
-/** The dev server `forge cf dev --tests` starts for the browser set: the command a `webServer` runs, the port it probes, the https origin a project's `baseURL` takes, and `ignoreHTTPSErrors` for wrangler's self-signed certificate. @public */
+/** The dev server `forge cf dev --tests` starts for the browser set: the command a `webServer` runs, the port served on, which it probes, the profile's origin a project's `baseURL` takes (the `SITE_ORIGIN` the Worker sees), and `ignoreHTTPSErrors` for wrangler's self-signed certificate. @public */
 export interface TestServer {
   readonly command: string;
   readonly port: number;

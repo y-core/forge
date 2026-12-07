@@ -1,6 +1,8 @@
 import { addCommand, createCommand } from "../cli/command";
 import type { CliContext, CommandBase } from "../cli/types";
 import { createSyncAccountCommand, runSyncAccount, SYNC_ACCOUNT_DESCRIPTION, SYNC_ACCOUNT_FLAGS } from "./account/commands";
+import { createApplyCommand } from "./apply/command";
+import type { CfCommandDeps } from "./apply/types";
 import { createBuildCommand } from "./dev/build";
 import { createDevCommand } from "./dev/command";
 import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./dev/deploy";
@@ -12,7 +14,7 @@ import { createSyncZoneCommand } from "./zone/commands";
 type LooseFlags = Record<string, string | string[] | boolean | undefined>;
 
 /** The `forge cf` command tree: everything that talks to Cloudflare, under one noun. @public */
-export function createCfCommands(): CommandBase {
+export function createCfCommands(deps: CfCommandDeps = {}): CommandBase {
   const cf = createCommand({
     name: "cf",
     description: "Reconcile, generate and run against Cloudflare — account bindings, zone rules, the env schema, and the local dev server",
@@ -40,6 +42,7 @@ export function createCfCommands(): CommandBase {
   addCommand(cf, createDeployCommand());
   addCommand(cf, createUploadCommand());
   addCommand(cf, createPreviewCommand());
+  addCommand(cf, createApplyCommand(deps.migrate === undefined ? {} : { migrate: deps.migrate }));
 
   return cf;
 }
